@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/bhilton/remote-agent/internal/testproc"
 )
 
 // agentUnderTest is one agent stand-in and the processes it started.
@@ -71,7 +73,7 @@ func (a *agentUnderTest) cleanup() {
 		if process, err := os.FindProcess(pid); err == nil {
 			_ = process.Kill()
 		}
-		waitUntilGone(pid, markerTimeout)
+		testproc.WaitGone(pid, markerTimeout)
 	}
 	if a.t.Failed() {
 		a.t.Logf("agent stderr: %q; runner stderr: %q", a.read("agent.stderr"), a.read("runner.stderr"))
@@ -140,7 +142,7 @@ func (a *agentUnderTest) releaseRunner() map[string]any {
 // timeout.
 func requireGone(t *testing.T, what string, pid int) {
 	t.Helper()
-	if !waitUntilGone(pid, markerTimeout) {
+	if !testproc.WaitGone(pid, markerTimeout) {
 		t.Fatalf("%s (process %d) was still running after %s", what, pid, markerTimeout)
 	}
 }
