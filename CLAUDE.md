@@ -11,8 +11,7 @@ client package and the acceptance harness. M1 is running and tracking a
 process: the runner, the records on disk, start, list, get and wait, and
 reading captured output. Stopping, deadlines, cleanup and everything after
 them are design only. The design is in `docs/design.md`, and decisions are
-recorded in `docs/adr/`. ADRs 0025 to 0028 are proposed: the code follows
-them, and the owner has not accepted them yet.
+recorded in `docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal

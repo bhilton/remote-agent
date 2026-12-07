@@ -1,6 +1,6 @@
 # 0025. The runner is started detached from the agent
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

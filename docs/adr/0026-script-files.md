@@ -1,6 +1,6 @@
 # 0026. Script files are UTF-8, and on Windows the runner's console is too
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context
