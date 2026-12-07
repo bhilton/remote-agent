@@ -1,0 +1,109 @@
+package follow
+
+import (
+	"errors"
+	"io"
+	"maps"
+	"slices"
+
+	"github.com/bhilton/remote-agent/internal/files"
+)
+
+func sortedKeys(paths map[string]files.Identity) []string {
+	return slices.Sorted(maps.Keys(paths))
+}
+
+// read delivers what the followed files hold past their offsets, and gives
+// up the files that have ended and are delivered to their end. It reports
+// whether it stopped because the pass has delivered as much as it may.
+func (f *Follower) read(send func(Event) error) (more bool, err error) {
+	budget := passBudget
+	count := len(f.files)
+	if count == 0 {
+		return false, nil
+	}
+	start := f.next % count
+	var ended []*followed
+	for step := range count {
+		file := f.files[(start+step)%count]
+		done, err := f.readFile(send, file, &budget)
+		if err != nil {
+			return false, err
+		}
+		if done {
+			// Given up after the loop, which goes through the files by
+			// their place in the list.
+			ended = append(ended, file)
+		}
+		if budget <= 0 {
+			// The next pass starts with the file after this one.
+			f.next = (start + step + 1) % count
+			more = true
+			break
+		}
+	}
+	f.giveUp(ended)
+	return more, nil
+}
+
+// giveUp closes files and takes them out of the followed ones.
+func (f *Follower) giveUp(ended []*followed) {
+	if len(ended) == 0 {
+		return
+	}
+	for _, file := range ended {
+		_ = file.file.Close()
+	}
+	f.files = slices.DeleteFunc(f.files, func(file *followed) bool { return slices.Contains(ended, file) })
+	// The places in the list have changed, so the turns start over.
+	f.next = 0
+}
+
+// readFile delivers what one file holds past its offset, as far as the
+// budget goes. It reports whether the file is done with: it has ended and
+// is delivered to its end, or it cannot be read.
+func (f *Follower) readFile(send func(Event) error, file *followed, budget *int) (done bool, err error) {
+	held, err := files.Inspect(file.file)
+	if err != nil {
+		return true, f.park(send, file, err)
+	}
+	if held.Size < file.offset {
+		// Emptied in place, as a rotation that copies the log away does.
+		// What was appended since the last pass and before that is gone.
+		file.offset, file.prefixed = 0, 0
+		if err := send(Event{Kind: Truncated, File: file.number}); err != nil {
+			return false, err
+		}
+	}
+	for *budget > 0 {
+		count, readErr := file.file.ReadAt(f.buffer, file.offset)
+		if count > 0 {
+			event := Event{Kind: Data, File: file.number, Offset: file.offset, Data: f.buffer[:count]}
+			file.offset += int64(count)
+			*budget -= count
+			if err := send(event); err != nil {
+				return false, err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			if file.ending == "" {
+				return false, nil
+			}
+			return true, send(Event{Kind: file.ending, File: file.number})
+		}
+		if readErr != nil {
+			return true, f.park(send, file, readErr)
+		}
+	}
+	return false, nil
+}
+
+// park stops following a file that cannot be read and reports the problem.
+//
+// The position of the file stays in the cursor and its identity stays
+// known. Without that the file would be found again as a new one in the
+// next pass and delivered from its start a second time.
+func (f *Follower) park(send func(Event) error, file *followed, cause error) error {
+	f.parked = append(f.parked, parkedFile{position: file.position(), id: file.id})
+	return send(Event{Kind: Problem, File: file.number, Path: file.path, Message: problemText(cause)})
+}
