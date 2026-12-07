@@ -1,6 +1,6 @@
 # 0028. Captured output is read by offset, and a wait is answered by the runner's end
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

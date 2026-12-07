@@ -1,6 +1,6 @@
 # 0027. A start request is recorded first, checked strictly and safe to repeat
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

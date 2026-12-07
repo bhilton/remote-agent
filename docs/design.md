@@ -209,9 +209,6 @@ Settled so far:
 - Third-party libraries are used when they are robust, and everything that
   ships is built without cgo
   ([ADR 0024](adr/0024-dependencies-and-cgo.md)).
-
-Proposed with the first process milestone. The code follows these records,
-and they count as agreed once the owner accepts them:
 - The agent starts each runner detached: in a session of its own on Unix, and
   on Windows with a console of its own and outside the agent's job object
   where that job permits it
