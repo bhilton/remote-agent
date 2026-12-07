@@ -12,8 +12,15 @@ import (
 // agentPackage is the import path of the agent's main package.
 const agentPackage = "github.com/bhilton/remote-agent/cmd/remote-agent"
 
+// helperPackage is the import path of the program that cases ask agents to
+// run.
+const helperPackage = "github.com/bhilton/remote-agent/acceptance/testprog"
+
 // agentBinary is the path of the agent built for this run.
 var agentBinary string
+
+// helperBinary is the path of the program built for agents to run.
+var helperBinary string
 
 func TestMain(m *testing.M) {
 	os.Exit(runSuite(m))
@@ -30,20 +37,26 @@ func runSuite(m *testing.M) int {
 	defer os.RemoveAll(dir)
 
 	agentBinary = filepath.Join(dir, "remote-agent")
+	helperBinary = filepath.Join(dir, "testprog")
 	if runtime.GOOS == "windows" {
 		agentBinary += ".exe"
+		helperBinary += ".exe"
 	}
-	if err := buildAgent(agentBinary); err != nil {
+	if err := build(agentBinary, agentPackage); err != nil {
 		fmt.Fprintln(os.Stderr, "acceptance: building the agent:", err)
+		return 1
+	}
+	if err := build(helperBinary, helperPackage); err != nil {
+		fmt.Fprintln(os.Stderr, "acceptance: building the helper program:", err)
 		return 1
 	}
 	return m.Run()
 }
 
-// buildAgent builds the agent for the machine the suite runs on, the same way
-// a release is built: without cgo (ADR 0011).
-func buildAgent(output string) error {
-	build := exec.Command("go", "build", "-o", output, agentPackage)
+// build builds a program for the machine the suite runs on, the same way a
+// release is built: without cgo (ADR 0011).
+func build(output, pkg string) error {
+	build := exec.Command("go", "build", "-o", output, pkg)
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	build.Stdout = os.Stderr
 	build.Stderr = os.Stderr

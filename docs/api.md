@@ -5,7 +5,9 @@
 > [`api/openapi.yaml`](../api/openapi.yaml) is the reference, and the
 > acceptance suite checks every response against it
 > ([ADR 0012](adr/0012-http-api.md), [ADR 0022](adr/0022-acceptance-harness.md)).
-> Implemented so far: `GET /v1/agent`.
+> Implemented so far: `GET /v1/agent`, and for processes start, list, get,
+> wait and reading captured output. The sections below say what each built
+> endpoint accepts today.
 
 ## Conventions
 - Base path `/v1`. Mutual TLS, except in developer mode.
@@ -19,9 +21,21 @@
 
   | Status | Code | Meaning |
   |---|---|---|
+  | 400 | `invalid_request` | The request is not one the endpoint accepts. The message names the field or parameter. |
   | 404 | `not_found` | No endpoint has this path. |
+  | 404 | `process_not_found` | The agent has no record of a process with this ID. |
+  | 404 | `output_not_captured` | The stream of this process is not captured in a file of its own. |
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
+  | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
+  | 413 | `request_too_large` | The request body is larger than the endpoint accepts. |
+  | 416 | `offset_out_of_range` | The offset is past the end of the output. |
   | 500 | `internal` | The agent failed to produce the response. |
+
+- A request is checked strictly. A field in a JSON body or a query parameter
+  that the endpoint does not know is refused with `invalid_request`, and so
+  is a parameter given twice where one value is expected. An agent that dropped a field it does not know,
+  such as a deadline, would run the process without it and say nothing
+  ([ADR 0027](adr/0027-start-requests.md)).
 
 - A path is matched exactly as written. One with a doubled or trailing slash
   is `not_found`; the agent never redirects.
@@ -59,13 +73,26 @@ Agent description:
 | `GET /v1/processes/{id}` | One process record. With `wait=finished&timeout=60` the request stays open until the process finishes or the timeout passes. |
 | `POST /v1/processes/{id}/stop` | Interrupt: graceful request, then forced kill |
 | `DELETE /v1/processes/{id}` | Remove the record and captured output of a finished process |
-| `GET /v1/processes/{id}/stdout` | Captured stdout as bytes. Same options as file content. |
-| `GET /v1/processes/{id}/stderr` | Captured stderr as bytes |
+| `GET /v1/processes/{id}/stdout` | Captured stdout as bytes, from `offset` on. `follow=true` keeps the response open. |
+| `GET /v1/processes/{id}/stderr` | Captured stderr as bytes, with the same options |
+
+Built so far: everything in this table except stop and delete. In a start
+request, `timeout_seconds`, `grace_seconds`, `leftover_children` and
+`interpreter` are not built and are refused as unknown fields. In a process
+record, `stop` and `leftover_children_stopped` are not reported yet, and the
+outcomes are `exited`, `start_failed` and `interrupted`.
+
+Listing:
+- `GET /v1/processes` returns `{"processes": [...]}`, oldest first.
+- `state=running` keeps the processes in that state. `label=name=value` keeps
+  the processes that carry that label; given several times, a process must
+  carry every one.
 
 Waiting for completion
 ([ADR 0016](adr/0016-waiting-for-completion.md)):
 - `GET /v1/processes/{id}?wait=finished&timeout=60` answers as soon as the
   process finishes, and within one second of it.
+- `timeout` is in whole seconds, 60 when it is left out and at most 3600.
 - If the timeout passes first, the answer is the current record with
   `"state": "running"`. The client asks again.
 - The answer is always the current state read from disk, so a client that
@@ -87,19 +114,31 @@ Start request:
 ```
 - `request_id` makes the request safe to repeat. If the client did not see the
   response and sends the same request again, it gets the process that was
-  already started.
+  already started, with status 200 where the first answer had 201. The same
+  `request_id` with different content is refused with `request_id_reused`
+  ([ADR 0027](adr/0027-start-requests.md)).
+- The answer comes once the request is recorded and the runner is started,
+  normally with `"state": "accepted"`. A command that cannot be started is
+  not an error of the request: the process finishes with the outcome
+  `start_failed` and a `detail` that says why.
 - The command is given in one of two forms
   ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)):
   - `argv`: an argument list, run directly with no shell.
   - `script`: shell text, passed through unparsed. The agent writes it to a
     script file and runs it with the platform's shell (`cmd.exe` on Windows,
-    `bash` elsewhere). An optional `interpreter` names a different one.
+    `bash` elsewhere). An optional `interpreter` names a different one. The
+    file is UTF-8 ([ADR 0026](adr/0026-script-files.md)).
+- `cwd` is an absolute path. Without it the process runs in the agent's
+  working directory.
+- `env` is added to the agent's environment and replaces variables of the
+  same name.
 - The exit code of a script is whatever the shell returns.
 - `leftover_children` is `stop` (the default) or `keep`. It says what happens
   to processes the command started that are still running when it exits
   ([ADR 0018](adr/0018-leftover-child-processes.md)).
-- `capture` values are `file`, `discard`, or for stderr `stdout` to keep both
-  in one ordered file.
+- `capture` values are `file` (the default), `discard`, or for stderr
+  `stdout` to keep both in one ordered file.
+- The body is limited to 16 MiB.
 - `labels` are stored and returned unchanged, for the client's own use.
 
 Start request with a script:
@@ -127,14 +166,31 @@ Process record:
   "argv": ["/opt/tests/run", "--suite", "smoke"],
   "labels": {"task": "1234"},
   "leftover_children_stopped": 0,
+  "capture": {"stdout": "file", "stderr": "stdout"},
   "stdout": {"size": 1048576}
 }
 ```
+- `id` is a ULID: 26 characters that sort in the order the processes were
+  accepted.
+- `exit_code` is there when the outcome is `exited`. On Unix a command that a
+  signal ended has 128 plus the signal number, as a shell reports it.
+- A script is reported by `script_file`, the name of the file in the process
+  directory that holds its text, in place of `argv`.
+- `stdout` and `stderr` are there for each stream that is captured in a file
+  of its own. `size` is the number of bytes captured so far.
+
+Reading output ([ADR 0028](adr/0028-output-by-offset.md)):
+- `GET /v1/processes/{id}/stdout?offset=N` returns the bytes from `N` on, as
+  `application/octet-stream`. Without `offset` it starts at the beginning.
+- With `follow=true` the response stays open and carries bytes as they are
+  written. It ends normally only when the process has finished and every byte
+  was sent. When it ends in any other way, the client asks again with
+  `offset` set to the number of bytes it has.
 
 ## Files
 | Request | Purpose |
 |---|---|
-| `GET /v1/files/content?path=` | Read bytes. Supports ranged requests, so a large download can resume. `follow=true` keeps the response open and sends bytes as they are appended. |
+| `GET /v1/files/content?path=` | Read bytes from `offset` on, so a large download can resume. `follow=true` keeps the response open and sends bytes as they are appended. Whether the `Range` header is honored too is open (Q48). |
 | `PUT /v1/files/content?path=` | Create or replace a file. Written to a temporary name and renamed, so a failed upload leaves no partial file. Optional `sha256=` is verified. |
 | `GET /v1/files/stat?path=` | Type, size, modification time |
 | `GET /v1/files/list?path=&recursive=&glob=` | Directory listing |

@@ -1,21 +1,38 @@
 // Package server implements the agent's HTTP API under /v1 (ADR 0012).
 //
-// Every response body is JSON. An error is the HTTP status plus
-// {"error": {"code": "...", "message": "..."}}. The API is described in
-// api/openapi.yaml, and the acceptance suite checks responses against it.
+// Control responses are JSON; captured output is a plain byte stream. An
+// error is the HTTP status plus {"error": {"code": "...", "message": "..."}}.
+// The API is described in api/openapi.yaml, and the acceptance suite checks
+// responses against it.
 package server
 
 import (
+	"log/slog"
 	"net/http"
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/bhilton/remote-agent/internal/tracker"
 )
 
-// NewHandler returns the handler for the whole API.
-func NewHandler(info AgentInfo) http.Handler {
+// api holds what the handlers work with.
+type api struct {
+	info      AgentInfo
+	processes *tracker.Tracker
+	log       *slog.Logger
+}
+
+// NewHandler returns the handler for the whole API. Failures that are the
+// agent's own are written to log.
+func NewHandler(info AgentInfo, processes *tracker.Tracker, log *slog.Logger) http.Handler {
+	a := &api{info: info, processes: processes, log: log}
 	mux := http.NewServeMux()
-	handle(mux, "/v1/agent", methods{http.MethodGet: agentHandler(info)})
+	handle(mux, "/v1/agent", methods{http.MethodGet: a.getAgent})
+	handle(mux, "/v1/processes", methods{http.MethodGet: a.listProcesses, http.MethodPost: a.startProcess})
+	handle(mux, "/v1/processes/{id}", methods{http.MethodGet: a.getProcess})
+	handle(mux, "/v1/processes/{id}/stdout", methods{http.MethodGet: a.getOutput(tracker.Stdout)})
+	handle(mux, "/v1/processes/{id}/stderr", methods{http.MethodGet: a.getOutput(tracker.Stderr)})
 	mux.HandleFunc("/", notFound)
 	return exactPaths(mux)
 }
@@ -55,11 +72,11 @@ func handle(mux *http.ServeMux, endpoint string, handlers methods) {
 	allow := strings.Join(allowed, ", ")
 	mux.HandleFunc(endpoint, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", allow)
-		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed",
-			r.Method+" is not supported on "+endpoint)
+		writeError(w, http.StatusMethodNotAllowed, codeMethodNotAllowed,
+			r.Method+" is not supported on "+r.URL.Path)
 	})
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotFound, "not_found", "no such endpoint: "+r.URL.Path)
+	writeError(w, http.StatusNotFound, codeNotFound, "no such endpoint: "+r.URL.Path)
 }

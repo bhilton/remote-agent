@@ -6,9 +6,20 @@
 //	c, err := client.New("http://127.0.0.1:8443")
 //	if err != nil { ... }
 //	info, err := c.Agent(ctx)
+//
+// Starting a process and waiting for it:
+//
+//	p, _, err := c.StartProcess(ctx, client.StartRequest{
+//		RequestID: requestID, // makes the call safe to repeat
+//		Argv:      []string{"/opt/tests/run", "--suite", "smoke"},
+//	})
+//	for err == nil && p.State != client.StateFinished {
+//		p, err = c.WaitProcess(ctx, p.ID, time.Minute)
+//	}
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,7 +31,9 @@ import (
 
 // maxJSONBody bounds how much of a JSON response is read, so that a faulty
 // or hostile server cannot make the client hold an unbounded body in memory.
-const maxJSONBody = 1 << 20
+// A list of processes is the largest response; this holds tens of thousands
+// of them.
+const maxJSONBody = 16 << 20
 
 // Client calls one agent. It is safe for use by several goroutines.
 type Client struct {
@@ -57,29 +70,59 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 
 // getJSON sends a GET request for path and decodes a 200 response into out.
 // Any other status is returned as an *Error.
-func (c *Client) getJSON(ctx context.Context, path string, out any) error {
-	target := c.base.JoinPath(path).String()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return fmt.Errorf("client: %w", err)
+func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out any) error {
+	_, err := c.doJSON(ctx, http.MethodGet, path, query, nil, out)
+	return err
+}
+
+// doJSON sends a request, with body as its JSON body when body is not nil,
+// and decodes a response with a success status into out. It returns that
+// status. Any other status is returned as an *Error.
+func (c *Client) doJSON(ctx context.Context, method, path string, query url.Values, body, out any) (int, error) {
+	var content io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return 0, fmt.Errorf("client: %s %s: encoding the request: %w", method, path, err)
+		}
+		content = bytes.NewReader(encoded)
 	}
-	request.Header.Set("Accept", "application/json")
-	response, err := c.http.Do(request)
+	response, err := c.send(ctx, method, path, query, content, "application/json")
 	if err != nil {
-		return fmt.Errorf("client: %w", err)
+		return 0, err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
 	if err != nil {
-		return fmt.Errorf("client: GET %s: reading the response: %w", path, err)
+		return 0, fmt.Errorf("client: %s %s: reading the response: %w", method, path, err)
 	}
-	if response.StatusCode != http.StatusOK {
-		return errorFromResponse(response.StatusCode, body)
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return 0, errorFromResponse(response.StatusCode, data)
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("client: GET %s: decoding the response: %w", path, err)
+	if err := json.Unmarshal(data, out); err != nil {
+		return 0, fmt.Errorf("client: %s %s: decoding the response: %w", method, path, err)
 	}
-	return nil
+	return response.StatusCode, nil
+}
+
+// send sends a request and returns the response as it arrives. The caller
+// closes its body.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, body io.Reader, accept string) (*http.Response, error) {
+	target := c.base.JoinPath(path)
+	target.RawQuery = query.Encode()
+	request, err := http.NewRequestWithContext(ctx, method, target.String(), body)
+	if err != nil {
+		return nil, fmt.Errorf("client: %w", err)
+	}
+	request.Header.Set("Accept", accept)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("client: %w", err)
+	}
+	return response, nil
 }
 
 // Error is an error response from the agent.

@@ -5,10 +5,14 @@ An agent that runs on a system under test (SUT). It takes work from a remote
 controller, runs it on the target machine, watches its health, and reports
 status, logs and results back.
 
-**Status:** milestone M0 of `docs/plan.md` is implemented: the module
-skeleton, configuration, the agent's log, `GET /v1/agent`, the client package
-and the acceptance harness. Later milestones are design only. The design is in
-`docs/design.md`, and decisions are recorded in `docs/adr/`.
+**Status:** milestones M0 and M1 of `docs/plan.md` are implemented. M0 is
+the module skeleton, configuration, the agent's log, `GET /v1/agent`, the
+client package and the acceptance harness. M1 is running and tracking a
+process: the runner, the records on disk, start, list, get and wait, and
+reading captured output. Stopping, deadlines, cleanup and everything after
+them are design only. The design is in `docs/design.md`, and decisions are
+recorded in `docs/adr/`. ADRs 0025 to 0028 are proposed: the code follows
+them, and the owner has not accepted them yet.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal
@@ -43,12 +47,24 @@ and the acceptance harness. Later milestones are design only. The design is in
 - `internal/`: one package per concern. `config` (ADR 0019), `agentlog`
   (ADR 0020), `state` (paths and files in the state location), `server` (the
   `/v1` handlers), `agent` (wires them together), `buildinfo` (the version).
+- The process packages, from the disk upward: `process` (the records in a
+  process directory, and reading a process from them), `runner` (the runner
+  role: starts one command and records what happened), `detach` (starts a
+  runner so that it outlives the agent, ADR 0025), `tracker` (what the agent
+  does with processes: start, repeat, list, wait, output). The agent keeps no
+  process state in memory; `tracker` reads the records on every request.
+- The runner is the same binary, started as `remote-agent runner
+  --process-dir <dir>`. The records are a contract between versions of the
+  binary, so change them only by adding fields.
 - `client/`: the public Go client. Standard library only; a test enforces it.
 - `acceptance/`: the black-box suite. It uses `client` and the documented
   files only and never imports `internal/`; a test enforces it. Each case
   calls `covers` with the requirement IDs or ADRs it checks. Every request
   goes through a transport that checks the response against the API
-  description, with unlisted fields refused.
+  description, with unlisted fields refused. `acceptance/testprog` is the
+  program the cases run as a tracked process; the suite builds it next to
+  the agent, so cases need no shell or system tool to behave the same on
+  every operating system.
 - `api/openapi.yaml`: the API description. Change it in the same commit as
   the endpoint, the client call and the acceptance case.
 
@@ -66,6 +82,8 @@ and the acceptance harness. Later milestones are design only. The design is in
   desirable. Code must compile for every target: keep operating system
   specific code behind build tags.
 - Module path `github.com/bhilton/remote-agent`, one module (ADR 0021).
+- Operating system calls go through `golang.org/x/sys`. A Windows call it
+  lacks is loaded with `windows.NewLazySystemDLL`, as `internal/detach` does.
 - Command-line parsing uses `github.com/alecthomas/kong`. No field gets an
   `env` tag: settings never come from the environment (ADR 0019).
 - `github.com/getkin/kin-openapi` is used by the acceptance suite only, to

@@ -11,14 +11,18 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"runtime"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/agentlog"
 	"github.com/bhilton/remote-agent/internal/buildinfo"
 	"github.com/bhilton/remote-agent/internal/config"
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/runner"
 	"github.com/bhilton/remote-agent/internal/server"
 	"github.com/bhilton/remote-agent/internal/state"
+	"github.com/bhilton/remote-agent/internal/tracker"
 )
 
 const (
@@ -112,20 +116,29 @@ func logStart(log *slog.Logger, cfg *config.Config, configPath string, unknown [
 // serve binds the address, announces it in listen.json and serves until ctx
 // is cancelled.
 func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, started time.Time) error {
+	processes, err := newTracker(log, layout)
+	if err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
 	}
+	description := server.AgentInfo{
+		Version:       buildinfo.Version,
+		OS:            runtime.GOOS,
+		Arch:          runtime.GOARCH,
+		StartedAt:     started,
+		DeveloperMode: cfg.DeveloperMode,
+	}
 	srv := &http.Server{
-		Handler: server.NewHandler(server.AgentInfo{
-			Version:       buildinfo.Version,
-			OS:            runtime.GOOS,
-			Arch:          runtime.GOARCH,
-			StartedAt:     started,
-			DeveloperMode: cfg.DeveloperMode,
-		}),
+		Handler:           server.NewHandler(description, processes, log),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		// Every request ends when the agent is asked to stop. Without this
+		// a request that waits for a process, or follows its output, would
+		// hold the agent until the shutdown timeout.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()
@@ -147,6 +160,26 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		log.Info("stop requested")
 		return shutdown(srv)
 	}
+}
+
+// newTracker returns the tracker for the processes in the state location.
+// Runners are started from the binary that is running now.
+func newTracker(log *slog.Logger, layout state.Layout) (*tracker.Tracker, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("finding the agent's own binary: %w", err)
+	}
+	processes, err := tracker.New(tracker.Options{
+		Store: process.NewStore(layout.ProcessesDir()),
+		Log:   log,
+		RunnerCommand: func(dir process.Dir) *exec.Cmd {
+			return runner.Command(executable, dir)
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading the process records: %w", err)
+	}
+	return processes, nil
 }
 
 // shutdown stops accepting connections and waits a short time for requests in

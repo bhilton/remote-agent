@@ -1,0 +1,372 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/tracker"
+)
+
+// testAPI is the handler over a store of its own.
+//
+// Its runner cannot be started, so every process finishes at once with the
+// outcome start_failed. That is enough here: these tests are about what the
+// handlers accept and how they answer, and the packages below have the tests
+// with processes that run.
+type testAPI struct {
+	t       *testing.T
+	handler http.Handler
+	root    string
+	log     *strings.Builder
+}
+
+func newTestAPI(t *testing.T) *testAPI {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "processes")
+	log := &strings.Builder{}
+	logger := slog.New(slog.NewJSONHandler(log, nil))
+	processes, err := tracker.New(tracker.Options{
+		Store: process.NewStore(root),
+		Log:   logger,
+		RunnerCommand: func(process.Dir) *exec.Cmd {
+			return exec.Command(filepath.Join(root, "no-such-runner"))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &testAPI{t: t, handler: NewHandler(testInfo, processes, logger), root: root, log: log}
+}
+
+func (a *testAPI) do(method, target, body string) *httptest.ResponseRecorder {
+	a.t.Helper()
+	recorder := httptest.NewRecorder()
+	a.handler.ServeHTTP(recorder, httptest.NewRequest(method, target, strings.NewReader(body)))
+	return recorder
+}
+
+// start starts a process and returns it as the API reports it.
+func (a *testAPI) start(body string) processBody {
+	a.t.Helper()
+	response := a.do(http.MethodPost, "/v1/processes", body)
+	if response.Code != http.StatusCreated {
+		a.t.Fatalf("starting %s: status %d, body %s", body, response.Code, response.Body)
+	}
+	return decodeProcess(a.t, response)
+}
+
+func decodeProcess(t *testing.T, response *httptest.ResponseRecorder) processBody {
+	t.Helper()
+	var p processBody
+	if err := json.Unmarshal(response.Body.Bytes(), &p); err != nil {
+		t.Fatalf("the body %s is not a process: %v", response.Body, err)
+	}
+	return p
+}
+
+// requireError fails the test unless the response is the error with the
+// given status and code, in the documented format.
+func requireError(t *testing.T, name string, response *httptest.ResponseRecorder, status int, code string) string {
+	t.Helper()
+	var body errorBody
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Errorf("%s: the body %q is not an error in the documented format: %v", name, response.Body, err)
+		return ""
+	}
+	if response.Code != status || body.Error.Code != code {
+		t.Errorf("%s: got status %d with code %q (%s), want %d with %q", name, response.Code, body.Error.Code, body.Error.Message, status, code)
+	}
+	if got := response.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("%s: Content-Type = %q, want application/json", name, got)
+	}
+	return body.Error.Message
+}
+
+func TestStartProcess(t *testing.T) {
+	api := newTestAPI(t)
+	p := api.start(`{"argv":["prog","a b"],"labels":{"task":"7"},"env":{"A":"1"}}`)
+	if !process.ValidID(p.ID) || p.Capture != (captureBody{Stdout: "file", Stderr: "file"}) || p.Labels["task"] != "7" {
+		t.Errorf("got %+v", p)
+	}
+	if strings.Join(p.Argv, "|") != "prog|a b" || p.AcceptedAt.IsZero() {
+		t.Errorf("got %+v", p)
+	}
+	// The runner of this test cannot be started, which is an outcome of the
+	// process and not an error of the request.
+	if p.State != process.StateFinished || p.Outcome != process.OutcomeStartFailed || p.Detail == "" {
+		t.Errorf("got state %q, outcome %q, detail %q", p.State, p.Outcome, p.Detail)
+	}
+}
+
+// A process without labels still reports an object, so that a client can
+// read a label without checking first.
+func TestProcessAlwaysReportsLabels(t *testing.T) {
+	api := newTestAPI(t)
+	api.start(`{"argv":["prog"]}`)
+	response := api.do(http.MethodGet, "/v1/processes", "")
+	if !strings.Contains(response.Body.String(), `"labels":{}`) {
+		t.Errorf("the list %s does not hold an empty labels object", response.Body)
+	}
+}
+
+func TestStartIsSafeToRepeat(t *testing.T) {
+	api := newTestAPI(t)
+	const request = `{"request_id":"r-1","argv":["prog"]}`
+	first := api.start(request)
+
+	again := api.do(http.MethodPost, "/v1/processes", request)
+	if again.Code != http.StatusOK {
+		t.Fatalf("the repeated request has status %d (%s), want 200", again.Code, again.Body)
+	}
+	if got := decodeProcess(t, again); got.ID != first.ID || got.RequestID != "r-1" {
+		t.Errorf("the repeated request gave the process %s, want %s", got.ID, first.ID)
+	}
+
+	// The same content written another way is the same request.
+	reordered := api.do(http.MethodPost, "/v1/processes", `{"argv":["prog"],"capture":{"stderr":"file"},"request_id":"r-1"}`)
+	if reordered.Code != http.StatusOK {
+		t.Errorf("the same request with its defaults written out has status %d (%s), want 200", reordered.Code, reordered.Body)
+	}
+
+	other := api.do(http.MethodPost, "/v1/processes", `{"request_id":"r-1","argv":["other"]}`)
+	requireError(t, "other content", other, http.StatusConflict, codeRequestIDReused)
+}
+
+func TestInvalidStartRequests(t *testing.T) {
+	cases := map[string]struct {
+		body string
+		// mention must be part of the message, so that the client is told
+		// which part of its request to change.
+		mention string
+	}{
+		"empty body":              {``, "body"},
+		"not JSON":                {`{"argv":`, "body"},
+		"not an object":           {`["prog"]`, "body"},
+		"two objects":             {`{"argv":["prog"]} {"argv":["prog"]}`, "one JSON object"},
+		"no command":              {`{}`, "argv"},
+		"both commands":           {`{"argv":["prog"],"script":"echo"}`, "script"},
+		"empty script":            {`{"script":""}`, "script"},
+		"empty request ID":        {`{"argv":["prog"],"request_id":""}`, "request_id"},
+		"empty cwd":               {`{"argv":["prog"],"cwd":""}`, "cwd"},
+		"relative cwd":            {`{"argv":["prog"],"cwd":"work"}`, "cwd"},
+		"argv of the wrong type":  {`{"argv":"prog a"}`, "argv"},
+		"unknown capture":         {`{"argv":["prog"],"capture":{"stdout":"pipe"}}`, "capture.stdout"},
+		"unknown field":           {`{"argv":["prog"],"priority":1}`, "priority"},
+		"unknown field in a part": {`{"argv":["prog"],"capture":{"stdin":"file"}}`, "stdin"},
+		// Fields of later milestones change what the process does. Until
+		// they are built they are refused, not dropped.
+		"deadline":          {`{"argv":["prog"],"timeout_seconds":60}`, "timeout_seconds"},
+		"grace period":      {`{"argv":["prog"],"grace_seconds":5}`, "grace_seconds"},
+		"leftover children": {`{"argv":["prog"],"leftover_children":"keep"}`, "leftover_children"},
+		"interpreter":       {`{"script":"x","interpreter":"sh"}`, "interpreter"},
+	}
+	api := newTestAPI(t)
+	for name, tc := range cases {
+		response := api.do(http.MethodPost, "/v1/processes", tc.body)
+		message := requireError(t, name, response, http.StatusBadRequest, codeInvalidRequest)
+		if !strings.Contains(message, tc.mention) {
+			t.Errorf("%s: the message %q does not mention %q", name, message, tc.mention)
+		}
+	}
+	if entries, _ := os.ReadDir(api.root); len(entries) != 0 {
+		t.Errorf("refused requests left %d entries in the store", len(entries))
+	}
+}
+
+func TestStartRequestThatIsTooLarge(t *testing.T) {
+	api := newTestAPI(t)
+	body := `{"script":"` + strings.Repeat("a", maxStartBody) + `"}`
+	requireError(t, "too large", api.do(http.MethodPost, "/v1/processes", body), http.StatusRequestEntityTooLarge, codeRequestTooLarge)
+
+	// A script just under the limit is taken whole.
+	fits := `{"script":"` + strings.Repeat("a", maxStartBody-len(`{"script":""}`)) + `"}`
+	if response := api.do(http.MethodPost, "/v1/processes", fits); response.Code != http.StatusCreated {
+		t.Errorf("a body of exactly the limit has status %d, want 201", response.Code)
+	}
+}
+
+func TestInvalidQueries(t *testing.T) {
+	api := newTestAPI(t)
+	p := api.start(`{"argv":["prog"]}`)
+	one := "/v1/processes/" + p.ID
+	cases := map[string]struct {
+		method, target string
+	}{
+		"parameter on start":         {http.MethodPost, "/v1/processes?dry_run=true"},
+		"unknown list parameter":     {http.MethodGet, "/v1/processes?limit=5"},
+		"unknown state":              {http.MethodGet, "/v1/processes?state=done"},
+		"state twice":                {http.MethodGet, "/v1/processes?state=running&state=finished"},
+		"label without a value":      {http.MethodGet, "/v1/processes?label=task"},
+		"label without a name":       {http.MethodGet, "/v1/processes?label==7"},
+		"unknown process parameter":  {http.MethodGet, one + "?verbose=1"},
+		"wait for something else":    {http.MethodGet, one + "?wait=started"},
+		"timeout without wait":       {http.MethodGet, one + "?timeout=5"},
+		"timeout below zero":         {http.MethodGet, one + "?wait=finished&timeout=-1"},
+		"timeout above the limit":    {http.MethodGet, one + "?wait=finished&timeout=3601"},
+		"timeout with a fraction":    {http.MethodGet, one + "?wait=finished&timeout=1.5"},
+		"timeout that is no number":  {http.MethodGet, one + "?wait=finished&timeout=soon"},
+		"mistyped timeout":           {http.MethodGet, one + "?wait=finished&timeuot=5"},
+		"offset below zero":          {http.MethodGet, one + "/stdout?offset=-1"},
+		"offset that is no number":   {http.MethodGet, one + "/stdout?offset=end"},
+		"offset twice":               {http.MethodGet, one + "/stdout?offset=1&offset=2"},
+		"follow that is no boolean":  {http.MethodGet, one + "/stderr?follow=yes"},
+		"unknown output parameter":   {http.MethodGet, one + "/stdout?tail=10"},
+		"query that cannot be read":  {http.MethodGet, one + "?wait=%zz"},
+		"range written as parameter": {http.MethodGet, one + "/stdout?range=0-10"},
+	}
+	for name, tc := range cases {
+		requireError(t, name, api.do(tc.method, tc.target, `{"argv":["prog"]}`), http.StatusBadRequest, codeInvalidRequest)
+	}
+}
+
+func TestUnknownProcess(t *testing.T) {
+	api := newTestAPI(t)
+	for _, target := range []string{
+		"/v1/processes/01ARYZ6S410000000000000000",
+		"/v1/processes/01ARYZ6S410000000000000000?wait=finished&timeout=1",
+		"/v1/processes/01ARYZ6S410000000000000000/stdout",
+		"/v1/processes/01ARYZ6S410000000000000000/stderr?follow=true",
+		"/v1/processes/not-an-id",
+		"/v1/processes/not-an-id/stdout",
+	} {
+		requireError(t, target, api.do(http.MethodGet, target, ""), http.StatusNotFound, codeProcessNotFound)
+	}
+}
+
+// Stopping and removing a process are not built. Until they are, the
+// requests are answered as methods the endpoint does not have.
+func TestMethodsThatAreNotBuilt(t *testing.T) {
+	api := newTestAPI(t)
+	p := api.start(`{"argv":["prog"]}`)
+	response := api.do(http.MethodDelete, "/v1/processes/"+p.ID, "")
+	requireError(t, "delete", response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+	if got := response.Header().Get("Allow"); got != "GET" {
+		t.Errorf("Allow = %q, want GET", got)
+	}
+	requireError(t, "stop", api.do(http.MethodPost, "/v1/processes/"+p.ID+"/stop", ""), http.StatusNotFound, codeNotFound)
+}
+
+func TestGetAndWait(t *testing.T) {
+	api := newTestAPI(t)
+	p := api.start(`{"argv":["prog"]}`)
+	for _, target := range []string{"/v1/processes/" + p.ID, "/v1/processes/" + p.ID + "?wait=finished", "/v1/processes/" + p.ID + "?wait=finished&timeout=3600"} {
+		response := api.do(http.MethodGet, target, "")
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s: status %d, body %s", target, response.Code, response.Body)
+		}
+		if got := decodeProcess(t, response); got.ID != p.ID || got.State != process.StateFinished {
+			t.Errorf("%s: got %+v", target, got)
+		}
+	}
+}
+
+func TestListFilters(t *testing.T) {
+	api := newTestAPI(t)
+	smoke := api.start(`{"argv":["prog"],"labels":{"suite":"smoke","run":"1"}}`)
+	full := api.start(`{"argv":["prog"],"labels":{"suite":"full","run":"1"}}`)
+	cases := map[string][]string{
+		"":                              {smoke.ID, full.ID},
+		"?state=finished":               {smoke.ID, full.ID},
+		"?state=running":                {},
+		"?label=suite=smoke":            {smoke.ID},
+		"?label=run=1":                  {smoke.ID, full.ID},
+		"?label=run=1&label=suite=full": {full.ID},
+		"?label=suite=":                 {},
+	}
+	for query, want := range cases {
+		response := api.do(http.MethodGet, "/v1/processes"+query, "")
+		var list processListBody
+		if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("%q: status %d, body %s (%v)", query, response.Code, response.Body, err)
+		}
+		got := []string{}
+		for _, p := range list.Processes {
+			got = append(got, p.ID)
+		}
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("%q: got %v, want %v", query, got, want)
+		}
+	}
+	// A list with nothing in it is an empty list, not null.
+	if body := api.do(http.MethodGet, "/v1/processes?state=running", "").Body.String(); !strings.Contains(body, `"processes":[]`) {
+		t.Errorf("an empty list is written as %s", body)
+	}
+}
+
+func TestOutput(t *testing.T) {
+	api := newTestAPI(t)
+	p := api.start(`{"argv":["prog"]}`)
+	stdout := "/v1/processes/" + p.ID + "/stdout"
+	// The process of this test never ran, so the test writes what a process
+	// would have.
+	if err := os.WriteFile(process.Dir(filepath.Join(api.root, p.ID)).StdoutFile(), []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		target, want string
+		// length is the Content-Length header; a followed read has none,
+		// because its length is not known when it begins.
+		length string
+	}{
+		"whole":                {stdout, "0123456789", "10"},
+		"from an offset":       {stdout + "?offset=4", "456789", "6"},
+		"from the end":         {stdout + "?offset=10", "", "0"},
+		"follow=false":         {stdout + "?offset=8&follow=false", "89", "2"},
+		"followed to the end":  {stdout + "?follow=true", "0123456789", ""},
+		"followed from offset": {stdout + "?follow=true&offset=9", "9", ""},
+		"stderr has no file":   {"/v1/processes/" + p.ID + "/stderr", "", "0"},
+	}
+	for name, tc := range cases {
+		response := api.do(http.MethodGet, tc.target, "")
+		if response.Code != http.StatusOK || response.Body.String() != tc.want {
+			t.Errorf("%s: status %d with %q, want 200 with %q", name, response.Code, response.Body, tc.want)
+		}
+		if got := response.Header().Get("Content-Type"); got != "application/octet-stream" {
+			t.Errorf("%s: Content-Type = %q, want application/octet-stream", name, got)
+		}
+		if got := response.Header().Get("Content-Length"); got != tc.length {
+			t.Errorf("%s: Content-Length = %q, want %q", name, got, tc.length)
+		}
+	}
+
+	requireError(t, "past the end", api.do(http.MethodGet, stdout+"?offset=11", ""), http.StatusRequestedRangeNotSatisfiable, codeOffsetOutOfRange)
+	requireError(t, "past the end, followed", api.do(http.MethodGet, stdout+"?offset=11&follow=true", ""), http.StatusRequestedRangeNotSatisfiable, codeOffsetOutOfRange)
+}
+
+func TestOutputThatIsNotCaptured(t *testing.T) {
+	api := newTestAPI(t)
+	merged := api.start(`{"argv":["prog"],"capture":{"stderr":"stdout"}}`)
+	discarded := api.start(`{"argv":["prog"],"capture":{"stdout":"discard","stderr":"discard"}}`)
+	for _, target := range []string{
+		"/v1/processes/" + merged.ID + "/stderr",
+		"/v1/processes/" + discarded.ID + "/stdout",
+		"/v1/processes/" + discarded.ID + "/stderr?follow=true",
+	} {
+		requireError(t, target, api.do(http.MethodGet, target, ""), http.StatusNotFound, codeOutputNotCaptured)
+	}
+	if merged.Stderr != nil || merged.Stdout == nil || discarded.Stdout != nil {
+		t.Errorf("the processes report streams that are not captured: %+v, %+v", merged, discarded)
+	}
+}
+
+// An error the handlers do not know is the agent's own failure. It is
+// answered in the documented format and written to the agent's log, where
+// whoever operates the agent finds it.
+func TestUnknownErrorsAreInternal(t *testing.T) {
+	var log strings.Builder
+	recorder := httptest.NewRecorder()
+	(&api{log: slog.New(slog.NewJSONHandler(&log, nil))}).fail(recorder, errors.New("the disk is gone"))
+	requireError(t, "unknown error", recorder, http.StatusInternalServerError, codeInternal)
+	if !strings.Contains(log.String(), "the disk is gone") {
+		t.Errorf("the log %q does not hold the error", log.String())
+	}
+}

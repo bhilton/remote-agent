@@ -27,13 +27,19 @@ A finished process has one outcome:
 | `start_failed` | The command could not be started | no |
 
 Starting a process:
-1. The agent assigns an ID, writes the request to disk and flushes it.
-2. The agent starts a runner, detached from the agent's own lifetime.
+1. The agent assigns an ID, writes the request to disk and flushes it
+   ([ADR 0027](adr/0027-start-requests.md)).
+2. The agent starts a runner, detached from the agent's own lifetime
+   ([ADR 0025](adr/0025-detaching-the-runner.md)), and answers the client.
 3. The runner opens the output files, starts the command and records its
    process ID and start time.
 4. The runner waits. When the command exits, the runner stops any processes
    the command left behind, unless told to keep them. It then records the
    outcome and exits too.
+5. The agent, which waits for each runner it started, answers the clients
+   that wait for the process ([ADR 0028](adr/0028-output-by-offset.md)). If
+   the runner ended without recording an outcome, the agent records
+   `interrupted` in `verdict.json`.
 
 ## 3. State on disk
 State lives on the operating system volume by default
@@ -46,6 +52,7 @@ state/
       request.json     written once by the agent
       script.sh|.bat   the command text when given as a script, written once by the agent
       runner.ndjson    appended by the runner: started, stop received, finished
+      runner.log       what the runner printed about its own problems; normally empty
       control/         requests from the agent to the runner, one file each
       verdict.json     written by the agent only when the runner could not finish
       stdout.log       written directly by the process
@@ -130,8 +137,9 @@ The fixed entry starts the version named in `current`. `current` is changed
 only after a new version has reported that it is serving.
 
 ## 8. To validate in a prototype
-- Detaching runners from the agent on Windows, including when the agent is
-  stopped by the operating system.
+- Detaching runners from the agent on Windows 10 and when the operating
+  system stops the agent (Q47). Killing the agent, console events and job
+  objects are measured ([ADR 0025](adr/0025-detaching-the-runner.md)).
 - Sending a graceful stop on Windows from a runner with no visible console.
 - Handing the listening port from the old agent to the new one during an
   update.

@@ -47,12 +47,20 @@ func TestResponses(t *testing.T) {
 			http.MethodGet, "/v1/agent/", http.StatusNotFound, "",
 			`{"error":{"code":"not_found","message":"no such endpoint: /v1/agent/"}}`,
 		},
+		"unknown query parameter": {
+			http.MethodGet, "/v1/agent?verbose=1", http.StatusBadRequest, "",
+			`{"error":{"code":"invalid_request","message":"the query parameter \"verbose\" is not known here"}}`,
+		},
+		"wrong method on processes": {
+			http.MethodPut, "/v1/processes", http.StatusMethodNotAllowed, "GET, POST",
+			`{"error":{"code":"method_not_allowed","message":"PUT is not supported on /v1/processes"}}`,
+		},
 		"root": {
 			http.MethodGet, "/", http.StatusNotFound, "",
 			`{"error":{"code":"not_found","message":"no such endpoint: /"}}`,
 		},
 	}
-	handler := NewHandler(testInfo)
+	handler := newTestAPI(t).handler
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()

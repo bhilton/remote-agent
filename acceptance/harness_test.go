@@ -160,6 +160,13 @@ func (a *Agent) waitForAPI() {
 // called more than once.
 func (a *Agent) Stop() {
 	a.t.Helper()
+	// A connection that the suite opened and never used would hold the agent
+	// back: it waits some seconds for a request on a new connection before
+	// it closes it. Cases that send requests at the same time leave such
+	// connections behind.
+	if a.HTTP != nil {
+		a.HTTP.CloseIdleConnections()
+	}
 	// Windows has no way to send an interrupt to another process through
 	// os.Process, so Signal fails there and the agent is killed instead.
 	if err := a.cmd.Process.Signal(os.Interrupt); err != nil && !errors.Is(err, os.ErrProcessDone) {
@@ -172,6 +179,16 @@ func (a *Agent) Stop() {
 		<-a.exited
 		a.t.Errorf("the agent did not stop within %s and was killed; stderr:\n%s", exitTimeout, a.Stderr())
 	}
+}
+
+// Kill ends the agent at once, as a crash would: it gets no chance to do
+// anything on its way out.
+func (a *Agent) Kill() {
+	a.t.Helper()
+	if err := a.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		a.t.Fatalf("killing the agent: %v", err)
+	}
+	<-a.exited
 }
 
 // ExitCode returns the exit code of an agent that has been stopped.
