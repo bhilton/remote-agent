@@ -45,10 +45,6 @@ jobs:
           go-version-file: go.mod
       - name: Vet
         run: go vet ./...
-      # Temporary, for the spike on detaching the runner: prints what the
-      # stand-in processes report, which a passing test otherwise hides.
-      - name: Detach spike, with its log
-        run: go test -v -count=1 ./internal/detach/
       - name: Test
         run: go test ./...
       # The race detector needs cgo and a C compiler. It instruments the test
