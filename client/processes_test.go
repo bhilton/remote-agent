@@ -49,6 +49,10 @@ func TestStartProcess(t *testing.T) {
 			Env:       map[string]string{"A": "1"},
 			Capture:   &Capture{Stderr: CaptureStdout},
 			Labels:    map[string]string{"task": "7"},
+
+			TimeoutSeconds:   90,
+			GraceSeconds:     Seconds(0),
+			LeftoverChildren: LeftoverKeep,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -82,10 +86,83 @@ func TestStartProcess(t *testing.T) {
 			"env":        map[string]any{"A": "1"},
 			"capture":    map[string]any{"stderr": "stdout"},
 			"labels":     map[string]any{"task": "7"},
+			// A grace period of zero is sent: it is not the default.
+			"timeout_seconds":   float64(90),
+			"grace_seconds":     float64(0),
+			"leftover_children": "keep",
 		}
 		if !reflect.DeepEqual(sent, want) {
 			t.Errorf("the body was %s, want %v", request.body, want)
 		}
+	}
+}
+
+// A request that sets no deadline, grace period or policy for leftover
+// processes sends none, so that the agent applies its defaults and an agent
+// that does not know the fields is not sent them.
+func TestStartProcessLeavesOutWhatIsNotSet(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusCreated, finishedProcess)
+	if _, _, err := c.StartProcess(context.Background(), StartRequest{Argv: []string{"prog"}}); err != nil {
+		t.Fatal(err)
+	}
+	if request := <-seen; request.body != `{"argv":["prog"]}` {
+		t.Errorf("the body was %s", request.body)
+	}
+}
+
+const stoppedProcess = `{"id":"01ARYZ6S410000000000000000","state":"finished","outcome":"timed_out",
+	"accepted_at":"2026-12-07T10:15:00Z","capture":{"stdout":"file","stderr":"file"},"labels":{},
+	"timeout_seconds":90,"grace_seconds":5,"leftover_children":"keep","leftover_children_stopped":2,
+	"stop":{"reason":"timeout","requested_at":"2026-12-07T10:16:30Z","forced":true}}`
+
+func TestStopProcess(t *testing.T) {
+	for status, wantRequested := range map[int]bool{http.StatusAccepted: true, http.StatusOK: false} {
+		c, seen := serverRecording(t, status, stoppedProcess)
+		p, requested, err := c.StopProcess(context.Background(), "a/b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if requested != wantRequested {
+			t.Errorf("status %d: requested = %v, want %v", status, requested, wantRequested)
+		}
+		if p.Outcome != OutcomeTimedOut || p.ExitCode != nil || p.TimeoutSeconds != 90 || p.GraceSeconds != 5 ||
+			p.LeftoverChildren != LeftoverKeep || p.LeftoverChildrenStopped != 2 {
+			t.Errorf("got %+v", p)
+		}
+		want := Stop{Reason: StopReasonTimeout, RequestedAt: time.Date(2026, 12, 7, 10, 16, 30, 0, time.UTC), Forced: true}
+		if p.Stop == nil || *p.Stop != want {
+			t.Errorf("Stop = %+v, want %+v", p.Stop, want)
+		}
+		// The request has no parameters and so no body.
+		request := <-seen
+		if request.method != http.MethodPost || request.path != "/v1/processes/a/b/stop" || request.query != "" || request.body != "" {
+			t.Errorf("the request was %+v", request)
+		}
+	}
+}
+
+func TestProcessReportsWhyItWasInterrupted(t *testing.T) {
+	c, _ := serverRecording(t, http.StatusOK, `{"id":"X","state":"finished","outcome":"interrupted","interrupt_reason":"reboot"}`)
+	p, err := c.Process(context.Background(), "X")
+	if err != nil || p.Outcome != OutcomeInterrupted || p.InterruptReason != InterruptReboot || p.Stop != nil {
+		t.Errorf("Process = %+v, %v", p, err)
+	}
+}
+
+func TestDeleteProcess(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusNoContent, "")
+	if err := c.DeleteProcess(context.Background(), "X"); err != nil {
+		t.Fatal(err)
+	}
+	if request := <-seen; request.method != http.MethodDelete || request.path != "/v1/processes/X" || request.query != "" || request.body != "" {
+		t.Errorf("the request was %+v", request)
+	}
+
+	c, _ = serverRecording(t, http.StatusConflict, `{"error":{"code":"process_not_finished","message":"still running"}}`)
+	err := c.DeleteProcess(context.Background(), "X")
+	var refused *Error
+	if !errors.As(err, &refused) || refused.Code != "process_not_finished" || refused.StatusCode != http.StatusConflict {
+		t.Errorf("error = %v, want the agent's process_not_finished", err)
 	}
 }
 

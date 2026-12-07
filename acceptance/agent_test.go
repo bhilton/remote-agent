@@ -6,8 +6,11 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/bhilton/remote-agent/client"
 )
 
 // GET /v1/agent in developer mode: the agent serves with no credentials set
@@ -45,6 +48,49 @@ func TestAgentDescribesItself(t *testing.T) {
 	}
 	if !again.StartedAt.Equal(info.StartedAt) {
 		t.Errorf("started_at changed between two requests: %s, then %s", info.StartedAt, again.StartedAt)
+	}
+}
+
+// The agent reports which session of the operating system it runs in and
+// the boot mode. The identity is the same for every agent on the machine
+// until the system is restarted.
+func TestAgentReportsTheBoot(t *testing.T) {
+	covers(t, "ADR 0023")
+	t.Parallel()
+	first, err := startAgent(t).Client.Agent(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The identity starts with the operating system's name, so that those
+	// of two operating systems on one machine never match.
+	if session, found := strings.CutPrefix(first.BootID, runtime.GOOS+":"); !found || session == "" {
+		t.Errorf("boot_id = %q, want %q followed by a value", first.BootID, runtime.GOOS+":")
+	}
+	// The machines that run the suite are started normally.
+	if first.BootMode != client.BootModeNormal {
+		t.Errorf("boot_mode = %q, want %q", first.BootMode, client.BootModeNormal)
+	}
+	second, err := startAgent(t).Client.Agent(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.BootID != first.BootID {
+		t.Errorf("two agents on one machine report the boot identities %q and %q, want the same", first.BootID, second.BootID)
+	}
+}
+
+// The configuration file can state the boot mode, which is how a recovery
+// environment is marked, and in developer mode the boot identity.
+func TestBootModeAndIdentityFromTheConfiguration(t *testing.T) {
+	covers(t, "ADR 0023", "ADR 0015", "OPS-7")
+	t.Parallel()
+	agent := startAgent(t, withSetting("boot_mode", "recovery"), simulatedBoot("a-simulated-boot"))
+	info, err := agent.Client.Agent(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.BootMode != client.BootModeRecovery || info.BootID != "a-simulated-boot" {
+		t.Errorf("boot_mode = %q and boot_id = %q, want the values of the configuration file", info.BootMode, info.BootID)
 	}
 }
 

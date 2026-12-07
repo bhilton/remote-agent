@@ -148,26 +148,32 @@ func TestInvalidStartRequests(t *testing.T) {
 		// which part of its request to change.
 		mention string
 	}{
-		"empty body":              {``, "body"},
-		"not JSON":                {`{"argv":`, "body"},
-		"not an object":           {`["prog"]`, "body"},
-		"two objects":             {`{"argv":["prog"]} {"argv":["prog"]}`, "one JSON object"},
-		"no command":              {`{}`, "argv"},
-		"both commands":           {`{"argv":["prog"],"script":"echo"}`, "script"},
-		"empty script":            {`{"script":""}`, "script"},
-		"empty request ID":        {`{"argv":["prog"],"request_id":""}`, "request_id"},
-		"empty cwd":               {`{"argv":["prog"],"cwd":""}`, "cwd"},
-		"relative cwd":            {`{"argv":["prog"],"cwd":"work"}`, "cwd"},
-		"argv of the wrong type":  {`{"argv":"prog a"}`, "argv"},
-		"unknown capture":         {`{"argv":["prog"],"capture":{"stdout":"pipe"}}`, "capture.stdout"},
-		"unknown field":           {`{"argv":["prog"],"priority":1}`, "priority"},
-		"unknown field in a part": {`{"argv":["prog"],"capture":{"stdin":"file"}}`, "stdin"},
-		// Fields of later milestones change what the process does. Until
-		// they are built they are refused, not dropped.
-		"deadline":          {`{"argv":["prog"],"timeout_seconds":60}`, "timeout_seconds"},
-		"grace period":      {`{"argv":["prog"],"grace_seconds":5}`, "grace_seconds"},
-		"leftover children": {`{"argv":["prog"],"leftover_children":"keep"}`, "leftover_children"},
-		"interpreter":       {`{"script":"x","interpreter":"sh"}`, "interpreter"},
+		"empty body":               {``, "body"},
+		"not JSON":                 {`{"argv":`, "body"},
+		"not an object":            {`["prog"]`, "body"},
+		"two objects":              {`{"argv":["prog"]} {"argv":["prog"]}`, "one JSON object"},
+		"no command":               {`{}`, "argv"},
+		"both commands":            {`{"argv":["prog"],"script":"echo"}`, "script"},
+		"empty script":             {`{"script":""}`, "script"},
+		"empty request ID":         {`{"argv":["prog"],"request_id":""}`, "request_id"},
+		"empty cwd":                {`{"argv":["prog"],"cwd":""}`, "cwd"},
+		"relative cwd":             {`{"argv":["prog"],"cwd":"work"}`, "cwd"},
+		"argv of the wrong type":   {`{"argv":"prog a"}`, "argv"},
+		"unknown capture":          {`{"argv":["prog"],"capture":{"stdout":"pipe"}}`, "capture.stdout"},
+		"unknown field":            {`{"argv":["prog"],"priority":1}`, "priority"},
+		"unknown field in a part":  {`{"argv":["prog"],"capture":{"stdin":"file"}}`, "stdin"},
+		"deadline of zero":         {`{"argv":["prog"],"timeout_seconds":0}`, "timeout_seconds"},
+		"deadline below zero":      {`{"argv":["prog"],"timeout_seconds":-1}`, "timeout_seconds"},
+		"deadline past the limit":  {`{"argv":["prog"],"timeout_seconds":315360001}`, "timeout_seconds"},
+		"deadline with a fraction": {`{"argv":["prog"],"timeout_seconds":1.5}`, "body"},
+		"deadline as text":         {`{"argv":["prog"],"timeout_seconds":"60"}`, "body"},
+		"grace below zero":         {`{"argv":["prog"],"grace_seconds":-1}`, "grace_seconds"},
+		"grace past the limit":     {`{"argv":["prog"],"grace_seconds":86401}`, "grace_seconds"},
+		"unknown leftover policy":  {`{"argv":["prog"],"leftover_children":"orphan"}`, "leftover_children"},
+		"empty leftover policy":    {`{"argv":["prog"],"leftover_children":""}`, "leftover_children"},
+		// A field of a later milestone changes what the process does.
+		// Until it is built it is refused, not dropped.
+		"interpreter": {`{"script":"x","interpreter":"sh"}`, "interpreter"},
 	}
 	api := newTestAPI(t)
 	for name, tc := range cases {
@@ -242,17 +248,128 @@ func TestUnknownProcess(t *testing.T) {
 	}
 }
 
-// Stopping and removing a process are not built. Until they are, the
-// requests are answered as methods the endpoint does not have.
-func TestMethodsThatAreNotBuilt(t *testing.T) {
+// A start request reports what the process was started with, the defaults
+// included, so that a client need not know them.
+func TestStartReportsDeadlineGraceAndLeftoverPolicy(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog"]}`)
-	response := api.do(http.MethodDelete, "/v1/processes/"+p.ID, "")
-	requireError(t, "delete", response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
-	if got := response.Header().Get("Allow"); got != "GET" {
-		t.Errorf("Allow = %q, want GET", got)
+	defaults := api.start(`{"argv":["prog"]}`)
+	if defaults.TimeoutSeconds != 0 || defaults.GraceSeconds != process.DefaultGraceSeconds || defaults.LeftoverChildren != process.LeftoverStop {
+		t.Errorf("defaults: timeout %d, grace %d, leftover children %q", defaults.TimeoutSeconds, defaults.GraceSeconds, defaults.LeftoverChildren)
 	}
-	requireError(t, "stop", api.do(http.MethodPost, "/v1/processes/"+p.ID+"/stop", ""), http.StatusNotFound, codeNotFound)
+	given := api.start(`{"argv":["prog"],"timeout_seconds":90,"grace_seconds":0,"leftover_children":"keep"}`)
+	if given.TimeoutSeconds != 90 || given.GraceSeconds != 0 || given.LeftoverChildren != process.LeftoverKeep {
+		t.Errorf("given: timeout %d, grace %d, leftover children %q", given.TimeoutSeconds, given.GraceSeconds, given.LeftoverChildren)
+	}
+}
+
+// A default that is spelled out is the same request as one that leaves it
+// out, so a repeat in either form is recognized.
+func TestRepeatedStartWithDefaultsSpelledOut(t *testing.T) {
+	api := newTestAPI(t)
+	first := api.start(`{"request_id":"r-1","argv":["prog"]}`)
+	again := api.do(http.MethodPost, "/v1/processes", `{"request_id":"r-1","argv":["prog"],"grace_seconds":10,"leftover_children":"stop"}`)
+	if again.Code != http.StatusOK || decodeProcess(t, again).ID != first.ID {
+		t.Errorf("the repeat has status %d and body %s, want 200 with process %s", again.Code, again.Body, first.ID)
+	}
+	other := api.do(http.MethodPost, "/v1/processes", `{"request_id":"r-1","argv":["prog"],"grace_seconds":11}`)
+	requireError(t, "another grace period", other, http.StatusConflict, codeRequestIDReused)
+}
+
+// running records a process whose runner is alive, without starting
+// anything: the test holds the runner lock, which is all the agent looks at.
+func (a *testAPI) running() string {
+	a.t.Helper()
+	const id = "01ARYZ6S410000000000000000"
+	request := &process.Request{Argv: []string{"prog"}}
+	if err := request.Normalize(); err != nil {
+		a.t.Fatal(err)
+	}
+	dir, err := process.NewStore(a.root).Create(id, request, testInfo.StartedAt, "")
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	unlock, err := dir.LockRunner()
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	a.t.Cleanup(unlock)
+	return id
+}
+
+func TestStop(t *testing.T) {
+	api := newTestAPI(t)
+	id := api.running()
+	stop := "/v1/processes/" + id + "/stop"
+
+	first := api.do(http.MethodPost, stop, "")
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("stop: status %d, body %s, want 202", first.Code, first.Body)
+	}
+	p := decodeProcess(t, first)
+	if p.State == process.StateFinished || p.Stop == nil || p.Stop.Reason != process.StopClient || p.Stop.Forced || p.Stop.RequestedAt.IsZero() {
+		t.Errorf("the answer is %s, want a process that is not finished with the stop on record", first.Body)
+	}
+	// A repeat changes nothing: the first request stands.
+	again := api.do(http.MethodPost, stop, "{}")
+	if again.Code != http.StatusAccepted || !decodeProcess(t, again).Stop.RequestedAt.Equal(p.Stop.RequestedAt) {
+		t.Errorf("the repeat has status %d and body %s, want 202 with the first request's time", again.Code, again.Body)
+	}
+
+	requireError(t, "parameter", api.do(http.MethodPost, stop+"?force=true", ""), http.StatusBadRequest, codeInvalidRequest)
+	requireError(t, "field", api.do(http.MethodPost, stop, `{"grace_seconds":0}`), http.StatusBadRequest, codeInvalidRequest)
+	requireError(t, "not an object", api.do(http.MethodPost, stop, `[]`), http.StatusBadRequest, codeInvalidRequest)
+	requireError(t, "unknown process", api.do(http.MethodPost, "/v1/processes/01ARYZ6S41ZZZZZZZZZZZZZZZZ/stop", ""), http.StatusNotFound, codeProcessNotFound)
+	wrong := api.do(http.MethodGet, stop, "")
+	requireError(t, "method", wrong, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+	if got := wrong.Header().Get("Allow"); got != "POST" {
+		t.Errorf("Allow = %q, want POST", got)
+	}
+}
+
+// Stopping a process that has finished asks nothing of it and answers with
+// the process as it is.
+func TestStopOfAFinishedProcess(t *testing.T) {
+	api := newTestAPI(t)
+	finished := api.start(`{"argv":["prog"]}`)
+	response := api.do(http.MethodPost, "/v1/processes/"+finished.ID+"/stop", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s, want 200", response.Code, response.Body)
+	}
+	if p := decodeProcess(t, response); p.Outcome != process.OutcomeStartFailed || p.Stop != nil {
+		t.Errorf("the answer is %s, want the process unchanged", response.Body)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	api := newTestAPI(t)
+	finished := api.start(`{"request_id":"r-1","argv":["prog"]}`)
+	one := "/v1/processes/" + finished.ID
+
+	requireError(t, "parameter", api.do(http.MethodDelete, one+"?force=true", ""), http.StatusBadRequest, codeInvalidRequest)
+	response := api.do(http.MethodDelete, one, "")
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("delete: status %d, body %q, want 204 and no body", response.Code, response.Body)
+	}
+	requireError(t, "get after delete", api.do(http.MethodGet, one, ""), http.StatusNotFound, codeProcessNotFound)
+	requireError(t, "delete again", api.do(http.MethodDelete, one, ""), http.StatusNotFound, codeProcessNotFound)
+	if entries, _ := os.ReadDir(api.root); len(entries) != 0 {
+		t.Errorf("the removed process left %d entries in the store", len(entries))
+	}
+	// The request ID is free again: the same request starts a new process.
+	if again := api.start(`{"request_id":"r-1","argv":["prog"]}`); again.ID == finished.ID {
+		t.Error("a start with the request ID of a removed process returned the removed process")
+	}
+}
+
+// A process that has not finished is not removed: its runner and its
+// command are using what would be removed.
+func TestDeleteOfAProcessThatHasNotFinished(t *testing.T) {
+	api := newTestAPI(t)
+	id := api.running()
+	requireError(t, "delete", api.do(http.MethodDelete, "/v1/processes/"+id, ""), http.StatusConflict, codeNotFinished)
+	if response := api.do(http.MethodGet, "/v1/processes/"+id, ""); response.Code != http.StatusOK {
+		t.Errorf("the process is gone after a refused delete: status %d", response.Code)
+	}
 }
 
 func TestGetAndWait(t *testing.T) {

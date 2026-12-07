@@ -76,8 +76,8 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out
 }
 
 // doJSON sends a request, with body as its JSON body when body is not nil,
-// and decodes a response with a success status into out. It returns that
-// status. Any other status is returned as an *Error.
+// and decodes a response with a success status into out, unless out is nil.
+// It returns that status. Any other status is returned as an *Error.
 func (c *Client) doJSON(ctx context.Context, method, path string, query url.Values, body, out any) (int, error) {
 	var content io.Reader
 	if body != nil {
@@ -98,6 +98,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return 0, errorFromResponse(response.StatusCode, data)
+	}
+	if out == nil {
+		return response.StatusCode, nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return 0, fmt.Errorf("client: %s %s: decoding the response: %w", method, path, err)

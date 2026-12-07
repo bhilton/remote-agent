@@ -6,6 +6,13 @@
 // be rebuilt from the records at any time: which request IDs were used, and
 // which runners this agent started and is therefore told about when they
 // end.
+//
+// A process is only ever reported as not finished while its runner is alive.
+// The tracker waits for the runners it started itself. For every other
+// process it looks at the runner lock (ADR 0029) whenever it reads the
+// records, and gives the process an outcome when the runner is gone. That
+// covers a runner that was lost while no agent ran, a restart of the system,
+// and a runner of an earlier agent that is lost later.
 package tracker
 
 import (
@@ -13,6 +20,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
 )
@@ -30,6 +38,13 @@ type Options struct {
 	// RunnerCommand returns the command that runs the runner role for the
 	// process in dir. It is called once for each attempt to start a runner.
 	RunnerCommand func(dir process.Dir) *exec.Cmd
+	// BootID is the boot identity of the system now (ADR 0023). It may be
+	// empty when it could not be read; a restart of the system is then
+	// reported like a lost runner.
+	BootID string
+	// MaxAge is how long the records of a finished process are kept before
+	// RemoveExpired removes them. Zero keeps them for ever.
+	MaxAge time.Duration
 }
 
 // Tracker starts processes and reports on them. It is safe for use by
@@ -38,8 +53,11 @@ type Tracker struct {
 	store         *process.Store
 	log           *slog.Logger
 	runnerCommand func(process.Dir) *exec.Cmd
+	bootID        string
+	maxAge        time.Duration
 	changes       *changes
 	warnAboutJob  sync.Once
+	warnAboutLock sync.Once
 
 	// mu makes starting a process one step: looking up the request ID,
 	// making the next ID and recording the request.
@@ -50,12 +68,16 @@ type Tracker struct {
 
 // New returns a tracker for the processes in the store. It reads the records
 // that are already there, so that a request repeated after an agent restart
-// is still recognized.
+// is still recognized, and it settles every process that an earlier agent
+// left unfinished: one whose runner is alive is picked up, and every other
+// one gets its outcome.
 func New(opts Options) (*Tracker, error) {
 	t := &Tracker{
 		store:         opts.Store,
 		log:           opts.Log,
 		runnerCommand: opts.RunnerCommand,
+		bootID:        opts.BootID,
+		maxAge:        opts.MaxAge,
 		changes:       newChanges(),
 		byRequestID:   map[string]string{},
 	}
@@ -67,6 +89,7 @@ func New(opts Options) (*Tracker, error) {
 		if p.RequestID != "" {
 			t.byRequestID[p.RequestID] = p.ID
 		}
+		t.pickUp(p)
 	}
 	return t, nil
 }
@@ -77,7 +100,17 @@ func (t *Tracker) reportUnreadable(id string, err error) {
 
 // Get returns the process with the given ID, or process.ErrNotFound.
 func (t *Tracker) Get(id string) (*process.Process, error) {
-	return t.store.Load(id)
+	return t.current(id)
+}
+
+// current returns the process as it is now, after making sure that a
+// process which is not finished still has its runner.
+func (t *Tracker) current(id string) (*process.Process, error) {
+	p, err := t.store.Load(id)
+	if err != nil {
+		return nil, err
+	}
+	return t.settled(p), nil
 }
 
 // Filter selects processes in a list. The zero Filter selects all of them.
@@ -109,7 +142,7 @@ func (t *Tracker) List(filter Filter) ([]*process.Process, error) {
 	}
 	selected := []*process.Process{}
 	for _, p := range all {
-		if filter.matches(p) {
+		if p = t.settled(p); filter.matches(p) {
 			selected = append(selected, p)
 		}
 	}

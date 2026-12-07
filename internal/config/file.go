@@ -15,6 +15,8 @@ type fileSettings struct {
 	listen    *string
 	stateDir  *string
 	log       *logFileSettings
+	bootMode  *string
+	processes *processesFileSettings
 	developer *developerFileSettings
 	// unknown lists the settings the agent does not know, as dotted paths
 	// such as "log.colour".
@@ -27,8 +29,13 @@ type logFileSettings struct {
 	maxFiles  *int
 }
 
+type processesFileSettings struct {
+	maxAgeSeconds *int64
+}
+
 type developerFileSettings struct {
 	allowNonLoopback bool
+	bootID           *string
 }
 
 // utf8BOM is the byte order mark that some Windows editors and shells put at
@@ -51,6 +58,8 @@ func parseSettings(data []byte) (*fileSettings, error) {
 		"listen":    func(raw json.RawMessage) error { return decodeValue(raw, &settings.listen, "a string") },
 		"state_dir": func(raw json.RawMessage) error { return decodeValue(raw, &settings.stateDir, "a string") },
 		"log":       func(raw json.RawMessage) error { return parseLog(raw, settings) },
+		"boot_mode": func(raw json.RawMessage) error { return decodeValue(raw, &settings.bootMode, "a string") },
+		"processes": func(raw json.RawMessage) error { return parseProcesses(raw, settings) },
 		"developer": func(raw json.RawMessage) error { return parseDeveloper(raw, settings) },
 	})
 	if err != nil {
@@ -69,6 +78,15 @@ func parseLog(raw json.RawMessage, settings *fileSettings) error {
 	})
 }
 
+func parseProcesses(raw json.RawMessage, settings *fileSettings) error {
+	settings.processes = &processesFileSettings{}
+	return decodeObject(raw, "processes", settings, map[string]fieldDecoder{
+		"max_age_seconds": func(raw json.RawMessage) error {
+			return decodeValue(raw, &settings.processes.maxAgeSeconds, "a whole number")
+		},
+	})
+}
+
 func parseDeveloper(raw json.RawMessage, settings *fileSettings) error {
 	settings.developer = &developerFileSettings{}
 	return decodeObject(raw, "developer", settings, map[string]fieldDecoder{
@@ -79,6 +97,9 @@ func parseDeveloper(raw json.RawMessage, settings *fileSettings) error {
 			}
 			settings.developer.allowNonLoopback = *value
 			return nil
+		},
+		"boot_id": func(raw json.RawMessage) error {
+			return decodeValue(raw, &settings.developer.bootID, "a string")
 		},
 	})
 }

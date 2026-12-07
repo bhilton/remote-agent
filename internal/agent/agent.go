@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/agentlog"
+	"github.com/bhilton/remote-agent/internal/boot"
 	"github.com/bhilton/remote-agent/internal/buildinfo"
 	"github.com/bhilton/remote-agent/internal/config"
 	"github.com/bhilton/remote-agent/internal/process"
@@ -34,6 +35,12 @@ const (
 	// shutdownTimeout is how long requests in flight get to finish when the
 	// agent is asked to stop.
 	shutdownTimeout = 5 * time.Second
+	// maxSweepInterval is the longest pause between two passes that remove
+	// processes past the age limit.
+	maxSweepInterval = time.Hour
+	// minSweepInterval is the shortest pause. An age limit of seconds is
+	// only ever set by a test.
+	minSweepInterval = time.Second
 )
 
 // Options are the values the command line passes to Run.
@@ -115,11 +122,18 @@ func logStart(log *slog.Logger, cfg *config.Config, configPath string, unknown [
 
 // serve binds the address, announces it in listen.json and serves until ctx
 // is cancelled.
+//
+// Before it serves, the agent settles what an earlier agent left behind and
+// applies the age limit, so that the first answer about a process is already
+// the right one.
 func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, started time.Time) error {
-	processes, err := newTracker(log, layout)
+	bootID, bootMode := bootOf(log, cfg)
+	processes, err := newTracker(log, cfg, layout, bootID)
 	if err != nil {
 		return err
 	}
+	processes.RemoveExpired(time.Now())
+	go sweep(ctx, processes, cfg.ProcessMaxAge)
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
@@ -130,6 +144,8 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		Arch:          runtime.GOARCH,
 		StartedAt:     started,
 		DeveloperMode: cfg.DeveloperMode,
+		BootID:        bootID,
+		BootMode:      bootMode,
 	}
 	srv := &http.Server{
 		Handler:           server.NewHandler(description, processes, log),
@@ -162,9 +178,56 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 	}
 }
 
+// bootOf returns the boot identity and the boot mode that the agent reports
+// and works with (ADR 0023).
+//
+// An agent that cannot read the boot identity still serves, with an empty
+// one. It then cannot tell a restart of the system from a restart of its
+// own; unfinished processes still get the right outcome, because that
+// depends on whether their runners are alive, and only the reason is less
+// exact.
+func bootOf(log *slog.Logger, cfg *config.Config) (id, mode string) {
+	mode = cfg.BootMode
+	if mode == "" {
+		mode = boot.DetectedMode()
+	}
+	id = cfg.Developer.BootID
+	if id != "" {
+		log.Warn("developer mode: the boot identity is taken from the configuration file", "boot_id", id)
+	} else {
+		var err error
+		if id, err = boot.ID(); err != nil {
+			log.Error("the boot identity cannot be read; a restart of the system will be reported as a lost runner", "error", err.Error())
+		}
+	}
+	log.Info("boot", "boot_id", id, "boot_mode", mode)
+	return id, mode
+}
+
+// sweep removes processes past the age limit from time to time, until ctx
+// is done (OPS-6). With no age limit there is nothing to do.
+func sweep(ctx context.Context, processes *tracker.Tracker, maxAge time.Duration) {
+	if maxAge <= 0 {
+		return
+	}
+	// A tenth of the limit keeps a process from staying much longer than
+	// the limit says, whatever the limit is.
+	interval := min(max(maxAge/10, minSweepInterval), maxSweepInterval)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			processes.RemoveExpired(time.Now())
+		}
+	}
+}
+
 // newTracker returns the tracker for the processes in the state location.
 // Runners are started from the binary that is running now.
-func newTracker(log *slog.Logger, layout state.Layout) (*tracker.Tracker, error) {
+func newTracker(log *slog.Logger, cfg *config.Config, layout state.Layout, bootID string) (*tracker.Tracker, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("finding the agent's own binary: %w", err)
@@ -175,6 +238,8 @@ func newTracker(log *slog.Logger, layout state.Layout) (*tracker.Tracker, error)
 		RunnerCommand: func(dir process.Dir) *exec.Cmd {
 			return runner.Command(executable, dir)
 		},
+		BootID: bootID,
+		MaxAge: cfg.ProcessMaxAge,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("reading the process records: %w", err)

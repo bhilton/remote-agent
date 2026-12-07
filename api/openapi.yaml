@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: remote-agent API
-  version: 0.2.0
+  version: 0.3.0
   description: >
     The API of an agent that runs on a system under test. Remote systems use
     it to run and supervise processes on that system.
@@ -30,7 +30,7 @@ paths:
       summary: Describe the agent
       description: >
         Returns values that are fixed when the agent starts. `started_at`
-        changes when the agent restarts.
+        changes when the agent restarts, and `boot_id` when the system does.
       responses:
         "200":
           description: The agent's description.
@@ -168,6 +168,92 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteProcess
+      summary: Remove a finished process
+      description: >
+        Removes the records and the captured output of a finished process.
+        The process is then unknown, and its `request_id` can be used for a
+        new process.
+
+
+        A process that has not finished is not removed: the answer is status
+        409 with the code `process_not_finished`. Stop it and wait for it
+        first.
+
+
+        The agent also removes finished processes by itself once they are
+        older than its age limit, a setting of the agent.
+      parameters:
+        - $ref: "#/components/parameters/ProcessID"
+      responses:
+        "204":
+          description: The process was removed.
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/processes/{id}/stop:
+    post:
+      operationId: stopProcess
+      summary: Stop a process
+      description: >
+        Asks for the process to be stopped and answers at once. A client
+        learns of the end by waiting for the process.
+
+
+        The process is first asked to end: the command and everything it
+        started receive the termination signal, or on Windows a console
+        break event and a close message to their windows. What is still
+        running after the `grace_seconds` of the process is ended by force.
+        With a grace period of zero nothing is asked and everything is ended
+        by force at once. The process finishes with the outcome `stopped`.
+        Its `stop` field says whether force was needed.
+
+
+        The request is safe to repeat. The first request stands, and a later
+        one changes nothing. A process that had already finished keeps its
+        outcome; the answer is then status 200. A process that was stopped
+        before its command was started never starts it.
+
+
+        The request has no parameters. Its body is left out or is an empty
+        JSON object.
+      parameters:
+        - $ref: "#/components/parameters/ProcessID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "202":
+          description: >
+            The stop is asked for, by this request or an earlier one. This is
+            the process as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Process"
+        "200":
+          description: >
+            The process had already finished. Nothing was asked of it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Process"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /v1/processes/{id}/stdout:
     get:
       operationId: getProcessStdout
@@ -273,7 +359,7 @@ components:
   schemas:
     Agent:
       type: object
-      required: [version, os, arch, started_at, developer_mode]
+      required: [version, os, arch, started_at, developer_mode, boot_id, boot_mode]
       properties:
         version:
           type: string
@@ -297,6 +383,23 @@ components:
           type: boolean
           description: >
             True when the agent serves without authentication and encryption.
+        boot_id:
+          type: string
+          minLength: 1
+          description: >
+            Identifies the running session of the operating system. It
+            changes when the system is restarted, and stays the same across
+            sleep, hibernation and a restart of the agent alone. A client
+            compares two values for equality and reads nothing else from
+            them.
+          example: linux:6f1c3c0e-0d0b-4a6e-9d8a-3b1f0c2d4e5f
+        boot_mode:
+          type: string
+          enum: [normal, safe, recovery]
+          description: >
+            `safe`: Windows was started in safe mode. `recovery`: the agent's
+            configuration says that it runs in a recovery environment.
+            `normal`: neither.
     StartRequest:
       type: object
       description: >
@@ -352,6 +455,41 @@ components:
           $ref: "#/components/schemas/Capture"
         labels:
           $ref: "#/components/schemas/Labels"
+        timeout_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 315360000
+          description: >
+            The deadline: how long the command may run, counted from its
+            start. A process that is still running then is stopped in the
+            same way as by a stop request, and finishes with the outcome
+            `timed_out`. The deadline also applies while the agent is not
+            running. Without the field there is no deadline.
+        grace_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 86400
+          default: 10
+          description: >
+            How long the process has to end after it was asked to, before
+            what is left is ended by force. It applies to a stop request, to
+            the deadline and to processes that the command leaves behind.
+            With zero nothing is asked and everything is ended by force at
+            once.
+        leftover_children:
+          $ref: "#/components/schemas/LeftoverChildren"
+    LeftoverChildren:
+      type: string
+      enum: [stop, keep]
+      default: stop
+      description: >
+        What happens to processes that the command started and that are still
+        running when it ends. `stop`: they are stopped, and the process is
+        finished once they are gone. `keep`: they are left running and are no
+        longer tracked. A stop request and the deadline end them in both
+        cases, because they act while the command is still running.
     Capture:
       type: object
       description: Where stdout and stderr of the process go.
@@ -388,7 +526,15 @@ components:
         process has an outcome.
     Process:
       type: object
-      required: [id, state, accepted_at, capture, labels]
+      required:
+        - id
+        - state
+        - accepted_at
+        - capture
+        - labels
+        - grace_seconds
+        - leftover_children
+        - leftover_children_stopped
       properties:
         id:
           type: string
@@ -403,21 +549,25 @@ components:
           $ref: "#/components/schemas/ProcessState"
         outcome:
           type: string
-          enum: [exited, start_failed, interrupted]
+          enum: [exited, stopped, timed_out, start_failed, interrupted]
           description: >
             How a finished process ended. `exited`: the command ended by
-            itself and `exit_code` holds its exit code. `start_failed`: the
-            command could not be started. `interrupted`: the runner that
-            owned the process was lost, so the exit code is not known. Later
-            versions add outcomes.
+            itself and `exit_code` holds its exit code. `stopped`: a client
+            asked for the process to be stopped. `timed_out`: the process
+            passed its deadline and was stopped. `start_failed`: the command
+            could not be started. `interrupted`: the system was restarted or
+            the runner that owned the process was lost, so the exit code is
+            not known; `interrupt_reason` says which. Later versions add
+            outcomes.
         exit_code:
           type: integer
           format: int64
           description: >
-            The exit code of the command, when the outcome is `exited`. A
-            command that a signal ended has 128 plus the signal number, as a
-            shell reports it. On Windows the code is an unsigned 32-bit
-            number.
+            The exit code of the command. It is present when the outcome is
+            `exited`, and for `stopped` and `timed_out` when the command
+            ended before it had to be ended by force. A command that a
+            signal ended has 128 plus the signal number, as a shell reports
+            it. On Windows the code is an unsigned 32-bit number.
         detail:
           type: string
           description: >
@@ -459,6 +609,60 @@ components:
           $ref: "#/components/schemas/CapturedOutput"
         stderr:
           $ref: "#/components/schemas/CapturedOutput"
+        timeout_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          description: >
+            The deadline of the process, when the request set one.
+        grace_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >
+            How long the process has to end after it was asked to.
+        leftover_children:
+          $ref: "#/components/schemas/LeftoverChildren"
+        stop:
+          $ref: "#/components/schemas/Stop"
+        leftover_children_stopped:
+          type: integer
+          minimum: 0
+          description: >
+            How many processes the command left behind when it ended and
+            that were stopped for that reason. It is zero while the process
+            has not finished, and when the leftover processes are kept.
+        interrupt_reason:
+          type: string
+          enum: [reboot, runner_lost]
+          description: >
+            Why the outcome is `interrupted`. `reboot`: the system was
+            restarted while the process had not finished. `runner_lost`: the
+            runner that owned the process ended without recording an
+            outcome, and the system was not restarted. Later versions add
+            reasons.
+    Stop:
+      type: object
+      description: >
+        The stop of a process. It is present from the moment a client asks
+        for the stop or the deadline passes, also while the process is still
+        ending.
+      required: [reason, requested_at, forced]
+      properties:
+        reason:
+          type: string
+          enum: [client, timeout]
+          description: >
+            `client`: a stop request. `timeout`: the deadline passed.
+        requested_at:
+          type: string
+          format: date-time
+          description: When the stop was asked for or the deadline passed.
+        forced:
+          type: boolean
+          description: >
+            True when processes were ended by force, because they were still
+            running after the grace period or the grace period was zero.
     CapturedOutput:
       type: object
       description: >
@@ -502,6 +706,8 @@ components:
                 `request_id_reused`: the `request_id` was used before for a
                 request with different content.
                 `process_not_found`: there is no process with this ID.
+                `process_not_finished`: the process has not finished, and
+                the request is only possible for one that has.
                 `output_not_captured`: the stream of the process is not
                 captured in a file of its own.
                 `offset_out_of_range`: the offset is past the end of the

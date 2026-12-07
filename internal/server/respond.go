@@ -22,6 +22,7 @@ const (
 	codeProcessNotFound   = "process_not_found"
 	codeOutputNotCaptured = "output_not_captured"
 	codeOffsetOutOfRange  = "offset_out_of_range"
+	codeNotFinished       = "process_not_finished"
 )
 
 // errorBody is the body of every error response.
@@ -88,6 +89,8 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, codeProcessNotFound, "there is no process with this ID")
 	case errors.Is(err, tracker.ErrNotCaptured):
 		writeError(w, http.StatusNotFound, codeOutputNotCaptured, "this stream of the process is not captured in a file of its own")
+	case errors.Is(err, tracker.ErrNotFinished):
+		writeError(w, http.StatusConflict, codeNotFinished, "the process has not finished; stop it first")
 	case errors.Is(err, tracker.ErrRequestIDReused):
 		writeError(w, http.StatusConflict, codeRequestIDReused, "the request_id was already used for a different request")
 	default:

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Defaults for settings that the file leaves out.
@@ -23,6 +24,9 @@ const (
 	DefaultLogMaxFileMB = 10
 	// DefaultLogMaxFiles is the number of log files that are kept.
 	DefaultLogMaxFiles = 10
+	// DefaultProcessMaxAgeSeconds is how long the records of a finished
+	// process are kept: thirty days.
+	DefaultProcessMaxAgeSeconds = 30 * 24 * 3600
 	// devStateDirName is the developer mode state location, under the
 	// operating system's temporary directory.
 	devStateDirName = "remote-agent-dev"
@@ -53,6 +57,13 @@ type Config struct {
 	StateDir string
 	// Log holds the settings of the agent's own log (ADR 0020).
 	Log Log
+	// BootMode is the boot mode the file names, or empty when the agent is
+	// to detect it (ADR 0023).
+	BootMode string
+	// ProcessMaxAge is how long the records and the captured output of a
+	// finished process are kept (OPS-6). Zero keeps them until a client
+	// removes them.
+	ProcessMaxAge time.Duration
 	// Developer holds the settings that exist only in developer mode.
 	Developer Developer
 }
@@ -72,6 +83,10 @@ type Developer struct {
 	// AllowNonLoopback lets a developer mode agent listen on an address
 	// other than the loopback address.
 	AllowNonLoopback bool
+	// BootID replaces the boot identity that the agent reads from the
+	// operating system, so that the acceptance suite can make an agent
+	// believe the system was restarted (ADR 0023). Empty means the real one.
+	BootID string
 }
 
 // Load reads and validates the configuration. It returns the names of the
@@ -134,6 +149,12 @@ func build(settings *fileSettings, baseDir string, dev bool) (*Config, error) {
 	cfg := &Config{DeveloperMode: dev}
 	if settings.developer != nil {
 		cfg.Developer = Developer{AllowNonLoopback: settings.developer.allowNonLoopback}
+		if settings.developer.bootID != nil {
+			if *settings.developer.bootID == "" {
+				return nil, errors.New("developer.boot_id: must not be empty")
+			}
+			cfg.Developer.BootID = *settings.developer.bootID
+		}
 	}
 	var err error
 	if cfg.Listen, err = listenAddress(settings.listen, dev, cfg.Developer.AllowNonLoopback); err != nil {
@@ -143,6 +164,12 @@ func build(settings *fileSettings, baseDir string, dev bool) (*Config, error) {
 		return nil, err
 	}
 	if cfg.Log, err = logSettingsOf(settings.log); err != nil {
+		return nil, err
+	}
+	if cfg.BootMode, err = bootModeOf(settings.bootMode); err != nil {
+		return nil, err
+	}
+	if cfg.ProcessMaxAge, err = processMaxAgeOf(settings.processes); err != nil {
 		return nil, err
 	}
 	return cfg, nil

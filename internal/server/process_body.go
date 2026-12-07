@@ -14,15 +14,21 @@ import (
 // and can be long, but not without end: the agent holds the body in memory.
 const maxStartBody = 16 << 20
 
+// maxEmptyBody bounds the body of a request that takes no parameters.
+const maxEmptyBody = 1 << 10
+
 // startBody is the body of POST /v1/processes.
 type startBody struct {
-	RequestID *string           `json:"request_id"`
-	Argv      []string          `json:"argv"`
-	Script    *string           `json:"script"`
-	Cwd       *string           `json:"cwd"`
-	Env       map[string]string `json:"env"`
-	Capture   *captureBody      `json:"capture"`
-	Labels    map[string]string `json:"labels"`
+	RequestID        *string           `json:"request_id"`
+	Argv             []string          `json:"argv"`
+	Script           *string           `json:"script"`
+	Cwd              *string           `json:"cwd"`
+	Env              map[string]string `json:"env"`
+	Capture          *captureBody      `json:"capture"`
+	Labels           map[string]string `json:"labels"`
+	TimeoutSeconds   *int64            `json:"timeout_seconds"`
+	GraceSeconds     *int64            `json:"grace_seconds"`
+	LeftoverChildren *string           `json:"leftover_children"`
 }
 
 type captureBody struct {
@@ -46,6 +52,27 @@ func decodeStart(w http.ResponseWriter, r *http.Request) (*process.Request, erro
 		return nil, invalidRequest("the body must be one JSON object and nothing more")
 	}
 	return body.request()
+}
+
+// decodeNoParameters reads the body of a request that takes no parameters.
+// The body may be left out or be an empty JSON object. Anything else is
+// refused, so that a field a later version adds is not dropped without a
+// word.
+func decodeNoParameters(w http.ResponseWriter, r *http.Request) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEmptyBody))
+	decoder.DisallowUnknownFields()
+	var body struct{}
+	err := decoder.Decode(&body)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	if err != nil {
+		return invalidRequest("the body must be left out or be an empty JSON object: %v", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return invalidRequest("the body must be one JSON object and nothing more")
+	}
+	return nil
 }
 
 func bodyError(err error) error {
@@ -72,6 +99,7 @@ func (b *startBody) request() (*process.Request, error) {
 		{"request_id", b.RequestID, &request.RequestID},
 		{"script", b.Script, &request.Script},
 		{"cwd", b.Cwd, &request.Cwd},
+		{"leftover_children", b.LeftoverChildren, &request.LeftoverChildren},
 	} {
 		if field.given == nil {
 			continue
@@ -86,6 +114,15 @@ func (b *startBody) request() (*process.Request, error) {
 	if b.Capture != nil {
 		request.Capture = process.Capture{Stdout: b.Capture.Stdout, Stderr: b.Capture.Stderr}
 	}
+	if b.TimeoutSeconds != nil {
+		// Zero means "no deadline" everywhere past this point. A client that
+		// sends it has more likely made a mistake than asked for that.
+		if *b.TimeoutSeconds < 1 {
+			return nil, invalidRequest("timeout_seconds: must be at least 1; leave it out for a process without a deadline")
+		}
+		request.TimeoutSeconds = *b.TimeoutSeconds
+	}
+	request.GraceSeconds = b.GraceSeconds
 	return request, nil
 }
 
@@ -108,6 +145,22 @@ type processBody struct {
 	Labels     map[string]string `json:"labels"`
 	Stdout     *outputBody       `json:"stdout,omitempty"`
 	Stderr     *outputBody       `json:"stderr,omitempty"`
+	// TimeoutSeconds is left out for a process without a deadline.
+	TimeoutSeconds   int64  `json:"timeout_seconds,omitempty"`
+	GraceSeconds     int64  `json:"grace_seconds"`
+	LeftoverChildren string `json:"leftover_children"`
+	// Stop is left out while nobody has asked for a stop and the deadline
+	// has not passed.
+	Stop                    *stopBody `json:"stop,omitempty"`
+	LeftoverChildrenStopped int       `json:"leftover_children_stopped"`
+	InterruptReason         string    `json:"interrupt_reason,omitempty"`
+}
+
+// stopBody describes the stop of a process.
+type stopBody struct {
+	Reason      string    `json:"reason"`
+	RequestedAt time.Time `json:"requested_at"`
+	Forced      bool      `json:"forced"`
 }
 
 type outputBody struct {
@@ -138,6 +191,13 @@ func processBodyOf(p *process.Process) processBody {
 		Labels:     p.Labels,
 		Stdout:     outputBodyOf(p.Stdout),
 		Stderr:     outputBodyOf(p.Stderr),
+
+		TimeoutSeconds:          p.TimeoutSeconds,
+		GraceSeconds:            p.GraceSeconds,
+		LeftoverChildren:        p.LeftoverChildren,
+		Stop:                    stopBodyOf(p.Stop),
+		LeftoverChildrenStopped: p.LeftoverStopped,
+		InterruptReason:         p.InterruptReason,
 	}
 	if body.Labels == nil {
 		// Always an object, so that a client can read a label without first
@@ -152,6 +212,13 @@ func timeOrNil(t time.Time) *time.Time {
 		return nil
 	}
 	return &t
+}
+
+func stopBodyOf(stop *process.Stop) *stopBody {
+	if stop == nil {
+		return nil
+	}
+	return &stopBody{Reason: stop.Reason, RequestedAt: stop.RequestedAt, Forced: stop.Forced}
 }
 
 func outputBodyOf(output *process.Output) *outputBody {

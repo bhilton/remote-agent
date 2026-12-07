@@ -41,7 +41,7 @@ type Output struct {
 // Output returns the captured stream of the process. The errors are
 // process.ErrNotFound and ErrNotCaptured.
 func (t *Tracker) Output(id, stream string) (*Output, error) {
-	p, err := t.store.Load(id)
+	p, err := t.current(id)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,12 @@ func (o *Output) Follow(ctx context.Context, w io.Writer, offset int64, flush fu
 		// Whether the process has finished is found out before the file is
 		// read. Found out after, bytes written between the read and the end
 		// of the process would be left out.
-		finished, err := o.dir.Finished()
+		//
+		// The tracker is asked, not the records alone: the runner of a
+		// process that an earlier agent started can be lost, and the
+		// records then never say that the process is over. The tracker
+		// notices and gives the process its outcome (ADR 0029).
+		finished, err := o.tracker.finished(o.id, o.dir)
 		if err != nil {
 			return err
 		}

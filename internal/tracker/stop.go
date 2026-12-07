@@ -1,0 +1,123 @@
+package tracker
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/bhilton/remote-agent/internal/process"
+)
+
+// ErrNotFinished means a process cannot be removed because it has not
+// finished.
+var ErrNotFinished = errors.New("the process has not finished")
+
+const (
+	// runnerExitWait is how long a removal waits for a runner that has
+	// recorded the outcome and is on its way out.
+	runnerExitWait = 5 * time.Second
+	// runnerExitPause is the pause between two looks at the runner lock.
+	runnerExitPause = 20 * time.Millisecond
+)
+
+// Stop asks the runner of the process to stop it and returns the process as
+// it is right after: normally still running, with the stop on record. The
+// runner then carries the stop out (ADR 0014), and a caller learns of the
+// end by waiting for the process.
+//
+// asked is false when the process had already finished, in which case
+// nothing was asked of it and it is returned as it is. A process that
+// finishes between the request and the answer was still asked. The error is
+// process.ErrNotFound for an unknown ID.
+func (t *Tracker) Stop(id string) (p *process.Process, asked bool, err error) {
+	p, err = t.current(id)
+	if err != nil || p.Finished() {
+		return p, false, err
+	}
+	if err := t.store.Dir(id).RequestStop(now()); err != nil {
+		return nil, false, fmt.Errorf("recording the stop request: %w", err)
+	}
+	t.log.Info("stop requested", "process_id", id)
+	p, err = t.current(id)
+	return p, err == nil, err
+}
+
+// Delete removes the records and the captured output of a finished process.
+// The errors are process.ErrNotFound and ErrNotFinished.
+func (t *Tracker) Delete(id string) error {
+	p, err := t.current(id)
+	if err != nil {
+		return err
+	}
+	if !p.Finished() {
+		return ErrNotFinished
+	}
+	return t.remove(p)
+}
+
+// remove removes a finished process.
+func (t *Tracker) remove(p *process.Process) error {
+	// The runner exits right after it has recorded the outcome. Until then
+	// it has files in the directory open, which on Windows keeps the
+	// directory from being removed.
+	t.awaitRunnerExit(t.store.Dir(p.ID))
+	if err := t.store.Remove(p.ID); err != nil {
+		return err
+	}
+	t.forgetRequestID(p)
+	t.log.Info("process removed", "process_id", p.ID)
+	return nil
+}
+
+// awaitRunnerExit waits a short time until the runner lock is free. When it
+// does not become free, or cannot be asked, the removal is tried anyway and
+// says what stopped it.
+func (t *Tracker) awaitRunnerExit(dir process.Dir) {
+	deadline := time.Now().Add(runnerExitWait)
+	for {
+		unlock, err := dir.LockRunner()
+		if err == nil {
+			unlock()
+			return
+		}
+		if !errors.Is(err, process.ErrLocked) || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(runnerExitPause)
+	}
+}
+
+// forgetRequestID makes the request ID of a removed process free again: a
+// start request that carries it starts a new process (ADR 0027).
+func (t *Tracker) forgetRequestID(p *process.Process) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if p.RequestID != "" && t.byRequestID[p.RequestID] == p.ID {
+		delete(t.byRequestID, p.RequestID)
+	}
+}
+
+// RemoveExpired removes every process that finished longer ago than the age
+// limit (OPS-6), and finishes removals that were cut short. Age is measured
+// by the system clock at now against the time in the record.
+func (t *Tracker) RemoveExpired(now time.Time) {
+	t.store.RemoveLeftovers(func(name string, err error) {
+		t.log.Warn("what is left of a removed process cannot be removed", "directory", name, "error", err.Error())
+	})
+	if t.maxAge <= 0 {
+		return
+	}
+	all, err := t.store.All(t.reportUnreadable)
+	if err != nil {
+		t.log.Error("the process records cannot be listed", "error", err.Error())
+		return
+	}
+	for _, p := range all {
+		if !p.Finished() || now.Sub(p.FinishedAt) <= t.maxAge {
+			continue
+		}
+		if err := t.remove(p); err != nil && !errors.Is(err, process.ErrNotFound) {
+			t.log.Warn("a process past the age limit cannot be removed", "process_id", p.ID, "error", err.Error())
+		}
+	}
+}

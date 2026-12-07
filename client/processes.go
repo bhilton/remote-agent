@@ -24,11 +24,45 @@ const (
 const (
 	// OutcomeExited means the command ended by itself. ExitCode is set.
 	OutcomeExited = "exited"
+	// OutcomeStopped means a client asked for the process to be stopped.
+	OutcomeStopped = "stopped"
+	// OutcomeTimedOut means the process passed its deadline and was
+	// stopped.
+	OutcomeTimedOut = "timed_out"
 	// OutcomeStartFailed means the command could not be started.
 	OutcomeStartFailed = "start_failed"
-	// OutcomeInterrupted means the runner that owned the process was lost,
-	// so the exit code is not known.
+	// OutcomeInterrupted means the system was restarted or the runner that
+	// owned the process was lost, so the exit code is not known.
+	// InterruptReason says which.
 	OutcomeInterrupted = "interrupted"
+)
+
+// Reasons for the stop of a process.
+const (
+	// StopReasonClient means a client asked for the stop.
+	StopReasonClient = "client"
+	// StopReasonTimeout means the deadline of the process passed.
+	StopReasonTimeout = "timeout"
+)
+
+// Reasons for the outcome OutcomeInterrupted. Later versions of the agent
+// add reasons.
+const (
+	// InterruptReboot means the system was restarted while the process had
+	// not finished.
+	InterruptReboot = "reboot"
+	// InterruptRunnerLost means the runner that owned the process ended
+	// without recording an outcome, and the system was not restarted.
+	InterruptRunnerLost = "runner_lost"
+)
+
+// What happens to the processes that a command leaves behind when it ends.
+const (
+	// LeftoverStop stops them. The process is finished once they are gone.
+	// It is the default.
+	LeftoverStop = "stop"
+	// LeftoverKeep leaves them running. They are no longer tracked.
+	LeftoverKeep = "keep"
 )
 
 // Where a standard stream of a process goes.
@@ -72,7 +106,22 @@ type StartRequest struct {
 	Capture *Capture `json:"capture,omitempty"`
 	// Labels are stored and returned unchanged.
 	Labels map[string]string `json:"labels,omitempty"`
+	// TimeoutSeconds is the deadline: how long the command may run, counted
+	// from its start. A process that is still running then is stopped and
+	// finishes with OutcomeTimedOut. Zero means no deadline.
+	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
+	// GraceSeconds is how long the process has to end after it was asked
+	// to, before what is left is ended by force. Nil means the agent's
+	// default of 10 seconds. Zero ends everything by force at once; Seconds
+	// makes the pointer.
+	GraceSeconds *int64 `json:"grace_seconds,omitempty"`
+	// LeftoverChildren is LeftoverStop or LeftoverKeep. Empty means
+	// LeftoverStop.
+	LeftoverChildren string `json:"leftover_children,omitempty"`
 }
+
+// Seconds returns a pointer to n, for StartRequest.GraceSeconds.
+func Seconds(n int64) *int64 { return &n }
 
 // Process is a tracked process as the agent reports it.
 type Process struct {
@@ -84,8 +133,9 @@ type Process struct {
 	State string `json:"state"`
 	// Outcome says how a finished process ended. It is empty before that.
 	Outcome string `json:"outcome"`
-	// ExitCode is the exit code of the command. It is nil unless the outcome
-	// is OutcomeExited.
+	// ExitCode is the exit code of the command. It is set when the outcome
+	// is OutcomeExited, and for OutcomeStopped and OutcomeTimedOut when the
+	// command ended before it had to be ended by force. Otherwise it is nil.
 	ExitCode *int64 `json:"exit_code"`
 	// Detail explains, for people, an outcome other than OutcomeExited.
 	Detail string `json:"detail"`
@@ -112,6 +162,34 @@ type Process struct {
 	// stream is not captured in a file of its own.
 	Stdout *CapturedOutput `json:"stdout"`
 	Stderr *CapturedOutput `json:"stderr"`
+	// TimeoutSeconds is the deadline of the process, or zero when it has
+	// none.
+	TimeoutSeconds int64 `json:"timeout_seconds"`
+	// GraceSeconds is how long the process has to end after it was asked
+	// to.
+	GraceSeconds int64 `json:"grace_seconds"`
+	// LeftoverChildren is LeftoverStop or LeftoverKeep.
+	LeftoverChildren string `json:"leftover_children"`
+	// Stop describes the stop of the process. It is set from the moment a
+	// client asks for the stop or the deadline passes, and nil otherwise.
+	Stop *Stop `json:"stop"`
+	// LeftoverChildrenStopped is how many processes the command left behind
+	// when it ended and that were stopped for that reason.
+	LeftoverChildrenStopped int `json:"leftover_children_stopped"`
+	// InterruptReason says why the outcome is OutcomeInterrupted:
+	// InterruptReboot or InterruptRunnerLost. It is empty otherwise.
+	InterruptReason string `json:"interrupt_reason"`
+}
+
+// Stop describes the stop of a process.
+type Stop struct {
+	// Reason is StopReasonClient or StopReasonTimeout.
+	Reason string `json:"reason"`
+	// RequestedAt is when the stop was asked for or the deadline passed.
+	RequestedAt time.Time `json:"requested_at"`
+	// Forced is true when processes were ended by force, because they were
+	// still running after the grace period or the grace period was zero.
+	Forced bool `json:"forced"`
 }
 
 // CapturedOutput describes one captured stream.
@@ -189,4 +267,32 @@ func (c *Client) WaitProcess(ctx context.Context, id string, timeout time.Durati
 		return nil, err
 	}
 	return &p, nil
+}
+
+// StopProcess asks the agent to stop the process
+// (POST /v1/processes/{id}/stop) and returns the process as it is then. It
+// does not wait for the process to end: call WaitProcess for that.
+//
+// The process is first asked to end, and what is still running after its
+// grace period is ended by force. It finishes with OutcomeStopped. The call
+// is safe to repeat. requested is false when the process had already
+// finished, in which case it keeps the outcome it had.
+func (c *Client) StopProcess(ctx context.Context, id string) (p *Process, requested bool, err error) {
+	var stopped Process
+	status, err := c.doJSON(ctx, http.MethodPost, "/v1/processes/"+url.PathEscape(id)+"/stop", nil, nil, &stopped)
+	if err != nil {
+		return nil, false, err
+	}
+	return &stopped, status == http.StatusAccepted, nil
+}
+
+// DeleteProcess removes the records and the captured output of a finished
+// process (DELETE /v1/processes/{id}). The process is unknown afterwards,
+// and its RequestID can be used for a new process.
+//
+// A process that has not finished is refused with the code
+// "process_not_finished".
+func (c *Client) DeleteProcess(ctx context.Context, id string) error {
+	_, err := c.doJSON(ctx, http.MethodDelete, "/v1/processes/"+url.PathEscape(id), nil, nil, nil)
+	return err
 }

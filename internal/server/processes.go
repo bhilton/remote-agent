@@ -136,3 +136,43 @@ func waitOf(query url.Values) (wait bool, timeout time.Duration, err error) {
 	}
 	return wait, time.Duration(seconds) * time.Second, nil
 }
+
+// stopProcess is POST /v1/processes/{id}/stop. It asks for the stop and
+// answers at once; the runner carries the stop out, and the client learns of
+// the end by waiting for the process. The status is 202 when the stop is
+// asked for, and 200 when the process had already finished, in which case
+// nothing was asked of it.
+func (a *api) stopProcess(w http.ResponseWriter, r *http.Request) {
+	if _, err := queryOf(r); err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := decodeNoParameters(w, r); err != nil {
+		a.fail(w, err)
+		return
+	}
+	p, asked, err := a.processes.Stop(r.PathValue("id"))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	status := http.StatusOK
+	if asked {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, processBodyOf(p))
+}
+
+// deleteProcess is DELETE /v1/processes/{id}. It removes the records and
+// the captured output of a finished process and answers with no content.
+func (a *api) deleteProcess(w http.ResponseWriter, r *http.Request) {
+	if _, err := queryOf(r); err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := a.processes.Delete(r.PathValue("id")); err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
