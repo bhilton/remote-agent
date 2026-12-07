@@ -233,6 +233,15 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 	_, _, err = agent.Client.MakeDirectory(ctx, file)
 	requireErrorCode(t, err, http.StatusConflict, "not_a_directory")
 
+	// A path that leads through a file. Unix says that the file is no
+	// directory; Windows does not tell this from a missing directory.
+	_, err = agent.Client.StatFile(ctx, filepath.Join(file, "below"))
+	if runtime.GOOS == "windows" {
+		requireErrorCode(t, err, http.StatusNotFound, "file_not_found")
+	} else {
+		requireErrorCode(t, err, http.StatusConflict, "not_a_directory")
+	}
+
 	// A relative path means nothing to a client: the agent's working
 	// directory is not part of the API.
 	for _, relative := range []string{"a.txt", "./a.txt", "../a.txt", ""} {

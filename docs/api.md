@@ -35,7 +35,7 @@
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
   | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
   | 409 | `not_a_file` | The operation needs a regular file, and the path names something else. |
-  | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. |
+  | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. On Unix also: the path leads through something that is not a directory. Windows reports that as `file_not_found`. |
   | 409 | `directory_not_empty` | The directory holds something, and the removal was not asked for with `recursive`. |
   | 409 | `file_in_use` | Another program holds the file in a way that forbids the operation. This happens on Windows. |
   | 413 | `request_too_large` | The request body is larger than the endpoint accepts. |

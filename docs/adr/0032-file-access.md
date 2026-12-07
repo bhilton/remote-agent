@@ -88,7 +88,9 @@ file, from a recursive listing (Q33).
 
 **Errors.** Nothing at the path is 404 `file_not_found`. What the operating
 system refuses for lack of rights is 403 `permission_denied`. The wrong kind
-of thing is 409 `not_a_file` or `not_a_directory`. A file that another
+of thing is 409 `not_a_file` or `not_a_directory`. A path that leads through
+a file is `not_a_directory` on Unix and `file_not_found` on Windows, which
+does not tell that case from a missing directory. A file that another
 program holds in a way that forbids the operation, which happens on Windows,
 is 409 `file_in_use`.
 
