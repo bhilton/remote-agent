@@ -23,7 +23,8 @@ type AgentInfo struct {
 	// BootID identifies the running session of the operating system. It
 	// changes when the system is restarted and stays the same across sleep,
 	// hibernation and a restart of the agent alone. Compare two values for
-	// equality and read nothing else from them.
+	// equality and read nothing else from them. It is empty when the agent
+	// could not read it from the operating system.
 	BootID string `json:"boot_id"`
 	// BootMode is BootModeNormal, BootModeSafe or BootModeRecovery.
 	BootMode string `json:"boot_mode"`

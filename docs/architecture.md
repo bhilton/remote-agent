@@ -31,15 +31,15 @@ Starting a process:
    ([ADR 0027](adr/0027-start-requests.md)).
 2. The agent starts a runner, detached from the agent's own lifetime
    ([ADR 0025](adr/0025-detaching-the-runner.md)), and answers the client.
-3. The runner opens the output files, starts the command and records its
-   process ID and start time.
+3. The runner takes the runner lock, opens the output files, starts the
+   command and records its process ID and start time.
 4. The runner waits. When the command exits, the runner stops any processes
    the command left behind, unless told to keep them. It then records the
    outcome and exits too.
 5. The agent, which waits for each runner it started, answers the clients
    that wait for the process ([ADR 0028](adr/0028-output-by-offset.md)). If
-   the runner ended without recording an outcome, the agent records
-   `interrupted` in `verdict.json`.
+   the runner ended without recording an outcome, the agent records one in
+   `verdict.json` ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
 
 ## 3. State on disk
 State lives on the operating system volume by default
@@ -51,14 +51,14 @@ state/
     <process-id>/
       request.json     written once by the agent
       script.sh|.bat   the command text when given as a script, written once by the agent
-      runner.ndjson    appended by the runner: started, stop received, finished
+      runner.lock      locked by the runner for as long as it lives
+      runner.ndjson    appended by the runner: started, stopping, killed, finished
       runner.log       what the runner printed about its own problems; normally empty
       control/         requests from the agent to the runner, one file each
       verdict.json     written by the agent only when the runner could not finish
       stdout.log       written directly by the process
       stderr.log       written directly by the process
   agent/
-    last-start.json    boot identity and time of the previous agent start
     listen.json        address, process ID and start time of the serving agent
     updates.ndjson     history of update attempts
     log/               the agent's own log, one or more files per agent start
@@ -74,34 +74,41 @@ Rules:
 - Output files are never flushed by the agent
   ([ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)).
 - The agent asks a runner to act by creating a file in `control/`. The runner
-  watches that directory. This needs no socket, works on every platform and
-  survives an agent restart.
+  looks for it four times a second, until file notifications arrive with log
+  following. This needs no socket, works on every platform and survives an
+  agent restart ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
 - Every record carries a format version. Runners and agents of different
   versions must read each other's records
   ([ADR 0009](adr/0009-per-process-runner.md)).
 
 ## 4. Agent startup
 1. Read the boot identity of this boot
-   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)) and compare it with
-   `last-start.json`.
-2. For every process without a finished outcome:
-   - started in an earlier boot: write `verdict.json` with `interrupted`
-     (reason: reboot);
-   - started in this boot and its runner is alive: nothing to do, it is
-     picked up;
-   - started in this boot and its runner is gone: write `verdict.json` with
-     `interrupted` (reason: runner lost).
-3. Apply the age limit to old finished processes (OPS-6).
+   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
+2. For every process without an outcome, try to take its runner lock
+   ([ADR 0029](adr/0029-runner-lock-and-control-files.md)):
+   - the lock is held: the runner is alive, and the process is picked up;
+   - the lock is free and the request record names another boot: write
+     `verdict.json` with `interrupted` (reason: reboot);
+   - the lock is free, same boot, the command was started: write
+     `verdict.json` with `interrupted` (reason: runner lost);
+   - the lock is free, same boot, the command was never started: write
+     `verdict.json` with `start_failed`.
+3. Apply the age limit to old finished processes (OPS-6,
+   [ADR 0030](adr/0030-removing-processes.md)).
 4. Start serving, then write `listen.json`.
 5. Run the startup command, then send the startup notification, retrying
    until it is delivered (CONN-2, CONN-3).
 
-A process is identified by process ID plus start time, because process IDs
-are reused. Resuming from hibernation is not a new boot, so processes that
-survived it are picked up.
+Steps 1 to 4 are built. The request record of a process holds the boot
+identity of the boot it was accepted in, so the agent needs no record of its
+own previous start. Step 2 is repeated whenever the agent reads a process
+that it did not start itself, because a runner can be lost at any time.
+
+Resuming from hibernation is not a new boot, so processes that survived it
+are picked up.
 
 ## 5. Stopping a process
-See [ADR 0014](adr/0014-stopping-a-process.md) (proposed).
+See [ADR 0014](adr/0014-stopping-a-process.md) (proposed), which is built.
 
 The runner enforces deadlines by itself, so a deadline still applies while the
 agent is down.
@@ -140,9 +147,14 @@ only after a new version has reported that it is serving.
 - Detaching runners from the agent on Windows 10 and when the operating
   system stops the agent (Q47). Killing the agent, console events and job
   objects are measured ([ADR 0025](adr/0025-detaching-the-runner.md)).
-- Sending a graceful stop on Windows from a runner with no visible console.
+- Stopping on Windows is measured on a hosted machine
+  ([ADR 0014](adr/0014-stopping-a-process.md)). Still to confirm on a real
+  one: Windows 10 itself and programs with windows in a desktop session
+  (Q52).
 - Handing the listening port from the old agent to the new one during an
   update.
 - The fixed entry path on a volume without symbolic links.
 - File notifications on every supported file system.
-- The boot identity source on Windows (Q45).
+- The boot identity source on Windows is measured on a hosted machine
+  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Still to confirm on
+  a real one: a standard user, hibernation and fast startup (Q52).

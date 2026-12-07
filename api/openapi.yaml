@@ -385,13 +385,13 @@ components:
             True when the agent serves without authentication and encryption.
         boot_id:
           type: string
-          minLength: 1
           description: >
             Identifies the running session of the operating system. It
             changes when the system is restarted, and stays the same across
             sleep, hibernation and a restart of the agent alone. A client
             compares two values for equality and reads nothing else from
-            them.
+            them. It is empty when the agent could not read it from the
+            operating system; the agent's log then says why.
           example: linux:6f1c3c0e-0d0b-4a6e-9d8a-3b1f0c2d4e5f
         boot_mode:
           type: string

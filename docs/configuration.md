@@ -38,7 +38,8 @@ remote-agent runner --process-dir <path>
 It is the runner of one tracked process
 ([ADR 0009](adr/0009-per-process-runner.md)). It reads the request from the
 process directory, starts the command, waits for it and records the outcome
-there. It reads no configuration file. It is not meant to be started by hand,
+there. It also stops the command: at its deadline, and when the agent asks
+it to. It reads no configuration file. It is not meant to be started by hand,
 and its command line can change with any version. The agent starts runners
 from the same binary file it runs from, so that file must stay in place while
 the agent serves.
@@ -55,6 +56,9 @@ here instead.
     "level": "info",
     "max_file_mb": 10,
     "max_files": 10
+  },
+  "processes": {
+    "max_age_seconds": 2592000
   }
 }
 ```
@@ -75,7 +79,10 @@ all of them. An environment that needs different settings gets its own file.
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
 | `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
 | `log.max_files` | Number of log files kept; the oldest are deleted. A whole number, at least 1. | `10` |
+| `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds, 0 or more; 0 means never. | `2592000`, 30 days |
+| `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
 | `developer.allow_non_loopback` | Lets a developer mode agent listen on an address that other machines can reach | `false` |
+| `developer.boot_id` | Replaces the boot identity that the agent reads from the operating system | None |
 
 **`listen`** has the form `address:port`.
 - The address is an IP address, or empty for every interface:
@@ -90,9 +97,11 @@ all of them. An environment that needs different settings gets its own file.
 **`state_dir`** is created if it does not exist. The agent creates
 directories and files there with access for its own account and group only,
 where the file system has such permissions.
-- Captured output is stored here and nothing removes it yet, so the location
-  needs room for the output of every process that is started. Removing
-  records on request and by age arrives in a later milestone (OPS-6).
+- Captured output is stored here until the process is removed, so the
+  location needs room for the output of every process that is kept.
+- The location must be on a file system with file locks, which every local
+  file system has. The agent tells by a lock whether the runner of a process
+  is alive ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
 - On Windows a script is run by the command interpreter from a file under
   this location, and the interpreter reads `%` in a path as the start of a
   variable. Choose a path without `%`
@@ -101,8 +110,31 @@ where the file system has such permissions.
 **`log`** is described in [ADR 0020](adr/0020-agent-log.md). Disk use is
 bounded by `max_file_mb` times `max_files`.
 
+**`processes.max_age_seconds`** is the backstop for a client that does not
+remove its processes (OPS-6, [ADR 0030](adr/0030-removing-processes.md)).
+- A finished process is removed, with its records and its captured output,
+  once the system clock is further past the time it finished than the limit.
+  A process that has not finished is never removed.
+- The agent checks when it starts and then at intervals of a tenth of the
+  limit, at least every second and at most every hour.
+- The age is measured by the system clock. A clock that jumps forward makes
+  the agent remove processes early. Where the clock cannot be trusted, set
+  the limit to 0 and let the client remove what it has read.
+
+**`boot_mode`** is for an environment that the agent cannot recognize by
+itself. A recovery environment has a configuration file of its own, and that
+file says `"boot_mode": "recovery"`
+([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). The value is reported
+by `GET /v1/agent` and changes nothing else.
+
 **`developer`** is allowed only together with `--dev`. A file that contains
 it stops an agent that was started without `--dev`.
+
+**`developer.boot_id`** makes a restart of the agent look like a restart of
+the system, for tests: an agent that starts with another value than the one
+before reports the processes that have no runner as interrupted by a reboot.
+The value is any text that is not empty, and is reported as it is. A process
+whose runner is alive is kept whatever the value says.
 
 ### Mistakes in the file
 - An invalid value stops the agent from starting. The message on stderr names
@@ -149,11 +181,15 @@ processes/
   <process ID>/      one directory per process that was started
     request.json     what was asked for
     script.sh|.bat   the command text, when it was given as a script
-    runner.ndjson    what happened: one JSON line when the command started, one when it ended
+    runner.lock      locked by the runner for as long as it lives; empty
+    runner.ndjson    what happened: one JSON line each when the command started, when a stop began, when the rest was killed and when it ended
     runner.log       what the runner printed about its own problems; normally empty
+    control/
+      stop.json      the request to stop the process, when there was one
     verdict.json     the outcome, only when the runner could not record one
     stdout.log       captured stdout
     stderr.log       captured stderr
+  <process ID>.removing/   a process that is being removed
 ```
 
 `listen.json` is written once the agent accepts connections
@@ -187,9 +223,17 @@ itself writes the two output files
 - The script file holds the text of the start request in UTF-8. On Windows
   its line ends are a carriage return and a line feed
   ([ADR 0026](adr/0026-script-files.md)).
-- `request.json`, `runner.ndjson` and `verdict.json` are read through the API
-  (`GET /v1/processes/{id}`). Their content is a contract between versions of
-  the agent, not with other programs: read a process through the API.
+- `request.json`, `runner.ndjson`, `control/stop.json` and `verdict.json` are
+  read through the API (`GET /v1/processes/{id}`). Their content is a
+  contract between versions of the agent, not with other programs: read a
+  process through the API.
+- `runner.lock` has no content. The runner holds an operating system lock on
+  it until it exits, and the lock, not the file, is what tells an agent that
+  the runner is alive.
+- A process is removed by renaming its directory to `<process ID>.removing`
+  and removing that. Such a directory is no process. One that stays behind
+  is left from a removal that was cut short, and the agent removes it when
+  it starts or next checks the age limit.
 - A file named like a record with `.tmp-<number>` appended is that record
   while it is being written. One that stays behind is left from an agent that
   died while writing it.
