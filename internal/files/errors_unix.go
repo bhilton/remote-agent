@@ -2,8 +2,19 @@
 
 package files
 
+import (
+	"errors"
+	"syscall"
+)
+
 // inUse reports whether err means that another program has the file open
 // in a way that forbids the operation. That cannot happen here.
 func inUse(error) bool {
 	return false
+}
+
+// fileOnTheWay reports whether err means that a part of the path that must
+// be a directory is something else.
+func fileOnTheWay(err error) bool {
+	return errors.Is(err, syscall.ENOTDIR)
 }

@@ -1352,8 +1352,10 @@ components:
                 account of the agent do this.
                 `not_a_file`: the path names something that is not a regular
                 file.
-                `not_a_directory`: the path, or a part of it that must be a
-                directory, names something else.
+                `not_a_directory`: the path names something that is not a
+                directory, where one is needed. On Unix also: the path leads
+                through something that is not a directory. Windows reports
+                that as `file_not_found`.
                 `directory_not_empty`: the directory holds something and was
                 to be removed alone.
                 `file_in_use`: another program has the file open in a way

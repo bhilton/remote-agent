@@ -101,6 +101,32 @@ func TestWriteThatBreaksOffLeavesNothing(t *testing.T) {
 	}
 }
 
+// A missing directory on the way to a path is "not found" on every system.
+// Go names the Windows error for it ENOTDIR, which once made it "not a
+// directory" there.
+func TestKindOfAPathThroughWhatIsMissingOrAFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stat(filepath.Join(dir, "missing", "below")); KindOf(err) != KindNotFound {
+		t.Errorf("below a missing directory: got %v, want not found", err)
+	}
+	if _, _, err := OpenRegular(filepath.Join(dir, "missing", "below")); KindOf(err) != KindNotFound {
+		t.Errorf("opening below a missing directory: got %v, want not found", err)
+	}
+	// Below a file: Unix says that the file is no directory. Windows does
+	// not tell this from a missing directory.
+	want := KindNotADirectory
+	if runtime.GOOS == "windows" {
+		want = KindNotFound
+	}
+	if _, err := Stat(filepath.Join(file, "below")); KindOf(err) != want {
+		t.Errorf("below a file: got %v (kind %d), want kind %d", err, KindOf(err), want)
+	}
+}
+
 func TestWriteRefusesWhatIsNotAFile(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Write(dir, strings.NewReader("x"), WriteOptions{}); KindOf(err) != KindNotAFile {

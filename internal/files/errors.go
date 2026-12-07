@@ -80,7 +80,7 @@ func KindOf(err error) Kind {
 		return KindChecksum
 	case errors.Is(err, ErrNotAFile), errors.Is(err, syscall.EISDIR):
 		return KindNotAFile
-	case errors.Is(err, ErrNotADirectory), errors.Is(err, syscall.ENOTDIR):
+	case errors.Is(err, ErrNotADirectory), fileOnTheWay(err):
 		return KindNotADirectory
 	case errors.Is(err, ErrNotEmpty):
 		return KindNotEmpty
