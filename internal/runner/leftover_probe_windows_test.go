@@ -28,16 +28,19 @@ type probeSample struct {
 	after      time.Duration
 	accounting jobAccounting
 	ids        []uint32
+	// counted is what the runner now takes as the number of processes.
+	counted int
 }
 
 func (s probeSample) String() string {
-	return fmt.Sprintf("+%s active=%d total=%d ids=%v", s.after, s.accounting.ActiveProcesses, s.accounting.TotalProcesses, s.ids)
+	return fmt.Sprintf("+%s active=%d total=%d ids=%v counted=%d", s.after, s.accounting.ActiveProcesses, s.accounting.TotalProcesses, s.ids, s.counted)
 }
 
 func probeTake(tree *tree, since time.Time) probeSample {
 	var s probeSample
 	_ = tree.query(windows.JobObjectBasicAccountingInformation, unsafe.Pointer(&s.accounting), unsafe.Sizeof(s.accounting))
-	s.ids, _ = tree.processIDs()
+	s.ids, _, _ = tree.processIDs()
+	s.counted = tree.count()
 	s.after = time.Since(since)
 	return s
 }
@@ -145,7 +148,7 @@ func TestProbeWhatTheJobCountsAfterTheCommandExited(t *testing.T) {
 	group.Wait()
 	close(results)
 
-	total, failed, exact, tooMany, withCommand, moreThanTwo, never := 0, 0, 0, 0, 0, 0, 0
+	total, failed, exact, tooMany, withCommand, moreThanTwo, never, miscounted := 0, 0, 0, 0, 0, 0, 0, 0
 	var slowest time.Duration
 	shown := 0
 	for r := range results {
@@ -157,6 +160,10 @@ func TestProbeWhatTheJobCountsAfterTheCommandExited(t *testing.T) {
 		}
 		if r.first.accounting.TotalProcesses > 2 {
 			moreThanTwo++
+		}
+		if r.first.counted != 1 {
+			miscounted++
+			t.Logf("MISCOUNTED: command %d, child %d: first %v; changes %v", r.commandPID, r.childPID, r.first, r.changes)
 		}
 		if r.first.accounting.ActiveProcesses == 1 {
 			exact++
@@ -181,4 +188,5 @@ func TestProbeWhatTheJobCountsAfterTheCommandExited(t *testing.T) {
 	t.Logf("of those %d: the list of the job held the command's own ID %d times; the count never came down to one %d times; the longest it took was %s",
 		tooMany, withCommand, never, slowest)
 	t.Logf("the job ever held more than two processes %d times", moreThanTwo)
+	t.Logf("the runner's count, taken after the job's, was not one %d times", miscounted)
 }

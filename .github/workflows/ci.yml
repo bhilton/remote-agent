@@ -108,7 +108,7 @@ jobs:
           CGO_ENABLED: "1"
       - name: Repeat the leftover cases of the acceptance suite
         if: always()
-        run: go test -race -count=40 -run TestLeftover ./acceptance/
+        run: go test -race -count=100 -run TestLeftover ./acceptance/
         env:
           CGO_ENABLED: "1"
 
