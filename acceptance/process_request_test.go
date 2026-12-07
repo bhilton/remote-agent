@@ -89,7 +89,8 @@ func TestRequestIDCannotBeReusedForAnotherRequest(t *testing.T) {
 
 // A start request that the agent does not fully understand is refused and
 // starts nothing. That includes a field the agent does not know: a later
-// version's field, such as a deadline, must not be dropped without a word.
+// version's field, such as one that names an interpreter, must not be
+// dropped without a word.
 func TestInvalidStartRequestsAreRefused(t *testing.T) {
 	covers(t, "ADR 0012", "ADR 0027")
 	t.Parallel()
@@ -100,7 +101,16 @@ func TestInvalidStartRequestsAreRefused(t *testing.T) {
 		"empty program":           `{"argv": [""]}`,
 		"empty script":            `{"script": ""}`,
 		"two commands":            `{"argv": ["a"], "script": "b"}`,
-		"unknown field":           `{"argv": ["a"], "timeout_seconds": 5}`,
+		"unknown field":           `{"argv": ["a"], "interpreter": "sh"}`,
+		"deadline of zero":        `{"argv": ["a"], "timeout_seconds": 0}`,
+		"negative deadline":       `{"argv": ["a"], "timeout_seconds": -1}`,
+		"deadline too long":       `{"argv": ["a"], "timeout_seconds": 315360001}`,
+		"deadline as text":        `{"argv": ["a"], "timeout_seconds": "5"}`,
+		"fraction of a second":    `{"argv": ["a"], "timeout_seconds": 1.5}`,
+		"negative grace period":   `{"argv": ["a"], "grace_seconds": -1}`,
+		"grace period too long":   `{"argv": ["a"], "grace_seconds": 86401}`,
+		"unknown leftover policy": `{"argv": ["a"], "leftover_children": "kill"}`,
+		"empty leftover policy":   `{"argv": ["a"], "leftover_children": ""}`,
 		"wrong type":              `{"argv": "a b"}`,
 		"relative directory":      `{"argv": ["a"], "cwd": "relative/path"}`,
 		"unknown capture":         `{"argv": ["a"], "capture": {"stdout": "pipe"}}`,

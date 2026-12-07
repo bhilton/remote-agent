@@ -22,7 +22,7 @@ func (t *Tracker) Wait(ctx context.Context, id string, timeout time.Duration) (*
 	// An unknown ID is refused, and a finished process is answered, before
 	// anything is remembered about the ID: a subscription is only given up
 	// when a runner ends, which for these never happens.
-	if p, err := t.store.Load(id); err != nil || p.Finished() {
+	if p, err := t.current(id); err != nil || p.Finished() {
 		return p, err
 	}
 	deadline := time.NewTimer(timeout)
@@ -31,7 +31,7 @@ func (t *Tracker) Wait(ctx context.Context, id string, timeout time.Duration) (*
 		// The subscription is taken before the records are read. Taken
 		// after, a process that ended in between would be missed.
 		changed, owned := t.changes.next(id)
-		p, err := t.store.Load(id)
+		p, err := t.current(id)
 		if err != nil || p.Finished() {
 			return p, err
 		}
@@ -39,7 +39,7 @@ func (t *Tracker) Wait(ctx context.Context, id string, timeout time.Duration) (*
 		case <-changed:
 		case <-pollUnless(owned):
 		case <-deadline.C:
-			return t.store.Load(id)
+			return t.current(id)
 		case <-ctx.Done():
 			return p, nil
 		}
@@ -80,6 +80,13 @@ func (c *changes) next(id string) (changed <-chan struct{}, owned bool) {
 		c.waiting[id] = channel
 	}
 	return channel, c.owned[id]
+}
+
+// owns reports whether this agent waits for the runner of the process.
+func (c *changes) owns(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.owned[id]
 }
 
 // own notes that this agent waits for the runner of the process.

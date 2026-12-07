@@ -29,10 +29,15 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 		p, err := t.repeated(id, request)
 		return p, false, err
 	}
-	accepted := time.Now().UTC().Truncate(time.Millisecond)
+	accepted := now()
 	id := t.ids.Next(accepted)
-	dir, err := t.store.Create(id, request, accepted, "")
+	// The process is this agent's own from before its records exist. From
+	// the moment they do, anyone who reads them looks for its runner unless
+	// the process is known to be on its way (settled).
+	t.changes.own(id)
+	dir, err := t.store.Create(id, request, accepted, t.bootID)
 	if err != nil {
+		t.changes.disown(id)
 		return nil, false, fmt.Errorf("recording the request: %w", err)
 	}
 	if request.RequestID != "" {
@@ -41,6 +46,11 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	t.launch(id, dir)
 	p, err = dir.Load()
 	return p, true, err
+}
+
+// now is the time as records hold it: in UTC, in whole milliseconds.
+func now() time.Time {
+	return time.Now().UTC().Truncate(time.Millisecond)
 }
 
 // repeated answers a request whose request ID is already known.
@@ -62,11 +72,14 @@ func (t *Tracker) launch(id string, dir process.Dir) {
 	runner, err := t.startRunner(dir)
 	if err != nil {
 		t.log.Error("the runner could not be started", "process_id", id, "error", err.Error())
-		t.giveVerdict(id, dir, process.OutcomeStartFailed, "the runner could not be started: "+err.Error())
+		t.giveVerdict(id, dir, process.Verdict{
+			Outcome: process.OutcomeStartFailed,
+			Detail:  "the runner could not be started: " + err.Error(),
+		})
+		t.changes.disown(id)
 		return
 	}
 	t.log.Info("process accepted", "process_id", id, "runner_pid", runner.Process.Pid)
-	t.changes.own(id)
 	go t.reap(id, dir, runner)
 }
 
@@ -113,9 +126,9 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 		return
 	}
 	if !p.Finished() {
-		outcome, detail := verdictForLostRunner(p, waitErr)
-		t.log.Error("the runner ended without recording an outcome", "process_id", id, "detail", detail)
-		t.giveVerdict(id, dir, outcome, detail)
+		verdict := verdictForLostRunner(p, waitErr)
+		t.log.Error("the runner ended without recording an outcome", "process_id", id, "detail", verdict.Detail)
+		t.giveVerdict(id, dir, verdict)
 		return
 	}
 	t.log.Info("process finished", "process_id", id, "outcome", p.Outcome)
@@ -125,19 +138,26 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 // without recording one. If the runner never recorded a start, the command
 // did not run. Otherwise it ran, may still be running, and its exit status
 // is not known.
-func verdictForLostRunner(p *process.Process, waitErr error) (outcome, detail string) {
+func verdictForLostRunner(p *process.Process, waitErr error) process.Verdict {
 	how := "with exit code 0"
 	if waitErr != nil {
 		how = "with " + waitErr.Error()
 	}
 	if p.State == process.StateAccepted {
-		return process.OutcomeStartFailed, "the runner ended " + how + " before it started the command; see runner.log in the process directory"
+		return process.Verdict{
+			Outcome: process.OutcomeStartFailed,
+			Detail:  "the runner ended " + how + " before it started the command; see runner.log in the process directory",
+		}
 	}
-	return process.OutcomeInterrupted, "the runner ended " + how + " while the command was running"
+	return process.Verdict{
+		Outcome: process.OutcomeInterrupted,
+		Reason:  process.InterruptRunnerLost,
+		Detail:  "the runner ended " + how + " while the command was running",
+	}
 }
 
-func (t *Tracker) giveVerdict(id string, dir process.Dir, outcome, detail string) {
-	verdict := process.Verdict{Time: time.Now().UTC().Truncate(time.Millisecond), Outcome: outcome, Detail: detail}
+func (t *Tracker) giveVerdict(id string, dir process.Dir, verdict process.Verdict) {
+	verdict.Time = now()
 	if err := dir.WriteVerdict(verdict); err != nil {
 		t.log.Error("the verdict on a process could not be written", "process_id", id, "error", err.Error())
 	}

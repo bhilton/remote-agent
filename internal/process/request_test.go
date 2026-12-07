@@ -34,6 +34,11 @@ func TestNormalizeAcceptsValidRequests(t *testing.T) {
 		"everything":          {RequestID: strings.Repeat("r", 128), Argv: []string{"prog"}, Cwd: absolutePath(t), Env: map[string]string{"A": "", "B": "x=y"}, Labels: map[string]string{"task": "a=b"}},
 		"both streams in one": {Argv: []string{"prog"}, Capture: Capture{Stdout: CaptureFile, Stderr: CaptureStdout}},
 		"nothing captured":    {Argv: []string{"prog"}, Capture: Capture{Stdout: CaptureDiscard, Stderr: CaptureDiscard}},
+		"longest deadline":    {Argv: []string{"prog"}, TimeoutSeconds: MaxTimeoutSeconds},
+		"no grace period":     {Argv: []string{"prog"}, GraceSeconds: seconds(0)},
+		"longest grace":       {Argv: []string{"prog"}, GraceSeconds: seconds(MaxGraceSeconds)},
+		"leftovers kept":      {Argv: []string{"prog"}, LeftoverChildren: LeftoverKeep},
+		"leftovers stopped":   {Argv: []string{"prog"}, LeftoverChildren: LeftoverStop},
 	}
 	for name, request := range cases {
 		if err := request.Normalize(); err != nil {
@@ -63,6 +68,11 @@ func TestNormalizeRefusesInvalidRequests(t *testing.T) {
 		"unknown stderr capture":  {Request{Argv: []string{"prog"}, Capture: Capture{Stderr: "pipe"}}, "capture.stderr"},
 		"empty label name":        {Request{Argv: []string{"prog"}, Labels: map[string]string{"": "x"}}, "labels"},
 		"equals in label name":    {Request{Argv: []string{"prog"}, Labels: map[string]string{"a=b": "x"}}, "labels"},
+		"negative deadline":       {Request{Argv: []string{"prog"}, TimeoutSeconds: -1}, "timeout_seconds"},
+		"deadline too long":       {Request{Argv: []string{"prog"}, TimeoutSeconds: MaxTimeoutSeconds + 1}, "timeout_seconds"},
+		"negative grace period":   {Request{Argv: []string{"prog"}, GraceSeconds: seconds(-1)}, "grace_seconds"},
+		"grace period too long":   {Request{Argv: []string{"prog"}, GraceSeconds: seconds(MaxGraceSeconds + 1)}, "grace_seconds"},
+		"unknown leftover policy": {Request{Argv: []string{"prog"}, LeftoverChildren: "kill"}, "leftover_children"},
 	}
 	for name, tc := range cases {
 		err := tc.request.Normalize()
@@ -95,6 +105,8 @@ func TestFingerprint(t *testing.T) {
 	same := map[string]Request{
 		"again":            {RequestID: "r", Argv: []string{"prog", "a"}, Env: map[string]string{"C": "3", "B": "2", "A": "1"}, Labels: map[string]string{"y": "2", "x": "1"}},
 		"defaults written": {RequestID: "r", Argv: []string{"prog", "a"}, Env: map[string]string{"A": "1", "B": "2", "C": "3"}, Labels: map[string]string{"x": "1", "y": "2"}, Capture: Capture{Stdout: CaptureFile, Stderr: CaptureFile}},
+		"later defaults written": {RequestID: "r", Argv: []string{"prog", "a"}, Env: map[string]string{"A": "1", "B": "2", "C": "3"}, Labels: map[string]string{"x": "1", "y": "2"},
+			GraceSeconds: seconds(DefaultGraceSeconds), LeftoverChildren: LeftoverStop},
 	}
 	for name, request := range same {
 		if got := normalized(request); got != want {
@@ -111,6 +123,9 @@ func TestFingerprint(t *testing.T) {
 		"capture":   func(r *Request) { r.Capture.Stderr = CaptureStdout },
 		"label":     func(r *Request) { r.Labels = map[string]string{"x": "1"} },
 		"no labels": func(r *Request) { r.Labels = nil },
+		"deadline":  func(r *Request) { r.TimeoutSeconds = 60 },
+		"grace":     func(r *Request) { r.GraceSeconds = seconds(0) },
+		"leftovers": func(r *Request) { r.LeftoverChildren = LeftoverKeep },
 	}
 	for name, change := range different {
 		request := Request{RequestID: "r", Argv: []string{"prog", "a"}, Env: map[string]string{"A": "1", "B": "2", "C": "3"}, Labels: map[string]string{"x": "1", "y": "2"}}
@@ -118,5 +133,22 @@ func TestFingerprint(t *testing.T) {
 		if got := normalized(request); got == want {
 			t.Errorf("%s: the fingerprint is the same for a different request", name)
 		}
+	}
+}
+
+func seconds(n int64) *int64 { return &n }
+
+// A fingerprint is stored in the request record, and a client may repeat a
+// request across an update of the agent. A request that uses none of the
+// fields added since must therefore keep the fingerprint that the first
+// version of the records gave it. This value was computed by that version.
+func TestFingerprintOfTheFirstRecordsIsKept(t *testing.T) {
+	request := Request{RequestID: "r", Argv: []string{"prog", "a"}, Env: map[string]string{"A": "1", "B": "2"}, Labels: map[string]string{"x": "1"}}
+	if err := request.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	const first = "b982a574f2a01557f0521db9ad5dc9ce02fa76f3fbfc7f7866230146bc7863d8"
+	if got := request.Fingerprint(); got != first {
+		t.Errorf("the fingerprint is %s, want %s as the first records have it", got, first)
 	}
 }

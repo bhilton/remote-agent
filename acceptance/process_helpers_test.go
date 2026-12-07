@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -167,4 +168,90 @@ func sendRaw(t *testing.T, agent *Agent, method, path, body string) (status int,
 	// A body that is not an error has no code, which the caller then sees.
 	_ = json.Unmarshal(data, &parsed)
 	return response.StatusCode, parsed.Error.Code
+}
+
+// exitStopped is the exit code of a helper program that ended because it
+// was asked to stop, after a handle step.
+const exitStopped = 21
+
+// awaitFile waits until the file at path exists, which is how a helper
+// program tells a case how far it has come.
+func awaitFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(processTimeout)
+	for !exists(path) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not appear within %s", path, processTimeout)
+		}
+		time.Sleep(pollInterval)
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// running reports whether the helper program that wrote addressFile in its
+// listen step is still running. Its port accepts a connection for exactly as
+// long as the program runs, whatever ends it.
+func running(t *testing.T, addressFile string) bool {
+	t.Helper()
+	address, err := os.ReadFile(addressFile)
+	if err != nil {
+		t.Fatalf("reading the address of a helper program: %v", err)
+	}
+	connection, err := net.DialTimeout("tcp", string(address), 10*time.Second)
+	if err != nil {
+		return false
+	}
+	_ = connection.Close()
+	return true
+}
+
+// requireStopped fails the case unless the process finished with the given
+// outcome because of a stop for the given reason, with or without force.
+func requireStopped(t *testing.T, p *client.Process, outcome, reason string, forced bool) {
+	t.Helper()
+	if p.State != client.StateFinished || p.Outcome != outcome || p.Stop == nil || p.Stop.Reason != reason || p.Stop.Forced != forced {
+		t.Fatalf("process %s: state %q, outcome %q, stop %+v, detail %q; want outcome %q after a stop for the reason %q, forced: %v",
+			p.ID, p.State, p.Outcome, p.Stop, p.Detail, outcome, reason, forced)
+	}
+}
+
+// stopProcess asks for a process to be stopped and fails the case unless
+// the agent says that the stop is asked for.
+func stopProcess(t *testing.T, agent *Agent, id string) *client.Process {
+	t.Helper()
+	p, requested, err := agent.Client.StopProcess(context.Background(), id)
+	if err != nil {
+		t.Fatalf("stopping process %s: %v", id, err)
+	}
+	if !requested {
+		t.Fatalf("the agent says process %s had already finished: %+v", id, p)
+	}
+	return p
+}
+
+// killRunner ends the runner of a process at once, as a crash of the runner
+// would. The runner is the process that started the command, and the helper
+// program wrote its ID to pidFile in a ppid step.
+func killRunner(t *testing.T, pidFile string) {
+	t.Helper()
+	content, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(content))
+	if err != nil {
+		t.Fatalf("%s holds %q, which is not a process ID", pidFile, content)
+	}
+	runner, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatalf("finding the runner: %v", err)
+	}
+	if err := runner.Kill(); err != nil {
+		t.Fatalf("killing the runner: %v", err)
+	}
+	_ = runner.Release()
 }

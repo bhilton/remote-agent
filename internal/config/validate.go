@@ -7,7 +7,11 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
+	"time"
+
+	"github.com/bhilton/remote-agent/internal/boot"
 )
 
 // loopbackHost is the developer mode default. The IPv4 loopback address
@@ -105,4 +109,34 @@ func logSettingsOf(settings *logFileSettings) (Log, error) {
 		log.MaxFiles = *settings.maxFiles
 	}
 	return log, nil
+}
+
+// bootModes are the values of boot_mode (ADR 0023).
+var bootModes = []string{boot.ModeNormal, boot.ModeSafe, boot.ModeRecovery}
+
+// bootModeOf returns the boot mode that the file names, or the empty string
+// when it names none and the agent detects it.
+func bootModeOf(setting *string) (string, error) {
+	if setting == nil {
+		return "", nil
+	}
+	if !slices.Contains(bootModes, *setting) {
+		return "", fmt.Errorf(`boot_mode: %q must be one of "normal", "safe" or "recovery"`, *setting)
+	}
+	return *setting, nil
+}
+
+// maxProcessMaxAgeSeconds keeps the age limit within what a duration holds.
+const maxProcessMaxAgeSeconds = math.MaxInt64 / int64(time.Second)
+
+// processMaxAgeOf returns the validated age limit for finished processes.
+func processMaxAgeOf(settings *processesFileSettings) (time.Duration, error) {
+	seconds := int64(DefaultProcessMaxAgeSeconds)
+	if settings != nil && settings.maxAgeSeconds != nil {
+		seconds = *settings.maxAgeSeconds
+	}
+	if seconds < 0 || seconds > maxProcessMaxAgeSeconds {
+		return 0, fmt.Errorf("processes.max_age_seconds: must be from 0 to %d", int64(maxProcessMaxAgeSeconds))
+	}
+	return time.Duration(seconds) * time.Second, nil
 }

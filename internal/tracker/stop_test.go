@@ -1,0 +1,153 @@
+package tracker
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/bhilton/remote-agent/internal/process"
+)
+
+func requireStopped(t *testing.T, p *process.Process) {
+	t.Helper()
+	if p.Outcome != process.OutcomeStopped || p.Stop == nil || p.Stop.Reason != process.StopClient {
+		t.Fatalf("outcome %q with stop %+v (%s), want stopped at a client's request", p.Outcome, p.Stop, p.Detail)
+	}
+}
+
+// A stop is asked of the runner, which carries it out. The answer shows the
+// stop at once, and a second request finds the process finished.
+func TestStop(t *testing.T) {
+	f := newFixture(t)
+	p := f.start(standIn(f.gate().await()))
+	f.waitRunning(p.ID)
+
+	stopping, asked, err := f.Stop(p.ID)
+	if err != nil || !asked || stopping.Stop == nil || stopping.Stop.Reason != process.StopClient {
+		t.Fatalf("Stop = %+v, asked %v, %v; want the stop on record", stopping, asked, err)
+	}
+	requireStopped(t, f.waitFinished(p.ID))
+
+	after, asked, err := f.Stop(p.ID)
+	if err != nil || asked || after.Outcome != process.OutcomeStopped {
+		t.Errorf("Stop after the end = outcome %q, asked %v, %v; want the finished process and nothing asked", after.Outcome, asked, err)
+	}
+	if _, _, err := f.Stop("01ARYZ6S410000000000000000"); !errors.Is(err, process.ErrNotFound) {
+		t.Errorf("Stop of an unknown process: %v, want ErrNotFound", err)
+	}
+}
+
+// The request reaches a runner that an earlier agent started: it is a file
+// in the process directory, not something between two processes.
+func TestStopOfAProcessOfAnEarlierAgent(t *testing.T) {
+	earlier := newFixture(t)
+	p := earlier.start(standIn(earlier.gate().await()))
+	earlier.waitRunning(p.ID)
+
+	restarted := fixtureAt(t, earlier.root, "")
+	if _, asked, err := restarted.Stop(p.ID); err != nil || !asked {
+		t.Fatalf("Stop: asked %v, %v", asked, err)
+	}
+	requireStopped(t, restarted.waitFinished(p.ID))
+}
+
+// Delete removes a finished process and nothing else, and makes its request
+// ID free again.
+func TestDelete(t *testing.T) {
+	f := newFixture(t)
+	request := standIn("out:kept;exit:0")
+	request.RequestID = "r1"
+	p := f.start(request)
+	running := f.start(standIn(f.gate().await()))
+	f.waitFinished(p.ID)
+
+	if err := f.Delete(running.ID); !errors.Is(err, ErrNotFinished) {
+		t.Errorf("Delete of a running process: %v, want ErrNotFinished", err)
+	}
+	if err := f.Delete(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Get(p.ID); !errors.Is(err, process.ErrNotFound) {
+		t.Errorf("Get after the removal: %v, want ErrNotFound", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, p.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the process directory is still there: %v", err)
+	}
+	if err := f.Delete(p.ID); !errors.Is(err, process.ErrNotFound) {
+		t.Errorf("a second Delete: %v, want ErrNotFound", err)
+	}
+	if still, err := f.Get(running.ID); err != nil || still.Finished() {
+		t.Errorf("the other process: %+v, %v; want it untouched", still, err)
+	}
+
+	// The request ID is free: other content under it is a new process and
+	// no reuse.
+	again := standIn("exit:3")
+	again.RequestID = "r1"
+	if started := f.start(again); started.ID == p.ID {
+		t.Error("the new process has the ID of the removed one")
+	}
+}
+
+// The request ID of a removed process is also free for an agent that starts
+// later: it is read from the records, and the records are gone.
+func TestDeletedRequestIDIsFreeAfterARestart(t *testing.T) {
+	earlier := newFixture(t)
+	request := standIn("exit:0")
+	request.RequestID = "r1"
+	p := earlier.start(request)
+	earlier.waitFinished(p.ID)
+	if err := earlier.Delete(p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := fixtureAt(t, earlier.root, "")
+	again := standIn("exit:3")
+	again.RequestID = "r1"
+	requireExited(t, restarted.waitFinished(restarted.start(again).ID), 3)
+}
+
+// The age limit removes processes that finished longer ago than it allows,
+// by the clock, and never one that has not finished.
+func TestRemoveExpired(t *testing.T) {
+	const limit = time.Hour
+	f := fixtureWith(t, filepath.Join(t.TempDir(), "processes"), func(opts *Options) { opts.MaxAge = limit })
+	finished := f.waitFinished(f.start(standIn("exit:0")).ID)
+	running := f.start(standIn(f.gate().await()))
+	f.waitRunning(running.ID)
+
+	f.RemoveExpired(finished.FinishedAt.Add(limit))
+	if _, err := f.Get(finished.ID); err != nil {
+		t.Fatalf("a process exactly as old as the limit was removed: %v", err)
+	}
+	f.RemoveExpired(finished.FinishedAt.Add(limit + time.Second))
+	if _, err := f.Get(finished.ID); !errors.Is(err, process.ErrNotFound) {
+		t.Errorf("a process older than the limit is still there: %v", err)
+	}
+	// Far past the limit, but not finished.
+	f.RemoveExpired(time.Now().Add(1000 * limit))
+	if still, err := f.Get(running.ID); err != nil || still.Finished() {
+		t.Errorf("the running process: %+v, %v; want it untouched", still, err)
+	}
+}
+
+// Without an age limit nothing is removed by age. What an interrupted
+// removal left behind is still cleared away.
+func TestRemoveExpiredWithoutALimit(t *testing.T) {
+	f := newFixture(t)
+	finished := f.waitFinished(f.start(standIn("exit:0")).ID)
+	halfRemoved := filepath.Join(f.root, "01ARYZ6S410000000000000000.removing")
+	if err := os.MkdirAll(halfRemoved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	f.RemoveExpired(time.Now().Add(100 * 365 * 24 * time.Hour))
+	if _, err := f.Get(finished.ID); err != nil {
+		t.Errorf("a process was removed by age although there is no limit: %v", err)
+	}
+	if _, err := os.Stat(halfRemoved); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("what a cut-short removal left is still there: %v", err)
+	}
+}

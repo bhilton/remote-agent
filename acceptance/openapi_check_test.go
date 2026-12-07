@@ -7,13 +7,21 @@ import (
 )
 
 const (
-	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true}`
+	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true,` +
+		`"boot_id":"linux:6f1c3c0e","boot_mode":"normal"}`
 	notFound  = `{"error":{"code":"not_found","message":"no such endpoint"}}`
 	wrongVerb = `{"error":{"code":"method_not_allowed","message":"not supported"}}`
 
 	goodProcess = `{"id":"01ARYZ6S410000000000000000","request_id":"r-1","state":"finished","outcome":"exited","exit_code":3,` +
 		`"accepted_at":"2026-12-07T10:15:00Z","started_at":"2026-12-07T10:15:00.02Z","finished_at":"2026-12-07T10:15:03Z","pid":4312,` +
-		`"argv":["prog","a b"],"capture":{"stdout":"file","stderr":"stdout"},"labels":{"task":"7"},"stdout":{"size":12}}`
+		`"argv":["prog","a b"],"capture":{"stdout":"file","stderr":"stdout"},"labels":{"task":"7"},"stdout":{"size":12},` +
+		`"grace_seconds":10,"leftover_children":"stop","leftover_children_stopped":0}`
+	stoppedProcess = `{"id":"01ARYZ6S410000000000000000","state":"finished","outcome":"timed_out","accepted_at":"2026-12-07T10:15:00Z",` +
+		`"capture":{"stdout":"file","stderr":"file"},"labels":{},"timeout_seconds":90,"grace_seconds":0,"leftover_children":"keep",` +
+		`"leftover_children_stopped":2,"stop":{"reason":"timeout","requested_at":"2026-12-07T10:16:30Z","forced":true}}`
+	interruptedProcess = `{"id":"01ARYZ6S410000000000000000","state":"finished","outcome":"interrupted","interrupt_reason":"reboot",` +
+		`"detail":"the system was restarted","accepted_at":"2026-12-07T10:15:00Z","finished_at":"2026-12-07T10:20:00Z",` +
+		`"capture":{"stdout":"file","stderr":"file"},"labels":{},"grace_seconds":10,"leftover_children":"stop","leftover_children_stopped":0}`
 	onePath = "/v1/processes/01ARYZ6S410000000000000000"
 )
 
@@ -75,12 +83,19 @@ func TestCheckAcceptsDocumentedResponses(t *testing.T) {
 		"request ID reused":  {http.MethodPost, "/v1/processes", 409, jsonHeader(), apiError("request_id_reused")},
 		"start too large":    {http.MethodPost, "/v1/processes", 413, jsonHeader(), apiError("request_too_large")},
 		"process":            {http.MethodGet, onePath + "?wait=finished&timeout=5", 200, jsonHeader(), goodProcess},
-		"accepted process":   {http.MethodGet, onePath, 200, jsonHeader(), `{"id":"X","state":"accepted","accepted_at":"2026-12-07T10:15:00Z","capture":{"stdout":"discard","stderr":"discard"},"labels":{}}`},
+		"accepted process":   {http.MethodGet, onePath, 200, jsonHeader(), `{"id":"X","state":"accepted","accepted_at":"2026-12-07T10:15:00Z","capture":{"stdout":"discard","stderr":"discard"},"labels":{},"grace_seconds":10,"leftover_children":"stop","leftover_children_stopped":0}`},
 		"unknown process":    {http.MethodGet, onePath, 404, jsonHeader(), apiError("process_not_found")},
 		"list":               {http.MethodGet, "/v1/processes?state=running", 200, jsonHeader(), `{"processes":[` + goodProcess + `,` + goodProcess + `]}`},
 		"empty list":         {http.MethodGet, "/v1/processes", 200, jsonHeader(), `{"processes":[]}`},
 		"output not there":   {http.MethodGet, onePath + "/stderr", 404, jsonHeader(), apiError("output_not_captured")},
 		"offset past output": {http.MethodGet, onePath + "/stdout?offset=99", 416, jsonHeader(), apiError("offset_out_of_range")},
+
+		"stop asked for":      {http.MethodPost, onePath + "/stop", 202, jsonHeader(), stoppedProcess},
+		"stop after the end":  {http.MethodPost, onePath + "/stop", 200, jsonHeader(), goodProcess},
+		"stop of no process":  {http.MethodPost, onePath + "/stop", 404, jsonHeader(), apiError("process_not_found")},
+		"interrupted process": {http.MethodGet, onePath, 200, jsonHeader(), interruptedProcess},
+		"removed":             {http.MethodDelete, onePath, 204, http.Header{}, ``},
+		"removal refused":     {http.MethodDelete, onePath, 409, jsonHeader(), apiError("process_not_finished")},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -160,8 +175,16 @@ func TestCheckRefusesWrongResponses(t *testing.T) {
 		"list without its property":    {http.MethodGet, "/v1/processes", 200, jsonHeader(), `[]`, `value must be an object`},
 		"start answered 202":           {http.MethodPost, "/v1/processes", 202, jsonHeader(), goodProcess, `status is not supported`},
 		"output sent as JSON":          {http.MethodGet, onePath + "/stdout", 200, jsonHeader(), `"bytes"`, `Content-Type has unexpected value`},
-		"stop is not documented yet":   {http.MethodPost, onePath + "/stop", 200, jsonHeader(), goodProcess, `status must be 404`},
-		"delete is not documented yet": {http.MethodDelete, onePath, 200, jsonHeader(), ``, `no Allow header`},
+		"process without grace period": {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"grace_seconds":10,`, ``)), `property "grace_seconds" is missing`},
+		"unknown leftover policy":      {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"leftover_children":"stop"`, `"leftover_children":"kill"`)), `not one of the allowed values`},
+		"stop for an unknown reason":   {http.MethodPost, onePath + "/stop", 202, jsonHeader(), strings.Replace(stoppedProcess, `"reason":"timeout"`, `"reason":"signal"`, 1), `not one of the allowed values`},
+		"stop without its time":        {http.MethodPost, onePath + "/stop", 202, jsonHeader(), strings.Replace(stoppedProcess, `"requested_at":"2026-12-07T10:16:30Z",`, ``, 1), `property "requested_at" is missing`},
+		"stop answered 201":            {http.MethodPost, onePath + "/stop", 201, jsonHeader(), goodProcess, `status is not supported`},
+		"unknown interrupt reason":     {http.MethodGet, onePath, 200, jsonHeader(), strings.Replace(interruptedProcess, `"reboot"`, `"crash"`, 1), `not one of the allowed values`},
+		"removal answered with a body": {http.MethodDelete, onePath, 204, jsonHeader(), goodProcess, `without a body`},
+		"removal answered 200":         {http.MethodDelete, onePath, 200, jsonHeader(), ``, `status is not supported`},
+		"kill is not documented":       {http.MethodPost, onePath + "/kill", 200, jsonHeader(), goodProcess, `status must be 404`},
+		"put is not documented":        {http.MethodPut, onePath, 200, jsonHeader(), goodProcess, `no Allow header`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

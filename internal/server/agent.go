@@ -18,6 +18,11 @@ type AgentInfo struct {
 	StartedAt time.Time `json:"started_at"`
 	// DeveloperMode is true when authentication and encryption are off.
 	DeveloperMode bool `json:"developer_mode"`
+	// BootID identifies the running session of the operating system
+	// (ADR 0023). It is empty when the agent could not read it.
+	BootID string `json:"boot_id"`
+	// BootMode is "normal", "safe" or "recovery".
+	BootMode string `json:"boot_mode"`
 }
 
 func (a *api) getAgent(w http.ResponseWriter, r *http.Request) {

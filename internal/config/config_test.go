@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeConfig writes content as a configuration file in a new directory and
@@ -31,6 +32,7 @@ func TestLoadDeveloperDefaultsWithoutFile(t *testing.T) {
 		Listen:        "127.0.0.1:8443",
 		StateDir:      filepath.Join(os.TempDir(), "remote-agent-dev"),
 		Log:           Log{Level: slog.LevelInfo, MaxFileMB: 10, MaxFiles: 10},
+		ProcessMaxAge: 30 * 24 * time.Hour,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -45,7 +47,9 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		"listen": "[::1]:0",
 		"state_dir": "state",
 		"log": {"level": "debug", "max_file_mb": 3, "max_files": 4},
-		"developer": {"allow_non_loopback": true}
+		"boot_mode": "recovery",
+		"processes": {"max_age_seconds": 90},
+		"developer": {"allow_non_loopback": true, "boot_id": "simulated-2"}
 	}`)
 	cfg, _, err := Load(Options{Path: path, Dev: true})
 	if err != nil {
@@ -56,7 +60,9 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		Listen:        "[::1]:0",
 		StateDir:      filepath.Join(filepath.Dir(path), "state"),
 		Log:           Log{Level: slog.LevelDebug, MaxFileMB: 3, MaxFiles: 4},
-		Developer:     Developer{AllowNonLoopback: true},
+		BootMode:      "recovery",
+		ProcessMaxAge: 90 * time.Second,
+		Developer:     Developer{AllowNonLoopback: true, BootID: "simulated-2"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -96,13 +102,14 @@ func TestLoadReportsUnknownSettings(t *testing.T) {
 		"tls": {"cert": "agent.pem"},
 		"Listen": "127.0.0.1:1",
 		"log": {"colour": true},
-		"developer": {"boot_id": "x"}
+		"processes": {"limit": 5},
+		"developer": {"clock": "x"}
 	}`)
 	cfg, unknown, err := Load(Options{Path: path, Dev: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Listen", "developer.boot_id", "log.colour", "tls"}
+	want := []string{"Listen", "developer.clock", "log.colour", "processes.limit", "tls"}
 	if !reflect.DeepEqual(unknown, want) {
 		t.Errorf("unknown = %v, want %v", unknown, want)
 	}
@@ -148,6 +155,14 @@ func TestLoadRejectsInvalidFiles(t *testing.T) {
 		"developer type":      {`{"developer": true}`, "developer: must be an object"},
 		"allow_non_loopback":  {`{"developer": {"allow_non_loopback": "yes"}}`, "developer.allow_non_loopback: must be true or false"},
 		"non-loopback listen": {`{"listen": "0.0.0.0:0"}`, "not a loopback address"},
+		"boot mode":           {`{"boot_mode": "rescue"}`, "boot_mode: "},
+		"boot mode type":      {`{"boot_mode": 1}`, "boot_mode: must be a string"},
+		"processes type":      {`{"processes": 30}`, "processes: must be an object"},
+		"age below zero":      {`{"processes": {"max_age_seconds": -1}}`, "processes.max_age_seconds: "},
+		"age with a fraction": {`{"processes": {"max_age_seconds": 0.5}}`, "processes.max_age_seconds: must be a whole number"},
+		"age past the limit":  {`{"processes": {"max_age_seconds": 9223372036854775807}}`, "processes.max_age_seconds: "},
+		"boot identity empty": {`{"developer": {"boot_id": ""}}`, "developer.boot_id: must not be empty"},
+		"boot identity type":  {`{"developer": {"boot_id": 7}}`, "developer.boot_id: must be a string"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -58,12 +58,21 @@ func newFixture(t *testing.T) *fixture {
 // starts on existing state gets one.
 func fixtureAt(t *testing.T, root, fault string) *fixture {
 	t.Helper()
+	return fixtureWith(t, root, func(opts *Options) { opts.RunnerCommand = runnerCommand(fault) })
+}
+
+// fixtureWith returns a tracker over the store at root, built from options
+// that the test has changed.
+func fixtureWith(t *testing.T, root string, change func(*Options)) *fixture {
+	t.Helper()
 	log := &lockedBuffer{}
-	tracker, err := New(Options{
+	opts := Options{
 		Store:         process.NewStore(root),
 		Log:           slog.New(slog.NewJSONHandler(log, nil)),
-		RunnerCommand: runnerCommand(fault),
-	})
+		RunnerCommand: runnerCommand(""),
+	}
+	change(&opts)
+	tracker, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

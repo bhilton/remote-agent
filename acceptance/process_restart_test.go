@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"testing"
 
 	"github.com/bhilton/remote-agent/client"
@@ -49,4 +50,165 @@ func TestProcessOutlivesTheAgent(t *testing.T) {
 	if got != "after\n" {
 		t.Errorf("the output after the agent was killed is %q, want %q", got, "after\n")
 	}
+}
+
+// An agent that is started while a process runs picks the process up: it
+// can stop a process that another agent started.
+func TestRestartedAgentStopsAProcess(t *testing.T) {
+	covers(t, "REL-4", "PROC-5", "ADR 0029")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir))
+	scratch := t.TempDir()
+	asked, ready := filepath.Join(scratch, "asked"), filepath.Join(scratch, "ready")
+	never := newGate(t)
+	started := startProcess(t, agent, client.StartRequest{
+		Argv: steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
+	})
+	awaitFile(t, ready)
+	agent.Kill()
+
+	restarted := startAgent(t, inConfigDir(configDir))
+	picked, err := restarted.Client.Process(context.Background(), started.ID)
+	if err != nil || picked.State != client.StateRunning {
+		t.Fatalf("the new agent reports %+v, %v; want the process running", picked, err)
+	}
+	stopProcess(t, restarted, started.ID)
+	finished := waitFinished(t, restarted, started.ID)
+	requireStopped(t, finished, client.OutcomeStopped, client.StopReasonClient, false)
+	if finished.ExitCode == nil || *finished.ExitCode != exitStopped {
+		t.Errorf("exit code %s, want %d", describeExitCode(finished.ExitCode), exitStopped)
+	}
+}
+
+// requireInterrupted fails the case unless the process finished as
+// interrupted for the given reason, with no exit code.
+func requireInterrupted(t *testing.T, p *client.Process, reason string) {
+	t.Helper()
+	if p.State != client.StateFinished || p.Outcome != client.OutcomeInterrupted || p.InterruptReason != reason || p.ExitCode != nil {
+		t.Fatalf("process %s: state %q, outcome %q, reason %q, exit code %s, detail %q; want it interrupted for the reason %q with no exit code",
+			p.ID, p.State, p.Outcome, p.InterruptReason, describeExitCode(p.ExitCode), p.Detail, reason)
+	}
+	if p.Detail == "" || p.FinishedAt == nil {
+		t.Errorf("process %s: detail %q, finished_at %v; want an explanation and a time", p.ID, p.Detail, p.FinishedAt)
+	}
+}
+
+// When the runner of a process is lost, nothing can record how the command
+// ended. The agent that started the runner notices and reports the process
+// as interrupted, to a waiting client within a second.
+func TestProcessWhoseRunnerIsLostIsInterrupted(t *testing.T) {
+	covers(t, "PROC-2", "PROC-9", "ADR 0009", "ADR 0029")
+	t.Parallel()
+	agent := startAgent(t)
+	scratch := t.TempDir()
+	runnerPID, done := filepath.Join(scratch, "runner-pid"), filepath.Join(scratch, "done")
+	hold := newGate(t)
+	started := startProcess(t, agent, client.StartRequest{
+		Argv: steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
+	})
+	awaitFile(t, runnerPID)
+	killRunner(t, runnerPID)
+
+	finished := waitFinished(t, agent, started.ID)
+	requireInterrupted(t, finished, client.InterruptRunnerLost)
+	// The command went on without its runner. Nothing is left running when
+	// the case ends.
+	hold.open()
+	awaitFile(t, done)
+}
+
+// The same when the runner is lost while no agent runs: the agent that is
+// started afterwards finds a process that is not finished and has no
+// runner. The system was not restarted, so the reason is the lost runner.
+func TestRunnerLostWhileTheAgentIsDown(t *testing.T) {
+	covers(t, "REL-4", "PROC-2", "ADR 0023", "ADR 0029")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir))
+	scratch := t.TempDir()
+	runnerPID, done := filepath.Join(scratch, "runner-pid"), filepath.Join(scratch, "done")
+	hold := newGate(t)
+	started := startProcess(t, agent, client.StartRequest{
+		Argv: steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
+	})
+	awaitFile(t, runnerPID)
+	agent.Kill()
+	killRunner(t, runnerPID)
+
+	restarted := startAgent(t, inConfigDir(configDir))
+	// No waiting: the agent settles this before it serves.
+	found, err := restarted.Client.Process(context.Background(), started.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireInterrupted(t, found, client.InterruptRunnerLost)
+	hold.open()
+	awaitFile(t, done)
+}
+
+// simulatedBoot makes an agent report the given boot identity, which only
+// developer mode allows. Two agents with different values stand for the
+// same machine before and after a restart of the system.
+func simulatedBoot(id string) setupOption {
+	return withSetting("developer", map[string]any{"boot_id": id})
+}
+
+// After a restart of the system, a process that had not finished is
+// reported as interrupted, for the reason that the system was restarted. A
+// process that had finished keeps its outcome. The restart is simulated:
+// the boot identity changes, and the runner is gone as everything is after
+// a real one.
+func TestProcessIsInterruptedByAReboot(t *testing.T) {
+	covers(t, "REL-2", "ADR 0003", "ADR 0023")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir), simulatedBoot("before-the-restart"))
+	scratch := t.TempDir()
+	runnerPID, done := filepath.Join(scratch, "runner-pid"), filepath.Join(scratch, "done")
+	hold := newGate(t)
+	earlier := startProcess(t, agent, client.StartRequest{Argv: steps("exit:5")})
+	requireExited(t, waitFinished(t, agent, earlier.ID), 5)
+	started := startProcess(t, agent, client.StartRequest{
+		Argv: steps("line:before", "ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
+	})
+	awaitFile(t, runnerPID)
+	agent.Kill()
+	killRunner(t, runnerPID)
+	hold.open()
+	awaitFile(t, done)
+
+	restarted := startAgent(t, inConfigDir(configDir), simulatedBoot("after-the-restart"))
+	found, err := restarted.Client.Process(context.Background(), started.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireInterrupted(t, found, client.InterruptReboot)
+	// What the process wrote before the restart is still there (REL-1).
+	if got := readOutput(t, restarted, started.ID, client.Stdout, client.OutputOptions{}); got != "before\n" {
+		t.Errorf("the output of the interrupted process is %q, want %q", got, "before\n")
+	}
+	kept, err := restarted.Client.Process(context.Background(), earlier.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireExited(t, kept, 5)
+}
+
+// A process whose runner is alive is not interrupted, whatever the boot
+// identity says: a runner cannot outlive a restart of the system, so the
+// identity must be what is wrong.
+func TestLivingRunnerIsBelievedOverTheBootIdentity(t *testing.T) {
+	covers(t, "REL-4", "ADR 0023", "ADR 0029")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir), simulatedBoot("one"))
+	hold := newGate(t)
+	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:6")})
+	waitRunning(t, agent, started.ID)
+	agent.Kill()
+
+	restarted := startAgent(t, inConfigDir(configDir), simulatedBoot("another"))
+	hold.open()
+	requireExited(t, waitFinished(t, restarted, started.ID), 6)
 }
