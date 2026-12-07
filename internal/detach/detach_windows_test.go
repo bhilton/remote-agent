@@ -135,7 +135,7 @@ func requireRunnerWorked(t *testing.T, result map[string]any) {
 // machine the tests run on, and it explains the results.
 func logOwnJob(t *testing.T) {
 	t.Helper()
-	member, err := InJob(os.Getpid(), 0)
+	member, err := memberOfJob(os.Getpid(), 0)
 	if err != nil {
 		t.Fatalf("IsProcessInJob: %v", err)
 	}
@@ -157,7 +157,7 @@ func logOwnJob(t *testing.T) {
 // of the job, against what the test expects.
 func requireMembership(t *testing.T, what string, pid int, job windows.Handle, want bool) {
 	t.Helper()
-	member, err := InJob(pid, job)
+	member, err := memberOfJob(pid, job)
 	if err != nil {
 		t.Fatalf("IsProcessInJob for %s: %v", what, err)
 	}

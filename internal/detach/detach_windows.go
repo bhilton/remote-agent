@@ -65,13 +65,13 @@ var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcess
 // reports false when that cannot be found out, because the answer is only
 // used to warn.
 func inAnyJob(pid int) bool {
-	member, err := InJob(pid, 0)
+	member, err := memberOfJob(pid, 0)
 	return err == nil && member
 }
 
 // memberOfJob reports whether the process is a member of the job object. A job
 // handle of zero asks about any job at all.
-func InJob(pid int, job windows.Handle) (bool, error) {
+func memberOfJob(pid int, job windows.Handle) (bool, error) {
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return false, err
