@@ -114,7 +114,7 @@ The runner enforces deadlines by itself, so a deadline still applies while the
 agent is down.
 
 ## 6. Following logs
-See [ADR 0033](adr/0033-following-files.md) (proposed), which is built.
+See [ADR 0033](adr/0033-following-files.md).
 
 - Process output and other log files are read and followed with the same
   parameters ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md),
