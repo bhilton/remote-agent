@@ -1,6 +1,6 @@
 # 0014. How a process is stopped
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

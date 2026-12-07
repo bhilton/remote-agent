@@ -1,6 +1,6 @@
 # 0030. Processes are removed on request, and by age as a backstop
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

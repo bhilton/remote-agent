@@ -222,8 +222,6 @@ Settled so far:
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
-
-Built as proposed, and waiting for the decision records to be accepted:
 - The runner stops a process: a signal to the process group on Linux and
   macOS, and on Windows a break event on the runner's console, a close
   message to windows and a job object

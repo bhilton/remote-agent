@@ -1,6 +1,6 @@
 # 0031. What a client says and learns about stops, deadlines and leftovers
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

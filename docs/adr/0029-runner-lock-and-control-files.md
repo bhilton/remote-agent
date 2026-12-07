@@ -1,6 +1,6 @@
 # 0029. A runner is known to be alive by a lock, and is asked to act through files
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context
