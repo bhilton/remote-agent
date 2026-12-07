@@ -1,0 +1,139 @@
+package process
+
+import (
+	"os"
+	"time"
+)
+
+// Process is the current state of one tracked process, put together from its
+// records.
+type Process struct {
+	ID string
+	// RequestID is empty when the client gave none.
+	RequestID string
+	// Fingerprint identifies the content of the request (see Request).
+	Fingerprint string
+	// State is one of the State constants.
+	State string
+	// Outcome is one of the Outcome constants, and empty until the process
+	// has finished.
+	Outcome string
+	// ExitCode is set when the outcome is OutcomeExited.
+	ExitCode *int64
+	// Detail explains, for people, an outcome other than OutcomeExited.
+	Detail     string
+	AcceptedAt time.Time
+	// StartedAt and FinishedAt are zero until the process has got there.
+	StartedAt  time.Time
+	FinishedAt time.Time
+	// PID is the process ID of the command, and zero until it has started.
+	PID int
+	// Argv is the command as an argument list, or empty for a script.
+	Argv []string
+	// ScriptFile is the absolute path of the script file, or empty.
+	ScriptFile string
+	Cwd        string
+	Capture    Capture
+	Labels     map[string]string
+	// Stdout and Stderr describe the files the streams are captured in. Each
+	// is nil when the stream has no file of its own.
+	Stdout *Output
+	Stderr *Output
+}
+
+// Output is one captured stream.
+type Output struct {
+	// Path is the file the stream is written to. The file does not exist
+	// before the runner has opened it.
+	Path string
+	// Size is the number of bytes captured so far.
+	Size int64
+}
+
+// Finished reports whether the process has an outcome.
+func (p *Process) Finished() bool {
+	return p.State == StateFinished
+}
+
+// Load reads the records in dir and returns the state they describe. It
+// returns ErrNotFound when the directory holds no request.
+func (d Dir) Load() (*Process, error) {
+	request, err := d.ReadRequest()
+	if err != nil {
+		return nil, err
+	}
+	process := fromRequest(d, request)
+	events, err := d.readEvents()
+	if err != nil {
+		return nil, err
+	}
+	for _, event := range events {
+		process.apply(event)
+	}
+	if !process.Finished() {
+		// The runner's own record of the outcome wins over a verdict: the
+		// runner saw the command end.
+		verdict, err := d.readVerdict()
+		if err != nil {
+			return nil, err
+		}
+		if verdict != nil {
+			process.finish(verdict.Outcome, verdict.Detail, verdict.Time)
+		}
+	}
+	return process, nil
+}
+
+func fromRequest(d Dir, request *RequestRecord) *Process {
+	process := &Process{
+		ID:          request.ID,
+		RequestID:   request.RequestID,
+		Fingerprint: request.Fingerprint,
+		State:       StateAccepted,
+		AcceptedAt:  request.AcceptedAt,
+		Argv:        request.Argv,
+		Cwd:         request.Cwd,
+		Capture:     request.Capture,
+		Labels:      request.Labels,
+	}
+	if request.ScriptFile != "" {
+		process.ScriptFile = d.ScriptFile(request.ScriptFile)
+	}
+	if request.Capture.Stdout == CaptureFile {
+		process.Stdout = outputAt(d.StdoutFile())
+	}
+	if request.Capture.Stderr == CaptureFile {
+		process.Stderr = outputAt(d.StderrFile())
+	}
+	return process
+}
+
+func outputAt(path string) *Output {
+	output := &Output{Path: path}
+	if info, err := os.Stat(path); err == nil {
+		output.Size = info.Size()
+	}
+	return output
+}
+
+// apply moves the process on by one event of the runner. An event with a
+// name this version does not know is left out, so that a newer runner can
+// record more.
+func (p *Process) apply(event Event) {
+	switch event.Event {
+	case eventStarted:
+		p.State = StateRunning
+		p.StartedAt = event.Time
+		p.PID = event.PID
+	case eventFinished:
+		p.finish(event.Outcome, event.Detail, event.Time)
+		p.ExitCode = event.ExitCode
+	}
+}
+
+func (p *Process) finish(outcome, detail string, at time.Time) {
+	p.State = StateFinished
+	p.Outcome = outcome
+	p.Detail = detail
+	p.FinishedAt = at
+}

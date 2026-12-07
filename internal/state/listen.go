@@ -31,25 +31,39 @@ func WriteListenFile(layout Layout, info ListenInfo) error {
 	if err != nil {
 		return fmt.Errorf("listen file: %w", err)
 	}
-	if err := writeFileAtomic(layout.ListenFile(), append(data, '\n')); err != nil {
+	if err := WriteFileAtomic(layout.ListenFile(), append(data, '\n')); err != nil {
 		return fmt.Errorf("listen file: %w", err)
 	}
 	return nil
 }
 
-// writeFileAtomic writes data under a temporary name and renames it to path,
+// WriteFileAtomic writes data under a temporary name and renames it to path,
 // so that a reader sees either the previous content or all of the new
-// content, never a part.
+// content, never a part. It creates the directory of path when needed.
 //
 // The temporary name carries the process ID. Two agents can share a state
 // location for a moment during an update (ADR 0013), and each must write its
 // own temporary file.
-func writeFileAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+func WriteFileAtomic(path string, data []byte) error {
+	return writeFile(path, data, false)
+}
+
+// WriteFileDurable is WriteFileAtomic for a record that must survive a crash
+// of the machine right after it was written: the content is flushed to disk
+// before the file gets its name. The records of a process are written this
+// way; they are a handful of small files per process, so the cost is small
+// (ADR 0004 leaves only captured output unflushed).
+func WriteFileDurable(path string, data []byte) error {
+	return writeFile(path, data, true)
+}
+
+func writeFile(path string, data []byte, flush bool) error {
+	if err := os.MkdirAll(filepath.Dir(path), DirMode); err != nil {
 		return err
 	}
 	temporary := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
-	if err := os.WriteFile(temporary, data, fileMode); err != nil {
+	if err := writeTemporary(temporary, data, flush); err != nil {
+		_ = os.Remove(temporary)
 		return err
 	}
 	if err := renameReplacing(temporary, path); err != nil {
@@ -57,6 +71,24 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func writeTemporary(path string, data []byte, flush bool) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, FileMode)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if flush {
+		if err := file.Sync(); err != nil {
+			_ = file.Close()
+			return err
+		}
+	}
+	return file.Close()
 }
 
 const (

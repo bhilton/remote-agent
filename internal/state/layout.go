@@ -5,6 +5,7 @@
 //	  agent/
 //	    listen.json   address, process ID and start time of the serving agent
 //	    log/          the agent's own log
+//	  processes/      one directory per tracked process (package process)
 package state
 
 import "path/filepath"
@@ -14,8 +15,10 @@ import "path/filepath"
 // does not depend on these permissions: the state location can be on a file
 // system that has none (ADR 0010).
 const (
-	dirMode  = 0o750
-	fileMode = 0o640
+	// DirMode is the mode of every directory created in the state location.
+	DirMode = 0o750
+	// FileMode is the mode of every file created in the state location.
+	FileMode = 0o640
 )
 
 // Layout gives the paths inside one state location.
@@ -41,4 +44,9 @@ func (l Layout) LogDir() string {
 // ListenFile is the file that tells where the agent is serving (ADR 0022).
 func (l Layout) ListenFile() string {
 	return filepath.Join(l.AgentDir(), "listen.json")
+}
+
+// ProcessesDir is the directory that holds one directory per tracked process.
+func (l Layout) ProcessesDir() string {
+	return filepath.Join(l.root, "processes")
 }
