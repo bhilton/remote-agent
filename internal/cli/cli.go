@@ -3,6 +3,11 @@
 // The agent role is started as "remote-agent serve --config <path> [--dev]".
 // That command line is a contract with whatever starts the agent (ADR 0019).
 // No setting is read from the environment.
+//
+// The runner role is started by the agent itself, as "remote-agent runner
+// --process-dir <path>" (ADR 0009). That command line is a contract between
+// versions of the agent: a runner is started by the binary that serves at
+// the time.
 package cli
 
 import (
@@ -13,6 +18,8 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/bhilton/remote-agent/internal/agent"
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/runner"
 )
 
 // Exit codes.
@@ -32,7 +39,8 @@ const description = "An agent that runs on a system under test and serves an API
 // command. A field must not get an env tag: settings never come from the
 // environment (ADR 0019).
 type commandLine struct {
-	Serve serveCommand `cmd:"" help:"Run the agent."`
+	Serve  serveCommand  `cmd:"" help:"Run the agent."`
+	Runner runnerCommand `cmd:"" help:"Run one tracked process. The agent starts this itself."`
 }
 
 // serveCommand is "remote-agent serve".
@@ -50,6 +58,21 @@ type invocation struct {
 // Run starts the agent and returns when it stops.
 func (c *serveCommand) Run(inv *invocation) error {
 	return agent.Run(inv.ctx, agent.Options{ConfigPath: c.Config, Dev: c.Dev, Stderr: inv.stderr})
+}
+
+// runnerCommand is "remote-agent runner". runner.Command builds this command
+// line; the two must change together.
+type runnerCommand struct {
+	ProcessDir string `required:"" placeholder:"PATH" help:"The directory of the process in the state location."`
+}
+
+// Run runs the process and returns when its outcome is recorded.
+//
+// The runner does not act on the interrupt or termination request that the
+// program catches for the agent role. A runner that stopped there would
+// leave its command running with nobody to record how it ends.
+func (c *runnerCommand) Run(inv *invocation) error {
+	return runner.Run(process.Dir(c.ProcessDir), inv.stderr)
 }
 
 // Run executes the command line in args, which excludes the program name, and

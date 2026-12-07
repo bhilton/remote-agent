@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/runner"
 )
 
 func TestUsageErrors(t *testing.T) {
@@ -14,7 +17,7 @@ func TestUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no command":            {nil, `expected "serve"`},
+		"no command":            {nil, `expected one of "serve", "runner"`},
 		"unknown command":       {[]string{"run"}, "unexpected argument run"},
 		"unknown option":        {[]string{"serve", "--listen", "x"}, "unknown flag --listen"},
 		"option without path":   {[]string{"serve", "--config"}, "--config: expected string value"},
@@ -100,5 +103,26 @@ func TestServeRefusesWithoutDev(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "state")); !os.IsNotExist(err) {
 		t.Errorf("the state location was created before the refusal (stat error: %v)", err)
+	}
+}
+
+// The agent starts its runners with the command line that runner.Command
+// builds. This parser must understand exactly that, or no process starts.
+func TestRunnerCommandLineIsUnderstood(t *testing.T) {
+	dir := t.TempDir()
+	args := runner.Command("remote-agent", process.Dir(dir)).Args[1:]
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), args, &stdout, &stderr)
+	// The directory holds no request, so the runner fails, which shows that
+	// the command line reached it with the directory.
+	if code != ExitFailed || !strings.Contains(stderr.String(), "reading the request") {
+		t.Errorf("exit code = %d, stderr = %q; want %d from the runner, which found no request", code, stderr.String(), ExitFailed)
+	}
+}
+
+func TestRunnerNeedsItsDirectory(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), []string{"runner"}, &stdout, &stderr); code != ExitUsage {
+		t.Errorf("exit code = %d (%s), want %d", code, stderr.String(), ExitUsage)
 	}
 }
