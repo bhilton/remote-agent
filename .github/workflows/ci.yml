@@ -90,10 +90,10 @@ jobs:
           go-version-file: go.mod
       # Each of these runs is one chance for the test to catch the fault.
       - name: Repeat the test of the count
-        run: go test -count=6 -v -run TestTreeCounts ./internal/runner
+        run: go test -count=12 -v -run TestTreeCounts ./internal/runner
       - name: Repeat the test of the count with the race detector
         if: always()
-        run: go test -race -count=6 -v -run TestTreeCounts ./internal/runner
+        run: go test -race -count=12 -v -run TestTreeCounts ./internal/runner
         env:
           CGO_ENABLED: "1"
       - name: Probe

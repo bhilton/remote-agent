@@ -85,11 +85,12 @@ recorded in `docs/adr/`.
   process directory; the runner polls for it. The first request stands.
 - The runner keeps the command's tree in a process group on Unix and in a job
   object on Windows (`internal/runner/tree_*.go`, ADR 0014).
-- On Windows a process stays in its job's count of active processes, and at
-  times in the job's list of members, for a moment after it has exited and
-  the wait for it has returned. `tree.count` therefore asks each member
-  whether it has exited. Do not take `ActiveProcesses` for the number of
-  processes a command left behind.
+- On Windows a process stays in the numbers its job reports
+  (`ActiveProcesses`, and the number of assigned processes), and at times
+  in the job's list of members, for a moment after it has exited and the
+  wait for it has returned. `tree.count` therefore takes the members from
+  the list and asks each whether it has exited. Do not take a number of the
+  job for the processes a command left behind.
 - Tests of `runner`, `tracker` and `detach` start real processes, and the
   test binary plays them itself (an environment variable selects the part).
   A test that leaves a process behind waits for it with

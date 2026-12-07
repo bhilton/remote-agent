@@ -214,7 +214,8 @@ func (t *tree) query(class int32, buffer unsafe.Pointer, size uintptr) error {
 func (t *tree) processIDs() (ids []uint32, unlisted int, err error) {
 	var list jobProcessIDs
 	err = t.query(windows.JobObjectBasicProcessIdList, unsafe.Pointer(&list), unsafe.Sizeof(list))
-	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+	full := errors.Is(err, windows.ERROR_MORE_DATA)
+	if err != nil && !full {
 		return nil, 0, err
 	}
 	listed := min(int(list.InList), len(list.IDs))
@@ -222,7 +223,14 @@ func (t *tree) processIDs() (ids []uint32, unlisted int, err error) {
 	for _, id := range list.IDs[:listed] {
 		ids = append(ids, uint32(id))
 	}
-	return ids, max(int(list.Assigned)-listed, 0), nil
+	// The number of assigned processes says how many were left out only
+	// when Windows reports that the list is full. Otherwise it can be
+	// larger than the list by a process that has just exited, which the
+	// list no longer holds and the number still includes.
+	if full {
+		unlisted = max(int(list.Assigned)-listed, 0)
+	}
+	return ids, unlisted, nil
 }
 
 // kill ends every process of the tree at once.
@@ -251,22 +259,22 @@ type jobAccounting struct {
 // the tree counts as empty: there is then nothing the runner could do with
 // it either.
 //
-// The job's own count (ActiveProcesses) must not be used for this. Windows
-// tells whoever waits for a process that it has exited before it takes the
-// process out of that count, and out of the list of members. The runner
-// counts what a command left behind right after it has waited for the
-// command, and on a busy machine it found the command itself still counted
-// about once in a hundred times, for up to several milliseconds. It then
-// reported one leftover process too many. So every member is asked whether
-// it has exited, which is the same question the wait for the command
-// answered.
+// The job's own numbers must not be used for this: neither ActiveProcesses
+// in its accounting nor the number of assigned processes that comes with
+// the list. Windows tells whoever waits for a process that it has exited
+// before it takes the process out of those numbers, and at times before it
+// takes it out of the list. The runner counts what a command left behind
+// right after it has waited for the command, and on a busy machine it found
+// the command itself still counted about once in a hundred times, for up to
+// several milliseconds. It then reported one leftover process too many. So
+// the members are taken from the list, and each is asked whether it has
+// exited, which is the same question the wait for the command answered.
 func (t *tree) count() int {
 	ids, unlisted, err := t.processIDs()
 	if err != nil {
 		return 0
 	}
-	// Members that the list has no room for cannot be asked, and count as
-	// the job counts them.
+	// Members that the list has no room for cannot be asked, and count.
 	running := unlisted
 	for _, id := range ids {
 		if hasNotExited(id) {
