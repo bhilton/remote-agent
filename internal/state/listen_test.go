@@ -49,3 +49,41 @@ func TestWriteListenFileReplacesStaleFile(t *testing.T) {
 		t.Errorf("listen.json = %q, want it to contain %s", data, want)
 	}
 }
+
+// Records are written whole or not at all: a reader never finds half a file
+// under the record's name, and nothing temporary stays behind.
+func TestWriteFile(t *testing.T) {
+	writers := map[string]func(string, []byte) error{"atomic": WriteFileAtomic, "durable": WriteFileDurable}
+	for name, write := range writers {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "made", "on", "demand")
+			path := filepath.Join(dir, "record.json")
+			for _, content := range []string{"first", "the second is longer", ""} {
+				if err := write(path, []byte(content)); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != content {
+					t.Errorf("the file holds %q (%v), want %q", got, err, content)
+				}
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].Name() != "record.json" {
+				t.Errorf("the directory holds %v, want only record.json", entries)
+			}
+		})
+	}
+}
+
+func TestWriteFileFailsWhereItCannotWrite(t *testing.T) {
+	// A file where the directory should be.
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFileDurable(filepath.Join(blocker, "record.json"), []byte("x")); err == nil {
+		t.Error("no error for a path below a file")
+	}
+}

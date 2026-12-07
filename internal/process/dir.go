@@ -1,0 +1,136 @@
+package process
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/bhilton/remote-agent/internal/state"
+)
+
+// ErrNotFound means there is no process with the given ID.
+var ErrNotFound = errors.New("no such process")
+
+// Dir is the directory of one process, as an absolute path.
+type Dir string
+
+func (d Dir) file(name string) string {
+	return filepath.Join(string(d), name)
+}
+
+// RunnerLogFile is where the runner's own messages go.
+func (d Dir) RunnerLogFile() string { return d.file("runner.log") }
+
+// StdoutFile is where the stdout of the command is captured.
+func (d Dir) StdoutFile() string { return d.file("stdout.log") }
+
+// StderrFile is where the stderr of the command is captured.
+func (d Dir) StderrFile() string { return d.file("stderr.log") }
+
+// ScriptFile is the path of the script file named in a request record.
+func (d Dir) ScriptFile(name string) string { return d.file(name) }
+
+func (d Dir) requestFile() string { return d.file("request.json") }
+func (d Dir) runnerFile() string  { return d.file("runner.ndjson") }
+func (d Dir) verdictFile() string { return d.file("verdict.json") }
+
+// ReadRequest reads request.json. It returns ErrNotFound when there is none,
+// which is also the case for a directory that was never completed.
+func (d Dir) ReadRequest() (*RequestRecord, error) {
+	var record RequestRecord
+	if err := readRecord(d.requestFile(), &record, &record.Format); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &record, nil
+}
+
+// WriteVerdict writes verdict.json.
+func (d Dir) WriteVerdict(verdict Verdict) error {
+	verdict.Format = formatVersion
+	return writeRecord(d.verdictFile(), verdict)
+}
+
+// readVerdict returns nil when there is no verdict.
+func (d Dir) readVerdict() (*Verdict, error) {
+	var verdict Verdict
+	if err := readRecord(d.verdictFile(), &verdict, &verdict.Format); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &verdict, nil
+}
+
+// readEvents returns the events the runner has recorded so far.
+func (d Dir) readEvents() ([]Event, error) {
+	data, err := os.ReadFile(d.runnerFile())
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var events []Event
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var event Event
+		// A line that does not parse is one the runner is still writing, or
+		// was writing when the machine went down. Every complete line
+		// before it stands.
+		if json.Unmarshal(line, &event) != nil {
+			continue
+		}
+		if event.Format != formatVersion {
+			return nil, fmt.Errorf("%s: record format %d is not supported", d.runnerFile(), event.Format)
+		}
+		events = append(events, event)
+	}
+	return events, nil
+}
+
+// readRecord reads one JSON record. format points at the field of record
+// that receives the record's format version.
+func readRecord(path string, record any, format *int) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, record); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if *format != formatVersion {
+		return fmt.Errorf("%s: record format %d is not supported", path, *format)
+	}
+	return nil
+}
+
+func writeRecord(path string, record any) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return state.WriteFileDurable(path, append(data, '\n'))
+}
+
+// Finished reports whether the process has an outcome. It reads less than
+// Load does, for a caller that asks often.
+func (d Dir) Finished() (bool, error) {
+	events, err := d.readEvents()
+	if err != nil {
+		return false, err
+	}
+	for _, event := range events {
+		if event.Event == eventFinished {
+			return true, nil
+		}
+	}
+	verdict, err := d.readVerdict()
+	return verdict != nil, err
+}
