@@ -17,8 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The agent is built without cgo (ADR 0011). Setting it here makes every
-  # step fail if cgo becomes necessary.
+  # Everything that ships is built without cgo (ADR 0011). Setting it here
+  # makes a step fail if cgo becomes necessary. The race detector step turns
+  # it back on for itself (ADR 0024).
   CGO_ENABLED: "0"
 
 jobs:
@@ -47,6 +48,13 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+      # The race detector needs cgo and a C compiler. It instruments the test
+      # binaries; the agent that the acceptance suite starts is still built
+      # without cgo and is not instrumented.
+      - name: Test with the race detector
+        run: go test -race ./...
+        env:
+          CGO_ENABLED: "1"
 
   cross-build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}

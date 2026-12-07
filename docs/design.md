@@ -205,6 +205,9 @@ Settled so far:
   ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 - A boot is identified by its kernel session
   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
+- Third-party libraries are used when they are robust, and everything that
+  ships is built without cgo
+  ([ADR 0024](adr/0024-dependencies-and-cgo.md)).
 
 Drafts for review, not yet decided:
 - [architecture.md](architecture.md): roles, process lifecycle, state on disk,
@@ -337,3 +340,7 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 - **Q42** Boot identity and boot mode: the kernel session, reported from M2.
   The Windows source is Q45.
   [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)
+- **Q46** Third-party libraries and cgo: robust libraries are welcome, each
+  one linked into the agent is listed and checked by a test, and shipped
+  binaries stay free of cgo. The command line is parsed with kong.
+  [ADR 0024](adr/0024-dependencies-and-cgo.md)

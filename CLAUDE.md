@@ -50,13 +50,15 @@ and the acceptance harness. Later milestones are design only. The design is in
   the endpoint, the client call and the acceptance case.
 
 ## Stack, build and test
-- Go, built without cgo as static binaries (ADR 0011). Avoid cgo: reach
-  operating system APIs through `golang.org/x/sys` or a pure Go wrapper.
+- Go. Everything that ships is built without cgo, as static binaries
+  (ADR 0011). Reach operating system APIs through `golang.org/x/sys` or a
+  pure Go wrapper. cgo is allowed for development tooling that never ships,
+  such as the race detector (ADR 0024).
 - Third-party libraries are welcome when they are robust: mature, maintained
-  and widely used. Check the current release history before adding one; do
-  not pick something new or unmaintained. Every module linked into the agent
-  or the client is listed in `acceptance/dependencies_test.go`, and a new one
-  is added there in the same change.
+  and widely used (ADR 0024). Check the current release history before adding
+  one; do not pick something new or unmaintained. Every module linked into
+  the agent or the client is listed in `acceptance/dependencies_test.go`, and
+  a new one is added there in the same change.
 - Targets: Windows 10 on x86-64, Ubuntu 24.04 on x86-64 and ARM64. macOS is
   desirable. Code must compile for every target: keep operating system
   specific code behind build tags.
@@ -71,6 +73,8 @@ and the acceptance harness. Later milestones are design only. The design is in
 - `client` depends only on the standard library (ADR 0021).
 - Check and test everything: `go vet ./...` and `go test ./...`. This includes
   the acceptance suite, which builds the agent and starts its own agents.
+- With the race detector: `go test -race ./...`. It needs cgo, which is on by
+  default, and a C compiler on Linux and Windows.
 - The acceptance suite alone: `go test ./acceptance/...` (ADR 0022). With
   `-short` it skips the cases that listen on every interface, which make a
   desktop firewall ask for permission.
@@ -82,4 +86,5 @@ and the acceptance harness. Later milestones are design only. The design is in
   TLS exists (SEC-8).
 - Format with `gofmt`. Exported identifiers have doc comments.
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
-  ARM64), Windows and macOS, and a cross-build of every target.
+  ARM64), Windows and macOS, once without cgo and once with the race
+  detector, and a cross-build of every target.
