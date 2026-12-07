@@ -17,8 +17,14 @@ import (
 // suite only (ADR 0022). It is in go.mod, so nothing but this test stops it,
 // or anything it brings along, from reaching what ships.
 var linkedModules = map[string][]string{
-	// The command-line parser.
-	agentPackage: {"github.com/alecthomas/kong"},
+	agentPackage: {
+		// The command-line parser.
+		"github.com/alecthomas/kong",
+		// Operating system interfaces that the standard library does not
+		// have, reached without cgo (ADR 0024): job objects and the console
+		// on Windows.
+		"golang.org/x/sys",
+	},
 	// The client depends only on the standard library (ADR 0021).
 	modulePath + "/client": {},
 }

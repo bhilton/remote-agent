@@ -1,0 +1,138 @@
+package server
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/tracker"
+)
+
+const (
+	// defaultWaitSeconds is how long a waiting request stays open when the
+	// client names no timeout.
+	defaultWaitSeconds = 60
+	// maxWaitSeconds bounds the timeout a client may ask for. A wait is
+	// meant to be repeated; an answer at least once an hour also tells the
+	// client that the agent is still reachable (ADR 0016).
+	maxWaitSeconds = 3600
+)
+
+// startProcess is POST /v1/processes. The status is 201 when the request
+// started a process and 200 when it repeated an earlier one.
+func (a *api) startProcess(w http.ResponseWriter, r *http.Request) {
+	if _, err := queryOf(r); err != nil {
+		a.fail(w, err)
+		return
+	}
+	request, err := decodeStart(w, r)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	p, created, err := a.processes.Start(request)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, processBodyOf(p))
+}
+
+// listProcesses is GET /v1/processes.
+func (a *api) listProcesses(w http.ResponseWriter, r *http.Request) {
+	filter, err := filterOf(r)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	processes, err := a.processes.List(filter)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	body := processListBody{Processes: make([]processBody, 0, len(processes))}
+	for _, p := range processes {
+		body.Processes = append(body.Processes, processBodyOf(p))
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// filterOf reads the filter of a list request: "state" once, and "label" as
+// "name=value" any number of times.
+func filterOf(r *http.Request) (tracker.Filter, error) {
+	query, err := queryOf(r, "state", "label")
+	if err != nil {
+		return tracker.Filter{}, err
+	}
+	filter := tracker.Filter{Labels: map[string]string{}}
+	if filter.State, _, err = single(query, "state"); err != nil {
+		return tracker.Filter{}, err
+	}
+	switch filter.State {
+	case "", process.StateAccepted, process.StateRunning, process.StateFinished:
+	default:
+		return tracker.Filter{}, invalidRequest("state: %q must be %q, %q or %q",
+			filter.State, process.StateAccepted, process.StateRunning, process.StateFinished)
+	}
+	for _, label := range query["label"] {
+		name, value, found := strings.Cut(label, "=")
+		if !found || name == "" {
+			return tracker.Filter{}, invalidRequest("label: %q must have the form name=value", label)
+		}
+		filter.Labels[name] = value
+	}
+	return filter, nil
+}
+
+// getProcess is GET /v1/processes/{id}. With wait=finished the request stays
+// open until the process has finished or the timeout has passed, and the
+// answer is the process as it is then (ADR 0016).
+func (a *api) getProcess(w http.ResponseWriter, r *http.Request) {
+	query, err := queryOf(r, "wait", "timeout")
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	wait, timeout, err := waitOf(query)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	var p *process.Process
+	if wait {
+		p, err = a.processes.Wait(r.Context(), id, timeout)
+	} else {
+		p, err = a.processes.Get(id)
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, processBodyOf(p))
+}
+
+// waitOf reads the wait parameters: whether to wait, and for how long.
+func waitOf(query url.Values) (wait bool, timeout time.Duration, err error) {
+	what, wait, err := single(query, "wait")
+	if err != nil {
+		return false, 0, err
+	}
+	if wait && what != "finished" {
+		return false, 0, invalidRequest("wait: %q must be \"finished\"", what)
+	}
+	if !wait && query.Has("timeout") {
+		return false, 0, invalidRequest("timeout: is only valid together with wait")
+	}
+	seconds, err := integerParameter(query, "timeout", defaultWaitSeconds, maxWaitSeconds)
+	if err != nil {
+		return false, 0, err
+	}
+	return wait, time.Duration(seconds) * time.Second, nil
+}

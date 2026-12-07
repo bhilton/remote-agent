@@ -2,7 +2,26 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/tracker"
+)
+
+// Error codes. A code is part of the contract: clients test for it, and
+// codes are only ever added (docs/api.md).
+const (
+	codeNotFound          = "not_found"
+	codeMethodNotAllowed  = "method_not_allowed"
+	codeInternal          = "internal"
+	codeInvalidRequest    = "invalid_request"
+	codeRequestTooLarge   = "request_too_large"
+	codeRequestIDReused   = "request_id_reused"
+	codeProcessNotFound   = "process_not_found"
+	codeOutputNotCaptured = "output_not_captured"
+	codeOffsetOutOfRange  = "offset_out_of_range"
 )
 
 // errorBody is the body of every error response.
@@ -35,4 +54,44 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 // writeError sends an error response in the documented format.
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
+}
+
+// apiError is an error that already knows how it is answered.
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *apiError) Error() string {
+	return e.message
+}
+
+// invalidRequest returns the error for a request that the client must
+// change before it can succeed.
+func invalidRequest(format string, args ...any) *apiError {
+	return &apiError{status: http.StatusBadRequest, code: codeInvalidRequest, message: fmt.Sprintf(format, args...)}
+}
+
+// fail answers a request with the response that belongs to err. An error it
+// does not know is the agent's own failure: it is logged, and answered with
+// status 500.
+func (a *api) fail(w http.ResponseWriter, err error) {
+	var known *apiError
+	var invalid *process.InvalidError
+	switch {
+	case errors.As(err, &known):
+		writeError(w, known.status, known.code, known.message)
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, invalid.Error())
+	case errors.Is(err, process.ErrNotFound):
+		writeError(w, http.StatusNotFound, codeProcessNotFound, "there is no process with this ID")
+	case errors.Is(err, tracker.ErrNotCaptured):
+		writeError(w, http.StatusNotFound, codeOutputNotCaptured, "this stream of the process is not captured in a file of its own")
+	case errors.Is(err, tracker.ErrRequestIDReused):
+		writeError(w, http.StatusConflict, codeRequestIDReused, "the request_id was already used for a different request")
+	default:
+		a.log.Error("request failed", "error", err.Error())
+		writeError(w, http.StatusInternalServerError, codeInternal, err.Error())
+	}
 }

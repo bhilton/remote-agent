@@ -10,7 +10,31 @@ const (
 	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true}`
 	notFound  = `{"error":{"code":"not_found","message":"no such endpoint"}}`
 	wrongVerb = `{"error":{"code":"method_not_allowed","message":"not supported"}}`
+
+	goodProcess = `{"id":"01ARYZ6S410000000000000000","request_id":"r-1","state":"finished","outcome":"exited","exit_code":3,` +
+		`"accepted_at":"2026-12-07T10:15:00Z","started_at":"2026-12-07T10:15:00.02Z","finished_at":"2026-12-07T10:15:03Z","pid":4312,` +
+		`"argv":["prog","a b"],"capture":{"stdout":"file","stderr":"stdout"},"labels":{"task":"7"},"stdout":{"size":12}}`
+	onePath = "/v1/processes/01ARYZ6S410000000000000000"
 )
+
+// apiError is an error body with the given code.
+func apiError(code string) string {
+	return `{"error":{"code":"` + code + `","message":"x"}}`
+}
+
+// checkStreamExample runs the check for byte streams on a made-up response.
+func checkStreamExample(t *testing.T, method, path string, status int) error {
+	t.Helper()
+	api, err := loadAPIDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequest(method, "http://127.0.0.1:50123"+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.checkStream(request, status)
+}
 
 // checkExample runs the check on a made-up response.
 func checkExample(t *testing.T, method, path string, status int, header http.Header, body string) error {
@@ -44,6 +68,19 @@ func TestCheckAcceptsDocumentedResponses(t *testing.T) {
 		"internal error": {http.MethodGet, "/v1/agent", 500, jsonHeader(), `{"error":{"code":"internal","message":"x"}}`},
 		"unknown path":   {http.MethodGet, "/v1/nothing", 404, jsonHeader(), notFound},
 		"wrong method":   {http.MethodPost, "/v1/agent", 405, allow, wrongVerb},
+
+		"process started":    {http.MethodPost, "/v1/processes", 201, jsonHeader(), goodProcess},
+		"start repeated":     {http.MethodPost, "/v1/processes", 200, jsonHeader(), goodProcess},
+		"start refused":      {http.MethodPost, "/v1/processes", 400, jsonHeader(), apiError("invalid_request")},
+		"request ID reused":  {http.MethodPost, "/v1/processes", 409, jsonHeader(), apiError("request_id_reused")},
+		"start too large":    {http.MethodPost, "/v1/processes", 413, jsonHeader(), apiError("request_too_large")},
+		"process":            {http.MethodGet, onePath + "?wait=finished&timeout=5", 200, jsonHeader(), goodProcess},
+		"accepted process":   {http.MethodGet, onePath, 200, jsonHeader(), `{"id":"X","state":"accepted","accepted_at":"2026-12-07T10:15:00Z","capture":{"stdout":"discard","stderr":"discard"},"labels":{}}`},
+		"unknown process":    {http.MethodGet, onePath, 404, jsonHeader(), apiError("process_not_found")},
+		"list":               {http.MethodGet, "/v1/processes?state=running", 200, jsonHeader(), `{"processes":[` + goodProcess + `,` + goodProcess + `]}`},
+		"empty list":         {http.MethodGet, "/v1/processes", 200, jsonHeader(), `{"processes":[]}`},
+		"output not there":   {http.MethodGet, onePath + "/stderr", 404, jsonHeader(), apiError("output_not_captured")},
+		"offset past output": {http.MethodGet, onePath + "/stdout?offset=99", 416, jsonHeader(), apiError("offset_out_of_range")},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -60,6 +97,7 @@ func TestCheckAcceptsDocumentedResponses(t *testing.T) {
 func TestCheckRefusesWrongResponses(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022")
 	agent := func(change func(string) string) string { return change(goodAgent) }
+	process := func(change func(string) string) string { return change(goodProcess) }
 	replace := func(old, new string) func(string) string {
 		return func(s string) string {
 			if !strings.Contains(s, old) {
@@ -109,12 +147,61 @@ func TestCheckRefusesWrongResponses(t *testing.T) {
 		"path with a trailing slash":   {http.MethodGet, "/v1/agent/", 200, jsonHeader(), goodAgent, `status must be 404`},
 		"path outside the version":     {http.MethodGet, "/agent", 200, jsonHeader(), goodAgent, `status must be 404`},
 		"duplicate property in a body": {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"os":"linux"`, `"os":"linux","os":"linux"`)), `duplicate object member name`},
+
+		"process with extra property":  {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"pid"`, `"runner_pid":1,"pid"`)), `property "runner_pid" is unsupported`},
+		"process without labels":       {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"labels":{"task":"7"},`, ``)), `property "labels" is missing`},
+		"process in an unknown state":  {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"finished"`, `"done"`)), `not one of the allowed values`},
+		"process with unknown outcome": {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"exited"`, `"killed"`)), `not one of the allowed values`},
+		"exit code as text":            {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"exit_code":3`, `"exit_code":"3"`)), `value must be an integer`},
+		"label that is not text":       {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"7"`, `7`)), `value must be a string`},
+		"extra property in capture":    {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"stderr":"stdout"`, `"stderr":"stdout","stdin":"file"`)), `property "stdin" is unsupported`},
+		"output size below zero":       {http.MethodGet, onePath, 200, jsonHeader(), process(replace(`"size":12`, `"size":-1`)), `number must be at least 0`},
+		"null in place of a list":      {http.MethodGet, "/v1/processes", 200, jsonHeader(), `{"processes":null}`, `not nullable`},
+		"list without its property":    {http.MethodGet, "/v1/processes", 200, jsonHeader(), `[]`, `value must be an object`},
+		"start answered 202":           {http.MethodPost, "/v1/processes", 202, jsonHeader(), goodProcess, `status is not supported`},
+		"output sent as JSON":          {http.MethodGet, onePath + "/stdout", 200, jsonHeader(), `"bytes"`, `Content-Type has unexpected value`},
+		"stop is not documented yet":   {http.MethodPost, onePath + "/stop", 200, jsonHeader(), goodProcess, `status must be 404`},
+		"delete is not documented yet": {http.MethodDelete, onePath, 200, jsonHeader(), ``, `no Allow header`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			err := checkExample(t, tc.method, tc.path, tc.status, tc.header, tc.body)
 			if err == nil {
 				t.Fatal("the check accepted a response that does not match the document")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("refused for another reason than %q: %v", tc.want, err)
+			}
+		})
+	}
+}
+
+// Captured output is a byte stream, which the transport hands on unread. The
+// document must still say that the operation answers with one.
+func TestCheckOfByteStreams(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022")
+	for _, path := range []string{onePath + "/stdout", onePath + "/stderr?follow=true&offset=5"} {
+		if err := checkStreamExample(t, http.MethodGet, path, 200); err != nil {
+			t.Errorf("a documented byte stream on %s was refused: %v", path, err)
+		}
+	}
+	cases := map[string]struct {
+		method, path string
+		status       int
+		want         string
+	}{
+		"where the document has JSON":    {http.MethodGet, "/v1/agent", 200, `describes no byte stream`},
+		"with an undocumented status":    {http.MethodGet, onePath + "/stdout", 206, `status is not supported`},
+		"as an error":                    {http.MethodGet, onePath + "/stdout", 404, `describes no byte stream`},
+		"on an unknown path":             {http.MethodGet, onePath + "/stdin", 200, `matches no documented operation`},
+		"with an undocumented method":    {http.MethodPut, onePath + "/stdout", 200, `matches no documented operation`},
+		"on the process, not its output": {http.MethodGet, onePath, 200, `describes no byte stream`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := checkStreamExample(t, tc.method, tc.path, tc.status)
+			if err == nil {
+				t.Fatal("the check accepted a byte stream that the document does not describe")
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("refused for another reason than %q: %v", tc.want, err)

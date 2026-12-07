@@ -98,6 +98,27 @@ func (d *apiDocument) check(request *http.Request, status int, header http.Heade
 	return openapi3filter.ValidateResponse(request.Context(), input)
 }
 
+// byteStream is the content type of responses that carry bytes and no JSON.
+const byteStream = "application/octet-stream"
+
+// checkStream reports how a response that carries a byte stream differs from
+// the document, or nil. The document must describe a byte stream for this
+// operation and status; the bytes have no schema.
+func (d *apiDocument) checkStream(request *http.Request, status int) error {
+	route, _, err := d.router.FindRoute(request)
+	if err != nil {
+		return fmt.Errorf("a byte stream was sent for a request that matches no documented operation: %w", err)
+	}
+	response := route.Operation.Responses.Status(status)
+	if response == nil || response.Value == nil {
+		return errors.New("status is not supported")
+	}
+	if response.Value.Content.Get(byteStream) == nil {
+		return fmt.Errorf("the document describes no byte stream for status %d", status)
+	}
+	return nil
+}
+
 // checkGeneralError checks the response to a request that matches no
 // operation in the document. The document describes these in words: an
 // unknown path is answered with 404 and a wrong method with 405, both with

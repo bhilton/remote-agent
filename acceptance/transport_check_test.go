@@ -68,3 +68,66 @@ func TestTransportAcceptsDocumentedResponses(t *testing.T) {
 		t.Errorf("received %q with failures %q, want the body and no failure", received, failures)
 	}
 }
+
+// streamThroughTransport sends a GET request for path to a server that
+// answers with a byte stream in two parts, holding the response open after
+// the first until release is closed. It returns the response and what the
+// transport reported by the time the response arrived.
+func streamThroughTransport(t *testing.T, path string, release <-chan struct{}) (*http.Response, *recordingReporter) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", byteStream)
+		_, _ = io.WriteString(w, "first,")
+		_ = http.NewResponseController(w).Flush()
+		<-release
+		_, _ = io.WriteString(w, "last")
+	}))
+	t.Cleanup(server.Close)
+	api, err := loadAPIDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reporter := &recordingReporter{}
+	client := &http.Client{Transport: &checkedTransport{report: reporter, api: api, next: http.DefaultTransport}}
+	response, err := client.Get(server.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = response.Body.Close() })
+	return response, reporter
+}
+
+// Followed output stays open for as long as the process runs. A transport
+// that read the body to its end before handing on the response would hold
+// back every byte until then, and no case could watch output arrive.
+func TestTransportHandsOnByteStreamsAsTheyArrive(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022")
+	release := make(chan struct{})
+	// The response arrives while the server still holds it open.
+	response, reporter := streamThroughTransport(t, "/v1/processes/01ARYZ6S410000000000000000/stdout?follow=true", release)
+	first := make([]byte, len("first,"))
+	if _, err := io.ReadFull(response.Body, first); err != nil || string(first) != "first," {
+		t.Fatalf("read %q (%v) while the response is open, want the first part", first, err)
+	}
+	close(release)
+	rest, err := io.ReadAll(response.Body)
+	if err != nil || string(rest) != "last" {
+		t.Errorf("read %q (%v) after the first part, want the rest", rest, err)
+	}
+	if len(reporter.failures) != 0 {
+		t.Errorf("a documented byte stream was reported: %q", reporter.failures)
+	}
+}
+
+func TestTransportReportsByteStreamsTheDocumentDoesNotDescribe(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022")
+	release := make(chan struct{})
+	close(release)
+	response, reporter := streamThroughTransport(t, "/v1/agent", release)
+	if received, err := io.ReadAll(response.Body); err != nil || string(received) != "first,last" {
+		t.Errorf("the caller received %q (%v), want the body unchanged", received, err)
+	}
+	if len(reporter.failures) != 1 || !strings.Contains(reporter.failures[0], "describes no byte stream") {
+		t.Errorf("failures = %q, want one about the byte stream", reporter.failures)
+	}
+}

@@ -31,6 +31,18 @@ Outside developer mode the agent starts only when mutual TLS is completely
 configured (SEC-8). Mutual TLS arrives in a later milestone, so for now the
 agent starts only with `--dev`.
 
+The binary has a second command, which the agent runs itself:
+```
+remote-agent runner --process-dir <path>
+```
+It is the runner of one tracked process
+([ADR 0009](adr/0009-per-process-runner.md)). It reads the request from the
+process directory, starts the command, waits for it and records the outcome
+there. It reads no configuration file. It is not meant to be started by hand,
+and its command line can change with any version. The agent starts runners
+from the same binary file it runs from, so that file must stay in place while
+the agent serves.
+
 ## The file
 One JSON object in UTF-8. JSON has no comments, so the settings are explained
 here instead.
@@ -59,7 +71,7 @@ all of them. An environment that needs different settings gets its own file.
 | Setting | Meaning | Default |
 |---|---|---|
 | `listen` | Address and port to serve on | `:8443`, every interface. In developer mode `127.0.0.1:8443`. |
-| `state_dir` | The state location: the agent's log and its other files ([ADR 0010](adr/0010-storage-layout.md)) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
+| `state_dir` | The state location: the agent's log, the records and captured output of processes, and its other files ([ADR 0010](adr/0010-storage-layout.md)) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
 | `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
 | `log.max_files` | Number of log files kept; the oldest are deleted. A whole number, at least 1. | `10` |
@@ -78,6 +90,13 @@ all of them. An environment that needs different settings gets its own file.
 **`state_dir`** is created if it does not exist. The agent creates
 directories and files there with access for its own account and group only,
 where the file system has such permissions.
+- Captured output is stored here and nothing removes it yet, so the location
+  needs room for the output of every process that is started. Removing
+  records on request and by age arrives in a later milestone (OPS-6).
+- On Windows a script is run by the command interpreter from a file under
+  this location, and the interpreter reads `%` in a path as the start of a
+  variable. Choose a path without `%`
+  ([ADR 0026](adr/0026-script-files.md)).
 
 **`log`** is described in [ADR 0020](adr/0020-agent-log.md). Disk use is
 bounded by `max_file_mb` times `max_files`.
@@ -124,8 +143,17 @@ Anyone who can reach that port can use the agent without credentials.
 In the state location:
 ```
 agent/
-  listen.json   where this agent is serving
-  log/          the agent's own log, JSON lines
+  listen.json        where this agent is serving
+  log/               the agent's own log, JSON lines
+processes/
+  <process ID>/      one directory per process that was started
+    request.json     what was asked for
+    script.sh|.bat   the command text, when it was given as a script
+    runner.ndjson    what happened: one JSON line when the command started, one when it ended
+    runner.log       what the runner printed about its own problems; normally empty
+    verdict.json     the outcome, only when the runner could not record one
+    stdout.log       captured stdout
+    stderr.log       captured stderr
 ```
 
 `listen.json` is written once the agent accepts connections
@@ -145,3 +173,23 @@ Log files are named `agent-<start time>-<sequence>.log`, for example
 ```
 The file naming and these three fields are part of the contract. The wording
 of individual messages is not.
+
+### Process directories
+A process directory is named after the process ID that the API reports. The
+agent and the runner are the only writers of the records, and the process
+itself writes the two output files
+([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
+
+- `stdout.log` and `stderr.log` hold exactly the bytes the process wrote, and
+  can be read on the machine while the process runs. Each exists only when
+  that stream is captured in a file of its own: with `"stderr": "stdout"`
+  both streams are in `stdout.log`, and a discarded stream has no file.
+- The script file holds the text of the start request in UTF-8. On Windows
+  its line ends are a carriage return and a line feed
+  ([ADR 0026](adr/0026-script-files.md)).
+- `request.json`, `runner.ndjson` and `verdict.json` are read through the API
+  (`GET /v1/processes/{id}`). Their content is a contract between versions of
+  the agent, not with other programs: read a process through the API.
+- A file named like a record with `.tmp-<number>` appended is that record
+  while it is being written. One that stays behind is left from an agent that
+  died while writing it.

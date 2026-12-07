@@ -25,7 +25,7 @@ type AgentInfo struct {
 // Agent returns the description of the agent (GET /v1/agent).
 func (c *Client) Agent(ctx context.Context) (*AgentInfo, error) {
 	var info AgentInfo
-	if err := c.getJSON(ctx, "/v1/agent", &info); err != nil {
+	if err := c.getJSON(ctx, "/v1/agent", nil, &info); err != nil {
 		return nil, err
 	}
 	return &info, nil

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: remote-agent API
-  version: 0.1.0
+  version: 0.2.0
   description: >
     The API of an agent that runs on a system under test. Remote systems use
     it to run and supervise processes on that system.
@@ -17,6 +17,12 @@ info:
     and the code `not_found`. A request with a method that the path does not
     support is answered with status 405, the code `method_not_allowed` and an
     Allow header. Both use the Error schema.
+
+
+    A query parameter that an endpoint does not list is refused with status
+    400 and the code `invalid_request`, and so is a field of a request body
+    that the agent does not know. A request never has an effect that the
+    agent did not understand.
 paths:
   /v1/agent:
     get:
@@ -32,10 +38,230 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/processes:
+    post:
+      operationId: startProcess
+      summary: Start a process
+      description: >
+        Records the request and starts the process. The answer comes as soon
+        as the request is on disk and the runner that owns the process is
+        started, which is normally before the command itself runs: the state
+        is then `accepted`. A command that cannot be started is not an error
+        of this request. The process finishes with the outcome `start_failed`.
+
+
+        With a `request_id` the request is safe to repeat. A request whose
+        `request_id` was used before starts nothing and returns the process
+        of the earlier request, with status 200. If its content differs from
+        the earlier request, the answer is status 409 with the code
+        `request_id_reused`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartRequest"
+      responses:
+        "201":
+          description: The process was started by this request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Process"
+        "200":
+          description: >
+            The request repeated an earlier one with the same `request_id`.
+            This is the process of the earlier request, as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Process"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listProcesses
+      summary: List processes
+      description: >
+        Returns the processes the agent has records of, oldest first. The
+        records of a finished process stay until they are removed.
+      parameters:
+        - name: state
+          in: query
+          description: Only processes in this state.
+          schema:
+            $ref: "#/components/schemas/ProcessState"
+        - name: label
+          in: query
+          description: >
+            Only processes that carry this label, given as `name=value`. The
+            parameter may be repeated; a process must then carry every label.
+          schema:
+            type: array
+            items:
+              type: string
+              example: task=1234
+      responses:
+        "200":
+          description: The processes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/processes/{id}:
+    get:
+      operationId: getProcess
+      summary: Describe a process, or wait for it to finish
+      description: >
+        Returns the process as it is now. With `wait=finished` the request
+        stays open until the process has finished or the timeout has passed,
+        and returns the process as it is then. A client that waits for a
+        process repeats the request while the state is not `finished`.
+
+
+        The agent answers within one second of the process finishing. Every
+        answer is read from the records on disk, so a client that asks again
+        after a lost connection or an agent restart cannot miss the end. A
+        wait that has not answered by its timeout means that the agent cannot
+        be reached.
+      parameters:
+        - $ref: "#/components/parameters/ProcessID"
+        - name: wait
+          in: query
+          description: Hold the request open until the process has finished.
+          schema:
+            type: string
+            enum: [finished]
+        - name: timeout
+          in: query
+          description: >
+            How many seconds to wait at most. Only valid together with
+            `wait`.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 3600
+            default: 60
+      responses:
+        "200":
+          description: The process.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Process"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/processes/{id}/stdout:
+    get:
+      operationId: getProcessStdout
+      summary: Read or follow the captured stdout of a process
+      description: >
+        Returns the bytes the process has written to stdout, from `offset`
+        on. With stderr captured as `stdout`, these are the bytes of both
+        streams in the order they were written. The content is never
+        re-encoded.
+
+
+        With `follow=true` the response stays open and carries bytes as the
+        process writes them. It ends normally only when the process has
+        finished and every byte was sent. A response that breaks off before
+        that ends abnormally, so a client can tell the two apart; it resumes
+        by asking again with `offset` set to the number of bytes it has
+        received so far.
+      parameters:
+        - $ref: "#/components/parameters/ProcessID"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Follow"
+      responses:
+        "200":
+          $ref: "#/components/responses/Output"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "416":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/processes/{id}/stderr:
+    get:
+      operationId: getProcessStderr
+      summary: Read or follow the captured stderr of a process
+      description: >
+        The same as for stdout. When stderr is captured as `stdout`, it has
+        no output of its own and the answer is status 404 with the code
+        `output_not_captured`.
+      parameters:
+        - $ref: "#/components/parameters/ProcessID"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Follow"
+      responses:
+        "200":
+          $ref: "#/components/responses/Output"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "416":
+          $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
 components:
+  parameters:
+    ProcessID:
+      name: id
+      in: path
+      required: true
+      description: The ID of the process, as the start request returned it.
+      schema:
+        type: string
+        example: 01M98HPQ42SGQHTF9182MKA04J
+    Offset:
+      name: offset
+      in: query
+      description: >
+        The number of bytes to leave out at the start. An offset past the end
+        of the output is refused with status 416 and the code
+        `offset_out_of_range`.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+        default: 0
+    Follow:
+      name: follow
+      in: query
+      description: Keep the response open and send bytes as they are written.
+      schema:
+        type: boolean
+        default: false
   responses:
+    Output:
+      description: >
+        The captured bytes. Without `follow` the response has a
+        Content-Length and holds what was captured when the request arrived.
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
     Error:
       description: >
         An error. The HTTP status gives the class of the error and
@@ -71,6 +297,188 @@ components:
           type: boolean
           description: >
             True when the agent serves without authentication and encryption.
+    StartRequest:
+      type: object
+      description: >
+        What to run and how. Exactly one of `argv` and `script` is given. A
+        field that the agent does not know is refused, so that a request
+        never runs without something it asked for.
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >
+            Chosen by the client, for example a UUID. It makes the request
+            safe to repeat when the answer was lost.
+          example: 9f1c6c1e-5d0a-4b7c-8a55-0d2f6e1b3c44
+        argv:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: >
+            The program and its arguments. The program is run directly, with
+            no shell, and every argument reaches it unchanged. A program
+            name without a directory is looked up in the PATH of the agent.
+          example: [/opt/tests/run, --suite, smoke]
+        script:
+          type: string
+          minLength: 1
+          description: >
+            Shell text of any length, with whatever redirection and pipes it
+            needs. The agent does not parse it. It writes the text to a
+            script file, in UTF-8, and runs the platform's shell on that
+            file: `cmd.exe` on Windows and `bash` elsewhere. The exit code is
+            the shell's. On Windows, line ends are written as carriage
+            return and line feed, and the script and what it starts run with
+            the console code page set to UTF-8.
+          example: "cd /opt/tests && ./run --suite smoke > run.log 2>&1"
+        cwd:
+          type: string
+          minLength: 1
+          description: >
+            The working directory, as an absolute path. Without it the
+            process runs in the working directory of the agent.
+        env:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            Environment variables for the process. They are added to the
+            environment of the agent and replace variables of the same name.
+        capture:
+          $ref: "#/components/schemas/Capture"
+        labels:
+          $ref: "#/components/schemas/Labels"
+    Capture:
+      type: object
+      description: Where stdout and stderr of the process go.
+      properties:
+        stdout:
+          type: string
+          enum: [file, discard]
+          default: file
+          description: >
+            `file` records the stream in a file that the process writes
+            directly. `discard` throws it away.
+        stderr:
+          type: string
+          enum: [file, discard, stdout]
+          default: file
+          description: >
+            `stdout` sends stderr wherever stdout goes, so that both are in
+            one file in the order they were written.
+    Labels:
+      type: object
+      additionalProperties:
+        type: string
+      description: >
+        Names and values that the agent stores and returns unchanged, for the
+        client's own use. A name must not contain `=`.
+      example:
+        task: "1234"
+    ProcessState:
+      type: string
+      enum: [accepted, running, finished]
+      description: >
+        `accepted`: the request is recorded and the command has not been
+        started yet. `running`: the command was started. `finished`: the
+        process has an outcome.
+    Process:
+      type: object
+      required: [id, state, accepted_at, capture, labels]
+      properties:
+        id:
+          type: string
+          description: >
+            The ID the agent gave the process. IDs sort in the order the
+            processes were accepted.
+          example: 01M98HPQ42SGQHTF9182MKA04J
+        request_id:
+          type: string
+          description: The `request_id` of the start request, if it had one.
+        state:
+          $ref: "#/components/schemas/ProcessState"
+        outcome:
+          type: string
+          enum: [exited, start_failed, interrupted]
+          description: >
+            How a finished process ended. `exited`: the command ended by
+            itself and `exit_code` holds its exit code. `start_failed`: the
+            command could not be started. `interrupted`: the runner that
+            owned the process was lost, so the exit code is not known. Later
+            versions add outcomes.
+        exit_code:
+          type: integer
+          format: int64
+          description: >
+            The exit code of the command, when the outcome is `exited`. A
+            command that a signal ended has 128 plus the signal number, as a
+            shell reports it. On Windows the code is an unsigned 32-bit
+            number.
+        detail:
+          type: string
+          description: >
+            An explanation for people of an outcome other than `exited`. Its
+            wording can change.
+        accepted_at:
+          type: string
+          format: date-time
+          description: When the agent recorded the request.
+        started_at:
+          type: string
+          format: date-time
+          description: When the command was started.
+        finished_at:
+          type: string
+          format: date-time
+          description: When the process got its outcome.
+        pid:
+          type: integer
+          description: The process ID of the command, once it was started.
+        argv:
+          type: array
+          items:
+            type: string
+          description: The command, when it was given as an argument list.
+        script_file:
+          type: string
+          description: >
+            The absolute path of the file that holds the command text, when
+            the command was given as a script.
+        cwd:
+          type: string
+          description: The working directory, when the request named one.
+        capture:
+          $ref: "#/components/schemas/Capture"
+        labels:
+          $ref: "#/components/schemas/Labels"
+        stdout:
+          $ref: "#/components/schemas/CapturedOutput"
+        stderr:
+          $ref: "#/components/schemas/CapturedOutput"
+    CapturedOutput:
+      type: object
+      description: >
+        One captured stream. It is present when the stream is captured in a
+        file of its own.
+      required: [size]
+      properties:
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The number of bytes captured so far.
+    ProcessList:
+      type: object
+      required: [processes]
+      properties:
+        processes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Process"
     Error:
       type: object
       required: [error]
@@ -87,6 +495,17 @@ components:
                 `method_not_allowed`: the endpoint does not support the
                 method; the Allow header lists the ones it does.
                 `internal`: the agent failed to produce the response.
+                `invalid_request`: the request is not one the agent
+                understands; the message says what is wrong.
+                `request_too_large`: the request body is over the limit of
+                16 MiB.
+                `request_id_reused`: the `request_id` was used before for a
+                request with different content.
+                `process_not_found`: there is no process with this ID.
+                `output_not_captured`: the stream of the process is not
+                captured in a file of its own.
+                `offset_out_of_range`: the offset is past the end of the
+                output.
               example: not_found
             message:
               type: string

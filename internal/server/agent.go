@@ -20,8 +20,10 @@ type AgentInfo struct {
 	DeveloperMode bool `json:"developer_mode"`
 }
 
-func agentHandler(info AgentInfo) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, info)
+func (a *api) getAgent(w http.ResponseWriter, r *http.Request) {
+	if _, err := queryOf(r); err != nil {
+		a.fail(w, err)
+		return
 	}
+	writeJSON(w, http.StatusOK, a.info)
 }
