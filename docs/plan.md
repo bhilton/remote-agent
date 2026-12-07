@@ -41,6 +41,9 @@
 - **Spike first:** graceful stop on Windows (ADR 0014).
 - **Spike first:** the boot identity source on Windows (Q45).
 
+Built: M0, M1 and M2. The decision records that M2 wrote are proposed until
+they are accepted: ADR 0014 and ADRs 0029 to 0031.
+
 ## M3. Files and log following
 - File read with resume, write, stat, list, checksum, recursive delete.
 - Directory as one archive.

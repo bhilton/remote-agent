@@ -223,6 +223,21 @@ Settled so far:
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
 
+Built as proposed, and waiting for the decision records to be accepted:
+- The runner stops a process: a signal to the process group on Linux and
+  macOS, and on Windows a break event on the runner's console, a close
+  message to windows and a job object
+  ([ADR 0014](adr/0014-stopping-a-process.md)).
+- A runner holds a lock for as long as it lives. The agent tells a living
+  runner from a lost one by that lock, and gives every process without a
+  runner its outcome. The agent asks a runner to act by writing a file
+  ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+- A finished process is removed on request, and by an age limit of 30 days
+  as the backstop ([ADR 0030](adr/0030-removing-processes.md)).
+- A start request sets the deadline, the grace period and what happens to
+  leftover processes; a stop request has no parameters
+  ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
+
 Drafts for review, not yet decided:
 - [architecture.md](architecture.md): roles, process lifecycle, state on disk,
   startup, stopping, log following and self-update.
@@ -267,8 +282,25 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   in a recovery environment (PLAT-4). Needed by M4.
 
 ### Process execution
-- **Q30** Windows graceful stop: proposal in
-  [ADR 0014](adr/0014-stopping-a-process.md), to be validated in a prototype.
+- **Q50** A stop request and a script on Windows. The command interpreter
+  ends the program it is running and then goes on with the script, until the
+  script ends or the grace period has passed
+  ([ADR 0014](adr/0014-stopping-a-process.md)). Is that acceptable, or should
+  the runner stop a script in another way, for example by ending the
+  interpreter first? Until this is settled a client that needs a script to
+  stop at once uses a grace period of zero.
+- **Q51** Tracking the process tree on Linux uses the process group only. A
+  process that leaves the group is neither stopped nor counted as a leftover
+  ([ADR 0018](adr/0018-leftover-child-processes.md) names a control group for
+  this). Is a control group needed, and where does the agent get the right to
+  create one?
+- **Q52** Stopping and the boot identity on Windows are measured on a hosted
+  Windows Server machine only. Still to confirm on a real machine: Windows 10
+  itself, programs with windows in an interactive desktop session, a standard
+  user reading the boot time, hibernation and fast startup
+  ([ADR 0014](adr/0014-stopping-a-process.md),
+  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Needed by M6,
+  together with Q47.
 - **Q44** Default script interpreter in a Linux recovery environment
   (PLAT-4), where `bash` may not be installed
   ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)). Needed by M6.
@@ -286,10 +318,11 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   `interpreter` is refused as an unknown field.
 
 ### Reliability and recovery
-- **Q45** Windows boot identity: confirm in a prototype that the boot time
-  recorded by the kernel meets the requirements in
-  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md), in particular that it
-  does not change when the clock is set. Needed by M2.
+- **Q53** The runner looks for a stop request four times a second, and the
+  agent looks at the runner lock whenever it reads a process of an earlier
+  agent ([ADR 0029](adr/0029-runner-lock-and-control-files.md)). File
+  notifications replace the first in M3. Is the polling acceptable until
+  then on the smallest supported machine?
 
 ### Log and file access
 - **Q48** Reading file content in M3: process output is read with the query
@@ -377,3 +410,10 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   one linked into the agent is listed and checked by a test, and shipped
   binaries stay free of cgo. The command line is parsed with kong.
   [ADR 0024](adr/0024-dependencies-and-cgo.md)
+- **Q30** Windows graceful stop: a break event on the runner's console and a
+  close message to windows, measured on a hosted Windows machine. What it
+  leaves open is Q50 and Q52.
+  [ADR 0014](adr/0014-stopping-a-process.md)
+- **Q45** Windows boot identity: the kernel's boot time minus its bias does
+  not change when the clock is set, shown by a test that sets the clock.
+  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)

@@ -6,8 +6,8 @@
 > acceptance suite checks every response against it
 > ([ADR 0012](adr/0012-http-api.md), [ADR 0022](adr/0022-acceptance-harness.md)).
 > Implemented so far: `GET /v1/agent`, and for processes start, list, get,
-> wait and reading captured output. The sections below say what each built
-> endpoint accepts today.
+> wait, stop, removal and reading captured output. The sections below say
+> what each built endpoint accepts today.
 
 ## Conventions
 - Base path `/v1`. Mutual TLS, except in developer mode.
@@ -45,7 +45,7 @@
 ## Agent
 | Request | Purpose |
 |---|---|
-| `GET /v1/agent` | Version, operating system, architecture, start time, developer mode. Boot identity and boot mode are added in M2 ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)), and the result of the last update in M5. |
+| `GET /v1/agent` | Version, operating system, architecture, start time, developer mode, boot identity and boot mode ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). The result of the last update is added in M5. |
 | `GET /v1/agent/versions` | Installed versions, which is current, which is the fallback |
 | `PUT /v1/agent/versions/{version}?sha256=...` | Upload a version. The body is the binary. |
 | `DELETE /v1/agent/versions/{version}` | Remove a version that is not in use |
@@ -76,11 +76,28 @@ Agent description:
 | `GET /v1/processes/{id}/stdout` | Captured stdout as bytes, from `offset` on. `follow=true` keeps the response open. |
 | `GET /v1/processes/{id}/stderr` | Captured stderr as bytes, with the same options |
 
-Built so far: everything in this table except stop and delete. In a start
-request, `timeout_seconds`, `grace_seconds`, `leftover_children` and
-`interpreter` are not built and are refused as unknown fields. In a process
-record, `stop` and `leftover_children_stopped` are not reported yet, and the
-outcomes are `exited`, `start_failed` and `interrupted`.
+Everything in this table is built. In a start request, `interpreter` is not
+built and is refused as an unknown field (Q49).
+
+Stopping ([ADR 0014](adr/0014-stopping-a-process.md),
+[ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)):
+- `POST /v1/processes/{id}/stop` has no parameters. It answers at once, with
+  status 202 and the process as it is; the client waits for the end as for
+  any process.
+- The process and everything it started are asked to end. What is still
+  running after the `grace_seconds` of the process is ended by force. The
+  outcome is `stopped`.
+- The request is safe to repeat. For a process that had already finished the
+  status is 200, and the outcome stays what it was.
+
+Removing ([ADR 0030](adr/0030-removing-processes.md)):
+- `DELETE /v1/processes/{id}` removes the records and the captured output of
+  a finished process and answers with status 204. The process is unknown
+  afterwards, and its `request_id` is free.
+- A process that has not finished is refused with status 409 and the code
+  `process_not_finished`.
+- The agent removes finished processes by itself once they are older than
+  its age limit, 30 days unless the configuration says otherwise.
 
 Listing:
 - `GET /v1/processes` returns `{"processes": [...]}`, oldest first.
@@ -133,6 +150,13 @@ Start request:
 - `env` is added to the agent's environment and replaces variables of the
   same name.
 - The exit code of a script is whatever the shell returns.
+- `timeout_seconds` is the deadline, counted from the start of the command.
+  A process that is still running then is stopped as by a stop request and
+  finishes as `timed_out`. The runner enforces it, so it applies while the
+  agent is down. Without the field there is no deadline.
+- `grace_seconds` is how long the process has to end after it was asked to,
+  10 when it is left out. With 0 nothing is asked and everything is ended by
+  force at once.
 - `leftover_children` is `stop` (the default) or `keep`. It says what happens
   to processes the command started that are still running when it exits
   ([ADR 0018](adr/0018-leftover-child-processes.md)).
@@ -165,6 +189,9 @@ Process record:
   "pid": 4312,
   "argv": ["/opt/tests/run", "--suite", "smoke"],
   "labels": {"task": "1234"},
+  "timeout_seconds": 172800,
+  "grace_seconds": 30,
+  "leftover_children": "stop",
   "leftover_children_stopped": 0,
   "capture": {"stdout": "file", "stderr": "stdout"},
   "stdout": {"size": 1048576}
@@ -172,8 +199,20 @@ Process record:
 ```
 - `id` is a ULID: 26 characters that sort in the order the processes were
   accepted.
-- `exit_code` is there when the outcome is `exited`. On Unix a command that a
-  signal ended has 128 plus the signal number, as a shell reports it.
+- `outcome` is `exited`, `stopped`, `timed_out`, `start_failed` or
+  `interrupted`.
+- `exit_code` is there when the outcome is `exited`, and for `stopped` and
+  `timed_out` when the command ended before it had to be ended by force. On
+  Unix a command that a signal ended has 128 plus the signal number, as a
+  shell reports it.
+- `stop` is there from the moment a stop is asked for or the deadline passes.
+  `reason` is `client` or `timeout`, and `forced` says whether anything was
+  ended by force.
+- `leftover_children_stopped` counts the processes that the command left
+  behind and that were stopped for that reason.
+- `interrupt_reason` says why the outcome is `interrupted`: `reboot` when the
+  system was restarted, `runner_lost` when the runner ended without recording
+  an outcome ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
 - A script is reported by `script_file`, the name of the file in the process
   directory that holds its text, in place of `argv`.
 - `stdout` and `stderr` are there for each stream that is captured in a file

@@ -5,13 +5,17 @@ An agent that runs on a system under test (SUT). It takes work from a remote
 controller, runs it on the target machine, watches its health, and reports
 status, logs and results back.
 
-**Status:** milestones M0 and M1 of `docs/plan.md` are implemented. M0 is
+**Status:** milestones M0, M1 and M2 of `docs/plan.md` are implemented. M0 is
 the module skeleton, configuration, the agent's log, `GET /v1/agent`, the
 client package and the acceptance harness. M1 is running and tracking a
 process: the runner, the records on disk, start, list, get and wait, and
-reading captured output. Stopping, deadlines, cleanup and everything after
-them are design only. The design is in `docs/design.md`, and decisions are
-recorded in `docs/adr/`.
+reading captured output. M2 is stopping a process and its tree, deadlines,
+leftover child processes, settling what an earlier agent or boot left
+behind, the boot identity and boot mode, and removing processes on request
+and by age. The decision records M2 wrote (ADR 0014 and ADRs 0029 to 0031)
+are proposed until the owner accepts them. Everything after M2 is design
+only. The design is in `docs/design.md`, and decisions are recorded in
+`docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal
@@ -45,13 +49,25 @@ recorded in `docs/adr/`.
   built on kong.
 - `internal/`: one package per concern. `config` (ADR 0019), `agentlog`
   (ADR 0020), `state` (paths and files in the state location), `server` (the
-  `/v1` handlers), `agent` (wires them together), `buildinfo` (the version).
+  `/v1` handlers), `agent` (wires them together), `buildinfo` (the version),
+  `boot` (the boot identity and boot mode of each operating system,
+  ADR 0023).
 - The process packages, from the disk upward: `process` (the records in a
   process directory, and reading a process from them), `runner` (the runner
   role: starts one command and records what happened), `detach` (starts a
   runner so that it outlives the agent, ADR 0025), `tracker` (what the agent
-  does with processes: start, repeat, list, wait, output). The agent keeps no
-  process state in memory; `tracker` reads the records on every request.
+  does with processes: start, repeat, list, wait, output, stop, settle,
+  remove). The agent keeps no process state in memory; `tracker` reads the
+  records on every request.
+- A runner holds an operating system lock on `runner.lock` for as long as it
+  lives (ADR 0029). That lock is the only test of whether a runner is alive:
+  do not add one that compares process IDs. The agent writes an outcome for a
+  process only while it holds that lock itself, and it does so at start and
+  whenever it reads a process it did not start.
+- The agent asks a runner to act by writing a file into `control/` of the
+  process directory; the runner polls for it. The first request stands.
+- The runner keeps the command's tree in a process group on Unix and in a job
+  object on Windows (`internal/runner/tree_*.go`, ADR 0014).
 - Tests of `runner`, `tracker` and `detach` start real processes, and the
   test binary plays them itself (an environment variable selects the part).
   A test that leaves a process behind waits for it with
@@ -87,6 +103,12 @@ recorded in `docs/adr/`.
 - Module path `github.com/bhilton/remote-agent`, one module (ADR 0021).
 - Operating system calls go through `golang.org/x/sys`. A Windows call it
   lacks is loaded with `windows.NewLazySystemDLL`, as `internal/detach` does.
+- Never pass the address of a local variable as a `uintptr` to a function of
+  `golang.org/x/sys/windows` that takes a buffer as an integer
+  (`QueryInformationJobObject` is one). The buffer moves when the goroutine's
+  stack grows, and Windows fills memory that is no longer the buffer. Call
+  such a function through a lazy procedure's `Call`, which keeps its
+  arguments in place, as `internal/runner/tree_windows.go` does.
 - Command-line parsing uses `github.com/alecthomas/kong`. No field gets an
   `env` tag: settings never come from the environment (ADR 0019).
 - `github.com/getkin/kin-openapi` is used by the acceptance suite only, to
@@ -113,4 +135,7 @@ recorded in `docs/adr/`.
   ARM64) and Windows, once without cgo and once with the race detector, and
   a cross-build of every target. The same tests run on macOS for pushes to
   `main` only, because hosted macOS machines are not always available; run
-  the suite locally when a change could behave differently there.
+  the suite locally when a change could behave differently there. The
+  Windows job has one more step, which sets the system clock to show that
+  the boot identity does not follow it; that test is skipped everywhere
+  else.
