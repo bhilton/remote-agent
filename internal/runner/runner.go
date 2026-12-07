@@ -1,15 +1,18 @@
 // Package runner is the runner role (ADR 0009): a short program that owns
 // one tracked process. It starts the command with its output opened on
-// files, waits for it and records what happened in the process directory.
+// files, waits for it, stops it when its deadline passes or a client asks,
+// and records what happened in the process directory.
 //
 // The agent starts one runner per process, detached from itself, so that
-// the process is still tracked while the agent is down. The runner talks to
-// nobody: everything it knows comes from request.json and everything it
+// the process is still tracked, and its deadline still enforced, while the
+// agent is down. The runner talks to nobody: what it knows comes from
+// request.json and from the files the agent puts in control/, and what it
 // reports goes to runner.ndjson. It is kept small on purpose; features
 // belong in the agent.
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +20,15 @@ import (
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
+)
+
+const (
+	// lockRetryFor is how long a runner tries to take the runner lock. An
+	// agent holds the lock for a moment while it looks whether a runner is
+	// alive, and a runner that starts in that moment must not give up.
+	lockRetryFor = 5 * time.Second
+	// lockRetryPause is the pause between two tries.
+	lockRetryPause = 20 * time.Millisecond
 )
 
 // Command returns the command that runs the runner role of the agent binary
@@ -31,6 +43,16 @@ func Command(executable string, dir process.Dir) *exec.Cmd {
 // Problems that do not stop it are written to log, which the agent has
 // pointed at runner.log.
 func Run(dir process.Dir, log io.Writer) error {
+	unlock := takeLock(dir, log)
+	defer unlock()
+	// An agent that found no runner for the process has given it an outcome
+	// while it held the lock. The process is over then, and starting the
+	// command now would run something that is already reported as not
+	// running.
+	if dir.HasVerdict() {
+		fmt.Fprintln(log, "runner: an agent has already recorded an outcome for the process; the command is not started")
+		return nil
+	}
 	request, err := dir.ReadRequest()
 	if err != nil {
 		return fmt.Errorf("runner: reading the request: %w", err)
@@ -43,29 +65,64 @@ func Run(dir process.Dir, log io.Writer) error {
 	if err := prepareConsole(); err != nil {
 		fmt.Fprintf(log, "runner: %v\n", err)
 	}
-
-	cmd, err := start(dir, request)
-	if err != nil {
-		return journal.Append(process.StartFailed(now(), err.Error()))
-	}
-	if err := journal.Append(process.Started(now(), cmd.Process.Pid, os.Getpid())); err != nil {
-		// The command runs, so the runner stays with it. The outcome may
-		// still get recorded.
-		fmt.Fprintf(log, "runner: recording the start: %v\n", err)
-	}
-	return journal.Append(outcomeOf(cmd))
+	run := &run{dir: dir, request: request, journal: journal, log: log}
+	return journal.Append(run.outcome())
 }
 
-// outcomeOf waits for the command to end and returns the event that records
-// how it ended.
-func outcomeOf(cmd *exec.Cmd) process.Event {
-	// Wait reports an exit code other than zero as an error. That is an
-	// outcome here, not a failure, and the process state holds it.
-	err := cmd.Wait()
-	if cmd.ProcessState == nil {
-		return process.Lost(now(), "waiting for the command failed: "+err.Error())
+// takeLock takes the runner lock, which tells agents that this runner is
+// alive (ADR 0029), and returns the function that gives it up.
+//
+// A runner that cannot get the lock still runs its process. That happens on
+// a file system without locks; the agent then cannot tell that the runner is
+// alive either and leaves the process alone.
+func takeLock(dir process.Dir, log io.Writer) (unlock func()) {
+	deadline := time.Now().Add(lockRetryFor)
+	for {
+		unlock, err := dir.LockRunner()
+		if err == nil {
+			return unlock
+		}
+		if !errors.Is(err, process.ErrLocked) || time.Now().After(deadline) {
+			fmt.Fprintf(log, "runner: taking the runner lock: %v\n", err)
+			return func() {}
+		}
+		time.Sleep(lockRetryPause)
 	}
-	return process.Exited(now(), exitCode(cmd.ProcessState))
+}
+
+// run is one process in the hands of its runner.
+type run struct {
+	dir     process.Dir
+	request *process.RequestRecord
+	journal *process.Journal
+	log     io.Writer
+}
+
+// outcome starts the command, stays with it until it and what it started
+// are gone, and returns the event that records how it ended.
+func (r *run) outcome() process.Event {
+	// A stop that was asked for before the command was started is carried
+	// out by not starting it.
+	if r.dir.StopRequested() {
+		r.record(process.Stopping(now(), process.StopClient))
+		return process.Stopped(now(), process.StopClient, nil)
+	}
+	cmd, tree, err := start(r.dir, r.request)
+	if err != nil {
+		return process.StartFailed(now(), err.Error())
+	}
+	defer tree.close()
+	// When this cannot be recorded the command runs all the same, so the
+	// runner stays with it. The outcome may still get recorded.
+	r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
+	return r.supervise(cmd, tree)
+}
+
+// record adds an event that the runner can go on without.
+func (r *run) record(event process.Event) {
+	if err := r.journal.Append(event); err != nil {
+		fmt.Fprintf(r.log, "runner: recording the event %q: %v\n", event.Event, err)
+	}
 }
 
 // now is the time as records hold it: in UTC, in whole milliseconds.

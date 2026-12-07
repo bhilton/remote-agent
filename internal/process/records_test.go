@@ -24,7 +24,7 @@ func created(t *testing.T, request Request) (*Store, Dir) {
 		t.Fatal(err)
 	}
 	store := NewStore(filepath.Join(t.TempDir(), "processes"))
-	dir, err := store.Create(testID, &request, acceptedAt)
+	dir, err := store.Create(testID, &request, acceptedAt, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestStoreAll(t *testing.T) {
 		if err := request.Normalize(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Create(id, &request, acceptedAt); err != nil {
+		if _, err := store.Create(id, &request, acceptedAt, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

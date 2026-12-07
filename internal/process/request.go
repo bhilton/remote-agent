@@ -49,7 +49,32 @@ type Request struct {
 	Capture Capture `json:"capture"`
 	// Labels are stored and returned unchanged, for the client's own use.
 	Labels map[string]string `json:"labels"`
+
+	// The fields below were added after the first records were written. Each
+	// is left out of the fingerprint while it has its default, so that a
+	// request that does not use it has the fingerprint it always had, and a
+	// client may repeat such a request across an update of the agent.
+
+	// TimeoutSeconds is how long the command may run before it is stopped.
+	// Zero means no deadline.
+	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
+	// GraceSeconds is how long the process gets to end after a graceful stop
+	// request, before it is killed. Nil means DefaultGraceSeconds; zero means
+	// no graceful request.
+	GraceSeconds *int64 `json:"grace_seconds,omitempty"`
+	// LeftoverChildren is LeftoverKeep, or empty for the default,
+	// LeftoverStop.
+	LeftoverChildren string `json:"leftover_children,omitempty"`
 }
+
+// Limits for the times in a request. They keep a duration in seconds well
+// inside what the runner's timers can hold.
+const (
+	// MaxTimeoutSeconds is ten years.
+	MaxTimeoutSeconds = 10 * 365 * 24 * 3600
+	// MaxGraceSeconds is one day.
+	MaxGraceSeconds = 24 * 3600
+)
 
 // InvalidError says what is wrong with a request.
 type InvalidError struct {
@@ -77,7 +102,10 @@ func (r *Request) Normalize() error {
 	if r.Capture.Stderr == "" {
 		r.Capture.Stderr = CaptureFile
 	}
-	checks := []func() error{r.checkRequestID, r.checkCommand, r.checkCwd, r.checkEnv, r.checkCapture, r.checkLabels}
+	checks := []func() error{
+		r.checkRequestID, r.checkCommand, r.checkCwd, r.checkEnv, r.checkCapture, r.checkLabels,
+		r.checkTimes, r.checkLeftoverChildren,
+	}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err
@@ -153,6 +181,36 @@ func (r *Request) checkLabels() error {
 	return nil
 }
 
+func (r *Request) checkTimes() error {
+	if r.TimeoutSeconds < 0 || r.TimeoutSeconds > MaxTimeoutSeconds {
+		return invalid("timeout_seconds", "must be from 1 to %d", int64(MaxTimeoutSeconds))
+	}
+	if r.GraceSeconds == nil {
+		return nil
+	}
+	if *r.GraceSeconds < 0 || *r.GraceSeconds > MaxGraceSeconds {
+		return invalid("grace_seconds", "must be from 0 to %d", int64(MaxGraceSeconds))
+	}
+	// A default that was spelled out is the same request as one that left
+	// it out, and must have the same fingerprint.
+	if *r.GraceSeconds == DefaultGraceSeconds {
+		r.GraceSeconds = nil
+	}
+	return nil
+}
+
+func (r *Request) checkLeftoverChildren() error {
+	switch r.LeftoverChildren {
+	case "", LeftoverKeep:
+		return nil
+	case LeftoverStop:
+		// The default, spelled out.
+		r.LeftoverChildren = ""
+		return nil
+	}
+	return invalid("leftover_children", "must be %q or %q", LeftoverStop, LeftoverKeep)
+}
+
 // checkNoNUL refuses a zero byte, which no operating system can pass to a
 // process: the text would be cut off there.
 func checkNoNUL(field, value string) error {
@@ -167,10 +225,13 @@ func checkNoNUL(field, value string) error {
 // match.
 func (r *Request) Fingerprint() string {
 	// The encoding is the same for equal requests: struct fields are
-	// written in their declared order and map keys are sorted.
+	// written in their declared order and map keys are sorted. A fingerprint
+	// is stored in the request record, so the encoding of a request must
+	// never change; see the note on the fields that were added later.
 	encoded, err := json.Marshal(r)
 	if err != nil {
-		// A Request holds only strings, so it can always be encoded.
+		// A Request holds only strings and numbers, so it can always be
+		// encoded.
 		panic(err)
 	}
 	sum := sha256.Sum256(encoded)

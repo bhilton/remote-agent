@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 
@@ -9,13 +10,14 @@ import (
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
-// start starts the command of the request. The command gets no input: its
-// stdin is the null device, because nothing can type to it (interactive
-// input is a non-goal).
-func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, error) {
+// start starts the command of the request and returns it with the process
+// tree that it is the root of. The command gets no input: its stdin is the
+// null device, because nothing can type to it (interactive input is a
+// non-goal).
+func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, error) {
 	cmd, err := command(dir, request)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cmd.Dir = request.Cwd
 	if len(request.Env) > 0 {
@@ -25,16 +27,21 @@ func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, error) {
 	}
 	outputs, err := openOutputs(dir, request.Capture)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// The command has its own copies once it runs. The runner must not keep
 	// the files open: on Windows that would stop anyone from removing them.
 	defer outputs.close()
 	outputs.attach(cmd)
+	prepareTree(cmd)
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return cmd, nil
+	tree, err := newTree(cmd)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the command was started but could not be tracked: %w", err)
+	}
+	return cmd, tree, nil
 }
 
 // command returns the command without its surroundings: a script goes to the

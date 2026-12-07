@@ -2,7 +2,9 @@ package state
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,7 +68,7 @@ func writeFile(path string, data []byte, flush bool) error {
 		_ = os.Remove(temporary)
 		return err
 	}
-	if err := renameReplacing(temporary, path); err != nil {
+	if err := RenameReplacing(temporary, path); err != nil {
 		_ = os.Remove(temporary)
 		return err
 	}
@@ -98,18 +100,19 @@ const (
 	renameRetryPause = 20 * time.Millisecond
 )
 
-// renameReplacing renames from to to, replacing a file that is already there.
+// RenameReplacing renames from to to, replacing a file that is already there.
 //
 // On Windows the rename fails while any process has the old file open, even
 // just to read it, and a reader that polls the file has it open for a moment
 // at a time. Such a failure passes by itself, so the rename is tried again
 // for a short while. Elsewhere a rename never fails for that reason, and an
-// error is returned at once.
-func renameReplacing(from, to string) error {
+// error is returned at once. The same holds for a directory and the files
+// in it.
+func RenameReplacing(from, to string) error {
 	deadline := time.Now().Add(renameRetryFor)
 	for {
 		err := os.Rename(from, to)
-		if err == nil || runtime.GOOS != "windows" || time.Now().After(deadline) {
+		if err == nil || errors.Is(err, fs.ErrNotExist) || runtime.GOOS != "windows" || time.Now().After(deadline) {
 			return err
 		}
 		time.Sleep(renameRetryPause)
