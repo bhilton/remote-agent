@@ -166,4 +166,4 @@ hold back the others, and the memory per request is bounded.
 - On Windows 10 builds where a removed file keeps its name until the last
   handle is closed, the agent closes a removed file as soon as it has
   delivered it, and a new file with the same name can be created only then.
-  This was not measured on Windows 10 (Q52).
+  This was not measured on Windows 10 (Q54).

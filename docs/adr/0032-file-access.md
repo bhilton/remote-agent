@@ -145,4 +145,4 @@ file can still rename and remove it while the agent delivers it.
 - On Windows 10 builds where a removed file keeps its name until the last
   handle is closed, a file that the agent is delivering blocks its name for
   as long as the delivery takes. The hosted Windows machine does not behave
-  that way, and this was not measured on Windows 10 (Q52).
+  that way, and this was not measured on Windows 10 (Q54).

@@ -151,9 +151,11 @@ func (l *Listing) each(dir string, entries []fs.DirEntry, visit func(Info) error
 	for _, entry := range entries {
 		path := filepath.Join(dir, entry.Name())
 		// The entry is asked by name and not through the directory. NTFS
-		// brings the size in a directory entry up to date only from time
-		// to time while a file is open for writing, and a log that is
-		// being written is exactly the file whose size a client wants.
+		// may bring the size in a directory entry up to date late while a
+		// file is open for writing, and a log that is being written is
+		// exactly the file whose size a client wants. The hosted Windows
+		// machine did not show a late size; asking by name does not depend
+		// on it.
 		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			// Removed since the directory was read.

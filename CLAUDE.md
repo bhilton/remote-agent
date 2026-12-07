@@ -5,15 +5,19 @@ An agent that runs on a system under test (SUT). It takes work from a remote
 controller, runs it on the target machine, watches its health, and reports
 status, logs and results back.
 
-**Status:** milestones M0, M1 and M2 of `docs/plan.md` are implemented. M0 is
+**Status:** milestones M0 to M3 of `docs/plan.md` are implemented. M0 is
 the module skeleton, configuration, the agent's log, `GET /v1/agent`, the
 client package and the acceptance harness. M1 is running and tracking a
 process: the runner, the records on disk, start, list, get and wait, and
 reading captured output. M2 is stopping a process and its tree, deadlines,
 leftover child processes, settling what an earlier agent or boot left
 behind, the boot identity and boot mode, and removing processes on request
-and by age. Everything after M2 is design only. The design is in
-`docs/design.md`, and decisions are recorded in `docs/adr/`.
+and by age. M3 is file access and log following: reading with resume,
+writing, describing, listing, checksum, removal, a directory as one archive,
+and following several files through rotation with a cursor. The decision
+records M3 wrote (ADR 0032 and ADR 0033) are proposed until the owner accepts
+them. Everything after M3 is design only. The design is in `docs/design.md`,
+and decisions are recorded in `docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal
@@ -57,6 +61,22 @@ and by age. Everything after M2 is design only. The design is in
   does with processes: start, repeat, list, wait, output, stop, settle,
   remove). The agent keeps no process state in memory; `tracker` reads the
   records on every request.
+- The file packages: `files` (what a file request does on disk: open, stat,
+  list, read, write, remove, checksum, archive; ADR 0032) and `follow`
+  (following several files by pattern, the cursor, and following one file;
+  ADR 0033). Neither knows HTTP; `server` turns their errors into statuses
+  with `files.KindOf`.
+- Open a file that a client names with `files.Open`, never with `os.Open`.
+  On Windows `os.Open` keeps the owner of the file from renaming and
+  removing it for as long as the agent has it open, which breaks log
+  rotation. Captured output in a process directory is the agent's own and
+  is opened the plain way.
+- A followed file is known by its identity (`files.Identity`), not its name.
+  Following is polling on purpose (ADR 0033): do not add file notifications
+  without a new decision.
+- The follow cursor (`internal/follow/cursor.go`) is a contract with every
+  client that holds one. It carries a version; change its content only by
+  adding fields, or raise the version.
 - A runner holds an operating system lock on `runner.lock` for as long as it
   lives (ADR 0029). That lock is the only test of whether a runner is alive:
   do not add one that compares process IDs. The agent writes an outcome for a
@@ -78,7 +98,8 @@ and by age. Everything after M2 is design only. The design is in
   files only and never imports `internal/`; a test enforces it. Each case
   calls `covers` with the requirement IDs or ADRs it checks. Every request
   goes through a transport that checks the response against the API
-  description, with unlisted fields refused. `acceptance/testprog` is the
+  description, with unlisted fields refused; the frames of a follow response
+  are checked line by line as a case reads them. `acceptance/testprog` is the
   program the cases run as a tracked process; the suite builds it next to
   the agent, so cases need no shell or system tool to behave the same on
   every operating system.

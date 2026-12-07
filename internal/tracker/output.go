@@ -21,8 +21,8 @@ const (
 )
 
 // followPollInterval is how often a followed output file is looked at for
-// new bytes. Operating system file notifications replace this when log
-// following is built.
+// new bytes. Following is polling on purpose, here and for other files
+// (ADR 0033): it costs only while a client follows.
 const followPollInterval = 100 * time.Millisecond
 
 // ErrNotCaptured means the stream of the process is not recorded in a file
