@@ -3,7 +3,6 @@ package tracker
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +63,7 @@ func TestStartSettlesWhatAnEarlierAgentLeft(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "processes")
+			root := storeRoot(t)
 			dir := left(t, root, tc.recordedBoot, tc.started)
 			f := fixtureWith(t, root, bootedAs(tc.boot))
 
@@ -92,7 +91,7 @@ func TestStartSettlesWhatAnEarlierAgentLeft(t *testing.T) {
 func TestStartPicksUpAProcessWhoseRunnerLives(t *testing.T) {
 	for name, boot := range map[string]string{"in the same boot": "boot-1", "with another boot identity": "boot-2"} {
 		t.Run(name, func(t *testing.T) {
-			root := filepath.Join(t.TempDir(), "processes")
+			root := storeRoot(t)
 			dir := left(t, root, "boot-1", true)
 			// The test stands in for the runner.
 			unlock, err := dir.LockRunner()
@@ -118,7 +117,7 @@ func TestStartPicksUpAProcessWhoseRunnerLives(t *testing.T) {
 // a client that asks, waits or follows its output.
 func TestRunnerOfAnEarlierAgentIsLostLater(t *testing.T) {
 	lost := func(t *testing.T) (*fixture, func()) {
-		root := filepath.Join(t.TempDir(), "processes")
+		root := storeRoot(t)
 		dir := left(t, root, "boot-1", true)
 		if err := os.WriteFile(dir.StdoutFile(), []byte("so far"), 0o600); err != nil {
 			t.Fatal(err)

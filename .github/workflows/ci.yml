@@ -54,6 +54,11 @@ jobs:
         run: go test -race ./...
         env:
           CGO_ENABLED: "1"
+      # Temporary: shows whether the tracker tests still fail now and then
+      # on Linux.
+      - name: Repeat the tracker tests
+        if: always() && runner.os == 'Linux'
+        run: go test -count=20 ./internal/tracker
       # The boot identity must not change when the clock is set (ADR 0023).
       # The test that shows it sets the clock of the machine, so it runs
       # alone, after everything else, and only where it is asked for.

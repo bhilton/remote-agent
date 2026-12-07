@@ -113,7 +113,7 @@ func TestDeletedRequestIDIsFreeAfterARestart(t *testing.T) {
 // by the clock, and never one that has not finished.
 func TestRemoveExpired(t *testing.T) {
 	const limit = time.Hour
-	f := fixtureWith(t, filepath.Join(t.TempDir(), "processes"), func(opts *Options) { opts.MaxAge = limit })
+	f := fixtureWith(t, storeRoot(t), func(opts *Options) { opts.MaxAge = limit })
 	finished := f.waitFinished(f.start(standIn("exit:0")).ID)
 	running := f.start(standIn(f.gate().await()))
 	f.waitRunning(running.ID)
