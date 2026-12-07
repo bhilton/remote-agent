@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -56,6 +57,32 @@ func TestListenFile(t *testing.T) {
 	// that may stay behind.
 	if names := fileNames(t, filepath.Dir(path)); len(names) != 2 || names[0] != "listen.json" || names[1] != "log" {
 		t.Errorf("state/agent holds %v, want only listen.json and log", names)
+	}
+}
+
+// An agent that is asked to stop exits with code 0 and leaves listen.json in
+// place. Removing the file at exit would be unsafe during an update, when a
+// newer agent may already have replaced it.
+func TestRequestedStopExitsWithZeroAndKeepsListenFile(t *testing.T) {
+	covers(t, "ADR 0019", "ADR 0022")
+	if runtime.GOOS == "windows" {
+		// The suite has no way to ask a Windows process to stop: os.Process
+		// cannot send it an interrupt, so the helper kills the agent there.
+		t.Skip("the suite cannot request an orderly stop on Windows")
+	}
+	t.Parallel()
+	agent := startAgent(t)
+	agent.Stop()
+	if code := agent.ExitCode(); code != 0 {
+		t.Errorf("exit code = %d, want 0; stderr:\n%s", code, agent.Stderr())
+	}
+	path := filepath.Join(agent.StateDir, "agent", "listen.json")
+	listen, ok := readListenFile(t, path)
+	if !ok || listen.PID != agent.Listen.PID {
+		t.Errorf("listen.json after the stop: present = %v, content = %+v; want it unchanged", ok, listen)
+	}
+	if _, err := agent.Client.Agent(context.Background()); err == nil {
+		t.Error("the agent still answers after it was stopped")
 	}
 }
 

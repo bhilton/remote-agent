@@ -198,7 +198,8 @@ Settled so far:
   desktop session
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Settings come from one JSON file named on the command line. Developer mode
-  is a command-line option ([ADR 0019](adr/0019-configuration.md)).
+  is a command-line option ([ADR 0019](adr/0019-configuration.md)). The
+  settings are explained in [configuration.md](configuration.md).
 - The agent logs JSON lines to files in the state location
   ([ADR 0020](adr/0020-agent-log.md)).
 - The code is one Go module with a public client package

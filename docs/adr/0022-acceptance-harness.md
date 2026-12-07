@@ -24,7 +24,19 @@ suite together with the unit tests.
 - When an agent is serving, it writes `state/agent/listen.json` with the
   address it is bound to, its process ID and its start time. The file is
   written under a temporary name and renamed, so a reader never sees part of
-  it. It is part of the documented contract.
+  it. It is part of the documented contract:
+
+  ```json
+  {"address": "127.0.0.1:50123", "pid": 4312, "started_at": "2026-12-07T10:15:00.123Z"}
+  ```
+
+  - `address` is an IP address and the real port, also when the
+    configuration asked for port 0. An agent that listens on every interface
+    writes the unspecified address, `[::]:8443` or `0.0.0.0:8443`; a reader
+    on the same machine connects to the loopback address with that port.
+  - `started_at` is the value that `GET /v1/agent` reports.
+  - The agent does not remove the file when it stops. The next agent that
+    serves from the same state location replaces it.
 - The helper waits for that file, then for `GET /v1/agent` to answer.
 
 **Checks.**

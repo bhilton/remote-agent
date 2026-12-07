@@ -1,25 +1,55 @@
 # API v1
 
-> **Draft for review.** This shows the shape of the API. The OpenAPI document
-> will be written once the shape is agreed ([ADR 0012](adr/0012-http-api.md)).
+> **Draft for review.** This shows the shape of the whole API, including the
+> parts that are not built yet. For the endpoints that exist,
+> [`api/openapi.yaml`](../api/openapi.yaml) is the reference, and the
+> acceptance suite checks every response against it
+> ([ADR 0012](adr/0012-http-api.md), [ADR 0022](adr/0022-acceptance-harness.md)).
+> Implemented so far: `GET /v1/agent`.
 
 ## Conventions
 - Base path `/v1`. Mutual TLS, except in developer mode.
 - Control bodies are JSON in UTF-8. Times are RFC 3339 in UTC.
 - File paths are absolute native paths passed in the `path` query parameter.
 - Errors use the HTTP status plus
-  `{"error": {"code": "not_found", "message": "..."}}`.
+  `{"error": {"code": "not_found", "message": "..."}}`. `code` is a stable
+  identifier that a client can test for, and codes are only ever added.
+  `message` is for people, and its wording can change.
+- Error codes so far:
+
+  | Status | Code | Meaning |
+  |---|---|---|
+  | 404 | `not_found` | No endpoint has this path. |
+  | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
+  | 500 | `internal` | The agent failed to produce the response. |
+
+- A path is matched exactly as written. One with a doubled or trailing slash
+  is `not_found`; the agent never redirects.
 - Within `/v1`, fields and endpoints are only ever added. This binds from the
   first release ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 
 ## Agent
 | Request | Purpose |
 |---|---|
-| `GET /v1/agent` | Version, operating system, architecture, boot identity, boot mode, start time, developer mode, result of the last update |
+| `GET /v1/agent` | Version, operating system, architecture, start time, developer mode. Boot identity and boot mode are added in M2 ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)), and the result of the last update in M5. |
 | `GET /v1/agent/versions` | Installed versions, which is current, which is the fallback |
 | `PUT /v1/agent/versions/{version}?sha256=...` | Upload a version. The body is the binary. |
 | `DELETE /v1/agent/versions/{version}` | Remove a version that is not in use |
 | `POST /v1/agent/update` | Switch to an uploaded version, now or when idle |
+
+Agent description:
+```json
+{
+  "version": "1.5.0",
+  "os": "linux",
+  "arch": "amd64",
+  "started_at": "2026-12-07T10:15:00.123Z",
+  "developer_mode": false
+}
+```
+- `os` is `linux`, `windows` or `darwin`. `arch` is `amd64` or `arm64`.
+- `started_at` is when this agent process started. It changes when the agent
+  restarts, and `state/agent/listen.json` holds the same value.
 
 ## Processes
 | Request | Purpose |

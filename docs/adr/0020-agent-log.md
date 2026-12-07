@@ -14,11 +14,17 @@ clients read the log through the agent's own file API.
 
 ## Decision
 - **Format.** One JSON object per line, produced with the standard library's
-  `log/slog`. Every line has `time` (RFC 3339, UTC), `level` and `msg`. Other
-  attributes use the same names as the API where they mean the same thing, for
-  example `process_id`.
+  `log/slog`. Every line has `time` (RFC 3339, UTC), `level` and `msg`.
+  `level` is `DEBUG`, `INFO`, `WARN` or `ERROR`, as `log/slog` writes it.
+  Other attributes use the same names as the API where they mean the same
+  thing, for example `process_id`.
 - **Files.** Written to `state/agent/log/`, named
-  `agent-<start time>-<sequence>.log`, so that names sort in time order.
+  `agent-<start time>-<sequence>.log`, so that names sort in time order. The
+  start time is the agent's start in UTC, written without separators that a
+  Windows file name cannot hold: `agent-20261207T101500Z-000001.log`. The
+  sequence has six digits and starts at `000001`. If a name is already taken,
+  which can happen when two agents start in the same second, the agent takes
+  the next sequence number.
 - **Rotation.** A new file is started at every agent start and whenever the
   current file reaches the size limit. A file is never renamed, and never
   written by a second agent. When there are more files than the limit, the

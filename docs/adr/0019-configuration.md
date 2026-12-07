@@ -21,6 +21,10 @@ options:
 
 Every other setting is in the file. Environment variables are not read.
 
+The exit code is 0 when the agent stops because it was asked to, and when it
+only prints help. It is 1 when the agent cannot start or stops with an error,
+and 2 when the command line is wrong.
+
 **File.** One JSON object in UTF-8. A relative path in it is resolved against
 the directory that holds the file. That directory is the configuration
 location of ADR 0010, and credentials sit beside the file. A deployment that
@@ -45,7 +49,16 @@ setting. Whether self-update needs more than that is part of Q34.
 - The file is read once, at start. Certificate files are the exception: they
   are reloaded when replaced (SEC-6).
 - An invalid value stops the agent from starting, with a message on stderr.
-- An unknown setting is logged as a warning and otherwise ignored.
+  The value `null` is invalid for every setting.
+- An unknown setting is logged as a warning and otherwise ignored. Names are
+  matched exactly, including upper and lower case.
+- A UTF-8 byte order mark at the start of the file is accepted, because
+  common Windows tools write one.
+- `listen` has the form `address:port`. The address is an IP address, or
+  empty for every interface: `127.0.0.1:8443`, `[::1]:8443`, `:8443`. A host
+  name, `localhost` included, is an invalid value, so that the loopback rule
+  of developer mode never depends on a resolver. Port 0 lets the operating
+  system choose the port ([ADR 0022](0022-acceptance-harness.md)).
 - Without `--dev`, the agent refuses to start unless mutual TLS is completely
   configured. A missing or unreadable credential is an error. It never falls
   back to serving without authentication. Until mutual TLS is built (M4), the
@@ -76,7 +89,7 @@ setting. Whether self-update needs more than that is part of Q34.
 - The command line `remote-agent serve --config <path>` is a contract with
   whatever starts the agent.
 - JSON has no comments, so the documentation carries an explained example
-  file.
+  file: [configuration.md](../configuration.md).
 - A mistyped setting name is not fatal. This is safe because security
   settings fail closed: a mistyped TLS setting leaves mutual TLS incomplete,
   and the agent refuses to start.

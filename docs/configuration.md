@@ -1,0 +1,147 @@
+# Configuration
+
+How the agent is started and what its configuration file holds. The decisions
+behind this are in [ADR 0019](adr/0019-configuration.md); this document is the
+reference for the settings that exist today. Later milestones add settings
+together with the features that need them.
+
+## Starting the agent
+```
+remote-agent serve --config <path> [--dev]
+```
+
+- `--config <path>` names the configuration file. There is no default
+  location and no search path, so whatever starts the agent decides which
+  configuration it uses.
+- `--dev` turns on developer mode. Nothing in the file can turn it on, so a
+  provisioned file cannot switch security off, and developer mode is visible
+  in the agent's command line.
+- Environment variables are not read. Every process the agent starts would
+  inherit them.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | The agent stopped because it was asked to, or only printed help. |
+| 1 | The agent could not start, or stopped with an error. The reason is on stderr. |
+| 2 | The command line was wrong. |
+
+Outside developer mode the agent starts only when mutual TLS is completely
+configured (SEC-8). Mutual TLS arrives in a later milestone, so for now the
+agent starts only with `--dev`.
+
+## The file
+One JSON object in UTF-8. JSON has no comments, so the settings are explained
+here instead.
+
+```json
+{
+  "listen": "127.0.0.1:8443",
+  "state_dir": "state",
+  "log": {
+    "level": "info",
+    "max_file_mb": 10,
+    "max_files": 10
+  }
+}
+```
+
+A relative path is resolved against the directory that holds the file, not
+against the working directory. With the file above at
+`/mnt/agent/config/agent.json`, the state location is
+`/mnt/agent/config/state`. The same volume can be mounted at a different path
+in each environment that boots from it, and relative paths keep working in
+all of them. An environment that needs different settings gets its own file.
+
+### Settings
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `listen` | Address and port to serve on | `:8443`, every interface. In developer mode `127.0.0.1:8443`. |
+| `state_dir` | The state location: the agent's log and its other files ([ADR 0010](adr/0010-storage-layout.md)) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
+| `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
+| `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
+| `log.max_files` | Number of log files kept; the oldest are deleted. A whole number, at least 1. | `10` |
+| `developer.allow_non_loopback` | Lets a developer mode agent listen on an address that other machines can reach | `false` |
+
+**`listen`** has the form `address:port`.
+- The address is an IP address, or empty for every interface:
+  `127.0.0.1:8443`, `[::1]:8443`, `:8443`.
+- A host name is not accepted, `localhost` included. The loopback rule of
+  developer mode must not depend on what a resolver answers.
+- `0.0.0.0` means every interface, the same as an empty address. Where the
+  system has IPv6, that includes IPv6.
+- Port 0 lets the operating system choose a free port. The agent writes the
+  port it got to `listen.json`, described below.
+
+**`state_dir`** is created if it does not exist. The agent creates
+directories and files there with access for its own account and group only,
+where the file system has such permissions.
+
+**`log`** is described in [ADR 0020](adr/0020-agent-log.md). Disk use is
+bounded by `max_file_mb` times `max_files`.
+
+**`developer`** is allowed only together with `--dev`. A file that contains
+it stops an agent that was started without `--dev`.
+
+### Mistakes in the file
+- An invalid value stops the agent from starting. The message on stderr names
+  the setting, for example `log.level: "loud" must be one of "debug", "info",
+  "warn" or "error"`. `null` is an invalid value for every setting.
+- A setting the agent does not know is logged as a warning and otherwise
+  ignored. A file written for a newer agent therefore still starts an older
+  one, which the fallback after a failed update depends on. Names are matched
+  exactly, including upper and lower case, so `Listen` is an unknown setting
+  and not `listen`.
+- A mistyped name is safe for security settings: they fail closed. A mistyped
+  TLS setting leaves mutual TLS incomplete, and the agent refuses to start.
+- A UTF-8 byte order mark at the start of the file is accepted.
+
+## Developer mode
+`remote-agent serve --dev` runs with no setup. In developer mode:
+- authentication and encryption are off, and the agent says so in its log
+  and in `GET /v1/agent`;
+- `--config` is optional, and `listen` and `state_dir` have the defaults
+  shown above;
+- the agent refuses a `listen` address that is not a loopback address, unless
+  `developer.allow_non_loopback` is `true`;
+- every log line also goes to stderr.
+
+A developer mode file that listens on every interface:
+```json
+{
+  "listen": ":8443",
+  "state_dir": "state",
+  "developer": {
+    "allow_non_loopback": true
+  }
+}
+```
+Anyone who can reach that port can use the agent without credentials.
+
+## What the agent writes
+In the state location:
+```
+agent/
+  listen.json   where this agent is serving
+  log/          the agent's own log, JSON lines
+```
+
+`listen.json` is written once the agent accepts connections
+([ADR 0022](adr/0022-acceptance-harness.md)):
+```json
+{"address": "127.0.0.1:50123", "pid": 4312, "started_at": "2026-12-07T10:15:00.123Z"}
+```
+Whatever started an agent on port 0 reads the port from this file. The file
+stays when the agent stops, and the next agent replaces it; the process ID
+and the start time tell a reader whether it describes a running agent.
+
+Log files are named `agent-<start time>-<sequence>.log`, for example
+`agent-20261207T101500Z-000001.log`. Each line is one JSON object with `time`
+(RFC 3339, UTC), `level` (`DEBUG`, `INFO`, `WARN` or `ERROR`) and `msg`:
+```json
+{"time":"2026-12-07T10:15:00.124Z","level":"INFO","msg":"serving","address":"127.0.0.1:50123"}
+```
+The file naming and these three fields are part of the contract. The wording
+of individual messages is not.

@@ -31,7 +31,10 @@ and the acceptance harness. Later milestones are design only. The design is in
 - `docs/design.md`: requirements, settled architecture points, open questions.
 - `docs/adr/`: one record per decision. A "proposed" record is not yet agreed.
 - `docs/architecture.md` and `docs/api.md`: drafts under review. Do not treat
-  them as decided until the matching ADR is accepted.
+  them as decided until the matching ADR is accepted. For endpoints that
+  exist, `api/openapi.yaml` is the reference.
+- `docs/configuration.md`: reference for the command line, every setting and
+  the files the agent writes. Update it in the same change as a setting.
 - `docs/plan.md`: milestones, in build order.
 
 ## Where the code is

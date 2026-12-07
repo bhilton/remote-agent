@@ -165,3 +165,19 @@ func TestWrongCommandLineIsAUsageError(t *testing.T) {
 		})
 	}
 }
+
+// Asking for help is not an error and starts nothing.
+func TestHelpExitsWithZero(t *testing.T) {
+	covers(t, "ADR 0019")
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"top level": {"--help"},
+		"serve":     {"serve", "--help"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if exitCode, stderr := runToExit(t, args...); exitCode != 0 || stderr != "" {
+				t.Errorf("exit code = %d with stderr %q, want 0 and nothing on stderr", exitCode, stderr)
+			}
+		})
+	}
+}

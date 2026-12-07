@@ -174,6 +174,18 @@ func (a *Agent) Stop() {
 	}
 }
 
+// ExitCode returns the exit code of an agent that has been stopped.
+func (a *Agent) ExitCode() int {
+	a.t.Helper()
+	select {
+	case <-a.exited:
+		return a.cmd.ProcessState.ExitCode()
+	default:
+		a.t.Fatal("ExitCode was called while the agent is still running")
+		return -1
+	}
+}
+
 // Stderr returns what the agent has written to stderr so far.
 func (a *Agent) Stderr() string {
 	return a.stderr.String()
