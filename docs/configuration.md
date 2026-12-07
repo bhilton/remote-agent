@@ -79,7 +79,7 @@ all of them. An environment that needs different settings gets its own file.
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
 | `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
 | `log.max_files` | Number of log files kept; the oldest are deleted. A whole number, at least 1. | `10` |
-| `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds, 0 or more; 0 means never. | `2592000`, 30 days |
+| `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
 | `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
 | `developer.allow_non_loopback` | Lets a developer mode agent listen on an address that other machines can reach | `false` |
 | `developer.boot_id` | Replaces the boot identity that the agent reads from the operating system | None |

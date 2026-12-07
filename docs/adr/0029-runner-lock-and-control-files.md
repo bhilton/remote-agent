@@ -97,5 +97,13 @@ brings them in M3.
   wakes four times a second to look, until M3.
 - Reading a process that an earlier agent started costs one attempt to take a
   lock.
+- An agent that is restarted in the moment between accepting a process and
+  its runner taking the lock finds no runner. The process finishes as
+  `start_failed`, and the runner, when it gets to work, does not start the
+  command. The client sees a process that did not run and can start it again.
+- A finished process can for a moment still have a runner: one that is on its
+  way out, or one that has yet to find the agent's verdict. Removal waits for
+  the lock to be free and moves the directory away before it removes it
+  ([ADR 0030](0030-removing-processes.md)).
 - After a Windows shutdown with fast startup the boot identity is unchanged,
   so the reason is `runner_lost` (ADR 0023).
