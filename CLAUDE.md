@@ -14,10 +14,9 @@ leftover child processes, settling what an earlier agent or boot left
 behind, the boot identity and boot mode, and removing processes on request
 and by age. M3 is file access and log following: reading with resume,
 writing, describing, listing, checksum, removal, a directory as one archive,
-and following several files through rotation with a cursor. The decision
-records M3 wrote (ADR 0032 and ADR 0033) are proposed until the owner accepts
-them. Everything after M3 is design only. The design is in `docs/design.md`,
-and decisions are recorded in `docs/adr/`.
+and following several files through rotation with a cursor. Everything after
+M3 is design only. The design is in `docs/design.md`, and decisions are
+recorded in `docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal

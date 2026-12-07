@@ -235,8 +235,6 @@ Settled so far:
 - A start request sets the deadline, the grace period and what happens to
   leftover processes; a stop request has no parameters
   ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
-
-Built as proposed, and waiting for the decision records to be accepted:
 - Files are named by absolute paths, and the agent refuses none of them
   except the removal of a file-system root. Content is read by offset like
   captured output, and also by a `Range` header. An upload replaces a file
@@ -433,9 +431,9 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 - **Q48** Reading file content: by the query parameter `offset`, like
   captured output, and a plain read also honors a `Range` header with one
   range, so that ordinary download tools can resume.
-  [ADR 0032](adr/0032-file-access.md) (proposed)
+  [ADR 0032](adr/0032-file-access.md)
 - **Q53** Polling by the runner and the agent: it stays. Log following
   brought no file notifications, because they do not carry following on
   their own on any target; the cost is a few `stat` calls a second per
   running process and per followed file.
-  [ADR 0033](adr/0033-following-files.md) (proposed)
+  [ADR 0033](adr/0033-following-files.md)

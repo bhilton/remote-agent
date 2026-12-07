@@ -1,6 +1,6 @@
 # 0032. Files are named by absolute paths and read by offset
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context

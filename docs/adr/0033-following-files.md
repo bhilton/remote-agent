@@ -1,6 +1,6 @@
 # 0033. Files are followed by looking at them, and the cursor holds the state
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-07
 
 ## Context
