@@ -135,11 +135,15 @@ const wmClose = 0x0010
 // postMessage is not among the functions that golang.org/x/sys wraps.
 var postMessage = windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
 
-// closing holds the processes whose windows closeWindows is closing. The
-// callback that Windows calls for each window reads it; a callback cannot
-// be handed a Go pointer. A runner has one tree and stops it from one
-// goroutine, so there is never more than one user.
-var closing map[uint32]bool
+// closing holds the processes whose windows closeWindowsOf is closing, and
+// closed counts the windows it found. The callback that Windows calls for
+// each window uses them; a callback cannot be handed a Go pointer. A runner
+// has one tree and stops it from one goroutine, so there is never more than
+// one user.
+var (
+	closing map[uint32]bool
+	closed  int
+)
 
 // closeCallback is made once: Windows callbacks made by Go are never
 // released.
@@ -150,6 +154,7 @@ var closeCallback = sync.OnceValue(func() uintptr {
 			// The message is posted, not sent: a program that does not
 			// answer must not hold the runner.
 			_, _, _ = postMessage.Call(uintptr(window), wmClose, 0, 0)
+			closed++
 		}
 		// A value other than zero goes on to the next window.
 		return 1
@@ -163,14 +168,22 @@ func (t *tree) closeWindows() error {
 	if err != nil {
 		return fmt.Errorf("listing the processes of the job: %w", err)
 	}
-	closing = map[uint32]bool{}
-	for _, pid := range members {
+	_, err = closeWindowsOf(members)
+	return err
+}
+
+// closeWindowsOf posts a close message to every top-level window that
+// belongs to one of the processes, and returns the number of windows it
+// posted to.
+func closeWindowsOf(pids []uint32) (int, error) {
+	closing, closed = map[uint32]bool{}, 0
+	for _, pid := range pids {
 		closing[pid] = true
 	}
 	if err := windows.EnumWindows(closeCallback(), nil); err != nil {
-		return fmt.Errorf("going through the windows: %w", err)
+		return closed, fmt.Errorf("going through the windows: %w", err)
 	}
-	return nil
+	return closed, nil
 }
 
 // jobProcessIDs is JOBOBJECT_BASIC_PROCESS_ID_LIST with room for as many

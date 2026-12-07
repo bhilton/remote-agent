@@ -50,7 +50,11 @@ jobs:
       - name: Spike measurements
         if: runner.os == 'Windows'
         continue-on-error: true
-        run: go test -count=1 -v -run 'TestStop|TestLeftover|TestDeadline' ./internal/runner
+        env:
+          REMOTE_AGENT_TEST_SET_CLOCK: "1"
+        run: |
+          go test -count=1 -v -run 'TestStop|TestLeftover|TestDeadline|TestClose' ./internal/runner
+          go test -count=1 -v -run TestIDDoesNotChangeWhenTheClockIsSet ./internal/boot
       - name: Test
         run: go test ./...
       # The race detector needs cgo and a C compiler. It instruments the test
