@@ -89,5 +89,7 @@ and the acceptance harness. Later milestones are design only. The design is in
   TLS exists (SEC-8).
 - Format with `gofmt`. Exported identifiers have doc comments.
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
-  ARM64), Windows and macOS, once without cgo and once with the race
-  detector, and a cross-build of every target.
+  ARM64) and Windows, once without cgo and once with the race detector, and
+  a cross-build of every target. The same tests run on macOS for pushes to
+  `main` only, because hosted macOS machines are not always available; run
+  the suite locally when a change could behave differently there.

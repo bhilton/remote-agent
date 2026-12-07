@@ -46,7 +46,11 @@ suite together with the unit tests.
 
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
-  ARM64), on Windows and on macOS, and cross-builds every target.
+  ARM64) and on Windows, and cross-builds every target.
+- On macOS, hosted CI runs the suite for each push to `main` and not for pull
+  requests. Hosted macOS machines are at times unavailable for longer than a
+  job may wait for one. The job is then cancelled and the run counts as
+  failed, which says nothing about the change.
 - Developers run the same command locally.
 - Hosted Windows runners provide Windows Server. Windows 10 itself is first
   exercised in stage 2, on virtual machines (M6).
@@ -73,7 +77,10 @@ suite together with the unit tests.
 - Behavior that differs between Windows Server and Windows 10 can go unnoticed
   until stage 2. The Windows spikes in the plan should therefore run on
   Windows 10.
-- macOS problems are found when they are introduced. The gate for a milestone
-  stays Linux and Windows (PLAT-1, PLAT-2).
+- A problem that shows only on a clean macOS machine is found after the
+  change is merged, not before. Until then macOS is covered by developers,
+  who run the suite there, and by the cross-build, which builds and vets
+  every change for macOS. The gate for a milestone stays Linux and Windows
+  (PLAT-1, PLAT-2).
 - The helper is the only place where the suite controls an agent's lifetime,
   so stage 2 can replace it with one that drives a virtual machine.
