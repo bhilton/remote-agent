@@ -210,6 +210,22 @@ Settled so far:
   ships is built without cgo
   ([ADR 0024](adr/0024-dependencies-and-cgo.md)).
 
+Proposed with the first process milestone. The code follows these records,
+and they count as agreed once the owner accepts them:
+- The agent starts each runner detached: in a session of its own on Unix, and
+  on Windows with a console of its own and outside the agent's job object
+  where that job permits it
+  ([ADR 0025](adr/0025-detaching-the-runner.md)).
+- A script file is UTF-8, with line ends for the command interpreter on
+  Windows, where the runner also switches its console to UTF-8
+  ([ADR 0026](adr/0026-script-files.md)).
+- A start request is recorded before anything runs, is refused when it holds
+  a field the agent does not know, and is safe to repeat with a `request_id`
+  ([ADR 0027](adr/0027-start-requests.md)).
+- Captured output is read and followed by byte offset, and a waiting client
+  is answered when the runner ends
+  ([ADR 0028](adr/0028-output-by-offset.md)).
+
 Drafts for review, not yet decided:
 - [architecture.md](architecture.md): roles, process lifecycle, state on disk,
   startup, stopping, log following and self-update.
@@ -259,12 +275,30 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 - **Q44** Default script interpreter in a Linux recovery environment
   (PLAT-4), where `bash` may not be installed
   ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)). Needed by M6.
+- **Q47** Detaching the runner on Windows
+  ([ADR 0025](adr/0025-detaching-the-runner.md)) is measured on a hosted
+  Windows Server machine only. Still to confirm on a real machine: Windows 10
+  itself, an agent that the operating system stops (service stop, logoff,
+  shutdown), and an agent in an interactive desktop session. Needed by M6.
+- **Q49** A script interpreter chosen by the client
+  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)) is not built.
+  The interpreter decides more than the program to start: PowerShell runs a
+  script file only when its name ends in `.ps1`. The field therefore has to
+  carry the program with its arguments and the file extension, or name one of
+  a fixed set of interpreters. Until this is settled a start request with
+  `interpreter` is refused as an unknown field.
 
 ### Reliability and recovery
 - **Q45** Windows boot identity: confirm in a prototype that the boot time
   recorded by the kernel meets the requirements in
   [ADR 0023](adr/0023-boot-identity-and-boot-mode.md), in particular that it
   does not change when the clock is set. Needed by M2.
+
+### Log and file access
+- **Q48** Reading file content in M3: process output is read with the query
+  parameter `offset` ([ADR 0028](adr/0028-output-by-offset.md)). File content
+  should be read the same way. Does it also honor the `Range` header, so that
+  ordinary download tools can resume?
 
 ### Update and compatibility
 - **Q34** Self-update details to validate in a prototype: the fixed entry

@@ -38,4 +38,4 @@ A start request carries the command in one of two forms.
 - Because output goes straight to files (ADR 0005), a background process left
   behind by the script cannot delay the report that the script finished.
 - Line endings and character encoding of the script file must suit the
-  interpreter. To be settled with the first Windows implementation.
+  interpreter ([ADR 0026](0026-script-files.md)).
