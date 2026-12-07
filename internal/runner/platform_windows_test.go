@@ -123,12 +123,18 @@ func windowUntilClosed(ready string) int {
 		writeFile(ready, windowFailed+err.Error())
 		return 96
 	}
+	// The numbers of the messages that arrive, for a test that has to show
+	// what did not work.
+	received := ""
+	writeFile(ready+".messages", received)
 	writeFile(ready, strconv.FormatUint(uint64(window), 10))
 	var message windowMessage
 	for windows.IsWindow(windows.HWND(window)) {
 		if got, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0); int32(got) <= 0 {
 			break
 		}
+		received += strconv.FormatUint(uint64(message.Message), 10) + " "
+		writeFile(ready+".messages", received)
 		_, _, _ = dispatchMessage.Call(uintptr(unsafe.Pointer(&message)))
 	}
 	return closedExit
@@ -139,23 +145,45 @@ func windowUntilClosed(ready string) int {
 // shows what the close message alone does.
 func TestStopClosesTheWindowsOfTheTree(t *testing.T) {
 	scratch := t.TempDir()
-	request := standIn("ignore:" + scratch + "/asked;window:" + scratch + "/ready")
+	request := standIn("ignore:" + scratch + "/asked;pid:" + scratch + "/pid;window:" + scratch + "/ready")
 	request.GraceSeconds = seconds(20)
 	r := startRunner(t, recorded(t, request))
+	r.pidFiles = append(r.pidFiles, scratch+"/pid")
 	r.await(scratch + "/ready")
-	if problem := content(t, scratch+"/ready"); strings.HasPrefix(problem, windowFailed) {
-		t.Skipf("this machine does not let a test open a window: %s", problem)
+	window := content(t, scratch+"/ready")
+	if strings.HasPrefix(window, windowFailed) {
+		t.Skipf("this machine does not let a test open a window: %s", window)
 	}
 	asked := time.Now()
 	r.stopNow()
+	if !r.finishesWithin(5 * time.Second) {
+		// Tells a runner that did not post the message from a program that
+		// did not react to it: the test posts it too.
+		t.Logf("not closed by the runner; messages the program received: %q; closing from the test: %s",
+			content(t, scratch+"/ready.messages"), closeReport(uint32(r.pidIn(scratch+"/pid")), window))
+	}
 	p := r.finish()
-	t.Logf("the program with a window ended %s after the stop was asked for: outcome %q, exit code %s, forced: %v, break event received: %v",
-		time.Since(asked).Round(time.Millisecond), p.Outcome, describe(p.ExitCode), p.Stop != nil && p.Stop.Forced, r.exists(scratch+"/asked"))
+	t.Logf("the program with a window ended %s after the stop was asked for: outcome %q, exit code %s, forced: %v, break event received: %v, messages: %q",
+		time.Since(asked).Round(time.Millisecond), p.Outcome, describe(p.ExitCode), p.Stop != nil && p.Stop.Forced, r.exists(scratch+"/asked"),
+		content(t, scratch+"/ready.messages"))
 
 	requireStopped(t, p, process.OutcomeStopped, process.StopClient, false)
 	if p.ExitCode == nil || *p.ExitCode != closedExit {
 		t.Errorf("exit code %s, want %d, with which the stand-in ends when its window is closed", describe(p.ExitCode), closedExit)
 	}
+}
+
+// finishesWithin reports whether the process got its outcome within the
+// limit.
+func (r *runnerUnderTest) finishesWithin(limit time.Duration) bool {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		if finished, err := r.dir.Finished(); err == nil && finished {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
 }
 
 // The close message is posted by the runner, a process with a console that

@@ -169,7 +169,9 @@ func StartFailed(at time.Time, detail string) Event {
 }
 
 // Stopping returns the event a runner records when it begins to stop the
-// process. reason is StopClient or StopTimeout.
+// process. reason is StopClient or StopTimeout. at is when the stop was
+// asked for: the time of the client's request, or the moment the deadline
+// passed.
 func Stopping(at time.Time, reason string) Event {
 	return Event{Format: formatVersion, Event: eventStopping, Time: at, Reason: reason}
 }

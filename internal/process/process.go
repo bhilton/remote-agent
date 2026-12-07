@@ -127,7 +127,7 @@ func (d Dir) Load() (*Process, error) {
 // runner has not taken up yet. Without it the answer to a stop request would
 // not show the stop.
 func (p *Process) applyPendingStop(d Dir) error {
-	request, err := d.readStopRequest()
+	request, err := d.StopRequest()
 	if err != nil || request == nil {
 		return err
 	}

@@ -87,8 +87,9 @@ func (d Dir) StopRequested() bool {
 	return err == nil
 }
 
-// readStopRequest returns nil when no stop was asked for.
-func (d Dir) readStopRequest() (*StopRequest, error) {
+// StopRequest returns the request to stop the process, or nil when no stop
+// was asked for.
+func (d Dir) StopRequest() (*StopRequest, error) {
 	var request StopRequest
 	if err := readRecord(d.stopFile(), &request, &request.Format); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

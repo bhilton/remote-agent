@@ -203,11 +203,26 @@ type jobProcessIDs struct {
 	IDs      [1024]uintptr
 }
 
+// queryInformationJobObject is called through a lazy procedure and not
+// through the function of the same name in golang.org/x/sys. That function
+// takes the buffer as an integer. A buffer on a goroutine's stack moves when
+// the stack grows, and an integer does not follow it: Windows then fills
+// memory that is no longer the buffer, and the caller reads zeros. Call
+// keeps what its arguments point to in one place.
+var queryInformationJobObject = windows.NewLazySystemDLL("kernel32.dll").NewProc("QueryInformationJobObject")
+
+// query asks the job for one class of information, into the buffer.
+func (t *tree) query(class int32, buffer unsafe.Pointer, size uintptr) error {
+	if ok, _, err := queryInformationJobObject.Call(uintptr(t.job), uintptr(class), uintptr(buffer), size, 0); ok == 0 {
+		return err
+	}
+	return nil
+}
+
 // processIDs returns the process IDs of the members of the job.
 func (t *tree) processIDs() ([]uint32, error) {
 	var list jobProcessIDs
-	err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicProcessIdList,
-		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
+	err := t.query(windows.JobObjectBasicProcessIdList, unsafe.Pointer(&list), unsafe.Sizeof(list))
 	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
 		return nil, err
 	}
@@ -244,9 +259,7 @@ type jobAccounting struct {
 // the runner could do with it either.
 func (t *tree) count() int {
 	var accounting jobAccounting
-	err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAccountingInformation,
-		uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
-	if err != nil {
+	if err := t.query(windows.JobObjectBasicAccountingInformation, unsafe.Pointer(&accounting), unsafe.Sizeof(accounting)); err != nil {
 		return 0
 	}
 	return int(accounting.ActiveProcesses)
