@@ -88,16 +88,19 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # Each of these runs is one chance for the test to catch the fault.
+      - name: Repeat the test of the count
+        run: go test -count=6 -v -run TestTreeCounts ./internal/runner
+      - name: Repeat the test of the count with the race detector
+        if: always()
+        run: go test -race -count=6 -v -run TestTreeCounts ./internal/runner
+        env:
+          CGO_ENABLED: "1"
       - name: Probe
+        if: always()
         run: go test -count=1 -v -run TestProbe ./internal/runner
         env:
           RUNNER_TEST_PROBE: "1"
-      - name: Probe with the race detector
-        if: always()
-        run: go test -race -count=1 -v -run TestProbe ./internal/runner
-        env:
-          RUNNER_TEST_PROBE: "1"
-          CGO_ENABLED: "1"
       - name: Repeat the leftover cases of the runner
         if: always()
         run: go test -race -count=40 -run TestLeftover ./internal/runner
