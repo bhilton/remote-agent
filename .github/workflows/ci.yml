@@ -45,16 +45,6 @@ jobs:
           go-version-file: go.mod
       - name: Vet
         run: go vet ./...
-      # Temporary, for the milestone's spikes: prints what the Windows stop
-      # tests measured.
-      - name: Spike measurements
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        env:
-          REMOTE_AGENT_TEST_SET_CLOCK: "1"
-        run: |
-          go test -count=1 -v -run 'TestStop|TestLeftover|TestDeadline|TestClose' ./internal/runner
-          go test -count=1 -v -run TestIDDoesNotChangeWhenTheClockIsSet ./internal/boot
       - name: Test
         run: go test ./...
       # The race detector needs cgo and a C compiler. It instruments the test
