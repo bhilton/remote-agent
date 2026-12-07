@@ -53,6 +53,10 @@ them, and the owner has not accepted them yet.
   runner so that it outlives the agent, ADR 0025), `tracker` (what the agent
   does with processes: start, repeat, list, wait, output). The agent keeps no
   process state in memory; `tracker` reads the records on every request.
+- Tests of `runner`, `tracker` and `detach` start real processes, and the
+  test binary plays them itself (an environment variable selects the part).
+  A test that leaves a process behind waits for it with
+  `internal/testproc`, or Windows cannot remove the test binary afterwards.
 - The runner is the same binary, started as `remote-agent runner
   --process-dir <dir>`. The records are a contract between versions of the
   binary, so change them only by adding fields.

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/testproc"
 )
 
 func TestStartRunsTheProcess(t *testing.T) {
@@ -146,7 +147,18 @@ func TestRunnerLostWhileTheCommandRuns(t *testing.T) {
 	// here, holds no file in the temporary directory.
 	request.Capture = process.Capture{Stdout: process.CaptureDiscard, Stderr: process.CaptureDiscard}
 	p := f.start(request)
-	f.waitRunning(p.ID)
+	command := f.waitRunning(p.ID).PID
+	// The command outlives its runner, so nothing the tracker knows says
+	// when it is gone. It must be before the test returns: the gate is in a
+	// temporary directory, and a command that had not seen the gate open
+	// before the directory was removed would wait for it to the end of its
+	// lifetime, long after the tests.
+	t.Cleanup(func() {
+		gate.open()
+		if !testproc.WaitGone(command, testTimeout) {
+			t.Errorf("the command (process %d) was still running %s after the gate was opened", command, testTimeout)
+		}
+	})
 
 	runner, err := os.FindProcess(f.runnerPID(p.ID))
 	if err != nil {

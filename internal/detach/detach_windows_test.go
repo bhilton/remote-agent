@@ -10,7 +10,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -105,18 +104,6 @@ func runBatch(dir string) (map[string]any, error) {
 	}
 	content, _ := os.ReadFile(filepath.Join(dir, nonASCIIName))
 	return map[string]any{"output": string(output), "files": names, "content": string(content), "error": fmt.Sprint(runErr)}, nil
-}
-
-// waitUntilGone reports whether the process ended within the timeout.
-func waitUntilGone(pid int, timeout time.Duration) bool {
-	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-	if err != nil {
-		// There is no such process any more.
-		return true
-	}
-	defer windows.CloseHandle(handle)
-	event, err := windows.WaitForSingleObject(handle, uint32(timeout.Milliseconds()))
-	return err == nil && event == windows.WAIT_OBJECT_0
 }
 
 func requireRunnerWorked(t *testing.T, result map[string]any) {

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -35,20 +34,6 @@ func runnerWork(string) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"output": string(output)}, nil
-}
-
-// waitUntilGone reports whether the process ended within the timeout.
-func waitUntilGone(pid int, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(pollInterval)
-	}
 }
 
 // ownProcessGroup starts the agent stand-in as the leader of a process
