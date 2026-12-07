@@ -11,9 +11,11 @@ import (
 // api/openapi.yaml. A response that differs fails the case that caused it.
 //
 // It reads the whole body of a JSON response before it returns the response.
-// A byte stream, such as followed output, can stay open for as long as a
-// process runs, so its body is handed on unread; its status and content type
-// are checked, and the bytes themselves have no schema to check against.
+// A stream, such as followed output, can stay open for as long as a process
+// runs, so its body is handed on unread; its status and content type are
+// checked. The bytes of a file or an archive have no schema to check
+// against. The frames of a follow response have one, and they are checked as
+// the case reads them.
 type checkedTransport struct {
 	report failureReporter
 	api    *apiDocument
@@ -42,10 +44,13 @@ func (c *checkedTransport) RoundTrip(request *http.Request) (*http.Response, err
 	if err != nil {
 		return nil, err
 	}
-	if response.Header.Get("Content-Type") == byteStream {
-		if err := c.api.checkStream(request, response.StatusCode); err != nil {
-			c.report.Errorf("%s %s: the byte stream (status %d) does not match api/openapi.yaml: %v",
+	if contentType := response.Header.Get("Content-Type"); isStream(contentType) {
+		if err := c.api.checkStream(request, response.StatusCode, contentType); err != nil {
+			c.report.Errorf("%s %s: the stream (status %d) does not match api/openapi.yaml: %v",
 				request.Method, request.URL.Path, response.StatusCode, err)
+		}
+		if contentType == followStream {
+			response.Body = &frameChecker{body: response.Body, api: c.api, report: c.report, name: request.Method + " " + request.URL.Path}
 		}
 		return response, nil
 	}
@@ -60,4 +65,62 @@ func (c *checkedTransport) RoundTrip(request *http.Request) (*http.Response, err
 			request.Method, request.URL.Path, response.StatusCode, body, err)
 	}
 	return response, nil
+}
+
+// frameChecker hands on the body of a follow response and checks every
+// frame line that passes through it against the FollowEvent schema. It
+// reports the first line that differs and checks nothing after it, because
+// the place of the next line is not known then.
+type frameChecker struct {
+	body   io.ReadCloser
+	api    *apiDocument
+	report failureReporter
+	name   string
+
+	line   []byte // the part of a frame line read so far
+	skip   int    // raw bytes still to pass before the next line
+	failed bool
+}
+
+// Read implements io.Reader.
+func (f *frameChecker) Read(p []byte) (int, error) {
+	n, err := f.body.Read(p)
+	f.look(p[:n])
+	return n, err
+}
+
+// Close implements io.Closer.
+func (f *frameChecker) Close() error {
+	return f.body.Close()
+}
+
+// look takes the next bytes of the response.
+func (f *frameChecker) look(data []byte) {
+	for len(data) > 0 && !f.failed {
+		if f.skip > 0 {
+			passed := min(f.skip, len(data))
+			f.skip -= passed
+			data = data[passed:]
+			continue
+		}
+		end := bytes.IndexByte(data, '\n')
+		if end < 0 {
+			f.line = append(f.line, data...)
+			return
+		}
+		f.line = append(f.line, data[:end]...)
+		data = data[end+1:]
+		f.checkLine()
+	}
+}
+
+// checkLine checks the line that is complete now.
+func (f *frameChecker) checkLine() {
+	following, err := f.api.checkFrame(f.line)
+	if err != nil {
+		f.failed = true
+		f.report.Errorf("%s: the frame %q does not match api/openapi.yaml: %v", f.name, f.line, err)
+	}
+	f.skip = following
+	f.line = f.line[:0]
 }

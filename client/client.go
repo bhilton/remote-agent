@@ -16,6 +16,22 @@
 //	for err == nil && p.State != client.StateFinished {
 //		p, err = c.WaitProcess(ctx, p.ID, time.Minute)
 //	}
+//
+// Files are named by absolute paths on the agent's machine. Following the
+// logs a process writes, across lost connections:
+//
+//	cursor := ""
+//	for {
+//		stream, err := c.Follow(ctx, client.FollowOptions{Paths: []string{"/var/log/tests/*.log"}, Cursor: cursor})
+//		if err != nil { ... }
+//		for {
+//			batch, err := stream.Next()
+//			if err != nil { break } // ask again, from the cursor
+//			handle(batch.Events)
+//			cursor = batch.Cursor
+//		}
+//		stream.Close()
+//	}
 package client
 
 import (
@@ -87,10 +103,17 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 		}
 		content = bytes.NewReader(encoded)
 	}
-	response, err := c.send(ctx, method, path, query, content, "application/json")
+	response, err := c.send(ctx, method, path, query, content, "application/json", "application/json")
 	if err != nil {
 		return 0, err
 	}
+	return decodeJSON(response, method, path, out)
+}
+
+// decodeJSON reads a response to its end and decodes a success into out,
+// unless out is nil. It returns the status of a success, and any other
+// status as an *Error.
+func decodeJSON(response *http.Response, method, path string, out any) (int, error) {
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
 	if err != nil {
@@ -108,18 +131,45 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	return response.StatusCode, nil
 }
 
+// stream sends a request whose answer is read as it arrives, and returns
+// the body of a success. The caller closes it. Any other status is returned
+// as an *Error.
+func (c *Client) stream(ctx context.Context, path string, query url.Values, header http.Header, accept string) (io.ReadCloser, error) {
+	response, err := c.sendWithHeader(ctx, http.MethodGet, path, query, nil, accept, "", header)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+		defer response.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
+		if err != nil {
+			return nil, fmt.Errorf("client: GET %s: reading the response: %w", path, err)
+		}
+		return nil, errorFromResponse(response.StatusCode, body)
+	}
+	return response.Body, nil
+}
+
 // send sends a request and returns the response as it arrives. The caller
-// closes its body.
-func (c *Client) send(ctx context.Context, method, path string, query url.Values, body io.Reader, accept string) (*http.Response, error) {
+// closes its body. contentType describes the body and is left out without
+// one.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, body io.Reader, accept, contentType string) (*http.Response, error) {
+	return c.sendWithHeader(ctx, method, path, query, body, accept, contentType, nil)
+}
+
+func (c *Client) sendWithHeader(ctx context.Context, method, path string, query url.Values, body io.Reader, accept, contentType string, header http.Header) (*http.Response, error) {
 	target := c.base.JoinPath(path)
 	target.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		return nil, fmt.Errorf("client: %w", err)
 	}
+	for name, values := range header {
+		request.Header[name] = values
+	}
 	request.Header.Set("Accept", accept)
 	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Content-Type", contentType)
 	}
 	response, err := c.http.Do(request)
 	if err != nil {

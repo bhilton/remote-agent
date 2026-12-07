@@ -1,14 +1,16 @@
 openapi: 3.0.3
 info:
   title: remote-agent API
-  version: 0.3.0
+  version: 0.4.0
   description: >
     The API of an agent that runs on a system under test. Remote systems use
-    it to run and supervise processes on that system.
+    it to run and supervise processes on that system, to read and write its
+    files and to follow its logs.
 
 
-    Conventions: bodies are JSON in UTF-8, times are RFC 3339 in UTC, and
-    every error response has the body described by the Error schema. Within
+    Conventions: control bodies are JSON in UTF-8, times are RFC 3339 in
+    UTC, and every error response has the body described by the Error
+    schema. The content of files and captured output is plain bytes. Within
     /v1, fields and endpoints are only ever added; this binds from the first
     release. A client must therefore ignore fields it does not know.
 
@@ -23,6 +25,12 @@ info:
     400 and the code `invalid_request`, and so is a field of a request body
     that the agent does not know. A request never has an effect that the
     agent did not understand.
+
+
+    The file endpoints take any absolute path. The agent acts with the
+    rights of its account and refuses no path because of where it points:
+    every authenticated client has full access, and can run any command as
+    well.
 paths:
   /v1/agent:
     get:
@@ -309,6 +317,456 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /v1/files/content:
+    get:
+      operationId: readFile
+      summary: Read or follow the content of a file
+      description: >
+        Returns the bytes of a regular file from `offset` on. The content is
+        never re-encoded. Without `follow` the response has a Content-Length
+        and holds what the file held when the request arrived. A download
+        that broke off resumes by asking again with `offset` set to the
+        number of bytes received.
+
+
+        A `Range` header that names one range of bytes is honored as HTTP
+        defines it, so that an ordinary download tool can resume: the answer
+        is status 206 with a Content-Range header. It cannot be combined with
+        `offset` or `follow`. A request with several ranges is refused. A
+        range in another unit is ignored.
+
+
+        With `follow=true` the response stays open and carries bytes as they
+        are appended. A file has no end that the agent could know of, so such
+        a response never ends normally. It ends abnormally when the client
+        closes it, when the agent stops, and when the file is truncated,
+        renamed, replaced or removed, after what the file still held was
+        sent. To follow files through a rotation, and files that do not
+        exist yet, use `/v1/follow`.
+
+
+        A file whose size the operating system reports as zero is read as
+        empty. That includes the files of `/proc` on Linux.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Follow"
+        - name: Range
+          in: header
+          description: >
+            One range of bytes, in the forms `bytes=100-`, `bytes=100-199`
+            and `bytes=-50`.
+          schema:
+            type: string
+            example: bytes=1048576-
+      responses:
+        "200":
+          description: >
+            The bytes from `offset` on. Without `follow` the response has a
+            Content-Length and an `Accept-Ranges: bytes` header.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The bytes that the Range header named.
+          headers:
+            Content-Range:
+              description: The bytes sent and the size of the file.
+              schema:
+                type: string
+                example: bytes 100-199/1000
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "416":
+          description: >
+            The read starts past the end of the file. The code is
+            `offset_out_of_range`, and a Content-Range header of the form
+            `bytes */1000` gives the size of the file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: writeFile
+      summary: Create or replace a file
+      description: >
+        The request body is the content of the file. It is written to a file
+        of another name in the same directory, `.<name>.upload-<random>`,
+        which takes the name of the target only once all of it has arrived,
+        has the expected checksum and is flushed to disk. A reader of the
+        path finds the old file or the new one, never a part, and an upload
+        that fails leaves the path as it was. The request is safe to repeat.
+
+
+        The directory of the file must exist. The body has no size limit.
+        An agent that is killed during an upload leaves the file with the
+        other name behind.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+        - name: sha256
+          in: query
+          description: >
+            The SHA-256 checksum the content must have, as 64 hexadecimal
+            digits. Content with another checksum is not written, and the
+            answer is status 422 with the code `checksum_mismatch`.
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{64}$"
+        - name: mode
+          in: query
+          description: >
+            The permission bits of the file as an octal number of three or
+            four digits, at most `0777`. Without it a file that is replaced
+            keeps its bits, and a new file gets `0644`. It has no effect on
+            Windows.
+          schema:
+            type: string
+            pattern: "^0?[0-7]{3}$"
+            example: "0755"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: The file is new.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrittenFile"
+        "200":
+          description: The file replaced one that was there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WrittenFile"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/files/stat:
+    get:
+      operationId: statFile
+      summary: Describe what a path names
+      description: >
+        A symbolic link is followed, so the answer is about what a read of
+        the path would read.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+      responses:
+        "200":
+          description: What the path names.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/files/list:
+    get:
+      operationId: listFiles
+      summary: List a directory
+      description: >
+        Returns what the directory holds: a directory before what is in it,
+        and the entries of one directory in the order of their names.
+        Symbolic links are listed as links and not followed.
+
+
+        The entries are sent as they are found. A response that breaks off
+        ends abnormally and is no valid JSON.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+        - name: recursive
+          in: query
+          description: Also list what is in the directories, at every depth.
+          schema:
+            type: boolean
+            default: false
+        - name: glob
+          in: query
+          description: >
+            Only entries whose name matches this pattern. `*` stands for any
+            run of characters, `?` for one character and `[a-z]` for one of
+            a set. With `recursive`, directories are searched whether or not
+            their own name matches. A pattern that holds a path separator is
+            refused, because it can match no name.
+          schema:
+            type: string
+            example: "*.log"
+      responses:
+        "200":
+          description: The entries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/files/checksum:
+    get:
+      operationId: checksumFile
+      summary: Compute the checksum of a file
+      description: >
+        Reads the whole file and returns its SHA-256 checksum. The answer
+        takes as long as reading the file does. Nothing is cached.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+      responses:
+        "200":
+          description: The checksum.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Checksum"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/files/archive:
+    get:
+      operationId: archiveFiles
+      summary: Download a directory tree as one archive
+      description: >
+        Returns the tree below the directory as a tar archive, without
+        compression. Names in the archive are relative to the directory and
+        use forward slashes. It holds directories, regular files and
+        symbolic links; a link is stored as a link, and anything else is
+        left out. Owners are not recorded.
+
+
+        A file that grows while the archive is written is stored with the
+        size it had when its turn came. If any file or directory cannot be
+        read, the response ends abnormally and the agent's log says why, so
+        an archive that arrives complete holds the whole tree. An archive
+        cannot be resumed. A client that needs to resume lists the
+        directory and reads each file.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+      responses:
+        "200":
+          description: The archive.
+          content:
+            application/x-tar:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/files/mkdir:
+    post:
+      operationId: makeDirectory
+      summary: Create a directory
+      description: >
+        Creates the directory together with every missing directory above
+        it. The request is safe to repeat. Its body is left out or is an
+        empty JSON object.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "201":
+          description: The directory was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        "200":
+          description: The directory was there already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/files:
+    delete:
+      operationId: deleteFile
+      summary: Remove a file or a directory
+      description: >
+        Removes a file, a symbolic link (and not what it points to) or an
+        empty directory. With `recursive=true` a directory is removed with
+        everything in it; without it, a directory that holds something is
+        refused with status 409 and the code `directory_not_empty`.
+
+
+        The root of a file system is refused. A removal of a tree that fails
+        part of the way leaves the rest of the tree, and can be repeated.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+        - name: recursive
+          in: query
+          description: Remove a directory with everything in it.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: It was removed.
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /v1/follow:
+    get:
+      operationId: followFiles
+      summary: Follow several files
+      description: >
+        Delivers what the files that match the `path` parameters hold, and
+        what is appended to them, as a stream of events. Files that appear
+        later are followed from then on. A file is known by its identity on
+        disk and not by its name: a file that is renamed is still the same
+        file, and one that loses its name is delivered to its end before it
+        is given up.
+
+
+        The response is a sequence of frames. A frame is one line of JSON,
+        described by the FollowEvent schema. A frame with the event `data`
+        is followed by exactly `len` raw bytes of the file, which are never
+        re-encoded.
+
+
+        Frames come in groups, and each group ends with a `cursor` frame. A
+        client acts on a group once its cursor has arrived, and keeps that
+        cursor. After a response that broke off, it asks again with the last
+        cursor and receives everything after it, exactly once. The agent
+        keeps nothing about a client: the cursor holds all of it, and it is
+        also valid for the agent after a restart. A cursor is not valid for
+        another machine. Apart from that a client reads nothing from it.
+
+
+        At least every 15 seconds a frame arrives, a repeated cursor if
+        nothing else, so that a client can tell quiet files from an agent it
+        no longer reaches.
+
+
+        Without `once` the response never ends normally. It ends abnormally
+        when the client closes it or the agent stops. With `once=true` the
+        response delivers everything that is there and then ends normally,
+        with a cursor as its last frame.
+
+
+        The agent looks at the files four times a second. A file that is
+        truncated and grows past its earlier size between two looks is not
+        noticed as truncated.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: >
+            An absolute path, in which every element may hold wildcards:
+            `*` for any run of characters within one element, `?` for one
+            character and `[a-z]` for one of a set. Given up to 64 times.
+            Only regular files are followed, at most 256 at a time.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 64
+            items:
+              type: string
+              example: /var/log/tests/*.log
+        - name: cursor
+          in: query
+          description: >
+            The last cursor of an earlier response. Without it every file is
+            delivered from its start. A cursor that the agent cannot read is
+            refused with status 400 and the code `invalid_cursor`.
+          schema:
+            type: string
+        - name: once
+          in: query
+          description: >
+            Deliver what is there and end the response, instead of following.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The frames.
+          content:
+            application/vnd.remote-agent.follow:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
 components:
   parameters:
     ProcessID:
@@ -319,13 +777,24 @@ components:
       schema:
         type: string
         example: 01M98HPQ42SGQHTF9182MKA04J
+    FilePath:
+      name: path
+      in: query
+      required: true
+      description: >
+        An absolute path on the machine of the agent, in the form of its
+        operating system. A relative path is refused with status 400 and the
+        code `invalid_request`.
+      schema:
+        type: string
+        example: /var/log/tests/run.log
     Offset:
       name: offset
       in: query
       description: >
         The number of bytes to leave out at the start. An offset past the end
-        of the output is refused with status 416 and the code
-        `offset_out_of_range`.
+        is refused with status 416 and the code `offset_out_of_range`. An
+        offset that is exactly the end is answered with no bytes.
       schema:
         type: integer
         format: int64
@@ -683,6 +1152,172 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Process"
+    File:
+      type: object
+      description: What a path names.
+      required: [path, type, size, modified_at]
+      properties:
+        path:
+          type: string
+          description: The absolute path.
+        type:
+          type: string
+          enum: [file, directory, symlink, other]
+          description: >
+            `file`: a regular file. `symlink`: a symbolic link, which only a
+            listing reports. `other`: anything else, such as a device or a
+            socket.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >
+            The number of bytes of a regular file, and zero for everything
+            else.
+        modified_at:
+          type: string
+          format: date-time
+          description: When the content last changed.
+        mode:
+          type: string
+          pattern: "^[0-7]{4}$"
+          description: >
+            The permission bits as an octal number. It is left out on
+            Windows.
+          example: "0644"
+        error:
+          type: string
+          description: >
+            In a recursive listing: why the entries of this directory are
+            missing. It is left out otherwise.
+    WrittenFile:
+      type: object
+      description: A file after an upload.
+      required: [path, type, size, modified_at, sha256]
+      properties:
+        path:
+          type: string
+          description: The absolute path.
+        type:
+          type: string
+          enum: [file]
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The number of bytes written.
+        modified_at:
+          type: string
+          format: date-time
+          description: When the file was written.
+        mode:
+          type: string
+          pattern: "^[0-7]{4}$"
+          description: >
+            The permission bits as an octal number. It is left out on
+            Windows.
+        sha256:
+          $ref: "#/components/schemas/SHA256"
+    FileList:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/File"
+    Checksum:
+      type: object
+      required: [path, size, sha256]
+      properties:
+        path:
+          type: string
+          description: The absolute path.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The number of bytes that were read.
+        sha256:
+          $ref: "#/components/schemas/SHA256"
+    SHA256:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+      description: A SHA-256 checksum as 64 hexadecimal digits.
+    FollowEvent:
+      type: object
+      description: >
+        One frame of a follow response. Which properties are present depends
+        on `event`.
+
+
+        `found`: a file is followed from now on. `file` is its number in
+        this response, which the later frames use, `path` its name, and
+        `offset` where its content is delivered from: zero, or where the
+        cursor stood.
+
+
+        `data`: `len` bytes of the file follow this line. They belong at
+        `offset` of the file.
+
+
+        `renamed`: the file has a new name, `path`, which matches as well.
+        It is still followed.
+
+
+        `rotated`: the file has lost its name to another file. It was
+        delivered to its end, which is at `offset`, and nothing more comes
+        for it.
+
+
+        `truncated`: the file has become shorter. Its content is delivered
+        again from offset zero.
+
+
+        `removed`: the file was removed. It was delivered to its end, which
+        is at `offset`, and nothing more comes for it.
+
+
+        `lost`: the file that the cursor knew under `path` cannot be found
+        any more. What it held past `offset` cannot be delivered.
+
+
+        `error`: the file at `path` matches but cannot be followed, and
+        `message` says why. It is tried again; the same problem is reported
+        once. Without a path, the request follows as many files as it may.
+        With `file`, a file that was followed could no longer be read; it is
+        tried again by a later request with the cursor.
+
+
+        `cursor`: ends a group of frames. `cursor` is what the client sends
+        to go on after this group.
+      required: [event]
+      properties:
+        event:
+          type: string
+          enum: [found, data, renamed, rotated, truncated, removed, lost, error, cursor]
+          description: Later versions add events. A client skips those it does not know.
+        file:
+          type: integer
+          minimum: 1
+          description: The number of the file within this response.
+        path:
+          type: string
+          description: The absolute path of the file.
+        offset:
+          type: integer
+          format: int64
+          minimum: 0
+        len:
+          type: integer
+          minimum: 1
+          description: The number of raw bytes that follow this line.
+        message:
+          type: string
+          description: An explanation for people. Its wording can change.
+        cursor:
+          type: string
+          minLength: 1
     Error:
       type: object
       required: [error]
@@ -711,7 +1346,22 @@ components:
                 `output_not_captured`: the stream of the process is not
                 captured in a file of its own.
                 `offset_out_of_range`: the offset is past the end of the
-                output.
+                output or the file.
+                `file_not_found`: nothing has this path.
+                `permission_denied`: the operating system does not let the
+                account of the agent do this.
+                `not_a_file`: the path names something that is not a regular
+                file.
+                `not_a_directory`: the path, or a part of it that must be a
+                directory, names something else.
+                `directory_not_empty`: the directory holds something and was
+                to be removed alone.
+                `file_in_use`: another program has the file open in a way
+                that does not allow this. Only Windows has that.
+                `checksum_mismatch`: the uploaded content does not have the
+                checksum the request gave.
+                `invalid_cursor`: the cursor is not one that this agent can
+                read.
               example: not_found
             message:
               type: string

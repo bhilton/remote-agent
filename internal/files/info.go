@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -89,6 +90,19 @@ type ListOptions struct {
 // Listing is an opened directory that is ready to be listed. Opening and
 // listing are two steps so that a caller can answer a directory that cannot
 // be listed with an error before it sends the first entry.
+// checkNamePattern refuses a pattern that cannot be used on names. A pattern
+// with a path separator is refused instead of matching nothing: the caller
+// meant a path, and an empty listing would look like an empty directory.
+func checkNamePattern(pattern string) error {
+	if _, err := filepath.Match(pattern, ""); err != nil {
+		return Invalid("the pattern %q is not valid", pattern)
+	}
+	if strings.ContainsRune(pattern, '/') || strings.ContainsRune(pattern, filepath.Separator) {
+		return Invalid("the pattern %q names a path; it is matched against the names of entries", pattern)
+	}
+	return nil
+}
+
 type Listing struct {
 	root    string
 	opts    ListOptions
@@ -99,8 +113,8 @@ type Listing struct {
 // operating system, ErrNotADirectory and an InvalidError for a pattern that
 // is not one.
 func OpenListing(path string, opts ListOptions) (*Listing, error) {
-	if _, err := filepath.Match(opts.Glob, ""); err != nil {
-		return nil, Invalid("the pattern %q is not valid", opts.Glob)
+	if err := checkNamePattern(opts.Glob); err != nil {
+		return nil, err
 	}
 	entries, err := readDirectory(path)
 	if err != nil {

@@ -42,7 +42,9 @@ type Event struct {
 	// one.
 	Path string
 	// Offset is where the bytes of a Data event start, where delivery
-	// starts after Found, and what was last delivered before Lost.
+	// starts after Found, what was last delivered before Lost, and the
+	// size the file had when it ended with Rotated or Removed, so that a
+	// client can tell that it holds all of the file.
 	Offset int64
 	// Data is the bytes of a Data event. It is valid until the function
 	// that received the event returns.

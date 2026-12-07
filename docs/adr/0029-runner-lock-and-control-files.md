@@ -70,8 +70,8 @@ warning once and leaves such processes as they are.
 `control` directory of the process, complete under a temporary name and then
 renamed. A stop request is `control/stop.json` and holds the time of the
 request. The first request stands. The runner looks for the file four times a
-second. Operating system file notifications replace that when log following
-brings them in M3.
+second, and keeps doing so: log following brought no file notifications
+([ADR 0033](0033-following-files.md)).
 
 ## Alternatives considered
 - **Process ID and start time.** See the gaps above.

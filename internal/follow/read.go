@@ -89,7 +89,7 @@ func (f *Follower) readFile(send func(Event) error, file *followed, budget *int)
 			if file.ending == "" {
 				return false, nil
 			}
-			return true, send(Event{Kind: file.ending, File: file.number})
+			return true, send(Event{Kind: file.ending, File: file.number, Offset: file.offset})
 		}
 		if readErr != nil {
 			return true, f.park(send, file, readErr)

@@ -23,6 +23,14 @@ const (
 	codeOutputNotCaptured = "output_not_captured"
 	codeOffsetOutOfRange  = "offset_out_of_range"
 	codeNotFinished       = "process_not_finished"
+	codeFileNotFound      = "file_not_found"
+	codePermissionDenied  = "permission_denied"
+	codeNotAFile          = "not_a_file"
+	codeNotADirectory     = "not_a_directory"
+	codeDirectoryNotEmpty = "directory_not_empty"
+	codeFileInUse         = "file_in_use"
+	codeChecksumMismatch  = "checksum_mismatch"
+	codeInvalidCursor     = "invalid_cursor"
 )
 
 // errorBody is the body of every error response.

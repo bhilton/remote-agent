@@ -29,6 +29,17 @@
 //	             program runs, and write the address to the file at PATH
 //	ppid:PATH    write the ID of the process that started this program to
 //	             the file at PATH
+//	hold:PATH    open the file at PATH for appending, creating it when it is
+//	             missing, and keep it open the way a program keeps its log
+//	put:TEXT     write TEXT to the file that is held; "\n" in TEXT is a
+//	             line feed
+//	release:     close the file that is held
+//	move:A>B     rename the file at A to B
+//	remove:PATH  remove the file at PATH
+//
+// A program that rotates its log closes it, renames it and opens a new one
+// under the old name: hold, put, release, move, hold. On Windows a program
+// cannot rename a file that it holds open itself.
 //
 // A request to stop is the termination signal, and on Windows a console
 // break event. A case tells whether a program is still running by whether
@@ -144,8 +155,56 @@ func carryOut(step string) {
 		listen(value)
 	case "ppid":
 		writeWhole(value, strconv.Itoa(os.Getppid()))
+	case "hold":
+		hold(value)
+	case "put":
+		put(strings.ReplaceAll(value, `\n`, "\n"))
+	case "release":
+		release()
+	case "move":
+		from, to, found := strings.Cut(value, ">")
+		if !found {
+			usage("move without a target: " + value)
+		}
+		must(os.Rename(from, to))
+	case "remove":
+		must(os.Remove(value))
 	default:
 		usage("unknown step " + name)
+	}
+}
+
+// held is the file that the hold step opened.
+var held *os.File
+
+func hold(path string) {
+	release()
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	must(err)
+	held = file
+}
+
+func put(text string) {
+	if held == nil {
+		usage("put without a file that is held")
+	}
+	_, err := held.WriteString(text)
+	must(err)
+}
+
+func release() {
+	if held == nil {
+		return
+	}
+	must(held.Close())
+	held = nil
+}
+
+// must ends the program when a step failed, so that the case sees a wrong
+// exit code instead of waiting for something that never comes.
+func must(err error) {
+	if err != nil {
+		usage(err.Error())
 	}
 }
 

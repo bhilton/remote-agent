@@ -23,6 +23,12 @@ const (
 		`"detail":"the system was restarted","accepted_at":"2026-12-07T10:15:00Z","finished_at":"2026-12-07T10:20:00Z",` +
 		`"capture":{"stdout":"file","stderr":"file"},"labels":{},"grace_seconds":10,"leftover_children":"stop","leftover_children_stopped":0}`
 	onePath = "/v1/processes/01ARYZ6S410000000000000000"
+
+	goodFile = `{"path":"/var/log/tests/a.log","type":"file","size":12,"modified_at":"2026-12-07T10:15:00.5Z","mode":"0644"}`
+	goodSum  = `"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"`
+	written  = `{"path":"/srv/in/a.bin","type":"file","size":0,"modified_at":"2026-12-07T10:15:00Z",` + goodSum + `}`
+	checksum = `{"path":"/srv/in/a.bin","size":0,` + goodSum + `}`
+	onFile   = "?path=%2Fvar%2Flog%2Ftests%2Fa.log"
 )
 
 // apiError is an error body with the given code.
@@ -30,8 +36,8 @@ func apiError(code string) string {
 	return `{"error":{"code":"` + code + `","message":"x"}}`
 }
 
-// checkStreamExample runs the check for byte streams on a made-up response.
-func checkStreamExample(t *testing.T, method, path string, status int) error {
+// checkStreamExample runs the check for streams on a made-up response.
+func checkStreamExample(t *testing.T, method, path string, status int, contentType string) error {
 	t.Helper()
 	api, err := loadAPIDocument()
 	if err != nil {
@@ -41,7 +47,7 @@ func checkStreamExample(t *testing.T, method, path string, status int) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return api.checkStream(request, status)
+	return api.checkStream(request, status, contentType)
 }
 
 // checkExample runs the check on a made-up response.
@@ -96,6 +102,27 @@ func TestCheckAcceptsDocumentedResponses(t *testing.T) {
 		"interrupted process": {http.MethodGet, onePath, 200, jsonHeader(), interruptedProcess},
 		"removed":             {http.MethodDelete, onePath, 204, http.Header{}, ``},
 		"removal refused":     {http.MethodDelete, onePath, 409, jsonHeader(), apiError("process_not_finished")},
+
+		"file":                  {http.MethodGet, "/v1/files/stat" + onFile, 200, jsonHeader(), goodFile},
+		"file on Windows":       {http.MethodGet, "/v1/files/stat" + onFile, 200, jsonHeader(), strings.Replace(goodFile, `,"mode":"0644"`, ``, 1)},
+		"no file":               {http.MethodGet, "/v1/files/stat" + onFile, 404, jsonHeader(), apiError("file_not_found")},
+		"file not allowed":      {http.MethodGet, "/v1/files/stat" + onFile, 403, jsonHeader(), apiError("permission_denied")},
+		"listing":               {http.MethodGet, "/v1/files/list" + onFile + "&recursive=true", 200, jsonHeader(), `{"entries":[` + goodFile + `,{"path":"/d","type":"directory","size":0,"modified_at":"2026-12-07T10:15:00Z","error":"permission denied"}]}`},
+		"empty listing":         {http.MethodGet, "/v1/files/list" + onFile, 200, jsonHeader(), `{"entries":[]}`},
+		"listing of a file":     {http.MethodGet, "/v1/files/list" + onFile, 409, jsonHeader(), apiError("not_a_directory")},
+		"checksum":              {http.MethodGet, "/v1/files/checksum" + onFile, 200, jsonHeader(), checksum},
+		"file created":          {http.MethodPut, "/v1/files/content" + onFile, 201, jsonHeader(), written},
+		"file replaced":         {http.MethodPut, "/v1/files/content" + onFile, 200, jsonHeader(), written},
+		"upload with wrong sum": {http.MethodPut, "/v1/files/content" + onFile, 422, jsonHeader(), apiError("checksum_mismatch")},
+		"content of no file":    {http.MethodGet, "/v1/files/content" + onFile, 404, jsonHeader(), apiError("file_not_found")},
+		"content of directory":  {http.MethodGet, "/v1/files/content" + onFile, 409, jsonHeader(), apiError("not_a_file")},
+		"offset past the file":  {http.MethodGet, "/v1/files/content" + onFile + "&offset=99", 416, jsonHeader(), apiError("offset_out_of_range")},
+		"directory created":     {http.MethodPost, "/v1/files/mkdir" + onFile, 201, jsonHeader(), strings.Replace(goodFile, `"file"`, `"directory"`, 1)},
+		"directory was there":   {http.MethodPost, "/v1/files/mkdir" + onFile, 200, jsonHeader(), strings.Replace(goodFile, `"file"`, `"directory"`, 1)},
+		"file removed":          {http.MethodDelete, "/v1/files" + onFile, 204, http.Header{}, ``},
+		"directory not empty":   {http.MethodDelete, "/v1/files" + onFile, 409, jsonHeader(), apiError("directory_not_empty")},
+		"archive of no file":    {http.MethodGet, "/v1/files/archive" + onFile, 404, jsonHeader(), apiError("file_not_found")},
+		"follow refused":        {http.MethodGet, "/v1/follow" + onFile + "&cursor=x", 400, jsonHeader(), apiError("invalid_cursor")},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -185,6 +212,25 @@ func TestCheckRefusesWrongResponses(t *testing.T) {
 		"removal answered 200":         {http.MethodDelete, onePath, 200, jsonHeader(), ``, `status is not supported`},
 		"kill is not documented":       {http.MethodPost, onePath + "/kill", 200, jsonHeader(), goodProcess, `status must be 404`},
 		"put is not documented":        {http.MethodPut, onePath, 200, jsonHeader(), goodProcess, `no Allow header`},
+
+		"file of an unknown type":     {http.MethodGet, "/v1/files/stat" + onFile, 200, jsonHeader(), strings.Replace(goodFile, `"type":"file"`, `"type":"socket"`, 1), `not one of the allowed values`},
+		"file without its time":       {http.MethodGet, "/v1/files/stat" + onFile, 200, jsonHeader(), strings.Replace(goodFile, `"modified_at":"2026-12-07T10:15:00.5Z",`, ``, 1), `property "modified_at" is missing`},
+		"file with extra property":    {http.MethodGet, "/v1/files/stat" + onFile, 200, jsonHeader(), strings.Replace(goodFile, `"size"`, `"owner":"root","size"`, 1), `property "owner" is unsupported`},
+		"mode that is not octal":      {http.MethodGet, "/v1/files/stat" + onFile, 200, jsonHeader(), strings.Replace(goodFile, `"0644"`, `"-rw-r--r--"`, 1), `doesn't match the regular expression`},
+		"listing as a bare array":     {http.MethodGet, "/v1/files/list" + onFile, 200, jsonHeader(), `[` + goodFile + `]`, `value must be an object`},
+		"listing with a wrong entry":  {http.MethodGet, "/v1/files/list" + onFile, 200, jsonHeader(), `{"entries":[{"path":"/d"}]}`, `property "type" is missing`},
+		"checksum in upper case":      {http.MethodGet, "/v1/files/checksum" + onFile, 200, jsonHeader(), strings.ToUpper(checksum), `is unsupported`},
+		"checksum that is too short":  {http.MethodGet, "/v1/files/checksum" + onFile, 200, jsonHeader(), strings.Replace(checksum, `e3b0`, ``, 1), `doesn't match the regular expression`},
+		"upload without its checksum": {http.MethodPut, "/v1/files/content" + onFile, 201, jsonHeader(), strings.Replace(written, `,`+goodSum, ``, 1), `property "sha256" is missing`},
+		"upload answered 202":         {http.MethodPut, "/v1/files/content" + onFile, 202, jsonHeader(), written, `status is not supported`},
+		"content sent as JSON":        {http.MethodGet, "/v1/files/content" + onFile, 200, jsonHeader(), `"bytes"`, `Content-Type has unexpected value`},
+		"file removal with a body":    {http.MethodDelete, "/v1/files" + onFile, 204, jsonHeader(), goodFile, `without a body`},
+		"file removal answered 200":   {http.MethodDelete, "/v1/files" + onFile, 200, jsonHeader(), ``, `status is not supported`},
+		"mkdir answered 204":          {http.MethodPost, "/v1/files/mkdir" + onFile, 204, http.Header{}, ``, `status is not supported`},
+		"stat with another method":    {http.MethodDelete, "/v1/files/stat" + onFile, 204, http.Header{}, ``, `no Allow header`},
+		"move is not documented":      {http.MethodPost, "/v1/files/move" + onFile, 200, jsonHeader(), goodFile, `status must be 404`},
+		"follow answered with JSON":   {http.MethodGet, "/v1/follow" + onFile, 200, jsonHeader(), `{"event":"cursor","cursor":"x"}`, `Content-Type has unexpected value`},
+		"follow refused with 404":     {http.MethodGet, "/v1/follow" + onFile, 404, jsonHeader(), apiError("file_not_found"), `status is not supported`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -199,36 +245,105 @@ func TestCheckRefusesWrongResponses(t *testing.T) {
 	}
 }
 
-// Captured output is a byte stream, which the transport hands on unread. The
-// document must still say that the operation answers with one.
-func TestCheckOfByteStreams(t *testing.T) {
+// Captured output, the content of a file, an archive and a follow response
+// are streams, which the transport hands on unread. The document must still
+// say that the operation answers with that kind of stream.
+func TestCheckOfStreams(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022")
-	for _, path := range []string{onePath + "/stdout", onePath + "/stderr?follow=true&offset=5"} {
-		if err := checkStreamExample(t, http.MethodGet, path, 200); err != nil {
-			t.Errorf("a documented byte stream on %s was refused: %v", path, err)
+	documented := []struct {
+		path        string
+		status      int
+		contentType string
+	}{
+		{onePath + "/stdout", 200, byteStream},
+		{onePath + "/stderr?follow=true&offset=5", 200, byteStream},
+		{"/v1/files/content" + onFile, 200, byteStream},
+		{"/v1/files/content" + onFile, 206, byteStream},
+		{"/v1/files/archive" + onFile, 200, tarStream},
+		{"/v1/follow" + onFile, 200, followStream},
+	}
+	for _, tc := range documented {
+		if err := checkStreamExample(t, http.MethodGet, tc.path, tc.status, tc.contentType); err != nil {
+			t.Errorf("a documented stream on %s was refused: %v", tc.path, err)
 		}
 	}
 	cases := map[string]struct {
 		method, path string
 		status       int
+		contentType  string
 		want         string
 	}{
-		"where the document has JSON":    {http.MethodGet, "/v1/agent", 200, `describes no byte stream`},
-		"with an undocumented status":    {http.MethodGet, onePath + "/stdout", 206, `status is not supported`},
-		"as an error":                    {http.MethodGet, onePath + "/stdout", 404, `describes no byte stream`},
-		"on an unknown path":             {http.MethodGet, onePath + "/stdin", 200, `matches no documented operation`},
-		"with an undocumented method":    {http.MethodPut, onePath + "/stdout", 200, `matches no documented operation`},
-		"on the process, not its output": {http.MethodGet, onePath, 200, `describes no byte stream`},
+		"where the document has JSON":    {http.MethodGet, "/v1/agent", 200, byteStream, `describes no application/octet-stream`},
+		"with an undocumented status":    {http.MethodGet, onePath + "/stdout", 206, byteStream, `status is not supported`},
+		"as an error":                    {http.MethodGet, onePath + "/stdout", 404, byteStream, `describes no application/octet-stream`},
+		"on an unknown path":             {http.MethodGet, onePath + "/stdin", 200, byteStream, `matches no documented operation`},
+		"with an undocumented method":    {http.MethodPut, onePath + "/stdout", 200, byteStream, `matches no documented operation`},
+		"on the process, not its output": {http.MethodGet, onePath, 200, byteStream, `describes no application/octet-stream`},
+		"an archive sent as plain bytes": {http.MethodGet, "/v1/files/archive" + onFile, 200, byteStream, `describes no application/octet-stream`},
+		"content sent as an archive":     {http.MethodGet, "/v1/files/content" + onFile, 200, tarStream, `describes no application/x-tar`},
+		"part of an archive":             {http.MethodGet, "/v1/files/archive" + onFile, 206, tarStream, `status is not supported`},
+		"frames where a file belongs":    {http.MethodGet, "/v1/files/content" + onFile, 200, followStream, `describes no application/vnd.remote-agent.follow`},
+		"an upload answered with bytes":  {http.MethodPut, "/v1/files/content" + onFile, 200, byteStream, `describes no application/octet-stream`},
+		"a listing sent as a stream":     {http.MethodGet, "/v1/files/list" + onFile, 200, byteStream, `describes no application/octet-stream`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := checkStreamExample(t, tc.method, tc.path, tc.status)
+			err := checkStreamExample(t, tc.method, tc.path, tc.status, tc.contentType)
 			if err == nil {
-				t.Fatal("the check accepted a byte stream that the document does not describe")
+				t.Fatal("the check accepted a stream that the document does not describe")
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("refused for another reason than %q: %v", tc.want, err)
 			}
 		})
+	}
+}
+
+// The lines of a follow response are checked one by one.
+func TestCheckOfFollowFrames(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022", "ADR 0033")
+	api, err := loadAPIDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	documented := map[string]int{
+		`{"event":"found","file":1,"path":"/var/log/a.log","offset":0}`: 0,
+		`{"event":"data","file":1,"offset":10,"len":5}`:                 5,
+		`{"event":"renamed","file":1,"path":"/var/log/a.log.1"}`:        0,
+		`{"event":"rotated","file":1,"offset":15}`:                      0,
+		`{"event":"truncated","file":2}`:                                0,
+		`{"event":"removed","file":2,"offset":4}`:                       0,
+		`{"event":"lost","path":"/var/log/b.log","offset":7}`:           0,
+		`{"event":"error","path":"/var/log/c.log","message":"denied"}`:  0,
+		`{"event":"cursor","cursor":"eJyrVg"}`:                          0,
+	}
+	for line, want := range documented {
+		following, err := api.checkFrame([]byte(line))
+		if err != nil || following != want {
+			t.Errorf("%s: %d bytes announced (%v), want %d and no error", line, following, err, want)
+		}
+	}
+	refused := map[string]string{
+		`{"event":"opened","file":1}`:                       `not one of the allowed values`,
+		`{"file":1,"offset":3}`:                             `property "event" is missing`,
+		`{"event":"found","file":0,"path":"/a","offset":0}`: `number must be at least 1`,
+		`{"event":"found","file":1,"name":"/a","offset":0}`: `property "name" is unsupported`,
+		`{"event":"data","file":1,"offset":-1,"len":5}`:     `number must be at least 0`,
+		`{"event":"data","file":1,"offset":0}`:              `only a data frame carries bytes`,
+		`{"event":"data","file":1,"offset":0,"len":"5"}`:    `value must be an integer`,
+		`{"event":"removed","file":1,"offset":4,"len":4}`:   `only a data frame carries bytes`,
+		`{"event":"cursor","cursor":""}`:                    `minimum string length is 1`,
+		`event: cursor`:                                     `the line is not JSON`,
+		`[{"event":"cursor","cursor":"x"}]`:                 `value must be an object`,
+	}
+	for line, want := range refused {
+		_, err := api.checkFrame([]byte(line))
+		if err == nil {
+			t.Errorf("%s: the check accepted a frame that does not match the document", line)
+			continue
+		}
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: refused for another reason than %q: %v", line, want, err)
+		}
 	}
 }
