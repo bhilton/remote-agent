@@ -19,3 +19,8 @@ func TestRunReportsASignalAsAnExitCode(t *testing.T) {
 	p, _ := ran(t, standIn("out:before;die"))
 	requireExited(t, p, 128+int64(syscall.SIGKILL))
 }
+
+// platformStep has no steps of its own on Unix.
+func platformStep(name, value string) (code int, handled bool) {
+	return 0, false
+}

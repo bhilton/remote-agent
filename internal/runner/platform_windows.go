@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 
@@ -38,7 +39,8 @@ func shellCommand(scriptPath string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-// prepareConsole switches the runner's console to UTF-8.
+// prepareConsole switches the runner's console to UTF-8 and makes the
+// runner ignore break events on it.
 //
 // The runner has a console of its own, without a window, which the command
 // inherits (package detach). The command interpreter reads a script file in
@@ -47,7 +49,13 @@ func shellCommand(scriptPath string) (*exec.Cmd, error) {
 // outside ASCII; ADR 0026 has the measurement. Programs that write text in
 // the console's code page write UTF-8 for the same reason, so captured
 // output has one known encoding.
+//
+// The runner asks a process tree to stop with a break event on this console
+// (tree.requestStop), and the event reaches the runner too. Go ends a
+// program that receives one unless the program has asked to be told about
+// it, so the runner asks, and never reads what it is told.
 func prepareConsole() error {
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt)
 	if err := windows.SetConsoleCP(utf8CodePage); err != nil {
 		return fmt.Errorf("switching the console input to UTF-8: %w", err)
 	}

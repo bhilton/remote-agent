@@ -21,7 +21,19 @@ type Process struct {
 	// ExitCode is set when the outcome is OutcomeExited.
 	ExitCode *int64
 	// Detail explains, for people, an outcome other than OutcomeExited.
-	Detail     string
+	Detail string
+	// InterruptReason says why the outcome is OutcomeInterrupted, when that
+	// is known: InterruptReboot or InterruptRunnerLost.
+	InterruptReason string
+	// Stop describes the stop of the process. It is nil while nobody has
+	// asked for one and the deadline has not passed.
+	Stop *Stop
+	// LeftoverStopped is the number of processes the command left behind
+	// when it exited and that the runner stopped.
+	LeftoverStopped int
+	// BootID is the boot identity of the system when the request was
+	// accepted, or empty when the record holds none.
+	BootID     string
 	AcceptedAt time.Time
 	// StartedAt and FinishedAt are zero until the process has got there.
 	StartedAt  time.Time
@@ -35,10 +47,29 @@ type Process struct {
 	Cwd        string
 	Capture    Capture
 	Labels     map[string]string
+	// TimeoutSeconds is how long the command may run, or zero for no
+	// deadline.
+	TimeoutSeconds int64
+	// GraceSeconds is how long the process gets to end after a graceful
+	// stop request.
+	GraceSeconds int64
+	// LeftoverChildren is LeftoverStop or LeftoverKeep.
+	LeftoverChildren string
 	// Stdout and Stderr describe the files the streams are captured in. Each
 	// is nil when the stream has no file of its own.
 	Stdout *Output
 	Stderr *Output
+}
+
+// Stop describes the stop of a process.
+type Stop struct {
+	// Reason is StopClient or StopTimeout.
+	Reason string
+	// RequestedAt is when the client asked, or when the deadline passed.
+	RequestedAt time.Time
+	// Forced is true when the grace period ran out and what was left of the
+	// process tree was ended by force.
+	Forced bool
 }
 
 // Output is one captured stream.
@@ -70,18 +101,38 @@ func (d Dir) Load() (*Process, error) {
 	for _, event := range events {
 		process.apply(event)
 	}
-	if !process.Finished() {
-		// The runner's own record of the outcome wins over a verdict: the
-		// runner saw the command end.
-		verdict, err := d.readVerdict()
-		if err != nil {
+	if process.Finished() {
+		return process, nil
+	}
+	// The runner's own record of the outcome wins over a verdict: the
+	// runner saw the command end.
+	verdict, err := d.readVerdict()
+	if err != nil {
+		return nil, err
+	}
+	if verdict != nil {
+		process.finish(verdict.Outcome, verdict.Detail, verdict.Time)
+		process.InterruptReason = verdict.Reason
+		return process, nil
+	}
+	if process.Stop == nil {
+		if err := process.applyPendingStop(d); err != nil {
 			return nil, err
-		}
-		if verdict != nil {
-			process.finish(verdict.Outcome, verdict.Detail, verdict.Time)
 		}
 	}
 	return process, nil
+}
+
+// applyPendingStop reports a stop that a client has asked for and that the
+// runner has not taken up yet. Without it the answer to a stop request would
+// not show the stop.
+func (p *Process) applyPendingStop(d Dir) error {
+	request, err := d.readStopRequest()
+	if err != nil || request == nil {
+		return err
+	}
+	p.Stop = &Stop{Reason: StopClient, RequestedAt: request.Time}
+	return nil
 }
 
 func fromRequest(d Dir, request *RequestRecord) *Process {
@@ -90,11 +141,20 @@ func fromRequest(d Dir, request *RequestRecord) *Process {
 		RequestID:   request.RequestID,
 		Fingerprint: request.Fingerprint,
 		State:       StateAccepted,
+		BootID:      request.BootID,
 		AcceptedAt:  request.AcceptedAt,
 		Argv:        request.Argv,
 		Cwd:         request.Cwd,
 		Capture:     request.Capture,
 		Labels:      request.Labels,
+		// A record written before these fields existed means what the
+		// defaults mean.
+		TimeoutSeconds:   request.TimeoutSeconds,
+		GraceSeconds:     int64(request.Grace() / time.Second),
+		LeftoverChildren: LeftoverStop,
+	}
+	if request.KeepsLeftovers() {
+		process.LeftoverChildren = LeftoverKeep
 	}
 	if request.ScriptFile != "" {
 		process.ScriptFile = d.ScriptFile(request.ScriptFile)
@@ -125,9 +185,19 @@ func (p *Process) apply(event Event) {
 		p.State = StateRunning
 		p.StartedAt = event.Time
 		p.PID = event.PID
+	case eventStopping:
+		p.Stop = &Stop{Reason: event.Reason, RequestedAt: event.Time}
+	case eventKilled:
+		// Leftover processes of a command that exited by itself can be
+		// killed too. That is no stop of the process, and there is then no
+		// stop to mark.
+		if p.Stop != nil {
+			p.Stop.Forced = true
+		}
 	case eventFinished:
 		p.finish(event.Outcome, event.Detail, event.Time)
 		p.ExitCode = event.ExitCode
+		p.LeftoverStopped = event.LeftoverStopped
 	}
 }
 

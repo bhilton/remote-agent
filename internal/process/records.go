@@ -24,14 +24,54 @@ const (
 	OutcomeExited = "exited"
 	// OutcomeStartFailed means the command could not be started.
 	OutcomeStartFailed = "start_failed"
-	// OutcomeInterrupted means the runner was lost while the command ran, so
-	// its exit status is not known.
+	// OutcomeInterrupted means the system restarted or the runner was lost
+	// while the command ran, so its exit status is not known.
 	OutcomeInterrupted = "interrupted"
+	// OutcomeStopped means the process was stopped because a client asked.
+	OutcomeStopped = "stopped"
+	// OutcomeTimedOut means the process was stopped because it ran longer
+	// than its request allowed.
+	OutcomeTimedOut = "timed_out"
 )
+
+// Reasons for a stop.
+const (
+	// StopClient means a client asked for the stop.
+	StopClient = "client"
+	// StopTimeout means the process passed its deadline.
+	StopTimeout = "timeout"
+)
+
+// Reasons for the outcome OutcomeInterrupted.
+const (
+	// InterruptReboot means the system was restarted while the process ran.
+	InterruptReboot = "reboot"
+	// InterruptRunnerLost means the runner ended without recording an
+	// outcome while the system kept running.
+	InterruptRunnerLost = "runner_lost"
+)
+
+// What happens to processes that a command started and that still run when
+// it exits (ADR 0018).
+const (
+	// LeftoverStop stops them. It is the default.
+	LeftoverStop = "stop"
+	// LeftoverKeep leaves them running.
+	LeftoverKeep = "keep"
+)
+
+// DefaultGraceSeconds is how long a process gets to end after a graceful
+// stop request when its start request names no grace period.
+const DefaultGraceSeconds = 10
 
 // Events in runner.ndjson.
 const (
-	eventStarted  = "started"
+	eventStarted = "started"
+	// eventStopping is recorded when the runner begins to stop the process.
+	eventStopping = "stopping"
+	// eventKilled is recorded when the runner ends what is left of the
+	// process tree by force.
+	eventKilled   = "killed"
 	eventFinished = "finished"
 )
 
@@ -55,6 +95,40 @@ type RequestRecord struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Capture    Capture           `json:"capture"`
 	Labels     map[string]string `json:"labels,omitempty"`
+	// BootID is the boot identity of the system when the request was
+	// accepted (ADR 0023). A record written before boot identities existed
+	// has none.
+	BootID string `json:"boot_id,omitempty"`
+	// TimeoutSeconds is how long the command may run. Zero means it has no
+	// deadline.
+	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
+	// GraceSeconds is how long the process gets to end after a graceful stop
+	// request. It is a pointer because zero is a value of its own: no
+	// graceful request at all.
+	GraceSeconds *int64 `json:"grace_seconds,omitempty"`
+	// LeftoverChildren is LeftoverStop or LeftoverKeep.
+	LeftoverChildren string `json:"leftover_children,omitempty"`
+}
+
+// Timeout returns how long the command may run, or zero when it has no
+// deadline.
+func (r *RequestRecord) Timeout() time.Duration {
+	return time.Duration(r.TimeoutSeconds) * time.Second
+}
+
+// Grace returns how long the process gets to end after a graceful stop
+// request.
+func (r *RequestRecord) Grace() time.Duration {
+	if r.GraceSeconds == nil {
+		return DefaultGraceSeconds * time.Second
+	}
+	return time.Duration(*r.GraceSeconds) * time.Second
+}
+
+// KeepsLeftovers reports whether processes the command leaves behind are to
+// be kept running.
+func (r *RequestRecord) KeepsLeftovers() bool {
+	return r.LeftoverChildren == LeftoverKeep
 }
 
 // Event is one line of runner.ndjson.
@@ -66,10 +140,16 @@ type Event struct {
 	// Both are in the "started" event.
 	PID       int `json:"pid,omitempty"`
 	RunnerPID int `json:"runner_pid,omitempty"`
-	// Outcome, ExitCode and Detail are in the "finished" event.
+	// Reason is in the "stopping" event: StopClient or StopTimeout.
+	Reason string `json:"reason,omitempty"`
+	// Outcome, ExitCode, Detail and LeftoverStopped are in the "finished"
+	// event.
 	Outcome  string `json:"outcome,omitempty"`
 	ExitCode *int64 `json:"exit_code,omitempty"`
 	Detail   string `json:"detail,omitempty"`
+	// LeftoverStopped is the number of processes the command left behind
+	// when it exited and that the runner stopped (ADR 0018).
+	LeftoverStopped int `json:"leftover_children_stopped,omitempty"`
 }
 
 // Started returns the event a runner records when the command runs.
@@ -88,6 +168,29 @@ func StartFailed(at time.Time, detail string) Event {
 	return Event{Format: formatVersion, Event: eventFinished, Time: at, Outcome: OutcomeStartFailed, Detail: detail}
 }
 
+// Stopping returns the event a runner records when it begins to stop the
+// process. reason is StopClient or StopTimeout.
+func Stopping(at time.Time, reason string) Event {
+	return Event{Format: formatVersion, Event: eventStopping, Time: at, Reason: reason}
+}
+
+// Killed returns the event a runner records when it ends what is left of
+// the process tree by force.
+func Killed(at time.Time) Event {
+	return Event{Format: formatVersion, Event: eventKilled, Time: at}
+}
+
+// Stopped returns the event a runner records when a stop has run its
+// course. The outcome follows from the reason of the stop. exitCode is nil
+// when the command had to be killed, or was never started.
+func Stopped(at time.Time, reason string, exitCode *int64) Event {
+	outcome := OutcomeStopped
+	if reason == StopTimeout {
+		outcome = OutcomeTimedOut
+	}
+	return Event{Format: formatVersion, Event: eventFinished, Time: at, Outcome: outcome, ExitCode: exitCode}
+}
+
 // Verdict is verdict.json: the outcome of a process whose runner did not
 // record one. The agent writes it.
 type Verdict struct {
@@ -95,6 +198,17 @@ type Verdict struct {
 	Time    time.Time `json:"time"`
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail"`
+	// Reason says why the outcome is OutcomeInterrupted: InterruptReboot or
+	// InterruptRunnerLost. It is empty for every other outcome.
+	Reason string `json:"reason,omitempty"`
+}
+
+// StopRequest is control/stop.json: the agent asks the runner to stop the
+// process. The runner acts on the file being there; its content is for the
+// agent, which reports a stop that the runner has not taken up yet.
+type StopRequest struct {
+	Format int       `json:"format"`
+	Time   time.Time `json:"time"`
 }
 
 // Lost returns the event a runner records when the command ran but its exit

@@ -31,7 +31,7 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	}
 	accepted := time.Now().UTC().Truncate(time.Millisecond)
 	id := t.ids.Next(accepted)
-	dir, err := t.store.Create(id, request, accepted)
+	dir, err := t.store.Create(id, request, accepted, "")
 	if err != nil {
 		return nil, false, fmt.Errorf("recording the request: %w", err)
 	}

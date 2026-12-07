@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/bhilton/remote-agent/internal/state"
 )
@@ -37,6 +38,11 @@ func (d Dir) ScriptFile(name string) string { return d.file(name) }
 func (d Dir) requestFile() string { return d.file("request.json") }
 func (d Dir) runnerFile() string  { return d.file("runner.ndjson") }
 func (d Dir) verdictFile() string { return d.file("verdict.json") }
+func (d Dir) lockFile() string    { return d.file("runner.lock") }
+
+// stopFile is in a directory of its own, which holds what the agent asks
+// the runner to do, one file for each request.
+func (d Dir) stopFile() string { return filepath.Join(string(d), "control", "stop.json") }
 
 // ReadRequest reads request.json. It returns ErrNotFound when there is none,
 // which is also the case for a directory that was never completed.
@@ -55,6 +61,42 @@ func (d Dir) ReadRequest() (*RequestRecord, error) {
 func (d Dir) WriteVerdict(verdict Verdict) error {
 	verdict.Format = formatVersion
 	return writeRecord(d.verdictFile(), verdict)
+}
+
+// HasVerdict reports whether an agent has given the process an outcome.
+func (d Dir) HasVerdict() bool {
+	_, err := os.Stat(d.verdictFile())
+	return err == nil
+}
+
+// RequestStop asks the runner to stop the process, by writing
+// control/stop.json. A request that is already there stands, so that the
+// time of the first one is kept.
+func (d Dir) RequestStop(at time.Time) error {
+	if d.StopRequested() {
+		return nil
+	}
+	return writeRecord(d.stopFile(), StopRequest{Format: formatVersion, Time: at})
+}
+
+// StopRequested reports whether the runner has been asked to stop the
+// process. The runner asks this often, so it only looks whether the file is
+// there: the file gets its name once its content is complete.
+func (d Dir) StopRequested() bool {
+	_, err := os.Stat(d.stopFile())
+	return err == nil
+}
+
+// readStopRequest returns nil when no stop was asked for.
+func (d Dir) readStopRequest() (*StopRequest, error) {
+	var request StopRequest
+	if err := readRecord(d.stopFile(), &request, &request.Format); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &request, nil
 }
 
 // readVerdict returns nil when there is no verdict.

@@ -5,34 +5,85 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/bhilton/remote-agent/internal/detach"
 	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/testproc"
 )
 
-// The runner needs a real command to run. The test binary plays it: started
-// with commandVar set, TestMain carries out the steps in it instead of
-// running the tests. That behaves the same on every operating system, which
-// a shell command would not.
-const commandVar = "RUNNER_TEST_COMMAND"
+// The tests need a runner and a command for it to run. The test binary plays
+// both. Started with runnerVar set, it is the real runner code for that
+// process directory; started with commandVar set, it carries out the steps
+// in it. That behaves the same on every operating system, which a shell
+// command would not.
+//
+// The runner is always a process of its own, started the way the agent
+// starts it. On Windows a runner asks its process tree to stop with a break
+// event on its console, and the event reaches every process on that console.
+// A runner inside the test process would send it to the test, to the go
+// command and to the shell that started them.
+const (
+	runnerVar  = "RUNNER_TEST_RUNNER"
+	commandVar = "RUNNER_TEST_COMMAND"
+
+	// standInLifetime bounds how long a command stand-in waits for a test,
+	// so that a failed test leaves nothing running for long.
+	standInLifetime = 30 * time.Second
+	// testTimeout is how long a test waits for something that should take
+	// milliseconds. It is long because hosted CI machines can stall for
+	// seconds.
+	testTimeout = 30 * time.Second
+	// handledExit is the exit code of a stand-in that ended because it was
+	// asked to stop.
+	handledExit = 21
+)
 
 func TestMain(m *testing.M) {
+	// The command is checked first: it inherits the environment of the
+	// runner that started it, so both variables are set in it.
 	if steps := os.Getenv(commandVar); steps != "" {
 		os.Exit(commandStandIn(steps))
+	}
+	if dir := os.Getenv(runnerVar); dir != "" {
+		if err := Run(process.Dir(dir), os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
 
-// commandStandIn carries out steps separated by ";": "out:TEXT" and
-// "err:TEXT" print, "args" prints the arguments as JSON, "env:NAME" prints a
-// variable, "cwd" prints the working directory, "die" ends the process the
-// way a crash does, and "exit:N" ends it with a code.
+// commandStandIn carries out steps separated by ";". A step is a name, a
+// colon and a value:
+//
+//	out:TEXT, err:TEXT  print
+//	args                print the arguments as JSON
+//	env:NAME            print a variable
+//	cwd                 print the working directory
+//	touch:PATH          create the file at PATH
+//	pid:PATH            write the process ID to the file at PATH
+//	await:PATH          wait until the file at PATH exists
+//	handle:PATH         from now on, a request to stop creates PATH and ends
+//	                    the process with handledExit
+//	ignore:PATH         from now on, a request to stop creates PATH and is
+//	                    otherwise ignored
+//	spawn:STEPS         start another stand-in and go on without waiting for
+//	                    it; its steps are separated by "|"
+//	die                 end the way a crash does
+//	exit:N              end with a code
+//
+// Steps that only one operating system has are in platformStep.
 func commandStandIn(steps string) int {
 	for _, step := range strings.Split(steps, ";") {
 		name, value, _ := strings.Cut(step, ":")
@@ -48,14 +99,86 @@ func commandStandIn(steps string) int {
 		case "cwd":
 			dir, _ := os.Getwd()
 			fmt.Fprint(os.Stdout, dir)
+		case "touch":
+			writeFile(value, "")
+		case "pid":
+			writeFile(value, strconv.Itoa(os.Getpid()))
+		case "await":
+			if !awaitFile(value, standInLifetime) {
+				return 99
+			}
+		case "handle":
+			onStopRequest(func() { writeFile(value, ""); os.Exit(handledExit) })
+		case "ignore":
+			onStopRequest(func() { writeFile(value, "") })
+		case "spawn":
+			if err := spawn(value, nil); err != nil {
+				fmt.Fprintln(os.Stderr, "spawn:", err)
+				return 98
+			}
 		case "die":
 			dieAbnormally()
 		case "exit":
 			code, _ := strconv.Atoi(value)
 			return code
+		default:
+			if code, handled := platformStep(name, value); handled {
+				if code != 0 {
+					return code
+				}
+				continue
+			}
+			fmt.Fprintln(os.Stderr, "unknown step", name)
+			return 97
 		}
 	}
 	return 0
+}
+
+// onStopRequest calls react for every graceful stop request: the
+// termination signal on Unix and a console break event on Windows, which Go
+// delivers as an interrupt.
+func onStopRequest(react func()) {
+	requests := make(chan os.Signal, 4)
+	signal.Notify(requests, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		for range requests {
+			react()
+		}
+	}()
+}
+
+// spawn starts another stand-in with the given steps and does not wait for
+// it. The new process inherits where the output goes, so it is part of
+// whatever tree its parent is in.
+func spawn(steps string, prepare func(*exec.Cmd)) error {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), commandVar+"="+strings.ReplaceAll(steps, "|", ";"))
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if prepare != nil {
+		prepare(cmd)
+	}
+	return cmd.Start()
+}
+
+// writeFile writes a file under a temporary name and renames it, so that a
+// reader never sees part of it.
+func writeFile(path, content string) {
+	temporary := fmt.Sprintf("%s.%d", path, os.Getpid())
+	if err := os.WriteFile(temporary, []byte(content), 0o600); err == nil {
+		_ = os.Rename(temporary, path)
+	}
+}
+
+func awaitFile(path string, limit time.Duration) bool {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return false
 }
 
 // standIn returns a request that runs the stand-in with the given steps.
@@ -66,27 +189,137 @@ func standIn(steps string, arguments ...string) process.Request {
 	}
 }
 
-// ran records the request, runs the runner on it in this process and
-// returns what the records say afterwards.
-func ran(t *testing.T, request process.Request) (*process.Process, process.Dir) {
+// testID names the one process of a test.
+const testID = "01ARYZ6S410000000000000000"
+
+// recorded records the request in a store of its own and returns the
+// process directory.
+func recorded(t *testing.T, request process.Request) process.Dir {
 	t.Helper()
 	if err := request.Normalize(); err != nil {
 		t.Fatal(err)
 	}
 	store := process.NewStore(filepath.Join(t.TempDir(), "processes"))
-	dir, err := store.Create("01ARYZ6S410000000000000000", &request, time.Now().UTC())
+	dir, err := store.Create(testID, &request, time.Now().UTC(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var log bytes.Buffer
-	if err := Run(dir, &log); err != nil {
-		t.Fatalf("Run: %v (the runner's log: %q)", err, log.String())
-	}
-	p, err := dir.Load()
+	return dir
+}
+
+// runnerUnderTest is a runner that a test started for one process.
+type runnerUnderTest struct {
+	t      *testing.T
+	dir    process.Dir
+	cmd    *exec.Cmd
+	exited chan struct{}
+	// pidFiles are files that stand-ins write their process IDs to. The
+	// processes are waited for when the test ends.
+	pidFiles []string
+}
+
+// startRunner starts a runner for the process in dir, detached as the agent
+// starts it. What the runner prints goes to runner.log, as with the agent.
+func startRunner(t *testing.T, dir process.Dir) *runnerUnderTest {
+	t.Helper()
+	r := &runnerUnderTest{t: t, dir: dir, exited: make(chan struct{})}
+	log, err := os.OpenFile(dir.RunnerLogFile(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p, dir
+	defer log.Close()
+	r.cmd, _, err = detach.Start(func() *exec.Cmd {
+		cmd := exec.Command(os.Args[0])
+		// Without the setting, a binary built with the race detector sleeps
+		// for a second before it exits.
+		cmd.Env = append(os.Environ(), runnerVar+"="+string(dir), "GORACE=atexit_sleep_ms=0")
+		cmd.Stderr = log
+		return cmd
+	})
+	if err != nil {
+		t.Fatalf("starting the runner: %v", err)
+	}
+	go func() {
+		_ = r.cmd.Wait()
+		close(r.exited)
+	}()
+	t.Cleanup(r.cleanup)
+	return r
+}
+
+// cleanup ends whatever the test left running. On Windows a running program
+// keeps its binary and its files in use, and the temporary directories
+// could not be removed.
+func (r *runnerUnderTest) cleanup() {
+	select {
+	case <-r.exited:
+	default:
+		_ = r.dir.RequestStop(time.Now().UTC())
+		select {
+		case <-r.exited:
+		case <-time.After(testTimeout):
+			_ = r.cmd.Process.Kill()
+			<-r.exited
+		}
+	}
+	for _, path := range r.pidFiles {
+		if pid := r.pidIn(path); pid != 0 {
+			if leftover, err := os.FindProcess(pid); err == nil {
+				_ = leftover.Kill()
+			}
+			testproc.WaitGone(pid, testTimeout)
+		}
+	}
+	if r.t.Failed() {
+		r.t.Logf("the runner's log: %q", content(r.t, r.dir.RunnerLogFile()))
+	}
+}
+
+func (r *runnerUnderTest) pidIn(path string) int {
+	data, _ := os.ReadFile(path)
+	pid, _ := strconv.Atoi(string(data))
+	return pid
+}
+
+// await fails the test when the file does not appear.
+func (r *runnerUnderTest) await(path string) {
+	r.t.Helper()
+	if !awaitFile(path, testTimeout) {
+		r.t.Fatalf("%s did not appear within %s", filepath.Base(path), testTimeout)
+	}
+}
+
+func (r *runnerUnderTest) exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// finish waits until the runner has exited and returns what the records say
+// then. A runner that fails, or that the race detector found a race in,
+// fails the test.
+func (r *runnerUnderTest) finish() *process.Process {
+	r.t.Helper()
+	select {
+	case <-r.exited:
+	case <-time.After(testTimeout):
+		r.t.Fatalf("the runner was still running after %s", testTimeout)
+	}
+	if code := r.cmd.ProcessState.ExitCode(); code != 0 {
+		r.t.Fatalf("the runner ended with exit code %d; its log: %q", code, content(r.t, r.dir.RunnerLogFile()))
+	}
+	p, err := r.dir.Load()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return p
+}
+
+// ran records the request, runs a runner on it and returns what the records
+// say afterwards.
+func ran(t *testing.T, request process.Request) (*process.Process, process.Dir) {
+	t.Helper()
+	dir := recorded(t, request)
+	return startRunner(t, dir).finish(), dir
 }
 
 func requireExited(t *testing.T, p *process.Process, code int64) {
