@@ -1,0 +1,296 @@
+# remote-agent design
+
+> Living document. Settled decisions link to their ADRs in `adr/`.
+> In requirements, **must** is required, **should** is strongly preferred and
+> **may** is optional.
+
+## 1. Goals
+A small, fast agent that runs on a system under test (SUT). It lets remote
+systems run and supervise processes on the SUT, follow their logs and manage
+files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
+
+## 2. Non-goals
+- Resuming or re-running work after a reboot. That belongs to the remote
+  system ([ADR 0003](adr/0003-single-process-no-resume.md)).
+- Per-client ownership of processes or roles
+  ([ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)).
+- Interactive input to a process (stdin or a terminal driven from the remote
+  side).
+- Running a process as a user other than the agent's own.
+- Per-process resource limits or priorities. Only a few processes run at once.
+- Fetching test content for a workload. Workloads download what they need
+  directly, for example from an artifact repository.
+- Copying or moving files within the SUT. Workloads use the operating
+  system's own tools.
+- _More TBD (see Q19)._
+
+## 3. Requirements
+
+### 3.1 Process execution
+- **PROC-1** Remote systems must be able to issue commands that run on the SUT.
+- **PROC-2** Every command must be tracked so that the outcome of its process
+  is known.
+- **PROC-3** A process must be able to have its stdout and stderr recorded.
+  Recording is optional per process.
+- **PROC-4** Long-running processes (longer than one day) must be supported.
+- **PROC-5** A running process must be interruptible. An interrupt sends a
+  graceful stop request first, then force-kills the whole process tree after a
+  grace period. The grace period is set per process.
+- **PROC-6** Processes must support deadlines and timeouts. A process that
+  passes its deadline is stopped in the same way as an interrupt.
+- **PROC-7** On Windows, the agent must be able to run elevated in a logged-in
+  user's interactive desktop session so that the processes it starts can show
+  a GUI. An optional launcher provides this
+  ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+- **PROC-8** On Linux, processes must be able to run attached to the logged-in
+  desktop session. The agent is started inside that session, so Linux needs no
+  launcher.
+- **PROC-9** A client must be able to wait for a process to finish and learn
+  of it within one second, without polling at short intervals
+  ([ADR 0016](adr/0016-waiting-for-completion.md)).
+- **PROC-10** A command may be given as shell text of any length, including
+  redirection and pipes. The agent must pass it to the operating system's
+  shell unparsed, by way of a script file
+  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)).
+- **PROC-11** When a command exits, processes it started that are still
+  running must be stopped by default, so that a finished process leaves
+  nothing behind. The client may ask per process to keep them
+  ([ADR 0018](adr/0018-leftover-child-processes.md)).
+
+### 3.2 Connectivity and startup
+- **CONN-1** The agent is primarily passive: it listens, and remote systems
+  connect to it ([ADR 0001](adr/0001-agent-listens-for-inbound-connections.md)).
+- **CONN-2** When the agent starts, including after a reboot, it must be able
+  to notify a configured remote service that it is running. The notification
+  is an HTTPS POST with a JSON body to a configured URL. It is retried until
+  the network is up and is sent once per agent start.
+- **CONN-3** The agent must be able to run a configured command at startup and
+  include its result in that notification (for example a script that gathers
+  hardware and software information). The command has a configurable time
+  limit (60 seconds by default) and its captured output is capped. If it fails
+  or times out, the notification is still sent and says so.
+- **CONN-5** The agent presents its own certificate to the remote service when
+  it sends the notification.
+- **CONN-4** Several clients may be connected at once, although one at a time
+  is the normal case. Every authenticated client can see and interrupt every
+  process ([ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)).
+
+### 3.3 Log access
+- **LOG-1** Remote access to a process's stdout and stderr must be efficient.
+- **LOG-2** The same access must work for an arbitrary set of log files that
+  the process writes.
+- **LOG-3** Log access should be event based and resilient to network
+  interruptions.
+- **LOG-4** Following logs must handle rotated files, files that do not exist
+  yet, and glob patterns.
+
+### 3.4 File access
+- **FILE-1** Efficient remote file operations (create, read, update, delete)
+  must be supported.
+- **FILE-2** Downloads from the SUT can be very large (crash dumps, images,
+  logs) and must be resumable. Uploads to the SUT are normally small.
+- **FILE-3** Directory listing, recursive delete, and pulling a directory tree
+  to the remote system must be supported.
+- **FILE-4** Downloading a directory as a single archive should be supported.
+
+### 3.5 Reliability and recovery
+- **REL-1** If the system hangs or reboots, the agent must preserve as much
+  evidence of the process as possible. Evidence is best-effort capture on
+  local disk ([ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)).
+- **REL-2** After a reboot, a process that was running must be reported as
+  interrupted. The agent does not resume it
+  ([ADR 0003](adr/0003-single-process-no-resume.md)).
+- **REL-3** The agent must work with whatever restarts it after a reboot: a
+  service, a cron `@reboot` entry or a similar mechanism.
+- **REL-4** When only the agent restarts, a tracked process should keep
+  running and the restarted agent should pick it up again. An example is the
+  operating system stopping and respawning the agent around hibernation
+  ([ADR 0003](adr/0003-single-process-no-resume.md),
+  [ADR 0009](adr/0009-per-process-runner.md)).
+
+### 3.6 Performance
+- **PERF-1** The agent must be performant and lightweight so that it does not
+  interfere with running tests. There are no hard targets for idle memory,
+  CPU or binary size.
+
+### 3.7 Platforms and privileges
+- **PLAT-1** Must run on Windows and Linux. The baseline is Windows 10 on
+  x86-64 and Ubuntu 24.04 on x86-64 and ARM64. Windows on ARM64 is not in
+  scope for now.
+- **PLAT-2** Should run on macOS.
+- **PLAT-3** Must run in Windows safe mode with networking, with as much
+  functionality as possible. The launcher service must be registered so that
+  it starts in safe mode.
+- **PLAT-4** Must run in a standard Linux recovery environment as well as in
+  the installed operating system, from the same persistent volume.
+- **PRIV-1** Must run either as a standard user or as a system account/root.
+  The typical deployment grants full permissions because of the tests it runs.
+
+### 3.8 Operability
+- **OPS-1** May be installed as a service. Must also work without being one.
+- **OPS-2** Must support self-update, including updates initiated by a
+  separate host system. The host pushes the new version through the agent's
+  API. The agent starts the new version itself and falls back to the previous
+  version automatically if the new one does not come up
+  ([ADR 0013](adr/0013-self-update.md)). An update may be deferred while
+  processes are running.
+- **OPS-3** Must produce clean, flexible structured logs of its own activity,
+  suitable for external log analytics services.
+- **OPS-4** Must be able to run from a volume other than the operating system
+  volume, so that the agent survives a reimage of the OS.
+- **OPS-5** Binaries, configuration with credentials, and state must live in
+  separately configurable locations, so that binaries can be updated while
+  configuration and credentials carry over
+  ([ADR 0010](adr/0010-storage-layout.md)). State normally lives on the
+  operating system volume, which is faster to write than the persistent
+  volume.
+- **OPS-6** Cleanup of process records and captured output is normally
+  requested by the client. A configurable age limit is the backstop. The agent
+  does not detect reimages; the remote system clears state explicitly when it
+  wants a clean start.
+
+### 3.9 Security
+- **SEC-1** Authentication and encryption must be on by default
+  ([ADR 0002](adr/0002-secure-by-default-with-developer-mode.md)).
+- **SEC-2** A developer mode must make it easy to turn both off for local
+  testing.
+- **SEC-3** In developer mode the agent must listen only on the loopback
+  address by default.
+- **SEC-4** Credentials must be loadable from files that a provisioning step
+  places on the SUT.
+- **SEC-5** Authentication uses mutual TLS
+  ([ADR 0008](adr/0008-mutual-tls.md)).
+- **SEC-6** Certificates are renewed by replacing the files. The agent must
+  load the new ones without a restart.
+- **SEC-7** Agent certificates and client certificates come from two different
+  CAs, so an agent's certificate can never be used to control another agent.
+
+### 3.10 Implementation and quality
+- **IMPL-1** The implementation language is Go
+  ([ADR 0011](adr/0011-implementation-language-go.md)).
+- **QA-1** An acceptance suite must cover every promised contract.
+
+## 4. Architecture
+Settled so far:
+- One long-running agent process, no supervisor daemon
+  ([ADR 0003](adr/0003-single-process-no-resume.md)).
+- Each tracked process is started by its own small runner, which waits for it,
+  enforces its deadline, carries out interrupts and writes the outcome to disk
+  ([ADR 0009](adr/0009-per-process-runner.md)).
+- Child processes write stdout and stderr straight to files. The agent tails
+  those files exactly as it tails any other log file
+  ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
+- Process state lives in records on disk, not only in the agent's memory.
+- Binaries, configuration and state are in three separate locations
+  ([ADR 0010](adr/0010-storage-layout.md)).
+- Connections use mutual TLS ([ADR 0008](adr/0008-mutual-tls.md)).
+- The protocol is a versioned HTTP API with JSON bodies. Files and logs are
+  plain byte streams addressed by offset
+  ([ADR 0012](adr/0012-http-api.md)).
+- On Windows, an optional launcher service starts the agent in the user's
+  desktop session
+  ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+
+Drafts for review, not yet decided:
+- [architecture.md](architecture.md): roles, process lifecycle, state on disk,
+  startup, stopping, log following and self-update.
+- [api.md](api.md): the `/v1` API surface and the startup notification.
+
+## 5. Testing strategy
+The acceptance suite is written in Go and tests the agent only through its
+public contract: the
+API, the startup notification and the files it promises to leave on disk
+([ADR 0015](adr/0015-acceptance-testing.md)).
+
+**Stage 1: single host.** One command builds the agent, starts it on the same
+machine in developer mode with a temporary state location, and runs the suite
+against it. It runs natively on each operating system, on a developer machine
+or a CI runner. It covers:
+- process start, tracking, capture, deadlines and stopping;
+- following logs, including rotation, late-appearing files and globs;
+- file operations, including resumed downloads;
+- killing and restarting the agent while a process runs (REL-4);
+- reboot handling, by restarting the agent with a different boot identity
+  (a setting available only in developer mode);
+- mutual TLS, with a throwaway certificate authority created by the suite;
+- self-update and fallback, using two test builds, one of them broken on
+  purpose;
+- the startup notification, received by a small listener inside the suite.
+
+**Stage 2: virtual machines.** The same suite, plus cases that need a real
+machine: an actual reboot, a hard hang, hibernation, Windows safe mode, and
+the Windows launcher with a desktop session.
+
+## 6. Open questions
+Question numbers are stable. Answered questions move to "Resolved" below.
+
+### Connectivity and security
+- **Q4** Is there anything the agent must refuse to do even when fully
+  privileged?
+
+### Process execution
+- **Q30** Windows graceful stop: proposal in
+  [ADR 0014](adr/0014-stopping-a-process.md), to be validated in a prototype.
+
+### Update and compatibility
+- **Q34** Self-update details to validate in a prototype: the fixed entry
+  path that hands over to the current version, and handing over the listening
+  port on Windows.
+
+### Scope
+- **Q19** What is explicitly out of scope (scheduling, provisioning, power
+  control, result parsing, managing cached test assets)?
+- **Q20** License and distribution model.
+- **Q35** Does the project ship a client? Recommendation: a Go client package
+  and command-line tool from the start, because the acceptance suite needs
+  them anyway, and a thin Python SDK once `/v1` has settled.
+
+### Resolved
+- **Q1** Connection direction: the agent listens. [ADR 0001](adr/0001-agent-listens-for-inbound-connections.md)
+- **Q2** Several clients: allowed, all with full access. [ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)
+- **Q3** Authentication mechanism: mutual TLS. [ADR 0008](adr/0008-mutual-tls.md)
+- **Q5** Deliberate reboots: the process is reported as interrupted, never
+  resumed. [ADR 0003](adr/0003-single-process-no-resume.md)
+- **Q6** Restart without a service: the host's startup mechanism does it.
+  [ADR 0003](adr/0003-single-process-no-resume.md)
+- **Q7** Evidence: best-effort capture on local disk. [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)
+- **Q8** Processes surviving an agent restart: they should (REL-4).
+  [ADR 0003](adr/0003-single-process-no-resume.md)
+- **Q9** Persistent volume: three separate locations. [ADR 0010](adr/0010-storage-layout.md)
+- **Q10** Windows desktop session: required (PROC-7), through an optional
+  launcher. [ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)
+- **Q12** Interrupt and timeout: graceful stop, then forced kill of the whole
+  tree after a per-process grace period (PROC-5, PROC-6).
+- **Q22** Child processes when only the agent dies: left running.
+  [ADR 0003](adr/0003-single-process-no-resume.md)
+- **Q23** Output capture path: straight to files. [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)
+- **Q26** Developer mode listens on loopback only by default (SEC-3).
+  [ADR 0002](adr/0002-secure-by-default-with-developer-mode.md)
+- **Q27** Exit status after an agent restart: a per-process runner records it.
+  [ADR 0009](adr/0009-per-process-runner.md)
+- **Q14** Retention and tailing: client-requested cleanup with an age limit
+  as backstop (OPS-6); tailing handles rotation, missing files and globs
+  (LOG-4).
+- **Q16** Platform baseline: PLAT-1.
+- **Q17** Language: Go. [ADR 0011](adr/0011-implementation-language-go.md)
+- **Q28** Safe mode: networking is available; the launcher service is
+  registered to start there (PLAT-3).
+- **Q31** Persistent volume file system: one that both Windows and Linux can
+  write (for example NTFS). State goes on the operating system volume.
+  [ADR 0010](adr/0010-storage-layout.md)
+- **Q32** Protocol: versioned HTTP API. [ADR 0012](adr/0012-http-api.md)
+- **Q11** Interactive input: not needed (non-goal).
+- **Q13** Concurrency: a few processes at once; no resource limits (non-goal).
+- **Q15** File access: FILE-2, FILE-3, FILE-4.
+- **Q18** Self-update: pushed by the host, automatic fallback.
+  [ADR 0013](adr/0013-self-update.md)
+- **Q24** Running as another user: not needed (non-goal).
+- **Q25** Linux desktop session: the agent is started inside the session
+  (PROC-8).
+- **Q33** Recursive copy: pulling a tree to the remote system is required;
+  copying within the SUT is a non-goal (FILE-3).
+- **Q21** Startup notification details: CONN-3, CONN-5.
+- **Q29** Certificates: renewed by replacing files; clients check the chain,
+  not the host name (SEC-6, SEC-7). [ADR 0008](adr/0008-mutual-tls.md)
+- **Q36** Leftover child processes: stopped by default, kept on request
+  (PROC-11). [ADR 0018](adr/0018-leftover-child-processes.md)
