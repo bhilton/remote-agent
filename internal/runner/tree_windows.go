@@ -165,7 +165,7 @@ var closeCallback = sync.OnceValue(func() uintptr {
 // closeWindows posts a close message to every top-level window that belongs
 // to a process of the tree.
 func (t *tree) closeWindows() error {
-	members, err := t.processIDs()
+	members, _, err := t.processIDs()
 	if err != nil {
 		return fmt.Errorf("listing the processes of the job: %w", err)
 	}
@@ -206,18 +206,31 @@ func (t *tree) query(class int32, buffer unsafe.Pointer, size uintptr) error {
 	return nil
 }
 
-// processIDs returns the process IDs of the members of the job.
-func (t *tree) processIDs() ([]uint32, error) {
+// processIDs returns the process IDs of the members of the job, and how
+// many more members there are than the list has room for.
+//
+// A process that has exited can still be in the list for a moment: see
+// count.
+func (t *tree) processIDs() (ids []uint32, unlisted int, err error) {
 	var list jobProcessIDs
-	err := t.query(windows.JobObjectBasicProcessIdList, unsafe.Pointer(&list), unsafe.Sizeof(list))
-	if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
-		return nil, err
+	err = t.query(windows.JobObjectBasicProcessIdList, unsafe.Pointer(&list), unsafe.Sizeof(list))
+	full := errors.Is(err, windows.ERROR_MORE_DATA)
+	if err != nil && !full {
+		return nil, 0, err
 	}
-	ids := make([]uint32, 0, list.InList)
-	for _, id := range list.IDs[:min(int(list.InList), len(list.IDs))] {
+	listed := min(int(list.InList), len(list.IDs))
+	ids = make([]uint32, 0, listed)
+	for _, id := range list.IDs[:listed] {
 		ids = append(ids, uint32(id))
 	}
-	return ids, nil
+	// The number of assigned processes says how many were left out only
+	// when Windows reports that the list is full. Otherwise it can be
+	// larger than the list by a process that has just exited, which the
+	// list no longer holds and the number still includes.
+	if full {
+		unlisted = max(int(list.Assigned)-listed, 0)
+	}
+	return ids, unlisted, nil
 }
 
 // kill ends every process of the tree at once.
@@ -241,20 +254,65 @@ type jobAccounting struct {
 	TotalTerminatedProcesses  uint32
 }
 
-// count returns the number of processes of the tree that are running. When
-// the job cannot be asked, the tree counts as empty: there is then nothing
-// the runner could do with it either.
+// count returns the number of processes of the tree that are running: the
+// members of the job that have not exited. When the job cannot be asked,
+// the tree counts as empty: there is then nothing the runner could do with
+// it either.
+//
+// The job's own numbers must not be used for this: neither ActiveProcesses
+// in its accounting nor the number of assigned processes that comes with
+// the list. Windows tells whoever waits for a process that it has exited
+// before it takes the process out of those numbers, and at times before it
+// takes it out of the list. The runner counts what a command left behind
+// right after it has waited for the command, and on a busy machine it found
+// the command itself still counted about once in a hundred times, for up to
+// several milliseconds. It then reported one leftover process too many. So
+// the members are taken from the list, and each is asked whether it has
+// exited, which is the same question the wait for the command answered.
 func (t *tree) count() int {
-	var accounting jobAccounting
-	if err := t.query(windows.JobObjectBasicAccountingInformation, unsafe.Pointer(&accounting), unsafe.Sizeof(accounting)); err != nil {
+	ids, unlisted, err := t.processIDs()
+	if err != nil {
 		return 0
 	}
-	return int(accounting.ActiveProcesses)
+	// Members that the list has no room for cannot be asked, and count.
+	running := unlisted
+	for _, id := range ids {
+		if hasNotExited(id) {
+			running++
+		}
+	}
+	return running
 }
 
-// alive reports whether the tree still has a running process.
+// hasNotExited reports whether the process with the given ID, taken from
+// the list of a job, is still running.
+func hasNotExited(pid uint32) bool {
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+	if err != nil {
+		// Windows answers "invalid parameter" for an ID that no process
+		// has: the process ended, and was cleared away, since the list was
+		// read. Any other refusal is about a process that is there and may
+		// not be looked at, such as one of another account. It counts, as
+		// it does for the job.
+		return !errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+	}
+	defer windows.CloseHandle(process)
+	// A process handle is signalled from the moment the process has exited,
+	// so a wait of no time at all tells whether it has.
+	event, err := windows.WaitForSingleObject(process, 0)
+	return err != nil || event != windows.WAIT_OBJECT_0
+}
+
+// alive reports whether the tree still has a process, by the job's own
+// count. A process that has just exited is in that count for a moment
+// longer (see count). Here that only makes the runner wait that moment
+// longer for a tree to be gone, and one call answers for a job of any size.
 func (t *tree) alive() bool {
-	return t.count() > 0
+	var accounting jobAccounting
+	if err := t.query(windows.JobObjectBasicAccountingInformation, unsafe.Pointer(&accounting), unsafe.Sizeof(accounting)); err != nil {
+		return false
+	}
+	return accounting.ActiveProcesses > 0
 }
 
 // close gives the job object back. Its processes are not affected.
