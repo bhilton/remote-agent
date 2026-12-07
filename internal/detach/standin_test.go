@@ -55,7 +55,7 @@ type agentReport struct {
 	PID       int  `json:"pid"`
 	PlainPID  int  `json:"plain_pid"`
 	RunnerPID int  `json:"runner_pid"`
-	SharesJob bool `json:"shares_job"`
+	InJob     bool `json:"in_job"`
 	Port      int  `json:"port"`
 }
 
@@ -123,7 +123,7 @@ func agentStandIn(dir string, options []string) int {
 	}
 	go func() { _ = runner.Wait() }()
 	report.RunnerPID = runner.Process.Pid
-	report.SharesJob = result.SharesJob
+	report.InJob = result.InJob
 	if err := writeJSONMarker(dir, "agent.json", report); err != nil {
 		return fail("%v", err)
 	}

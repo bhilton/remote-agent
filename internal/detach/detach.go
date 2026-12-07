@@ -11,10 +11,11 @@ package detach
 // Result describes how far the started process is separated from its
 // starter.
 type Result struct {
-	// SharesJob is true when the starter runs inside a Windows job object
-	// that does not let processes leave it. The started process is then a
-	// member of that job too, and ends when the job is terminated. Nothing
-	// the starter can do changes that; whatever created the job decides. It
-	// is always false on other operating systems.
-	SharesJob bool
+	// InJob is true when the started process is a member of a Windows job
+	// object, which it can only have inherited from its starter. It then
+	// ends when that job is terminated, whatever happens to the starter.
+	// Whether a process may leave a job is decided by whatever created the
+	// job, not by the starter. It is always false on other operating
+	// systems.
+	InJob bool
 }

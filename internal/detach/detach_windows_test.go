@@ -130,20 +130,18 @@ func requireRunnerWorked(t *testing.T, result map[string]any) {
 	}
 }
 
-var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
-
 // logOwnJob records whether the test process is itself inside a job object
 // and whether that job lets processes leave. This is a fact about the
 // machine the tests run on, and it explains the results.
-func logOwnJob(t *testing.T) (inJob, mayLeave bool) {
+func logOwnJob(t *testing.T) {
 	t.Helper()
-	var member int32
-	if ok, _, err := isProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&member))); ok == 0 {
+	member, err := InJob(os.Getpid(), 0)
+	if err != nil {
 		t.Fatalf("IsProcessInJob: %v", err)
 	}
-	if member == 0 {
+	if !member {
 		t.Log("the test process is not in a job object")
-		return false, true
+		return
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation,
@@ -151,9 +149,21 @@ func logOwnJob(t *testing.T) (inJob, mayLeave bool) {
 		t.Fatalf("QueryInformationJobObject: %v", err)
 	}
 	flags := info.BasicLimitInformation.LimitFlags
-	mayLeave = flags&(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK|windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) != 0
+	mayLeave := flags&(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK|windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) != 0
 	t.Logf("the test process is in a job object with limit flags %#x; processes may leave it: %v", flags, mayLeave)
-	return true, mayLeave
+}
+
+// requireMembership fails the test when the process is, or is not, a member
+// of the job, against what the test expects.
+func requireMembership(t *testing.T, what string, pid int, job windows.Handle, want bool) {
+	t.Helper()
+	member, err := InJob(pid, job)
+	if err != nil {
+		t.Fatalf("IsProcessInJob for %s: %v", what, err)
+	}
+	if member != want {
+		t.Fatalf("%s (process %d) is a member of the job: %v, want %v", what, pid, member, want)
+	}
 }
 
 // newJob creates a job object with the given limits. Closing the last handle
@@ -229,40 +239,42 @@ func TestRunnerOutlivesKilledAgent(t *testing.T) {
 	}
 }
 
-// When the agent is in a job object that lets processes leave, terminating
-// the job ends the agent and an ordinary child, and the runner is not in the
-// job.
+// When the agent is in a job object that lets processes leave, the runner is
+// not in that job, and terminating the job ends the agent and an ordinary
+// child but not the runner.
+//
+// The test process may itself be in a job that nothing can leave, as it is
+// on hosted CI. The job made here is then nested in that one, and the runner
+// leaves only the inner job, which is the one that gets terminated.
 func TestRunnerLeavesJobThatAllowsIt(t *testing.T) {
-	if inJob, mayLeave := logOwnJob(t); inJob && !mayLeave {
-		t.Skip("the test process is in a job object that nothing may leave, so no runner can leave the job made here either")
-	}
+	logOwnJob(t)
 	job := newJob(t, windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK)
 	agent := startAgentInJob(t, job)
 	report := agent.awaitReport()
-	if report.SharesJob {
-		t.Fatal("Start reports that the runner shares the agent's job, although the job permits leaving it")
-	}
+	// The control: a child started the ordinary way is in the job.
+	requireMembership(t, "the plain child", report.PlainPID, job, true)
+	requireMembership(t, "the runner", report.RunnerPID, job, false)
 
 	if err := windows.TerminateJobObject(job, 1); err != nil {
 		t.Fatalf("TerminateJobObject: %v", err)
 	}
 	agent.waitExited()
-	// The control: a child started the ordinary way is in the job.
 	requireGone(t, "the plain child", report.PlainPID)
 
 	requireRunnerWorked(t, agent.releaseRunner())
 }
 
 // When the agent is in a job object that nothing may leave, Start still
-// starts the runner and says that it shares the job. Terminating the job
-// then ends the runner. That is the limit of detaching on Windows.
+// starts the runner and says that it is in a job. Terminating the job then
+// ends the runner. That is the limit of detaching on Windows.
 func TestRunnerStartsInsideJobThatForbidsLeaving(t *testing.T) {
 	logOwnJob(t)
 	job := newJob(t, windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
 	agent := startAgentInJob(t, job)
 	report := agent.awaitReport()
-	if !report.SharesJob {
-		t.Fatal("Start reports that the runner left a job that forbids leaving it")
+	requireMembership(t, "the runner", report.RunnerPID, job, true)
+	if !report.InJob {
+		t.Error("Start does not report that the runner is in a job")
 	}
 
 	if err := windows.TerminateJobObject(job, 1); err != nil {

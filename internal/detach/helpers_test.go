@@ -54,8 +54,8 @@ func (a *agentUnderTest) awaitReport() agentReport {
 		a.await(marker)
 	}
 	a.readJSON("agent.json", &a.report)
-	a.t.Logf("agent %d started plain child %d and runner %d (shares job: %v); the runner describes itself as %s",
-		a.report.PID, a.report.PlainPID, a.report.RunnerPID, a.report.SharesJob, a.read("runner.started"))
+	a.t.Logf("agent %d started plain child %d and runner %d (in a job: %v); the runner describes itself as %s",
+		a.report.PID, a.report.PlainPID, a.report.RunnerPID, a.report.InJob, a.read("runner.started"))
 	return a.report
 }
 
