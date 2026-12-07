@@ -45,6 +45,12 @@ jobs:
           go-version-file: go.mod
       - name: Vet
         run: go vet ./...
+      # Temporary, for the milestone's spikes: prints what the Windows stop
+      # tests measured.
+      - name: Spike measurements
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: go test -count=1 -v -run 'TestStop|TestLeftover|TestDeadline' ./internal/runner
       - name: Test
         run: go test ./...
       # The race detector needs cgo and a C compiler. It instruments the test
@@ -54,6 +60,14 @@ jobs:
         run: go test -race ./...
         env:
           CGO_ENABLED: "1"
+      # The boot identity must not change when the clock is set (ADR 0023).
+      # The test that shows it sets the clock of the machine, so it runs
+      # alone, after everything else, and only where it is asked for.
+      - name: Boot identity when the clock is set
+        if: runner.os == 'Windows'
+        run: go test -count=1 -v -run TestIDDoesNotChangeWhenTheClockIsSet ./internal/boot
+        env:
+          REMOTE_AGENT_TEST_SET_CLOCK: "1"
 
   # macOS has a job of its own because it does not run for pull requests,
   # and a condition on a job cannot look at its matrix.
