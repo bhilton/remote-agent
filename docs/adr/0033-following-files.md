@@ -7,9 +7,9 @@
 A client must be able to follow a set of log files that a process writes
 (LOG-2): files named by patterns, files that do not exist yet, and files
 that are rotated (LOG-4). Access should be event based and must survive a
-broken connection (LOG-3), and the agent keeps no state about a client
-([ADR 0003](0003-single-process-no-resume.md),
-[ADR 0012](0012-http-api.md)).
+broken connection (LOG-3). The agent holds no state per client anywhere
+else ([ADR 0016](0016-waiting-for-completion.md)), and state that it kept
+for a follower would be lost with every restart of the agent.
 
 Earlier records expected operating system file notifications to arrive with
 this milestone, and to replace two places that look at intervals: the
