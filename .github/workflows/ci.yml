@@ -78,6 +78,37 @@ jobs:
     runs-on: macos-latest
     steps: *test-steps
 
+  # TEMPORARY: measures what the job object counts after a command exited,
+  # and repeats the leftover cases. Removed before the change is ready.
+  probe:
+    name: Probe leftover count on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Probe
+        run: go test -count=1 -v -run TestProbe ./internal/runner
+        env:
+          RUNNER_TEST_PROBE: "1"
+      - name: Probe with the race detector
+        if: always()
+        run: go test -race -count=1 -v -run TestProbe ./internal/runner
+        env:
+          RUNNER_TEST_PROBE: "1"
+          CGO_ENABLED: "1"
+      - name: Repeat the leftover cases of the runner
+        if: always()
+        run: go test -race -count=40 -run TestLeftover ./internal/runner
+        env:
+          CGO_ENABLED: "1"
+      - name: Repeat the leftover cases of the acceptance suite
+        if: always()
+        run: go test -race -count=40 -run TestLeftover ./acceptance/
+        env:
+          CGO_ENABLED: "1"
+
   cross-build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ubuntu-24.04
