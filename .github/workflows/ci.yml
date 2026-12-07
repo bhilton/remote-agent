@@ -1,0 +1,84 @@
+# Runs on every change (ADR 0022): vet and the whole test suite, including the
+# acceptance suite, on each operating system the agent supports, and a
+# cross-build of every target.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The agent is built without cgo (ADR 0011). Setting it here makes every
+  # step fail if cgo becomes necessary.
+  CGO_ENABLED: "0"
+
+jobs:
+  test:
+    name: Test on ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # One failing system must not hide whether the others pass.
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04 x86-64
+            runner: ubuntu-24.04
+          - name: Ubuntu 24.04 ARM64
+            runner: ubuntu-24.04-arm
+          - name: Windows
+            runner: windows-latest
+          - name: macOS
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+
+  cross-build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The target is set on these steps only, so that setting up Go itself
+      # still runs for the machine it is on.
+      - name: Build
+        run: go build ./...
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+      # Vet type-checks the test files for the target too, which a build
+      # does not.
+      - name: Vet
+        run: go vet ./...
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}

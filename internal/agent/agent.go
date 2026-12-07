@@ -1,0 +1,163 @@
+// Package agent runs the agent role: it loads the configuration, opens the
+// log, serves the API and stops when asked to.
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/bhilton/remote-agent/internal/agentlog"
+	"github.com/bhilton/remote-agent/internal/buildinfo"
+	"github.com/bhilton/remote-agent/internal/config"
+	"github.com/bhilton/remote-agent/internal/server"
+	"github.com/bhilton/remote-agent/internal/state"
+)
+
+const (
+	// readHeaderTimeout bounds how long a connection may take to send its
+	// request headers, so that idle connections cannot pile up. There is no
+	// limit on a whole request or response: transfers and followed logs can
+	// last as long as a process runs.
+	readHeaderTimeout = 10 * time.Second
+	// shutdownTimeout is how long requests in flight get to finish when the
+	// agent is asked to stop.
+	shutdownTimeout = 5 * time.Second
+)
+
+// Options are the values the command line passes to Run.
+type Options struct {
+	// ConfigPath names the configuration file. It may be empty in developer
+	// mode.
+	ConfigPath string
+	// Dev turns developer mode on.
+	Dev bool
+	// Stderr receives a copy of the log in developer mode.
+	Stderr io.Writer
+}
+
+// Run serves the API until ctx is cancelled. It returns an error when the
+// agent could not start or stopped for a reason other than cancellation.
+//
+// An error from before the log is open is only returned: the caller prints
+// it to stderr, the one place that exists before the state location is known
+// (ADR 0020).
+func Run(ctx context.Context, opts Options) error {
+	// Truncated to whole milliseconds so that the value reads the same in
+	// listen.json, in GET /v1/agent and in the log.
+	started := time.Now().UTC().Truncate(time.Millisecond)
+
+	cfg, unknown, err := config.Load(config.Options{Path: opts.ConfigPath, Dev: opts.Dev})
+	if err != nil {
+		return err
+	}
+	layout := state.NewLayout(cfg.StateDir)
+	log, err := openLog(cfg, layout, started, opts.Stderr)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+
+	logStart(log.Logger, cfg, opts.ConfigPath, unknown)
+	if err := serve(ctx, log.Logger, cfg, layout, started); err != nil {
+		log.Logger.Error("agent stopped with an error", "error", err.Error())
+		return err
+	}
+	log.Logger.Info("agent stopped")
+	return nil
+}
+
+func openLog(cfg *config.Config, layout state.Layout, started time.Time, stderr io.Writer) (*agentlog.Log, error) {
+	opts := agentlog.Options{
+		Dir:          layout.LogDir(),
+		Start:        started,
+		Level:        cfg.Log.Level,
+		MaxFileBytes: int64(cfg.Log.MaxFileMB) << 20,
+		MaxFiles:     cfg.Log.MaxFiles,
+	}
+	if cfg.DeveloperMode {
+		opts.Stderr = stderr
+	}
+	return agentlog.Open(opts)
+}
+
+// logStart writes the first lines of the log: what is starting, and anything
+// in the configuration that the operator should know about.
+func logStart(log *slog.Logger, cfg *config.Config, configPath string, unknown []string) {
+	log.Info("agent starting",
+		"version", buildinfo.Version,
+		"os", runtime.GOOS,
+		"arch", runtime.GOARCH,
+		"pid", os.Getpid(),
+		"config", configPath,
+		"state_dir", cfg.StateDir,
+		"developer_mode", cfg.DeveloperMode,
+	)
+	if cfg.DeveloperMode {
+		// Developer mode must be obvious when it is active (ADR 0002).
+		log.Warn("developer mode: authentication and encryption are off", "developer_mode", true)
+	}
+	for _, name := range unknown {
+		log.Warn("unknown setting ignored", "setting", name)
+	}
+}
+
+// serve binds the address, announces it in listen.json and serves until ctx
+// is cancelled.
+func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, started time.Time) error {
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+	}
+	srv := &http.Server{
+		Handler: server.NewHandler(server.AgentInfo{
+			Version:       buildinfo.Version,
+			OS:            runtime.GOOS,
+			Arch:          runtime.GOARCH,
+			StartedAt:     started,
+			DeveloperMode: cfg.DeveloperMode,
+		}),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(listener) }()
+
+	// The file is written only now that connections are accepted, because a
+	// reader connects as soon as it sees the file (ADR 0022).
+	address := listener.Addr().String()
+	info := state.ListenInfo{Address: address, PID: os.Getpid(), StartedAt: started}
+	if err := state.WriteListenFile(layout, info); err != nil {
+		_ = srv.Close()
+		return err
+	}
+	log.Info("serving", "address", address)
+
+	select {
+	case err := <-failed:
+		return fmt.Errorf("serve on %s: %w", address, err)
+	case <-ctx.Done():
+		log.Info("stop requested")
+		return shutdown(srv)
+	}
+}
+
+// shutdown stops accepting connections and waits a short time for requests in
+// flight.
+func shutdown(srv *http.Server) error {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	// Past the deadline the remaining connections are closed. The agent was
+	// asked to stop, and it must not hang on a client that never finishes.
+	return srv.Close()
+}

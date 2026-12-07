@@ -1,0 +1,187 @@
+package acceptance
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"sync"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/gorillamux"
+)
+
+// apiDocument is api/openapi.yaml, loaded for checking responses against it
+// (ADR 0022). The document is the reference that is independent of both the
+// agent and the client: a field misspelled the same way in both would pass
+// every other check of the suite (ADR 0021).
+//
+// The library's defaults let several violations pass. This type closes them:
+// it requires every status to be documented, refuses properties the document
+// does not list, and reports what the library never checks instead of
+// passing it. openapi_check_test.go holds one wrong response for each rule,
+// so that a library upgrade that reopens a gap fails the suite.
+type apiDocument struct {
+	router      routers.Router
+	errorSchema *openapi3.Schema
+}
+
+// loadAPIDocument loads the document once for the whole run.
+var loadAPIDocument = sync.OnceValues(func() (*apiDocument, error) {
+	path := filepath.Join("..", "api", "openapi.yaml")
+	doc, err := openapi3.NewLoader().LoadFromFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := doc.Validate(context.Background()); err != nil {
+		return nil, fmt.Errorf("%s is not a valid OpenAPI document: %w", path, err)
+	}
+	// With servers listed, the router matches only requests to those hosts.
+	// The suite's agents are on a loopback address and a port of their own.
+	doc.Servers = nil
+	closeObjectSchemas(doc)
+	router, err := gorillamux.NewRouter(doc)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	errorSchema := doc.Components.Schemas["Error"]
+	if errorSchema == nil || errorSchema.Value == nil {
+		return nil, fmt.Errorf("%s defines no Error schema", path)
+	}
+	return &apiDocument{router: router, errorSchema: errorSchema.Value}, nil
+})
+
+// check reports how a response differs from the document, or nil.
+func (d *apiDocument) check(request *http.Request, status int, header http.Header, body []byte) error {
+	// The library accepts these without looking at them. No endpoint uses
+	// them yet; when one does, it needs a check of its own here.
+	if request.Method == http.MethodHead {
+		return errors.New("responses to HEAD requests cannot be checked against the document")
+	}
+	switch status {
+	case http.StatusMovedPermanently, http.StatusNotModified, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return fmt.Errorf("responses with status %d cannot be checked against the document", status)
+	}
+
+	route, pathParams, err := d.router.FindRoute(request)
+	switch {
+	case errors.Is(err, routers.ErrPathNotFound):
+		return d.checkGeneralError(http.StatusNotFound, "not_found", status, header, body)
+	case errors.Is(err, routers.ErrMethodNotAllowed):
+		if header.Get("Allow") == "" {
+			return errors.New("the method is not documented for this path, and the response has no Allow header")
+		}
+		return d.checkGeneralError(http.StatusMethodNotAllowed, "method_not_allowed", status, header, body)
+	case err != nil:
+		return err
+	}
+	if err := checkNoUndocumentedBody(route, status, body); err != nil {
+		return err
+	}
+	input := &openapi3filter.ResponseValidationInput{
+		RequestValidationInput: &openapi3filter.RequestValidationInput{
+			Request:    request,
+			PathParams: pathParams,
+			Route:      route,
+		},
+		Status: status,
+		Header: header,
+		// Without IncludeResponseStatus a status that the document does
+		// not list would pass.
+		Options: &openapi3filter.Options{IncludeResponseStatus: true, MultiError: true},
+	}
+	input.SetBodyBytes(body)
+	return openapi3filter.ValidateResponse(request.Context(), input)
+}
+
+// checkGeneralError checks the response to a request that matches no
+// operation in the document. The document describes these in words: an
+// unknown path is answered with 404 and a wrong method with 405, both with
+// the Error schema.
+func (d *apiDocument) checkGeneralError(wantStatus int, wantCode string, status int, header http.Header, body []byte) error {
+	if status != wantStatus {
+		return fmt.Errorf("the request matches no documented operation, so the status must be %d; it is %d", wantStatus, status)
+	}
+	if contentType := header.Get("Content-Type"); contentType != "application/json" {
+		return fmt.Errorf("the Content-Type of an error is %q, want application/json", contentType)
+	}
+	var value any
+	if err := json.Unmarshal(body, &value); err != nil {
+		return fmt.Errorf("the error body is not JSON: %w", err)
+	}
+	if err := d.errorSchema.VisitJSON(value, openapi3.MultiErrors(), openapi3.VisitAsResponse()); err != nil {
+		return fmt.Errorf("the error body does not match the Error schema: %w", err)
+	}
+	// The schema passed, so the path to the code exists.
+	if code := value.(map[string]any)["error"].(map[string]any)["code"]; code != wantCode {
+		return fmt.Errorf("error.code is %q, want %q", code, wantCode)
+	}
+	return nil
+}
+
+// checkNoUndocumentedBody refuses a body on a response that the document
+// describes without content. The library does not look at such a body.
+func checkNoUndocumentedBody(route *routers.Route, status int, body []byte) error {
+	response := route.Operation.Responses.Status(status)
+	if response == nil || response.Value == nil || len(response.Value.Content) > 0 || len(body) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the document describes status %d without a body, but the response has one", status)
+}
+
+// closeObjectSchemas makes every object schema of the document refuse
+// properties it does not list.
+//
+// The document itself leaves objects open, because fields are only ever
+// added within /v1 and a client must ignore the ones it does not know. The
+// suite runs against the agent built from the same commit as the document,
+// where an unlisted field is a field someone forgot to document.
+func closeObjectSchemas(doc *openapi3.T) {
+	seen := map[*openapi3.Schema]bool{}
+	for _, schema := range doc.Components.Schemas {
+		closeSchema(schema, seen)
+	}
+	for _, response := range doc.Components.Responses {
+		closeResponse(response, seen)
+	}
+	for _, item := range doc.Paths.Map() {
+		for _, operation := range item.Operations() {
+			for _, response := range operation.Responses.Map() {
+				closeResponse(response, seen)
+			}
+		}
+	}
+}
+
+func closeResponse(response *openapi3.ResponseRef, seen map[*openapi3.Schema]bool) {
+	if response == nil || response.Value == nil {
+		return
+	}
+	for _, mediaType := range response.Value.Content {
+		closeSchema(mediaType.Schema, seen)
+	}
+}
+
+// closeSchema closes one schema and the schemas inside it. Schemas combined
+// with allOf are not supported: closing each part would make it refuse the
+// properties of the others. The document has none.
+func closeSchema(ref *openapi3.SchemaRef, seen map[*openapi3.Schema]bool) {
+	if ref == nil || ref.Value == nil || seen[ref.Value] {
+		return
+	}
+	schema := ref.Value
+	seen[schema] = true
+	if len(schema.Properties) > 0 && schema.AdditionalProperties.Has == nil && schema.AdditionalProperties.Schema == nil {
+		closed := false
+		schema.AdditionalProperties.Has = &closed
+	}
+	for _, property := range schema.Properties {
+		closeSchema(property, seen)
+	}
+	closeSchema(schema.Items, seen)
+	closeSchema(schema.AdditionalProperties.Schema, seen)
+}

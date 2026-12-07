@@ -5,7 +5,9 @@ An agent that runs on a system under test (SUT). It takes work from a remote
 controller, runs it on the target machine, watches its health, and reports
 status, logs and results back.
 
-**Status:** design phase. There is no implementation code yet. The design is in
+**Status:** milestone M0 of `docs/plan.md` is implemented: the module
+skeleton, configuration, the agent's log, `GET /v1/agent`, the client package
+and the acceptance harness. Later milestones are design only. The design is in
 `docs/design.md`, and decisions are recorded in `docs/adr/`.
 
 ## Hard rules
@@ -32,15 +34,45 @@ status, logs and results back.
   them as decided until the matching ADR is accepted.
 - `docs/plan.md`: milestones, in build order.
 
+## Where the code is
+- `cmd/remote-agent/`: the binary. `internal/cli` holds its command line.
+- `internal/`: one package per concern. `config` (ADR 0019), `agentlog`
+  (ADR 0020), `state` (paths and files in the state location), `server` (the
+  `/v1` handlers), `agent` (wires them together), `buildinfo` (the version).
+- `client/`: the public Go client. Standard library only; a test enforces it.
+- `acceptance/`: the black-box suite. It uses `client` and the documented
+  files only and never imports `internal/`; a test enforces it. Each case
+  calls `covers` with the requirement IDs or ADRs it checks. Every request
+  goes through a transport that checks the response against the API
+  description, with unlisted fields refused.
+- `api/openapi.yaml`: the API description. Change it in the same commit as
+  the endpoint, the client call and the acceptance case.
+
 ## Stack, build and test
 - Go, built without cgo as static binaries (ADR 0011). Standard library first;
   add a dependency only with a stated reason.
 - Targets: Windows 10 on x86-64, Ubuntu 24.04 on x86-64 and ARM64. macOS is
-  desirable.
-- Module path `github.com/bhilton/remote-agent`, one module. The layout is in
-  ADR 0021. The acceptance suite uses the public `client` package and never
-  imports `internal/`.
-- Test command, once the first code exists: `go test ./...`. The acceptance
-  suite alone is `go test ./acceptance/...` (ADR 0022).
-- Settings come from one JSON file (ADR 0019). The agent's log is JSON lines
-  from `log/slog` (ADR 0020).
+  desirable. Code must compile for every target: keep operating system
+  specific code behind build tags.
+- Module path `github.com/bhilton/remote-agent`, one module (ADR 0021).
+- The one dependency is `github.com/getkin/kin-openapi`, pinned in `go.mod`.
+  Only the acceptance suite uses it, to check every response against
+  `api/openapi.yaml` (ADR 0022). The agent and `client` link the standard
+  library only; `acceptance/dependencies_test.go` enforces that. The library
+  is still v0: read its changelog before raising the version, and rely on
+  `acceptance/openapi_check_test.go` to show whether the check still refuses
+  each kind of wrong response.
+- Check and test everything: `go vet ./...` and `go test ./...`. This includes
+  the acceptance suite, which builds the agent and starts its own agents.
+- The acceptance suite alone: `go test ./acceptance/...` (ADR 0022). With
+  `-short` it skips the cases that listen on every interface, which make a
+  desktop firewall ask for permission.
+- Cross-build one target: `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...`.
+  The targets are windows/amd64, linux/amd64, linux/arm64 and darwin/arm64.
+- Run an agent locally: `go run ./cmd/remote-agent serve --dev`. It serves on
+  `127.0.0.1:8443` and keeps state in `remote-agent-dev` under the temporary
+  directory. Outside developer mode the agent refuses to start until mutual
+  TLS exists (SEC-8).
+- Format with `gofmt`. Exported identifiers have doc comments.
+- Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
+  ARM64), Windows and macOS, and a cross-build of every target.

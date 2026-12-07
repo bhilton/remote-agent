@@ -1,0 +1,74 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+var testInfo = AgentInfo{
+	Version:       "1.2.3",
+	OS:            "linux",
+	Arch:          "arm64",
+	StartedAt:     time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC),
+	DeveloperMode: true,
+}
+
+func TestResponses(t *testing.T) {
+	cases := map[string]struct {
+		method, path string
+		status       int
+		allow        string
+		body         string
+	}{
+		"agent": {
+			http.MethodGet, "/v1/agent", http.StatusOK, "",
+			`{"version":"1.2.3","os":"linux","arch":"arm64","started_at":"2026-12-07T10:15:00Z","developer_mode":true}`,
+		},
+		"wrong method": {
+			http.MethodPost, "/v1/agent", http.StatusMethodNotAllowed, "GET",
+			`{"error":{"code":"method_not_allowed","message":"POST is not supported on /v1/agent"}}`,
+		},
+		"unknown path": {
+			http.MethodGet, "/v1/nothing", http.StatusNotFound, "",
+			`{"error":{"code":"not_found","message":"no such endpoint: /v1/nothing"}}`,
+		},
+		"path below a known one": {
+			http.MethodGet, "/v1/agent/nothing", http.StatusNotFound, "",
+			`{"error":{"code":"not_found","message":"no such endpoint: /v1/agent/nothing"}}`,
+		},
+		"doubled slash": {
+			http.MethodGet, "/v1//agent", http.StatusNotFound, "",
+			`{"error":{"code":"not_found","message":"no such endpoint: /v1//agent"}}`,
+		},
+		"trailing slash": {
+			http.MethodGet, "/v1/agent/", http.StatusNotFound, "",
+			`{"error":{"code":"not_found","message":"no such endpoint: /v1/agent/"}}`,
+		},
+		"root": {
+			http.MethodGet, "/", http.StatusNotFound, "",
+			`{"error":{"code":"not_found","message":"no such endpoint: /"}}`,
+		},
+	}
+	handler := NewHandler(testInfo)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
+			if recorder.Code != tc.status {
+				t.Errorf("status = %d, want %d", recorder.Code, tc.status)
+			}
+			if got := recorder.Header().Get("Content-Type"); got != "application/json" {
+				t.Errorf("Content-Type = %q, want application/json", got)
+			}
+			if got := recorder.Header().Get("Allow"); got != tc.allow {
+				t.Errorf("Allow = %q, want %q", got, tc.allow)
+			}
+			if got := strings.TrimSuffix(recorder.Body.String(), "\n"); got != tc.body {
+				t.Errorf("body = %s, want %s", got, tc.body)
+			}
+		})
+	}
+}

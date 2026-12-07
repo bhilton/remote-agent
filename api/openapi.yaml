@@ -1,0 +1,93 @@
+openapi: 3.0.3
+info:
+  title: remote-agent API
+  version: 0.1.0
+  description: >
+    The API of an agent that runs on a system under test. Remote systems use
+    it to run and supervise processes on that system.
+
+
+    Conventions: bodies are JSON in UTF-8, times are RFC 3339 in UTC, and
+    every error response has the body described by the Error schema. Within
+    /v1, fields and endpoints are only ever added; this binds from the first
+    release. A client must therefore ignore fields it does not know.
+
+
+    A request for a path that is not listed here is answered with status 404
+    and the code `not_found`. A request with a method that the path does not
+    support is answered with status 405, the code `method_not_allowed` and an
+    Allow header. Both use the Error schema.
+paths:
+  /v1/agent:
+    get:
+      operationId: getAgent
+      summary: Describe the agent
+      description: >
+        Returns values that are fixed when the agent starts. `started_at`
+        changes when the agent restarts.
+      responses:
+        "200":
+          description: The agent's description.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "500":
+          $ref: "#/components/responses/Error"
+components:
+  responses:
+    Error:
+      description: >
+        An error. The HTTP status gives the class of the error and
+        `error.code` identifies it.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Agent:
+      type: object
+      required: [version, os, arch, started_at, developer_mode]
+      properties:
+        version:
+          type: string
+          minLength: 1
+          description: The agent's version.
+          example: 1.5.0
+        os:
+          type: string
+          description: The operating system the agent runs on.
+          enum: [linux, windows, darwin]
+        arch:
+          type: string
+          description: The processor architecture the agent was built for.
+          enum: [amd64, arm64]
+        started_at:
+          type: string
+          format: date-time
+          description: When this agent process started, in UTC.
+          example: "2026-12-07T10:15:00.123Z"
+        developer_mode:
+          type: boolean
+          description: >
+            True when the agent serves without authentication and encryption.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: >
+                A stable identifier for the error. Codes are only ever added.
+                `not_found`: no endpoint has this path.
+                `method_not_allowed`: the endpoint does not support the
+                method; the Allow header lists the ones it does.
+                `internal`: the agent failed to produce the response.
+              example: not_found
+            message:
+              type: string
+              description: An explanation for people. Its wording can change.

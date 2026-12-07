@@ -1,0 +1,108 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net"
+	"net/netip"
+	"strconv"
+)
+
+// loopbackHost is the developer mode default. The IPv4 loopback address
+// exists on every supported system, including ones with IPv6 turned off.
+const loopbackHost = "127.0.0.1"
+
+// listenAddress returns the validated address to serve on.
+func listenAddress(setting *string, dev, allowNonLoopback bool) (string, error) {
+	if setting == nil {
+		if dev {
+			return net.JoinHostPort(loopbackHost, DefaultPort), nil
+		}
+		return net.JoinHostPort("", DefaultPort), nil
+	}
+	host, err := splitListen(*setting)
+	if err != nil {
+		return "", fmt.Errorf("listen: %w", err)
+	}
+	if dev && !allowNonLoopback && !isLoopback(host) {
+		return "", fmt.Errorf(
+			"listen: %q is not a loopback address; developer mode serves without authentication, "+
+				"so it needs developer.allow_non_loopback to listen there", *setting)
+	}
+	return *setting, nil
+}
+
+// splitListen checks the form "ip:port" or ":port" and returns the host part.
+//
+// A host name is not accepted. What it resolves to can change between the
+// check and the bind, and the loopback rule of developer mode must not depend
+// on a resolver.
+func splitListen(address string) (string, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return "", fmt.Errorf(`%q must have the form "address:port"`, address)
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || strconv.FormatUint(n, 10) != port {
+		return "", fmt.Errorf("port %q must be a number from 0 to 65535", port)
+	}
+	if host == "" {
+		return "", nil
+	}
+	if _, err := netip.ParseAddr(host); err != nil {
+		return "", fmt.Errorf("%q must be an IP address, for example 127.0.0.1 or [::1]; host names are not accepted", host)
+	}
+	return host, nil
+}
+
+// isLoopback reports whether host is a loopback IP address. An empty host
+// means every interface, which is not loopback.
+func isLoopback(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	// Unmap so that the IPv4 loopback written as an IPv6 address
+	// (::ffff:127.0.0.1) is recognised too.
+	return addr.Unmap().IsLoopback()
+}
+
+// logLevels maps the values of log.level to slog levels.
+var logLevels = map[string]slog.Level{
+	"debug": slog.LevelDebug,
+	"info":  slog.LevelInfo,
+	"warn":  slog.LevelWarn,
+	"error": slog.LevelError,
+}
+
+// maxLogFileMB keeps the size limit in bytes within an int64.
+const maxLogFileMB = math.MaxInt64 >> 20
+
+// logSettingsOf returns the validated log settings.
+func logSettingsOf(settings *logFileSettings) (Log, error) {
+	log := Log{Level: slog.LevelInfo, MaxFileMB: DefaultLogMaxFileMB, MaxFiles: DefaultLogMaxFiles}
+	if settings == nil {
+		return log, nil
+	}
+	if settings.level != nil {
+		level, ok := logLevels[*settings.level]
+		if !ok {
+			return Log{}, fmt.Errorf(`log.level: %q must be one of "debug", "info", "warn" or "error"`, *settings.level)
+		}
+		log.Level = level
+	}
+	if settings.maxFileMB != nil {
+		if *settings.maxFileMB < 1 || int64(*settings.maxFileMB) > maxLogFileMB {
+			return Log{}, fmt.Errorf("log.max_file_mb: must be from 1 to %d", int64(maxLogFileMB))
+		}
+		log.MaxFileMB = *settings.maxFileMB
+	}
+	if settings.maxFiles != nil {
+		if *settings.maxFiles < 1 {
+			return Log{}, errors.New("log.max_files: must be at least 1")
+		}
+		log.MaxFiles = *settings.maxFiles
+	}
+	return log, nil
+}

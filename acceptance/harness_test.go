@@ -1,0 +1,195 @@
+package acceptance
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/bhilton/remote-agent/client"
+)
+
+const (
+	// startTimeout is how long an agent gets to start serving. It is long
+	// because a hosted CI machine can take seconds to start a new binary.
+	startTimeout = 30 * time.Second
+	// exitTimeout is how long an agent gets to exit after it was asked to,
+	// or when it is expected to refuse to start.
+	exitTimeout = 30 * time.Second
+	// pollInterval is the pause between two looks at something being
+	// waited for.
+	pollInterval = 20 * time.Millisecond
+)
+
+// Agent is one running agent started by the suite.
+//
+// startAgent and the methods of Agent are the only place where the suite
+// controls an agent's lifetime, so that a later stage can replace them with
+// ones that drive a virtual machine (ADR 0022).
+type Agent struct {
+	// ConfigPath is the agent's configuration file.
+	ConfigPath string
+	// StateDir is the agent's state location.
+	StateDir string
+	// Listen is the content of the listen.json the agent wrote.
+	Listen ListenFile
+	// BaseURL is where the agent's API is reached.
+	BaseURL string
+	// Client calls the agent. Every response it receives is checked against
+	// the OpenAPI document.
+	Client *client.Client
+	// HTTP sends requests that the client package has no call for. Its
+	// responses are checked against the OpenAPI document too.
+	HTTP *http.Client
+
+	t      *testing.T
+	cmd    *exec.Cmd
+	stderr *lockedBuffer
+	exited chan struct{}
+}
+
+// ListenFile is the documented content of state/agent/listen.json.
+type ListenFile struct {
+	Address   string    `json:"address"`
+	PID       int       `json:"pid"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// startAgent starts an agent in developer mode with its own configuration
+// file, a state location of its own and a port chosen by the operating
+// system. It returns once the agent answers GET /v1/agent. The agent is
+// stopped when the case ends.
+func startAgent(t *testing.T, opts ...setupOption) *Agent {
+	t.Helper()
+	configPath, stateDir := writeConfig(t, opts...)
+	a := &Agent{
+		ConfigPath: configPath,
+		StateDir:   stateDir,
+		t:          t,
+		stderr:     &lockedBuffer{},
+		exited:     make(chan struct{}),
+	}
+	a.cmd = exec.Command(agentBinary, "serve", "--config", configPath, "--dev")
+	a.cmd.Stderr = a.stderr
+	if err := a.cmd.Start(); err != nil {
+		t.Fatalf("starting the agent: %v", err)
+	}
+	go func() {
+		_ = a.cmd.Wait()
+		close(a.exited)
+	}()
+	t.Cleanup(a.Stop)
+
+	a.Listen = a.waitForListenFile()
+	a.BaseURL = "http://" + reachableAddress(t, a.Listen.Address)
+	a.HTTP = &http.Client{Transport: newCheckedTransport(t), Timeout: time.Minute}
+	c, err := client.New(a.BaseURL, client.WithHTTPClient(a.HTTP))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Client = c
+	a.waitForAPI()
+	return a
+}
+
+// waitForListenFile waits until this agent has written listen.json.
+//
+// A file from an earlier agent in the same state location may still be
+// there. The process ID tells the two apart.
+func (a *Agent) waitForListenFile() ListenFile {
+	a.t.Helper()
+	path := filepath.Join(a.StateDir, "agent", "listen.json")
+	deadline := time.Now().Add(startTimeout)
+	for time.Now().Before(deadline) {
+		if listen, ok := readListenFile(a.t, path); ok && listen.PID == a.cmd.Process.Pid {
+			return listen
+		}
+		select {
+		case <-a.exited:
+			a.t.Fatalf("the agent exited before it wrote %s; stderr:\n%s", path, a.Stderr())
+		case <-time.After(pollInterval):
+		}
+	}
+	a.t.Fatalf("%s did not appear within %s; stderr:\n%s", path, startTimeout, a.Stderr())
+	return ListenFile{}
+}
+
+// readListenFile reads listen.json. It reports false while the file does not
+// exist. The file is renamed into place, so content that does not parse is a
+// failure and not a reason to try again.
+func readListenFile(t *testing.T, path string) (ListenFile, bool) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ListenFile{}, false
+	}
+	var listen ListenFile
+	if err := json.Unmarshal(data, &listen); err != nil {
+		t.Fatalf("%s holds %q, which is not the documented content: %v", path, data, err)
+	}
+	return listen, true
+}
+
+// waitForAPI waits until the agent answers GET /v1/agent.
+func (a *Agent) waitForAPI() {
+	a.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	for {
+		_, err := a.Client.Agent(ctx)
+		if err == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			a.t.Fatalf("GET /v1/agent did not answer within %s: %v; stderr:\n%s", startTimeout, err, a.Stderr())
+		case <-time.After(pollInterval):
+		}
+	}
+}
+
+// Stop asks the agent to stop and waits until its process is gone. It may be
+// called more than once.
+func (a *Agent) Stop() {
+	a.t.Helper()
+	// Windows has no way to send an interrupt to another process through
+	// os.Process, so Signal fails there and the agent is killed instead.
+	if err := a.cmd.Process.Signal(os.Interrupt); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		_ = a.cmd.Process.Kill()
+	}
+	select {
+	case <-a.exited:
+	case <-time.After(exitTimeout):
+		_ = a.cmd.Process.Kill()
+		<-a.exited
+		a.t.Errorf("the agent did not stop within %s and was killed; stderr:\n%s", exitTimeout, a.Stderr())
+	}
+}
+
+// Stderr returns what the agent has written to stderr so far.
+func (a *Agent) Stderr() string {
+	return a.stderr.String()
+}
+
+// reachableAddress turns the address an agent is bound to into one the suite
+// can connect to. An agent bound to every interface reports the unspecified
+// address, which is reached through the loopback address.
+func reachableAddress(t *testing.T, bound string) string {
+	t.Helper()
+	address, err := netip.ParseAddrPort(bound)
+	if err != nil {
+		t.Fatalf("listen.json address %q is not an IP address and port: %v", bound, err)
+	}
+	if address.Addr().IsUnspecified() {
+		return net.JoinHostPort("127.0.0.1", strconv.Itoa(int(address.Port())))
+	}
+	return bound
+}
