@@ -5,7 +5,8 @@
 > ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 > with each milestone and is never written after the fact.
 
-Built: M0, M1 and M2.
+Built: M0, M1, M2 and M3. The decision records that M3 wrote are proposed
+until they are accepted: ADR 0032 and ADR 0033.
 
 ## M0. Skeleton and test harness
 - Go module and repository layout
@@ -47,6 +48,8 @@ Built: M0, M1 and M2.
 - File read with resume, write, stat, list, checksum, recursive delete.
 - Directory as one archive.
 - Following several files: globs, late-appearing files, rotation, cursor.
+- **Spike first:** renaming and removing a file on Windows while the agent
+  holds it open ([ADR 0033](adr/0033-following-files.md)).
 
 ## M4. Security and startup notification
 - Mutual TLS with two CAs, certificate reload, developer mode guard.

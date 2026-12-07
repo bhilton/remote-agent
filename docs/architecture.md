@@ -6,7 +6,7 @@
 ## 1. One binary, three roles
 | Role | Started by | Lives for | Job |
 |---|---|---|---|
-| **agent** | the host's startup mechanism, or the Windows launcher | until stopped | Serves the API, reads state from disk, follows files, sends the startup notification |
+| **agent** | the host's startup mechanism, or the Windows launcher | until stopped | Serves the API, reads state from disk, reads, writes and follows files, sends the startup notification |
 | **runner** | the agent, one per tracked process | the life of that process | Starts the command, waits for it, enforces the deadline, stops it, records the outcome ([ADR 0009](adr/0009-per-process-runner.md)) |
 | **self-check** | the agent, during an update | a few seconds | Proves that a new version can run on this machine |
 
@@ -74,9 +74,9 @@ Rules:
 - Output files are never flushed by the agent
   ([ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)).
 - The agent asks a runner to act by creating a file in `control/`. The runner
-  looks for it four times a second, until file notifications arrive with log
-  following. This needs no socket, works on every platform and survives an
-  agent restart ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+  looks for it four times a second. This needs no socket, works on every
+  platform and survives an agent restart
+  ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
 - Every record carries a format version. Runners and agents of different
   versions must read each other's records
   ([ADR 0009](adr/0009-per-process-runner.md)).
@@ -114,19 +114,28 @@ The runner enforces deadlines by itself, so a deadline still applies while the
 agent is down.
 
 ## 6. Following logs
-- Process output and other log files are followed in the same way
-  ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
-- The agent learns about changes from operating system file notifications,
-  with periodic checks as a fallback. It does no work while nothing changes.
-- A follow request names files or glob patterns. Files that do not exist yet
-  are picked up when they appear (LOG-4).
-- A file is tracked by its identity on disk, not its name, so a rotated file
-  is read to its end before the new file with the same name is started.
-- The stream carries a cursor. After an interruption the client sends the last
-  cursor it saw and the stream continues from there. The agent keeps no
-  per-client state (LOG-3).
-- If a file was removed before all of it was sent, the stream says so rather
-  than skipping silently.
+See [ADR 0033](adr/0033-following-files.md) (proposed), which is built.
+
+- Process output and other log files are read and followed with the same
+  parameters ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md),
+  [ADR 0032](adr/0032-file-access.md)).
+- While a client follows, the agent looks at the files at a fixed interval:
+  four times a second for a request that follows several files, ten times a
+  second for a single file or captured output. It uses no operating system
+  file notifications. It does no work while nobody follows.
+- A follow request names files or patterns. Files that do not exist yet are
+  picked up when they appear (LOG-4).
+- A file is tracked by its identity on disk, not its name, and the agent
+  keeps it open. A rotated file is therefore read to its end, also when its
+  name already belongs to the new file.
+- On Windows the agent opens every file it holds so that the owner of the
+  file can still rename and remove it.
+- The response carries a cursor after each group of events. After an
+  interruption the client sends the last cursor it has and receives what
+  came after it, once. The cursor holds the position in every file, and the
+  agent keeps no per-client state (LOG-3).
+- If a file that the cursor knew cannot be found any more, the response says
+  so rather than skipping silently.
 
 ## 7. Self-update
 See [ADR 0013](adr/0013-self-update.md).
@@ -154,7 +163,9 @@ only after a new version has reported that it is serving.
 - Handing the listening port from the old agent to the new one during an
   update.
 - The fixed entry path on a volume without symbolic links.
-- File notifications on every supported file system.
+- Following on Windows 10 itself: whether a file that was removed while the
+  agent holds it keeps its name until the agent closes it
+  ([ADR 0033](adr/0033-following-files.md), Q54).
 - The boot identity source on Windows is measured on a hosted machine
   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Still to confirm on
   a real one: a standard user, hibernation and fast startup (Q52).

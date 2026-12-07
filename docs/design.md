@@ -236,6 +236,17 @@ Settled so far:
   leftover processes; a stop request has no parameters
   ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
 
+Built as proposed, and waiting for the decision records to be accepted:
+- Files are named by absolute paths, and the agent refuses none of them
+  except the removal of a file-system root. Content is read by offset like
+  captured output, and also by a `Range` header. An upload replaces a file
+  in one step. A directory is delivered as one tar stream
+  ([ADR 0032](adr/0032-file-access.md)).
+- Several files are followed in one request by looking at them at a fixed
+  interval, without operating system file notifications. A file is known by
+  its identity on disk, and the cursor that the client holds carries all the
+  state ([ADR 0033](adr/0033-following-files.md)).
+
 Drafts for review, not yet decided:
 - [architecture.md](architecture.md): roles, process lifecycle, state on disk,
   startup, stopping, log following and self-update.
@@ -273,7 +284,9 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 
 ### Connectivity and security
 - **Q4** Is there anything the agent must refuse to do even when fully
-  privileged?
+  privileged? File requests refuse one thing so far, the removal of a
+  file-system root, as a guard against a mistyped path
+  ([ADR 0032](adr/0032-file-access.md)). No path is closed to a client.
 - **Q43** Startup notification: which CA the agent uses to verify the remote
   service's certificate. ADR 0008 lists the files provisioning places on the
   SUT, and none of them covers this. The system's trust store may be missing
@@ -315,18 +328,20 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   a fixed set of interpreters. Until this is settled a start request with
   `interpreter` is refused as an unknown field.
 
-### Reliability and recovery
-- **Q53** The runner looks for a stop request four times a second, and the
-  agent looks at the runner lock whenever it reads a process of an earlier
-  agent ([ADR 0029](adr/0029-runner-lock-and-control-files.md)). File
-  notifications replace the first in M3. Is the polling acceptable until
-  then on the smallest supported machine?
-
 ### Log and file access
-- **Q48** Reading file content in M3: process output is read with the query
-  parameter `offset` ([ADR 0028](adr/0028-output-by-offset.md)). File content
-  should be read the same way. Does it also honor the `Range` header, so that
-  ordinary download tools can resume?
+- **Q54** Following on Windows is measured on a hosted Windows Server machine
+  only. Still to confirm on Windows 10 itself: whether a file that is
+  removed while the agent holds it open keeps its name until the agent
+  closes it, which would delay a program that creates a new file under that
+  name by up to a quarter of a second
+  ([ADR 0033](adr/0033-following-files.md)). Needed by M6, together with
+  Q52.
+- **Q55** Following has known gaps
+  ([ADR 0033](adr/0033-following-files.md)): a file that is truncated and
+  grows past the delivered offset within a quarter of a second is not seen
+  as truncated, and a rotation that copies the log and truncates it delivers
+  the content twice when a pattern also matches the copy. Are these
+  acceptable, or does a test farm rotate logs in one of these ways?
 
 ### Update and compatibility
 - **Q34** Self-update details to validate in a prototype: the fixed entry
@@ -415,3 +430,12 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 - **Q45** Windows boot identity: the kernel's boot time minus its bias does
   not change when the clock is set, shown by a test that sets the clock.
   [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)
+- **Q48** Reading file content: by the query parameter `offset`, like
+  captured output, and a plain read also honors a `Range` header with one
+  range, so that ordinary download tools can resume.
+  [ADR 0032](adr/0032-file-access.md) (proposed)
+- **Q53** Polling by the runner and the agent: it stays. Log following
+  brought no file notifications, because they do not carry following on
+  their own on any target; the cost is a few `stat` calls a second per
+  running process and per followed file.
+  [ADR 0033](adr/0033-following-files.md) (proposed)

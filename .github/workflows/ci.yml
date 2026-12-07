@@ -45,11 +45,6 @@ jobs:
           go-version-file: go.mod
       - name: Vet
         run: go vet ./...
-      # Temporary, for the M3 spike: shows what Windows does with a file that
-      # the agent holds open. Removed before the milestone is done.
-      - name: Spike, files that are held open
-        if: runner.os == 'Windows'
-        run: go test -count=1 -v ./internal/files
       - name: Test
         run: go test ./...
       # The race detector needs cgo and a C compiler. It instruments the test

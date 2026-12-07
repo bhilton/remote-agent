@@ -5,14 +5,18 @@
 > [`api/openapi.yaml`](../api/openapi.yaml) is the reference, and the
 > acceptance suite checks every response against it
 > ([ADR 0012](adr/0012-http-api.md), [ADR 0022](adr/0022-acceptance-harness.md)).
-> Implemented so far: `GET /v1/agent`, and for processes start, list, get,
-> wait, stop, removal and reading captured output. The sections below say
-> what each built endpoint accepts today.
+> Implemented so far: `GET /v1/agent`; for processes start, list, get, wait,
+> stop, removal and reading captured output; every file operation; and
+> following several files. The sections below say what each built endpoint
+> accepts today.
 
 ## Conventions
 - Base path `/v1`. Mutual TLS, except in developer mode.
 - Control bodies are JSON in UTF-8. Times are RFC 3339 in UTC.
 - File paths are absolute native paths passed in the `path` query parameter.
+  A relative path is refused. The agent refuses no absolute path: a client
+  that is let in can reach whatever the agent's account can
+  ([ADR 0032](adr/0032-file-access.md)).
 - Errors use the HTTP status plus
   `{"error": {"code": "not_found", "message": "..."}}`. `code` is a stable
   identifier that a client can test for, and codes are only ever added.
@@ -22,13 +26,21 @@
   | Status | Code | Meaning |
   |---|---|---|
   | 400 | `invalid_request` | The request is not one the endpoint accepts. The message names the field or parameter. |
+  | 400 | `invalid_cursor` | The cursor of a follow request is not one this agent can read. |
+  | 403 | `permission_denied` | The operating system refuses the agent's account this operation on this path. |
+  | 404 | `file_not_found` | Nothing is at the path, or a directory on the way to it is missing. |
   | 404 | `not_found` | No endpoint has this path. |
   | 404 | `process_not_found` | The agent has no record of a process with this ID. |
   | 404 | `output_not_captured` | The stream of this process is not captured in a file of its own. |
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
   | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
+  | 409 | `not_a_file` | The operation needs a regular file, and the path names something else. |
+  | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. |
+  | 409 | `directory_not_empty` | The directory holds something, and the removal was not asked for with `recursive`. |
+  | 409 | `file_in_use` | Another program holds the file in a way that forbids the operation. This happens on Windows. |
   | 413 | `request_too_large` | The request body is larger than the endpoint accepts. |
-  | 416 | `offset_out_of_range` | The offset is past the end of the output. |
+  | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
+  | 422 | `checksum_mismatch` | The uploaded content does not have the checksum the request gave. Nothing was written. |
   | 500 | `internal` | The agent failed to produce the response. |
 
 - A request is checked strictly. A field in a JSON body or a query parameter
@@ -227,40 +239,119 @@ Reading output ([ADR 0028](adr/0028-output-by-offset.md)):
   `offset` set to the number of bytes it has.
 
 ## Files
+See [ADR 0032](adr/0032-file-access.md).
+
 | Request | Purpose |
 |---|---|
-| `GET /v1/files/content?path=` | Read bytes from `offset` on, so a large download can resume. `follow=true` keeps the response open and sends bytes as they are appended. Whether the `Range` header is honored too is open (Q48). |
-| `PUT /v1/files/content?path=` | Create or replace a file. Written to a temporary name and renamed, so a failed upload leaves no partial file. Optional `sha256=` is verified. |
-| `GET /v1/files/stat?path=` | Type, size, modification time |
+| `GET /v1/files/content?path=` | The bytes of a regular file from `offset` on. `follow=true` keeps the response open and sends bytes as they are appended. |
+| `PUT /v1/files/content?path=` | Create or replace a file with the request body. Optional `sha256=` and `mode=`. |
+| `GET /v1/files/stat?path=` | Type, size, modification time and permission bits. Follows symbolic links. |
 | `GET /v1/files/list?path=&recursive=&glob=` | Directory listing |
 | `GET /v1/files/checksum?path=` | SHA-256 of a file, computed on request |
-| `GET /v1/files/archive?path=` | A directory as one streamed archive |
-| `POST /v1/files/mkdir` | Create a directory, with parents |
-| `DELETE /v1/files?path=&recursive=` | Delete a file or a directory tree |
+| `GET /v1/files/archive?path=` | A directory tree as one tar stream |
+| `POST /v1/files/mkdir?path=` | Create a directory, with every missing one above it |
+| `DELETE /v1/files?path=&recursive=` | Remove a file, an empty directory or, with `recursive=true`, a directory tree |
+
+Reading:
+- A broken download is resumed by asking again with `offset` set to the
+  number of bytes the client has, as for captured output.
+- A read without `follow` also honors a `Range` header with one range of
+  bytes, so that an ordinary download tool can resume. The answer is then
+  status 206 with `Content-Range`. `Range` cannot be combined with `offset`
+  or `follow`.
+- A followed read of a file never ends normally, because a file has no end
+  that the agent can know. It ends abnormally when the client closes it, the
+  agent stops, or the file is truncated, renamed, replaced or removed. To
+  follow a log through its rotation, use `GET /v1/follow`.
+
+Writing:
+- The agent writes the body to a temporary file beside the target, flushes
+  it and renames it. Something that reads the path finds the old file or the
+  new one, never a part, and a failed upload leaves the path as it was.
+- With `sha256`, content with another checksum is refused with
+  `checksum_mismatch` and nothing is written.
+- `mode` is the permission bits as an octal number, such as `0755`. Without
+  it a replaced file keeps its bits and a new file gets `0644`. It has no
+  effect on Windows.
+- The answer is status 201 for a new file and 200 for a replaced one, and
+  holds the description of the file with its `sha256`.
+- The directory of the file must exist.
+
+Listing:
+- An entry holds `path`, `type` (`file`, `directory`, `symlink`, `other`),
+  `size`, `modified_at` and, except on Windows, `mode`.
+- A directory comes before what is in it, and the entries of one directory
+  are in the order of their names.
+- Symbolic links are listed and not followed.
+- `glob` keeps the entries whose name matches. With `recursive`, every
+  directory is searched whether or not its own name matches.
+- A directory inside a recursive listing that cannot be read is listed with
+  an `error`, and the listing goes on.
+
+Removing:
+- A directory that holds something is removed only with `recursive=true`.
+- The root of a file system is never removed.
 
 To pull a directory tree, a client either lists it recursively and reads each
-file, where every read can resume, or requests the tree as one archive.
-
-A followed read ends normally only when there is nothing more to come: for
-process output, when the process has finished and every byte was sent. A
-dropped connection ends the response abnormally, so the client can tell the
-two apart.
+file, where every read can resume, or requests the tree as one archive. The
+archive is uncompressed tar with names relative to the directory. It holds
+directories, regular files and symbolic links as links. It is whole or
+broken: when the agent cannot read something, it cuts the connection. An
+archive cannot be resumed.
 
 ## Following several files
-`GET /v1/follow?path=<file or glob>&path=...&cursor=<token>`
+See [ADR 0033](adr/0033-following-files.md).
 
-The response is a sequence of frames. Each frame is one JSON line, followed by
-the number of raw bytes given in `len`:
+`GET /v1/follow?path=<file or pattern>&path=...&cursor=<token>&once=<bool>`
+
+`path` is given up to 64 times. Each is an absolute path whose elements may
+hold `*`, `?` and `[a-z]`; a wildcard never crosses a directory. Regular files
+that match are followed, at most 256 at a time, and files that appear later
+are picked up.
+
+The response has the content type `application/vnd.remote-agent.follow` and
+is a sequence of frames. A frame is one JSON line. A `data` frame is followed
+by exactly `len` raw bytes of the file:
 ```
-{"event":"found","file":1,"path":"/var/log/test/run.log","cursor":"..."}
-{"event":"data","file":1,"offset":0,"len":4096,"cursor":"..."}
+{"event":"found","file":1,"path":"/var/log/test/run.log","offset":0}
+{"event":"data","file":1,"offset":0,"len":4096}
 <4096 bytes>
-{"event":"rotated","file":1,"cursor":"..."}
-{"event":"found","file":2,"path":"/var/log/test/run.log","cursor":"..."}
+{"event":"cursor","cursor":"..."}
+{"event":"found","file":2,"path":"/var/log/test/run.log","offset":0}
+{"event":"rotated","file":1,"offset":4096}
+{"event":"cursor","cursor":"..."}
 ```
-Events: `found`, `data`, `rotated`, `truncated`, `removed`, `lost` (data was
-removed before it could be sent). Content is never re-encoded, so binary logs
-are safe and there is no size overhead.
+Content is never re-encoded, so binary logs are safe and there is no size
+overhead.
+
+| Event | Meaning |
+|---|---|
+| `found` | A file is followed from now on. `file` is its number in this response, and `offset` is where its content is delivered from. |
+| `data` | `len` bytes of the file follow, which belong at `offset`. |
+| `renamed` | The file has a new name, `path`, which matches as well. It is still followed. |
+| `rotated` | The file lost its name to another file. It was delivered to its end, at `offset`. |
+| `truncated` | The file became shorter. Its content is delivered again from offset zero. |
+| `removed` | The file was removed. It was delivered to its end, at `offset`. |
+| `lost` | The file that the cursor knew as `path` cannot be found. What it held past `offset` cannot be delivered. |
+| `error` | A file cannot be followed, and `message` says why. |
+| `cursor` | Ends a group of frames. |
+
+Later versions add events, and a client skips the ones it does not know.
+
+Frames come in groups that end with a `cursor` frame. A client acts on a
+group when its cursor has arrived and keeps that cursor. After a response
+that broke off it asks again with the cursor and receives everything after
+that group exactly once. The agent keeps nothing about a client, so a cursor
+is also good after the agent was restarted. A client treats it as opaque.
+
+A cursor frame arrives at least every 15 seconds, so that a client can tell
+quiet files from an agent it no longer reaches. Without `once` the response
+never ends normally. With `once=true` it delivers what is there and ends
+normally, with a cursor as its last frame.
+
+The agent looks at the files four times a second while a client follows
+them. What it cannot tell apart is listed in
+[ADR 0033](adr/0033-following-files.md).
 
 ## Startup notification (sent by the agent)
 `POST <configured URL>` once per agent start, retried until delivered.
