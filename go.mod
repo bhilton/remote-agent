@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/getkin/kin-openapi v0.153.0
+	golang.org/x/sys v0.50.0
 )
 
 require (
