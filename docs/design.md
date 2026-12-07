@@ -224,8 +224,9 @@ API, the startup notification and the files it promises to leave on disk
 **Stage 1: single host.** One command, `go test ./acceptance/...`, builds the
 agent, starts it on the same machine with a temporary state location, and runs
 the suite against it ([ADR 0022](adr/0022-acceptance-harness.md)). It runs
-natively on each operating system, on a developer machine and in hosted CI on
-every change. It covers:
+natively on each operating system, on a developer machine and in hosted CI:
+on Linux and Windows for every change, and on macOS for each push to `main`.
+It covers:
 - process start, tracking, capture, deadlines and stopping;
 - following logs, including rotation, late-appearing files and globs;
 - file operations, including resumed downloads;
