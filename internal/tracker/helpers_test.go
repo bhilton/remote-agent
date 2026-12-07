@@ -51,7 +51,57 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	return fixtureAt(t, filepath.Join(t.TempDir(), "processes"), "")
+	return fixtureAt(t, storeRoot(t), "")
+}
+
+// storeRoot returns the place for a new store. The store is removed at the
+// end of the test, after every fixture over it has let its processes end,
+// and not left to the removal of the test's temporary directory: a failure
+// here says what was still writing into the store, which that removal
+// cannot.
+func storeRoot(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "processes")
+	t.Cleanup(func() { removeStore(t, root) })
+	return root
+}
+
+// removeStore removes a store whose processes are over. Nothing may write
+// into it by then; a runner that still does shows as a directory that
+// cannot be removed.
+func removeStore(t *testing.T, root string) {
+	t.Helper()
+	before := storeContent(root)
+	err := os.RemoveAll(root)
+	if err == nil {
+		return
+	}
+	t.Errorf("the store cannot be removed after its processes are over: %v\nbefore the removal:\n%s\nleft after it:\n%s",
+		err, before, storeContent(root))
+	// Whatever wrote is given a moment to end, so that the temporary
+	// directory does not fail for the same reason once more.
+	time.Sleep(time.Second)
+	_ = os.RemoveAll(root)
+}
+
+// storeContent describes every file of a store, with the content of the
+// records that say what a runner did.
+func storeContent(root string) string {
+	var content strings.Builder
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		name, _ := filepath.Rel(root, path)
+		content.WriteString("  " + name + "\n")
+		switch entry.Name() {
+		case "runner.log", "runner.ndjson", "verdict.json":
+			data, _ := os.ReadFile(path)
+			content.WriteString("    " + strings.ReplaceAll(strings.TrimSpace(string(data)), "\n", "\n    ") + "\n")
+		}
+		return nil
+	})
+	return content.String()
 }
 
 // fixtureAt returns a tracker over the store at root, as an agent that
@@ -81,15 +131,35 @@ func fixtureWith(t *testing.T, root string, change func(*Options)) *fixture {
 	return f
 }
 
-// settle lets every process of the test end and waits until it has. A test
-// that fails must not leave a process directory in use: on Windows the
-// temporary directory could then not be removed.
+// settle lets every process of the test end and waits until it has, and
+// until its runner has. A test must not leave a process directory in use:
+// the temporary directory could then not be removed.
 func (f *fixture) settle() {
 	for _, g := range f.gates {
 		g.open()
 	}
 	for _, id := range f.started {
 		_, _ = f.Wait(context.Background(), id, testTimeout)
+		f.awaitRunnerEnd(id)
+	}
+}
+
+// awaitRunnerEnd waits until the runner that this fixture started for the
+// process has ended.
+//
+// A finished process can still have a runner. One that has recorded the
+// outcome is on its way out. One that another agent gave an outcome, because
+// it had not taken the runner lock yet, has still to find that out
+// (ADR 0029): it takes the lock, which creates the lock file, and ends. If
+// the directory is being removed at that moment the removal fails.
+func (f *fixture) awaitRunnerEnd(id string) {
+	deadline := time.Now().Add(testTimeout)
+	for f.changes.owns(id) {
+		if time.Now().After(deadline) {
+			f.t.Errorf("the runner of process %s has not ended within %s", id, testTimeout)
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

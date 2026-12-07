@@ -126,7 +126,7 @@ func TestRunnerThatCannotBeStarted(t *testing.T) {
 // A runner that ends without recording anything never started the command.
 // The agent gives the process its outcome and points at the runner's log.
 func TestRunnerThatEndsBeforeItStartsTheCommand(t *testing.T) {
-	f := fixtureAt(t, filepath.Join(t.TempDir(), "processes"), faultEndEarly)
+	f := fixtureAt(t, storeRoot(t), faultEndEarly)
 	p := f.waitFinished(f.start(standIn("exit:0")).ID)
 	if p.Outcome != process.OutcomeStartFailed || !strings.Contains(p.Detail, "runner.log") || p.ExitCode != nil {
 		t.Errorf("got outcome %q, detail %q; want start_failed that points at runner.log", p.Outcome, p.Detail)
