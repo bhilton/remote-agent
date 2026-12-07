@@ -9,7 +9,8 @@
 - File paths are absolute native paths passed in the `path` query parameter.
 - Errors use the HTTP status plus
   `{"error": {"code": "not_found", "message": "..."}}`.
-- Within `/v1`, fields and endpoints are only ever added.
+- Within `/v1`, fields and endpoints are only ever added. This binds from the
+  first release ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 
 ## Agent
 | Request | Purpose |

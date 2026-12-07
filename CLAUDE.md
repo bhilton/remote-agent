@@ -37,4 +37,10 @@ status, logs and results back.
   add a dependency only with a stated reason.
 - Targets: Windows 10 on x86-64, Ubuntu 24.04 on x86-64 and ARM64. macOS is
   desirable.
-- Build and test commands: to be added with the first code.
+- Module path `github.com/bhilton/remote-agent`, one module. The layout is in
+  ADR 0021. The acceptance suite uses the public `client` package and never
+  imports `internal/`.
+- Test command, once the first code exists: `go test ./...`. The acceptance
+  suite alone is `go test ./acceptance/...` (ADR 0022).
+- Settings come from one JSON file (ADR 0019). The agent's log is JSON lines
+  from `log/slog` (ADR 0020).

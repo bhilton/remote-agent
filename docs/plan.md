@@ -6,11 +6,20 @@
 > with each milestone and is never written after the fact.
 
 ## M0. Skeleton and test harness
-- Go module, repository layout, builds for all targets.
-- Configuration loading and the three storage locations.
-- Structured logging (OPS-3).
-- Agent serves `GET /v1/agent` in developer mode on the loopback address.
-- One command builds the agent, starts it and runs the acceptance suite.
+- Go module and repository layout
+  ([ADR 0021](adr/0021-repository-layout-and-client.md)). Builds for all
+  targets.
+- Configuration loading and the storage locations
+  ([ADR 0019](adr/0019-configuration.md)).
+- Structured logging to files (OPS-3, [ADR 0020](adr/0020-agent-log.md)).
+- `remote-agent serve --dev` serves `GET /v1/agent` on the loopback address:
+  version, operating system, architecture, start time and developer mode.
+- Without `--dev` the agent refuses to start (SEC-8).
+- `client` package and `api/openapi.yaml`, each with the first endpoint.
+- `go test ./acceptance/...` builds the agent, starts it and runs the suite
+  ([ADR 0022](adr/0022-acceptance-harness.md)).
+- Hosted CI on Linux (x86-64 and ARM64), Windows and macOS, with a cross-build
+  of every target.
 
 ## M1. Run and track a process
 - Runner role, request and runner records on disk.
@@ -25,9 +34,12 @@
 - Leftover child processes stopped when the command exits (PROC-11).
 - Deadlines enforced by the runner.
 - Agent killed and restarted while a process runs: process is picked up.
+- Boot identity and boot mode, reported by `GET /v1/agent`
+  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
 - Reboot handling with a simulated boot identity.
 - Cleanup on request and by age limit.
 - **Spike first:** graceful stop on Windows (ADR 0014).
+- **Spike first:** the boot identity source on Windows (Q45).
 
 ## M3. Files and log following
 - File read with resume, write, stat, list, checksum, recursive delete.
@@ -52,5 +64,5 @@
 ## M7. Release readiness
 - OpenAPI document complete and published.
 - Command-line client. Python SDK, if adopted (Q35).
-- macOS support checked against the suite.
+- macOS: review of any acceptance cases that fail or are skipped there.
 - Installation and operations documentation. License.

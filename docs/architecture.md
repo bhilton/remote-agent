@@ -52,8 +52,13 @@ state/
       stderr.log       written directly by the process
   agent/
     last-start.json    boot identity and time of the previous agent start
+    listen.json        address, process ID and start time of the serving agent
     updates.ndjson     history of update attempts
+    log/               the agent's own log, one or more files per agent start
 ```
+
+`listen.json` is described in [ADR 0022](adr/0022-acceptance-harness.md) and
+the log in [ADR 0020](adr/0020-agent-log.md).
 
 Rules:
 - Each file has exactly one writer.
@@ -69,7 +74,9 @@ Rules:
   ([ADR 0009](adr/0009-per-process-runner.md)).
 
 ## 4. Agent startup
-1. Read the boot identity of this boot and compare it with `last-start.json`.
+1. Read the boot identity of this boot
+   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)) and compare it with
+   `last-start.json`.
 2. For every process without a finished outcome:
    - started in an earlier boot: write `verdict.json` with `interrupted`
      (reason: reboot);
@@ -78,7 +85,7 @@ Rules:
    - started in this boot and its runner is gone: write `verdict.json` with
      `interrupted` (reason: runner lost).
 3. Apply the age limit to old finished processes (OPS-6).
-4. Start serving.
+4. Start serving, then write `listen.json`.
 5. Run the startup command, then send the startup notification, retrying
    until it is delivered (CONN-2, CONN-3).
 
@@ -130,3 +137,4 @@ only after a new version has reported that it is serving.
   update.
 - The fixed entry path on a volume without symbolic links.
 - File notifications on every supported file system.
+- The boot identity source on Windows (Q45).

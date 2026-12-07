@@ -69,11 +69,11 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   hardware and software information). The command has a configurable time
   limit (60 seconds by default) and its captured output is capped. If it fails
   or times out, the notification is still sent and says so.
-- **CONN-5** The agent presents its own certificate to the remote service when
-  it sends the notification.
 - **CONN-4** Several clients may be connected at once, although one at a time
   is the normal case. Every authenticated client can see and interrupt every
   process ([ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)).
+- **CONN-5** The agent presents its own certificate to the remote service when
+  it sends the notification.
 
 ### 3.3 Log access
 - **LOG-1** Remote access to a process's stdout and stderr must be efficient.
@@ -135,7 +135,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   ([ADR 0013](adr/0013-self-update.md)). An update may be deferred while
   processes are running.
 - **OPS-3** Must produce clean, flexible structured logs of its own activity,
-  suitable for external log analytics services.
+  suitable for external log analytics services
+  ([ADR 0020](adr/0020-agent-log.md)).
 - **OPS-4** Must be able to run from a volume other than the operating system
   volume, so that the agent survives a reimage of the OS.
 - **OPS-5** Binaries, configuration with credentials, and state must live in
@@ -148,6 +149,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   requested by the client. A configurable age limit is the backstop. The agent
   does not detect reimages; the remote system clears state explicitly when it
   wants a clean start.
+- **OPS-7** All settings come from one configuration file that is named on
+  the command line, so that whatever starts the agent decides which
+  configuration it uses ([ADR 0019](adr/0019-configuration.md)).
 
 ### 3.9 Security
 - **SEC-1** Authentication and encryption must be on by default
@@ -164,6 +168,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   load the new ones without a restart.
 - **SEC-7** Agent certificates and client certificates come from two different
   CAs, so an agent's certificate can never be used to control another agent.
+- **SEC-8** Outside developer mode, the agent must refuse to start unless
+  mutual TLS is completely configured. It must never fall back to serving
+  without authentication ([ADR 0019](adr/0019-configuration.md)).
 
 ### 3.10 Implementation and quality
 - **IMPL-1** The implementation language is Go
@@ -190,6 +197,14 @@ Settled so far:
 - On Windows, an optional launcher service starts the agent in the user's
   desktop session
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+- Settings come from one JSON file named on the command line. Developer mode
+  is a command-line option ([ADR 0019](adr/0019-configuration.md)).
+- The agent logs JSON lines to files in the state location
+  ([ADR 0020](adr/0020-agent-log.md)).
+- The code is one Go module with a public client package
+  ([ADR 0021](adr/0021-repository-layout-and-client.md)).
+- A boot is identified by its kernel session
+  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
 
 Drafts for review, not yet decided:
 - [architecture.md](architecture.md): roles, process lifecycle, state on disk,
@@ -202,10 +217,11 @@ public contract: the
 API, the startup notification and the files it promises to leave on disk
 ([ADR 0015](adr/0015-acceptance-testing.md)).
 
-**Stage 1: single host.** One command builds the agent, starts it on the same
-machine in developer mode with a temporary state location, and runs the suite
-against it. It runs natively on each operating system, on a developer machine
-or a CI runner. It covers:
+**Stage 1: single host.** One command, `go test ./acceptance/...`, builds the
+agent, starts it on the same machine with a temporary state location, and runs
+the suite against it ([ADR 0022](adr/0022-acceptance-harness.md)). It runs
+natively on each operating system, on a developer machine and in hosted CI on
+every change. It covers:
 - process start, tracking, capture, deadlines and stopping;
 - following logs, including rotation, late-appearing files and globs;
 - file operations, including resumed downloads;
@@ -227,10 +243,23 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 ### Connectivity and security
 - **Q4** Is there anything the agent must refuse to do even when fully
   privileged?
+- **Q43** Startup notification: which CA the agent uses to verify the remote
+  service's certificate. ADR 0008 lists the files provisioning places on the
+  SUT, and none of them covers this. The system's trust store may be missing
+  in a recovery environment (PLAT-4). Needed by M4.
 
 ### Process execution
 - **Q30** Windows graceful stop: proposal in
   [ADR 0014](adr/0014-stopping-a-process.md), to be validated in a prototype.
+- **Q44** Default script interpreter in a Linux recovery environment
+  (PLAT-4), where `bash` may not be installed
+  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)). Needed by M6.
+
+### Reliability and recovery
+- **Q45** Windows boot identity: confirm in a prototype that the boot time
+  recorded by the kernel meets the requirements in
+  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md), in particular that it
+  does not change when the clock is set. Needed by M2.
 
 ### Update and compatibility
 - **Q34** Self-update details to validate in a prototype: the fixed entry
@@ -241,9 +270,9 @@ Question numbers are stable. Answered questions move to "Resolved" below.
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
   control, result parsing, managing cached test assets)?
 - **Q20** License and distribution model.
-- **Q35** Does the project ship a client? Recommendation: a Go client package
-  and command-line tool from the start, because the acceptance suite needs
-  them anyway, and a thin Python SDK once `/v1` has settled.
+- **Q35** Does the project ship a Python SDK once `/v1` has settled? The Go
+  client package and the command-line tool are decided
+  ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 
 ### Resolved
 - **Q1** Connection direction: the agent listens. [ADR 0001](adr/0001-agent-listens-for-inbound-connections.md)
@@ -294,3 +323,17 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   not the host name (SEC-6, SEC-7). [ADR 0008](adr/0008-mutual-tls.md)
 - **Q36** Leftover child processes: stopped by default, kept on request
   (PROC-11). [ADR 0018](adr/0018-leftover-child-processes.md)
+- **Q37** Configuration: one JSON file named on the command line; developer
+  mode is a command-line option (OPS-7).
+  [ADR 0019](adr/0019-configuration.md)
+- **Q38** The agent's own log: JSON lines in files under the state location,
+  rotated by starting new files (OPS-3). [ADR 0020](adr/0020-agent-log.md)
+- **Q39** Starting without developer mode before mutual TLS exists: the agent
+  refuses to start (SEC-8). [ADR 0019](adr/0019-configuration.md)
+- **Q40** Repository layout and module path: one module with a public client
+  package. [ADR 0021](adr/0021-repository-layout-and-client.md)
+- **Q41** Acceptance harness: a Go test package that starts its own agents;
+  hosted CI on every change. [ADR 0022](adr/0022-acceptance-harness.md)
+- **Q42** Boot identity and boot mode: the kernel session, reported from M2.
+  The Windows source is Q45.
+  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)
