@@ -148,10 +148,14 @@ func (f *fixture) settle() {
 // process has ended.
 //
 // A finished process can still have a runner. One that has recorded the
-// outcome is on its way out. One that another agent gave an outcome, because
-// it had not taken the runner lock yet, has still to find that out
-// (ADR 0029): it takes the lock, which creates the lock file, and ends. If
-// the directory is being removed at that moment the removal fails.
+// outcome is on its way out, and when it has exited the agent reads the
+// records once more. One that another agent gave an outcome, because it had
+// not taken the runner lock yet, has still to find that out (ADR 0029): it
+// takes the lock, which creates the lock file, and ends. Either one, meeting
+// a directory that is half removed, writes into it: the agent a verdict,
+// because it finds no outcome any more, and the runner its lock file. The
+// removal then fails with a directory that is not empty. That showed on
+// Linux only, where a directory is not read in the order of its names.
 func (f *fixture) awaitRunnerEnd(id string) {
 	deadline := time.Now().Add(testTimeout)
 	for f.changes.owns(id) {

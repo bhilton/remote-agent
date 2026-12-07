@@ -89,6 +89,31 @@ func (c *changes) owns(id string) bool {
 	return c.owned[id]
 }
 
+// disowned returns a channel that is closed once this agent no longer waits
+// for the runner of the process. It is closed already when the agent does
+// not wait for one.
+func (c *changes) disowned(id string) <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.owned[id] {
+		return closedChannel
+	}
+	channel, ok := c.waiting[id]
+	if !ok {
+		channel = make(chan struct{})
+		c.waiting[id] = channel
+	}
+	return channel
+}
+
+// closedChannel is what waiting for something that has already happened
+// reads from.
+var closedChannel = func() chan struct{} {
+	channel := make(chan struct{})
+	close(channel)
+	return channel
+}()
+
 // own notes that this agent waits for the runner of the process.
 func (c *changes) own(id string) {
 	c.mu.Lock()

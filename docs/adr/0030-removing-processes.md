@@ -24,6 +24,11 @@ after that. Such a name is no process ID. A reader finds the whole process or
 none of it. A removal that is cut short is finished when the agent starts and
 with every later check of the age limit.
 
+The outcome of a process is on record a moment before its runner has exited.
+A removal waits for the runner to exit, and for the agent to have taken note
+of it, for up to five seconds each, so that nothing reads or writes the
+records while they go.
+
 **By age.** `processes.max_age_seconds` in the configuration file is the age
 limit. The default is 30 days, and 0 turns the limit off. A finished process
 is removed once the system clock is further past its `finished_at` than the
