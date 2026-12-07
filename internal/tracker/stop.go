@@ -57,6 +57,7 @@ func (t *Tracker) Delete(id string) error {
 
 // remove removes a finished process.
 func (t *Tracker) remove(p *process.Process) error {
+	t.awaitReap(p.ID)
 	// The runner exits right after it has recorded the outcome. Until then
 	// it has files in the directory open, which on Windows keeps the
 	// directory from being removed.
@@ -67,6 +68,23 @@ func (t *Tracker) remove(p *process.Process) error {
 	t.forgetRequestID(p)
 	t.log.Info("process removed", "process_id", p.ID)
 	return nil
+}
+
+// awaitReap waits a short time until this agent is done with the runner it
+// started for the process.
+//
+// The outcome is on record before the runner has exited, and the agent reads
+// the records once more when it has (reap). That read must not meet a
+// directory that is going or gone: it would report records that cannot be
+// read, or find no outcome, take the runner for lost and write a verdict
+// into what is being removed.
+func (t *Tracker) awaitReap(id string) {
+	deadline := time.NewTimer(runnerExitWait)
+	defer deadline.Stop()
+	select {
+	case <-t.changes.disowned(id):
+	case <-deadline.C:
+	}
 }
 
 // awaitRunnerExit waits a short time until the runner lock is free. When it

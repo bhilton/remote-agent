@@ -24,6 +24,12 @@ const (
 	faultVar = "TRACKER_TEST_FAULT"
 	// faultEndEarly makes the runner end before it reads its request.
 	faultEndEarly = "end-early"
+	// faultLinger makes the runner stay for a while after it has recorded
+	// the outcome, as a runner on a slow machine does.
+	faultLinger = "linger"
+	// lingerFor is how long that is: long enough that the test acts on the
+	// outcome while the runner is still there.
+	lingerFor = 300 * time.Millisecond
 
 	// standInLifetime bounds how long a command stand-in waits for a test to
 	// let it go on, so that a failed test leaves nothing running.
@@ -50,6 +56,9 @@ func runnerStandIn(dir string) int {
 	if err := runner.Run(process.Dir(dir), os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if os.Getenv(faultVar) == faultLinger {
+		time.Sleep(lingerFor)
 	}
 	return 0
 }

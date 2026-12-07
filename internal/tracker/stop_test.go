@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,38 @@ func TestDelete(t *testing.T) {
 	again.RequestID = "r1"
 	if started := f.start(again); started.ID == p.ID {
 		t.Error("the new process has the ID of the removed one")
+	}
+}
+
+// A process is finished on record before its runner has exited, and the
+// agent reads the records once more when it has. A removal in between waits
+// for that read. Without the wait the agent met a directory that was gone
+// and reported records that it could not read; had it met a directory that
+// was half gone, it would have taken the runner for lost and written a
+// verdict into what was being removed.
+func TestDeleteWhileTheRunnerIsOnItsWayOut(t *testing.T) {
+	f := fixtureAt(t, storeRoot(t), faultLinger)
+	p := f.start(standIn("exit:0"))
+	// Not a wait for the process: that could return only when the runner
+	// has exited, which is too late for what this test is about.
+	waitFor(t, "the outcome on record", func() bool {
+		got, err := f.Get(p.ID)
+		return err == nil && got.Finished()
+	})
+
+	if err := f.Delete(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.awaitRunnerEnd(p.ID)
+	log := f.log.String()
+	if strings.Contains(log, "cannot be read") || strings.Contains(log, "without recording an outcome") {
+		t.Errorf("the agent read the records of the process after they were removed: %s", log)
+	}
+	if !strings.Contains(log, "process finished") || !strings.Contains(log, "process removed") {
+		t.Errorf("the log does not show the process finished and then removed: %s", log)
+	}
+	if entries, err := os.ReadDir(f.root); err != nil || len(entries) != 0 {
+		t.Errorf("the store holds %d entries after the removal (%v), want none", len(entries), err)
 	}
 }
 
