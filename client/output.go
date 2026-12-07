@@ -2,9 +2,7 @@ package client
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 )
@@ -48,17 +46,5 @@ func (c *Client) ProcessOutput(ctx context.Context, id string, stream Stream, op
 		query.Set("follow", "true")
 	}
 	path := "/v1/processes/" + url.PathEscape(id) + "/" + string(stream)
-	response, err := c.send(ctx, http.MethodGet, path, query, nil, "application/octet-stream")
-	if err != nil {
-		return nil, err
-	}
-	if response.StatusCode != http.StatusOK {
-		defer response.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
-		if err != nil {
-			return nil, fmt.Errorf("client: GET %s: reading the response: %w", path, err)
-		}
-		return nil, errorFromResponse(response.StatusCode, body)
-	}
-	return response.Body, nil
+	return c.stream(ctx, path, query, nil, "application/octet-stream")
 }

@@ -1,6 +1,7 @@
 // Package server implements the agent's HTTP API under /v1 (ADR 0012).
 //
-// Control responses are JSON; captured output is a plain byte stream. An
+// Control responses are JSON; captured output and file content are plain
+// byte streams, and followed files come as a stream of events. An
 // error is the HTTP status plus {"error": {"code": "...", "message": "..."}}.
 // The API is described in api/openapi.yaml, and the acceptance suite checks
 // responses against it.
@@ -34,6 +35,14 @@ func NewHandler(info AgentInfo, processes *tracker.Tracker, log *slog.Logger) ht
 	handle(mux, "/v1/processes/{id}/stop", methods{http.MethodPost: a.stopProcess})
 	handle(mux, "/v1/processes/{id}/stdout", methods{http.MethodGet: a.getOutput(tracker.Stdout)})
 	handle(mux, "/v1/processes/{id}/stderr", methods{http.MethodGet: a.getOutput(tracker.Stderr)})
+	handle(mux, "/v1/files", methods{http.MethodDelete: a.deleteFile})
+	handle(mux, "/v1/files/content", methods{http.MethodGet: a.getFileContent, http.MethodPut: a.putFileContent})
+	handle(mux, "/v1/files/stat", methods{http.MethodGet: a.statFile})
+	handle(mux, "/v1/files/list", methods{http.MethodGet: a.listFiles})
+	handle(mux, "/v1/files/checksum", methods{http.MethodGet: a.checksumFile})
+	handle(mux, "/v1/files/archive", methods{http.MethodGet: a.archiveFiles})
+	handle(mux, "/v1/files/mkdir", methods{http.MethodPost: a.makeDirectory})
+	handle(mux, "/v1/follow", methods{http.MethodGet: a.followFiles})
 	mux.HandleFunc("/", notFound)
 	return exactPaths(mux)
 }

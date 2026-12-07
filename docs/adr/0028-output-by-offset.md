@@ -40,7 +40,8 @@ and at most 3600.
 - For a process whose runner an earlier agent started, a waiting request reads
   the records four times a second.
 - A followed output file is looked at ten times a second while a client
-  follows it. File notifications replace this in M3.
+  follows it. This stays so
+  ([ADR 0033](0033-following-files.md)).
 
 ## Alternatives considered
 - **The `Range` header.** It is the standard way to read part of a resource,

@@ -46,7 +46,7 @@ func TestRotationByRename(t *testing.T) {
 
 	d.append("app.log.1", "later\n")
 	d.write("app.log", "new\n")
-	d.expect(f, "found 2 app.log@0", `data 1 @9 "later\n"`, "rotated 1", `data 2 @0 "new\n"`)
+	d.expect(f, "found 2 app.log@0", `data 1 @9 "later\n"`, "rotated 1@15", `data 2 @0 "new\n"`)
 	d.append("app.log.1", "no longer followed\n")
 	d.append("app.log", "newer\n")
 	d.expect(f, `data 2 @4 "newer\n"`)
@@ -80,7 +80,7 @@ func TestRemoval(t *testing.T) {
 
 	d.append("app.log", "last\n")
 	d.remove("app.log")
-	d.expect(f, `data 1 @4 "last\n"`, "removed 1")
+	d.expect(f, `data 1 @4 "last\n"`, "removed 1@9")
 	d.expect(f)
 
 	d.write("app.log", "again\n")

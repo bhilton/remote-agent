@@ -127,7 +127,69 @@ func TestTransportReportsByteStreamsTheDocumentDoesNotDescribe(t *testing.T) {
 	if received, err := io.ReadAll(response.Body); err != nil || string(received) != "first,last" {
 		t.Errorf("the caller received %q (%v), want the body unchanged", received, err)
 	}
-	if len(reporter.failures) != 1 || !strings.Contains(reporter.failures[0], "describes no byte stream") {
+	if len(reporter.failures) != 1 || !strings.Contains(reporter.failures[0], "describes no application/octet-stream") {
 		t.Errorf("failures = %q, want one about the byte stream", reporter.failures)
+	}
+}
+
+// followThroughTransport reads a follow response with the given body through
+// a checkedTransport, a few bytes at a time, and returns what the caller
+// received and what the transport reported.
+func followThroughTransport(t *testing.T, body string) (received string, failures []string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", followStream)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	api, err := loadAPIDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reporter := &recordingReporter{}
+	client := &http.Client{Transport: &checkedTransport{report: reporter, api: api, next: http.DefaultTransport}}
+	response, err := client.Get(server.URL + "/v1/follow?path=%2Fvar%2Flog%2Fa.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	// Reads of three bytes put the ends of lines and of data at every place
+	// within a read.
+	var all []byte
+	part := make([]byte, 3)
+	for {
+		n, err := response.Body.Read(part)
+		all = append(all, part[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	return string(all), reporter.failures
+}
+
+const followFrames = `{"event":"found","file":1,"path":"/var/log/a.log","offset":0}` + "\n" +
+	`{"event":"data","file":1,"offset":0,"len":14}` + "\n" +
+	"{not a frame}\n" +
+	`{"event":"cursor","cursor":"abc"}` + "\n"
+
+// The bytes of a file are not frames, whatever they look like: the check
+// must pass over exactly as many as the data frame announces.
+func TestTransportChecksFollowFramesAndPassesOverData(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022", "ADR 0033")
+	received, failures := followThroughTransport(t, followFrames)
+	if received != followFrames || len(failures) != 0 {
+		t.Errorf("received %q with failures %q, want the body and no failure", received, failures)
+	}
+}
+
+func TestTransportReportsFollowFramesThatBreakTheDocument(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022", "ADR 0033")
+	wrong := strings.Replace(followFrames, `"path"`, `"name"`, 1)
+	received, failures := followThroughTransport(t, wrong)
+	if received != wrong {
+		t.Errorf("the caller received %q, want the body unchanged", received)
+	}
+	if len(failures) != 1 || !strings.Contains(failures[0], `property "name" is unsupported`) {
+		t.Errorf("failures = %q, want one about the undocumented property", failures)
 	}
 }

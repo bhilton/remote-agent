@@ -110,6 +110,8 @@ func (d *logDir) pass(f *Follower) []string {
 			lines = append(lines, lastData.String())
 		case Found, Lost:
 			lines = append(lines, fmt.Sprintf("%s %s%s@%d", event.Kind, number(event.File), name, event.Offset))
+		case Rotated, Removed:
+			lines = append(lines, fmt.Sprintf("%s %d@%d", event.Kind, event.File, event.Offset))
 		case Renamed:
 			lines = append(lines, fmt.Sprintf("renamed %d %s", event.File, name))
 		case Problem:

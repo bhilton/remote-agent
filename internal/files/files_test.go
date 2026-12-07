@@ -236,6 +236,11 @@ func TestListingRefusesWhatCannotBeListed(t *testing.T) {
 	if _, err := OpenListing(root, ListOptions{Glob: "[a"}); KindOf(err) != KindInvalid {
 		t.Errorf("listing with a broken pattern: got %v, want an invalid request", err)
 	}
+	// A pattern with a separator can match no name. An empty listing would
+	// look like an empty directory.
+	if _, err := OpenListing(root, ListOptions{Glob: "logs/*.log"}); KindOf(err) != KindInvalid {
+		t.Errorf("a pattern that names a path: %v, want it refused as invalid", err)
+	}
 }
 
 // symlink makes a symbolic link, or skips the test where the account may

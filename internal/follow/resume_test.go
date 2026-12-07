@@ -77,7 +77,7 @@ func TestResumeAfterRotation(t *testing.T) {
 	d.write("app.log", "new\n")
 
 	f := d.follower(cursor, "app.log")
-	d.expect(f, "found 1 app.log@4", "found 2 app.log@0", `data 1 @4 "tail\n"`, "rotated 1", `data 2 @0 "new\n"`)
+	d.expect(f, "found 1 app.log@4", "found 2 app.log@0", `data 1 @4 "tail\n"`, "rotated 1@9", `data 2 @0 "new\n"`)
 	d.expect(f)
 }
 

@@ -28,6 +28,7 @@ import (
 type apiDocument struct {
 	router      routers.Router
 	errorSchema *openapi3.Schema
+	frameSchema *openapi3.Schema
 }
 
 // loadAPIDocument loads the document once for the whole run.
@@ -52,7 +53,11 @@ var loadAPIDocument = sync.OnceValues(func() (*apiDocument, error) {
 	if errorSchema == nil || errorSchema.Value == nil {
 		return nil, fmt.Errorf("%s defines no Error schema", path)
 	}
-	return &apiDocument{router: router, errorSchema: errorSchema.Value}, nil
+	frameSchema := doc.Components.Schemas["FollowEvent"]
+	if frameSchema == nil || frameSchema.Value == nil {
+		return nil, fmt.Errorf("%s defines no FollowEvent schema", path)
+	}
+	return &apiDocument{router: router, errorSchema: errorSchema.Value, frameSchema: frameSchema.Value}, nil
 })
 
 // check reports how a response differs from the document, or nil.
@@ -98,25 +103,61 @@ func (d *apiDocument) check(request *http.Request, status int, header http.Heade
 	return openapi3filter.ValidateResponse(request.Context(), input)
 }
 
-// byteStream is the content type of responses that carry bytes and no JSON.
-const byteStream = "application/octet-stream"
+// Content types of responses that carry bytes and no JSON document. Such a
+// response can stay open for a long time, or be larger than memory.
+const (
+	// byteStream is the content of a file or of captured output.
+	byteStream = "application/octet-stream"
+	// tarStream is a directory as one archive.
+	tarStream = "application/x-tar"
+	// followStream is the frames of a follow response. Its lines have a
+	// schema, which frameChecker applies.
+	followStream = "application/vnd.remote-agent.follow"
+)
 
-// checkStream reports how a response that carries a byte stream differs from
-// the document, or nil. The document must describe a byte stream for this
-// operation and status; the bytes have no schema.
-func (d *apiDocument) checkStream(request *http.Request, status int) error {
+// isStream reports whether a response with this content type is handed on
+// unread.
+func isStream(contentType string) bool {
+	return contentType == byteStream || contentType == tarStream || contentType == followStream
+}
+
+// checkStream reports how a response that carries a stream of the content
+// type differs from the document, or nil. The document must describe that
+// content type for this operation and status.
+func (d *apiDocument) checkStream(request *http.Request, status int, contentType string) error {
 	route, _, err := d.router.FindRoute(request)
 	if err != nil {
-		return fmt.Errorf("a byte stream was sent for a request that matches no documented operation: %w", err)
+		return fmt.Errorf("a stream was sent for a request that matches no documented operation: %w", err)
 	}
 	response := route.Operation.Responses.Status(status)
 	if response == nil || response.Value == nil {
 		return errors.New("status is not supported")
 	}
-	if response.Value.Content.Get(byteStream) == nil {
-		return fmt.Errorf("the document describes no byte stream for status %d", status)
+	if response.Value.Content.Get(contentType) == nil {
+		return fmt.Errorf("the document describes no %s for status %d", contentType, status)
 	}
 	return nil
+}
+
+// checkFrame reports how one line of a follow response differs from the
+// FollowEvent schema, or nil. It returns the number of raw bytes that the
+// line announces after itself.
+func (d *apiDocument) checkFrame(line []byte) (following int, err error) {
+	var value any
+	if err := json.Unmarshal(line, &value); err != nil {
+		return 0, fmt.Errorf("the line is not JSON: %w", err)
+	}
+	if err := d.frameSchema.VisitJSON(value, openapi3.MultiErrors(), openapi3.VisitAsResponse()); err != nil {
+		return 0, err
+	}
+	// The schema passed, so the value is an object and len, if present, a
+	// number that is not negative.
+	frame := value.(map[string]any)
+	length, _ := frame["len"].(float64)
+	if (frame["event"] == "data") != (length > 0) {
+		return 0, fmt.Errorf("event %q with len %v: only a data frame carries bytes, and it always does", frame["event"], length)
+	}
+	return int(length), nil
 }
 
 // checkGeneralError checks the response to a request that matches no
