@@ -14,11 +14,15 @@ func seconds(n int64) *int64 {
 }
 
 // stopNow asks the runner to stop the process, the way the agent does.
-func (r *runnerUnderTest) stopNow() {
+// stopNow asks for the stop as the agent does, and returns the time that
+// the request carries.
+func (r *runnerUnderTest) stopNow() time.Time {
 	r.t.Helper()
-	if err := r.dir.RequestStop(time.Now().UTC()); err != nil {
+	at := time.Now().UTC()
+	if err := r.dir.RequestStop(at); err != nil {
 		r.t.Fatal(err)
 	}
+	return at
 }
 
 func requireStopped(t *testing.T, p *process.Process, outcome, reason string, forced bool) {
@@ -48,12 +52,17 @@ func TestStopAsksTheCommandToEnd(t *testing.T) {
 	r := startRunner(t, recorded(t, request))
 	r.await(scratch + "/ready")
 	asked := time.Now()
-	r.stopNow()
+	requestedAt := r.stopNow()
 	p := r.finish()
 
 	requireStopped(t, p, process.OutcomeStopped, process.StopClient, false)
 	if p.ExitCode == nil || *p.ExitCode != handledExit {
 		t.Errorf("exit code %s, want the command's own, %d", describe(p.ExitCode), handledExit)
+	}
+	// The process reports this time from the moment of the request. The
+	// runner notices the request later and must not replace it with its own.
+	if !p.Stop.RequestedAt.Equal(requestedAt) {
+		t.Errorf("the stop is on record for %s, want the time of the request, %s", p.Stop.RequestedAt, requestedAt)
 	}
 	if !r.exists(scratch + "/asked") {
 		t.Error("the command did not receive the request to stop")

@@ -104,7 +104,7 @@ func (r *run) outcome() process.Event {
 	// A stop that was asked for before the command was started is carried
 	// out by not starting it.
 	if r.dir.StopRequested() {
-		r.record(process.Stopping(now(), process.StopClient))
+		r.record(process.Stopping(r.stopRequestedAt(), process.StopClient))
 		return process.Stopped(now(), process.StopClient, nil)
 	}
 	cmd, tree, err := start(r.dir, r.request)

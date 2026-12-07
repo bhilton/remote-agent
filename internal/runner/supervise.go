@@ -51,10 +51,10 @@ func (r *run) supervise(cmd *exec.Cmd, tree *tree) process.Event {
 		case ended := <-exited:
 			return r.afterExit(cmd, ended, tree)
 		case <-deadline:
-			return r.stop(process.StopTimeout, cmd, exited, tree)
+			return r.stop(process.StopTimeout, now(), cmd, exited, tree)
 		case <-control.C:
 			if r.dir.StopRequested() {
-				return r.stop(process.StopClient, cmd, exited, tree)
+				return r.stop(process.StopClient, r.stopRequestedAt(), cmd, exited, tree)
 			}
 		}
 	}
@@ -98,8 +98,8 @@ func (r *run) stopLeftovers(tree *tree) int {
 // stop stops the process because of reason: a graceful request to the whole
 // tree first, and when the grace period has passed, a forced end of whatever
 // is left (ADR 0014). A grace period of zero skips the request.
-func (r *run) stop(reason string, cmd *exec.Cmd, exited <-chan exit, tree *tree) process.Event {
-	r.record(process.Stopping(now(), reason))
+func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree *tree) process.Event {
+	r.record(process.Stopping(requestedAt, reason))
 	ended, gone := false, false
 	if grace := r.request.Grace(); grace > 0 {
 		r.requestStop(tree)
@@ -132,6 +132,17 @@ func (r *run) collect(exited <-chan exit) {
 	case <-timeout.C:
 		fmt.Fprintf(r.log, "runner: the command was still there %s after it was killed\n", killWait)
 	}
+}
+
+// stopRequestedAt returns when the client asked for the stop. The record of
+// the stop carries that time and not the later one at which the runner
+// noticed the request: the process must report the same time before and
+// after the runner has taken the request up.
+func (r *run) stopRequestedAt() time.Time {
+	if request, err := r.dir.StopRequest(); err == nil && request != nil {
+		return request.Time
+	}
+	return now()
 }
 
 func (r *run) requestStop(tree *tree) {
