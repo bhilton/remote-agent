@@ -12,10 +12,8 @@ process: the runner, the records on disk, start, list, get and wait, and
 reading captured output. M2 is stopping a process and its tree, deadlines,
 leftover child processes, settling what an earlier agent or boot left
 behind, the boot identity and boot mode, and removing processes on request
-and by age. The decision records M2 wrote (ADR 0014 and ADRs 0029 to 0031)
-are proposed until the owner accepts them. Everything after M2 is design
-only. The design is in `docs/design.md`, and decisions are recorded in
-`docs/adr/`.
+and by age. Everything after M2 is design only. The design is in
+`docs/design.md`, and decisions are recorded in `docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal

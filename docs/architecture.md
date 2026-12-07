@@ -108,7 +108,7 @@ Resuming from hibernation is not a new boot, so processes that survived it
 are picked up.
 
 ## 5. Stopping a process
-See [ADR 0014](adr/0014-stopping-a-process.md) (proposed), which is built.
+See [ADR 0014](adr/0014-stopping-a-process.md).
 
 The runner enforces deadlines by itself, so a deadline still applies while the
 agent is down.

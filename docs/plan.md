@@ -5,8 +5,7 @@
 > ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 > with each milestone and is never written after the fact.
 
-Built: M0, M1 and M2. The decision records that M2 wrote are proposed until
-they are accepted: ADR 0014 and ADRs 0029 to 0031.
+Built: M0, M1 and M2.
 
 ## M0. Skeleton and test harness
 - Go module and repository layout
