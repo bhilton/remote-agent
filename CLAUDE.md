@@ -35,7 +35,8 @@ and the acceptance harness. Later milestones are design only. The design is in
 - `docs/plan.md`: milestones, in build order.
 
 ## Where the code is
-- `cmd/remote-agent/`: the binary. `internal/cli` holds its command line.
+- `cmd/remote-agent/`: the binary. `internal/cli` holds its command line,
+  built on kong.
 - `internal/`: one package per concern. `config` (ADR 0019), `agentlog`
   (ADR 0020), `state` (paths and files in the state location), `server` (the
   `/v1` handlers), `agent` (wires them together), `buildinfo` (the version).
@@ -49,19 +50,25 @@ and the acceptance harness. Later milestones are design only. The design is in
   the endpoint, the client call and the acceptance case.
 
 ## Stack, build and test
-- Go, built without cgo as static binaries (ADR 0011). Standard library first;
-  add a dependency only with a stated reason.
+- Go, built without cgo as static binaries (ADR 0011). Avoid cgo: reach
+  operating system APIs through `golang.org/x/sys` or a pure Go wrapper.
+- Third-party libraries are welcome when they are robust: mature, maintained
+  and widely used. Check the current release history before adding one; do
+  not pick something new or unmaintained. Every module linked into the agent
+  or the client is listed in `acceptance/dependencies_test.go`, and a new one
+  is added there in the same change.
 - Targets: Windows 10 on x86-64, Ubuntu 24.04 on x86-64 and ARM64. macOS is
   desirable. Code must compile for every target: keep operating system
   specific code behind build tags.
 - Module path `github.com/bhilton/remote-agent`, one module (ADR 0021).
-- The one dependency is `github.com/getkin/kin-openapi`, pinned in `go.mod`.
-  Only the acceptance suite uses it, to check every response against
-  `api/openapi.yaml` (ADR 0022). The agent and `client` link the standard
-  library only; `acceptance/dependencies_test.go` enforces that. The library
-  is still v0: read its changelog before raising the version, and rely on
+- Command-line parsing uses `github.com/alecthomas/kong`. No field gets an
+  `env` tag: settings never come from the environment (ADR 0019).
+- `github.com/getkin/kin-openapi` is used by the acceptance suite only, to
+  check every response against `api/openapi.yaml` (ADR 0022). It is still
+  v0: read its changelog before raising the version, and rely on
   `acceptance/openapi_check_test.go` to show whether the check still refuses
   each kind of wrong response.
+- `client` depends only on the standard library (ADR 0021).
 - Check and test everything: `go vet ./...` and `go test ./...`. This includes
   the acceptance suite, which builds the agent and starts its own agents.
 - The acceptance suite alone: `go test ./acceptance/...` (ADR 0022). With

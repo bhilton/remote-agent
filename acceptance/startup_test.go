@@ -159,8 +159,8 @@ func TestWrongCommandLineIsAUsageError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			exitCode, stderr := runToExit(t, args...)
-			if exitCode != 2 || !strings.Contains(stderr, "Usage:") {
-				t.Errorf("exit code = %d, want 2 and the usage text; stderr:\n%s", exitCode, stderr)
+			if exitCode != 2 || !strings.Contains(stderr, `Run "remote-agent --help" for usage.`) {
+				t.Errorf("exit code = %d, want 2 and a pointer to --help; stderr:\n%s", exitCode, stderr)
 			}
 		})
 	}

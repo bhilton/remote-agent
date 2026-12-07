@@ -7,17 +7,17 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
+
+	"github.com/alecthomas/kong"
 
 	"github.com/bhilton/remote-agent/internal/agent"
 )
 
 // Exit codes.
 const (
-	// ExitOK means the agent ran and was asked to stop.
+	// ExitOK means the agent ran and was asked to stop, or help was shown.
 	ExitOK = 0
 	// ExitFailed means the agent could not start, or stopped with an error.
 	ExitFailed = 1
@@ -25,65 +25,66 @@ const (
 	ExitUsage = 2
 )
 
-const usage = `Usage:
-  remote-agent serve --config <path> [--dev]
+const description = "An agent that runs on a system under test and serves an API\n" +
+	"through which a remote controller runs and supervises processes there."
 
-Options of serve:
-  --config <path>  the configuration file; required unless --dev is given
-  --dev            developer mode: authentication and encryption are off
-`
-
-// Run executes the command line in args, which excludes the program name, and
-// returns the exit code. Messages go to stderr.
-func Run(ctx context.Context, args []string, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
-		return ExitUsage
-	}
-	switch args[0] {
-	case "serve":
-		return serve(ctx, args[1:], stderr)
-	case "help", "-h", "-help", "--help":
-		fmt.Fprint(stderr, usage)
-		return ExitOK
-	default:
-		fmt.Fprintf(stderr, "remote-agent: unknown command %q\n\n%s", args[0], usage)
-		return ExitUsage
-	}
+// commandLine is the whole command line. Each field with a cmd tag is one
+// command. A field must not get an env tag: settings never come from the
+// environment (ADR 0019).
+type commandLine struct {
+	Serve serveCommand `cmd:"" help:"Run the agent."`
 }
 
-func serve(ctx context.Context, args []string, stderr io.Writer) int {
-	opts, err := parseServe(args)
-	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(stderr, usage)
+// serveCommand is "remote-agent serve".
+type serveCommand struct {
+	Config string `placeholder:"PATH" help:"The configuration file. Required unless --dev is given."`
+	Dev    bool   `help:"Developer mode: authentication and encryption are off."`
+}
+
+// invocation carries what a command needs besides its own options.
+type invocation struct {
+	ctx    context.Context
+	stderr io.Writer
+}
+
+// Run starts the agent and returns when it stops.
+func (c *serveCommand) Run(inv *invocation) error {
+	return agent.Run(inv.ctx, agent.Options{ConfigPath: c.Config, Dev: c.Dev, Stderr: inv.stderr})
+}
+
+// Run executes the command line in args, which excludes the program name, and
+// returns the exit code. Help goes to stdout and every other message to
+// stderr.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	var line commandLine
+	// For --help the parser prints the help text and then calls its exit
+	// function, expecting the process to end. This function must return
+	// instead of ending the process, so the request is only noted here.
+	helpShown := false
+	parser, err := kong.New(&line,
+		kong.Name("remote-agent"),
+		kong.Description(description),
+		kong.Writers(stdout, stderr),
+		kong.Exit(func(int) { helpShown = true }),
+	)
+	if err != nil {
+		// Only a mistake in the struct tags above can cause this.
+		fmt.Fprintf(stderr, "remote-agent: %v\n", err)
+		return ExitFailed
+	}
+	parsed, err := parser.Parse(args)
+	if helpShown {
+		// The parser went on after printing help and may have reported
+		// what the rest of the line lacks. Help was what was asked for.
 		return ExitOK
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "remote-agent: %v\n\n%s", err, usage)
+		fmt.Fprintf(stderr, "remote-agent: %v\nRun \"remote-agent --help\" for usage.\n", err)
 		return ExitUsage
 	}
-	opts.Stderr = stderr
-	if err := agent.Run(ctx, opts); err != nil {
+	if err := parsed.Run(&invocation{ctx: ctx, stderr: stderr}); err != nil {
 		fmt.Fprintf(stderr, "remote-agent: %v\n", err)
 		return ExitFailed
 	}
 	return ExitOK
-}
-
-// parseServe reads the options of the serve command.
-func parseServe(args []string) (agent.Options, error) {
-	var opts agent.Options
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	// The flag package would print its own messages and usage. Run prints
-	// them, so that every message has the same form.
-	flags.SetOutput(io.Discard)
-	flags.StringVar(&opts.ConfigPath, "config", "", "")
-	flags.BoolVar(&opts.Dev, "dev", false, "")
-	if err := flags.Parse(args); err != nil {
-		return agent.Options{}, err
-	}
-	if flags.NArg() > 0 {
-		return agent.Options{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
-	}
-	return opts, nil
 }

@@ -3,43 +3,59 @@ package acceptance
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// agentModules lists the modules, besides this one and the standard library,
-// that may be linked into the agent. It is empty on purpose: the project
-// takes a dependency only with a stated reason (ADR 0011), and adding a line
-// here is where that reason gets reviewed.
-var agentModules = map[string]bool{}
-
+// linkedModules lists, for each package that ships, the modules besides this
+// one and the standard library that may be linked into it. A dependency has
+// to be robust: mature, maintained and widely used. Adding a line here is
+// where that gets reviewed.
+//
 // The library that checks responses against the API description is for the
 // suite only (ADR 0022). It is in go.mod, so nothing but this test stops it,
-// or anything it brings along, from reaching the agent or the client.
-func TestAgentLinksNoUnexpectedModules(t *testing.T) {
+// or anything it brings along, from reaching what ships.
+var linkedModules = map[string][]string{
+	// The command-line parser.
+	agentPackage: {"github.com/alecthomas/kong"},
+	// The client depends only on the standard library (ADR 0021).
+	modulePath + "/client": {},
+}
+
+func TestShippedPackagesLinkOnlyAgreedModules(t *testing.T) {
 	covers(t, "ADR 0011", "ADR 0021", "ADR 0022")
 	t.Parallel()
-	// Build tags select different files, and so different imports, for each
-	// operating system.
-	for _, goos := range []string{"linux", "windows", "darwin"} {
-		t.Run(goos, func(t *testing.T) {
-			list := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}{{end}}",
-				agentPackage, modulePath+"/client")
-			list.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
-			list.Stderr = os.Stderr
-			output, err := list.Output()
-			if err != nil {
-				t.Fatalf("go list: %v", err)
-			}
-			modules := strings.Fields(string(output))
-			if len(modules) == 0 {
-				t.Fatal("go list named no module; the check is not looking at anything")
-			}
-			for _, module := range modules {
-				if module != modulePath && !agentModules[module] {
-					t.Errorf("the agent or the client links %s, which is not an agreed dependency", module)
+	for pkg, allowed := range linkedModules {
+		// Build tags select different files, and so different imports,
+		// for each operating system.
+		for _, goos := range []string{"linux", "windows", "darwin"} {
+			t.Run(strings.TrimPrefix(pkg, modulePath+"/")+" on "+goos, func(t *testing.T) {
+				for _, module := range modulesLinkedInto(t, pkg, goos) {
+					if module != modulePath && !slices.Contains(allowed, module) {
+						t.Errorf("%s links %s, which is not an agreed dependency", pkg, module)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
+}
+
+// modulesLinkedInto returns the module of every package that pkg depends on
+// when built for goos. Standard library packages have no module and are left
+// out.
+func modulesLinkedInto(t *testing.T, pkg, goos string) []string {
+	t.Helper()
+	list := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}{{end}}", pkg)
+	list.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
+	list.Stderr = os.Stderr
+	output, err := list.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	modules := strings.Fields(string(output))
+	if len(modules) == 0 {
+		t.Fatal("go list named no module; the check is not looking at anything")
+	}
+	return modules
 }

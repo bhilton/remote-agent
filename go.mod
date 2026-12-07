@@ -2,7 +2,10 @@ module github.com/bhilton/remote-agent
 
 go 1.27
 
-require github.com/getkin/kin-openapi v0.153.0
+require (
+	github.com/alecthomas/kong v1.17.0
+	github.com/getkin/kin-openapi v0.153.0
+)
 
 require (
 	github.com/go-openapi/jsonpointer v0.22.5 // indirect

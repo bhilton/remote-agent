@@ -12,26 +12,76 @@ import (
 func TestUsageErrors(t *testing.T) {
 	cases := map[string]struct {
 		args []string
-		code int
 		want string
 	}{
-		"no command":          {nil, ExitUsage, "Usage:"},
-		"unknown command":     {[]string{"run"}, ExitUsage, `unknown command "run"`},
-		"unknown option":      {[]string{"serve", "--listen", "x"}, ExitUsage, "flag provided but not defined"},
-		"option without path": {[]string{"serve", "--config"}, ExitUsage, "flag needs an argument"},
-		"extra argument":      {[]string{"serve", "--dev", "extra"}, ExitUsage, `unexpected argument "extra"`},
-		"help":                {[]string{"serve", "--help"}, ExitOK, "Usage:"},
+		"no command":            {nil, `expected "serve"`},
+		"unknown command":       {[]string{"run"}, "unexpected argument run"},
+		"unknown option":        {[]string{"serve", "--listen", "x"}, "unknown flag --listen"},
+		"option without path":   {[]string{"serve", "--config"}, "--config: expected string value"},
+		"extra argument":        {[]string{"serve", "--dev", "extra"}, "unexpected argument extra"},
+		"single-dash option":    {[]string{"serve", "-dev"}, "unknown flag -d"},
+		"option before command": {[]string{"--dev", "serve"}, "unknown flag --dev"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			var stderr bytes.Buffer
-			if code := Run(context.Background(), tc.args, &stderr); code != tc.code {
-				t.Errorf("exit code = %d, want %d", code, tc.code)
+			var stdout, stderr bytes.Buffer
+			if code := Run(context.Background(), tc.args, &stdout, &stderr); code != ExitUsage {
+				t.Errorf("exit code = %d, want %d", code, ExitUsage)
 			}
-			if !strings.Contains(stderr.String(), tc.want) {
-				t.Errorf("stderr %q does not contain %q", stderr.String(), tc.want)
+			if !strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), `Run "remote-agent --help" for usage.`) {
+				t.Errorf("stderr %q does not contain %q and the pointer to --help", stderr.String(), tc.want)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want nothing", stdout.String())
 			}
 		})
+	}
+}
+
+// Asking for help is not an error: the text goes to stdout, the exit code is
+// zero, and the agent is not started.
+func TestHelp(t *testing.T) {
+	cases := map[string]struct {
+		args []string
+		want string
+	}{
+		"top level":         {[]string{"--help"}, "serve [flags]"},
+		"short option":      {[]string{"-h"}, "serve [flags]"},
+		"command":           {[]string{"serve", "--help"}, "--config=PATH"},
+		"with other option": {[]string{"serve", "--dev", "--help"}, "--config=PATH"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := Run(context.Background(), tc.args, &stdout, &stderr); code != ExitOK {
+				t.Errorf("exit code = %d, want %d", code, ExitOK)
+			}
+			if !strings.Contains(stdout.String(), tc.want) {
+				t.Errorf("stdout %q does not contain %q", stdout.String(), tc.want)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want nothing", stderr.String())
+			}
+		})
+	}
+}
+
+// Settings never come from the environment (ADR 0019). The parser can read
+// options from variables when a field asks for it; this guards against a
+// field that does.
+func TestOptionsAreNotReadFromTheEnvironment(t *testing.T) {
+	for _, name := range []string{"DEV", "REMOTE_AGENT_DEV", "SERVE_DEV", "REMOTE_AGENT_SERVE_DEV"} {
+		t.Setenv(name, "true")
+	}
+	for _, name := range []string{"CONFIG", "REMOTE_AGENT_CONFIG", "SERVE_CONFIG", "REMOTE_AGENT_SERVE_CONFIG"} {
+		t.Setenv(name, filepath.Join(t.TempDir(), "from-environment.json"))
+	}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"serve"}, &stdout, &stderr)
+	// With neither option taken from the environment, the agent refuses to
+	// start for lack of --config.
+	if code != ExitFailed || !strings.Contains(stderr.String(), "--config is required") {
+		t.Errorf("exit code = %d, stderr = %q; want %d and the --config message", code, stderr.String(), ExitFailed)
 	}
 }
 
@@ -41,8 +91,8 @@ func TestServeRefusesWithoutDev(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"listen": "127.0.0.1:0", "state_dir": "state"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var stderr bytes.Buffer
-	if code := Run(context.Background(), []string{"serve", "--config", path}, &stderr); code != ExitFailed {
+	var stdout, stderr bytes.Buffer
+	if code := Run(context.Background(), []string{"serve", "--config", path}, &stdout, &stderr); code != ExitFailed {
 		t.Errorf("exit code = %d, want %d", code, ExitFailed)
 	}
 	if !strings.Contains(stderr.String(), "mutual TLS is not configured") {
