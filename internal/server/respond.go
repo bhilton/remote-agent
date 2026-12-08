@@ -86,10 +86,27 @@ func invalidRequest(format string, args ...any) *apiError {
 	return &apiError{status: http.StatusBadRequest, code: codeInvalidRequest, message: fmt.Sprintf(format, args...)}
 }
 
+// internalMessage is all that a client is told about a failure of the
+// agent's own. The error itself names files of the agent, with their full
+// paths inside the state location, and its wording is whatever a library
+// chose. Neither is for a client to read or to depend on; the error is in
+// the agent's log.
+const internalMessage = "the agent failed to carry out the request; the reason is in the agent's log"
+
 // fail answers a request with the response that belongs to err. An error it
 // does not know is the agent's own failure: it is logged, and answered with
-// status 500.
+// status 500 and no more than internalMessage.
 func (a *api) fail(w http.ResponseWriter, err error) {
+	if answerKnown(w, err) {
+		return
+	}
+	a.log.Error("request failed", "error", err.Error())
+	writeError(w, http.StatusInternalServerError, codeInternal, internalMessage)
+}
+
+// answerKnown writes the response for an error that says how it is answered
+// and reports whether err was one.
+func answerKnown(w http.ResponseWriter, err error) bool {
 	var known *apiError
 	var invalid *process.InvalidError
 	switch {
@@ -106,7 +123,7 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, tracker.ErrRequestIDReused):
 		writeError(w, http.StatusConflict, codeRequestIDReused, "the request_id was already used for a different request")
 	default:
-		a.log.Error("request failed", "error", err.Error())
-		writeError(w, http.StatusInternalServerError, codeInternal, err.Error())
+		return false
 	}
+	return true
 }
