@@ -240,9 +240,10 @@ itself writes the two output files
   and removing that. Such a directory is no process. One that stays behind
   is left from a removal that was cut short, and the agent removes it when
   it starts or next checks the age limit.
-- A file named like a record with `.tmp-<number>` appended is that record
-  while it is being written. One that stays behind is left from an agent that
-  died while writing it.
+- A file named like a record with `.tmp-<number>-<number>` appended is that
+  record while it is being written: the process ID of the writer and a
+  number of its own for each write. One that stays behind is left from an
+  agent that died while writing it.
 
 ### Outside the state location
 The agent writes outside the state location only what a client asks it to:
