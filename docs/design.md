@@ -171,6 +171,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **SEC-8** Outside developer mode, the agent must refuse to start unless
   mutual TLS is completely configured. It must never fall back to serving
   without authentication ([ADR 0019](adr/0019-configuration.md)).
+- **SEC-9** A web page in a browser must not be able to use the agent,
+  also where the agent asks for no credentials
+  ([ADR 0034](adr/0034-requests-from-a-browser.md)).
 
 ### 3.10 Implementation and quality
 - **IMPL-1** The implementation language is Go
@@ -202,6 +205,11 @@ Settled so far:
   settings are explained in [configuration.md](configuration.md).
 - The agent logs JSON lines to files in the state location
   ([ADR 0020](adr/0020-agent-log.md)).
+- The agent refuses a request that a browser sends for a web page: any
+  request with an `Origin` header, a JSON body that is not declared as JSON,
+  and, in developer mode on a loopback address, a request addressed to
+  another host name
+  ([ADR 0034](adr/0034-requests-from-a-browser.md)).
 - The code is one Go module with a public client package
   ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 - A boot is identified by its kernel session
@@ -293,12 +301,6 @@ evidence for each.
   SUT, and none of them covers this. The system's trust store may be missing
   in a recovery environment (PLAT-4). Needed by M4.
 
-- **Q56** Developer mode and a browser on the same machine. The agent
-  accepts a start request whatever its `Content-Type`, `Origin` and `Host`
-  are, and a web page can send such a request to the loopback address
-  ([ADR 0002](adr/0002-secure-by-default-with-developer-mode.md) treats
-  loopback as enough). Which of these does the agent check, and does the
-  check also apply with mutual TLS?
 - **Q57** Replacing certificates
   ([ADR 0008](adr/0008-mutual-tls.md), SEC-6): is it renewal only, or must
   replacing the client CA also end connections that were authenticated under
@@ -523,3 +525,9 @@ evidence for each.
   their own on any target; the cost is a few `stat` calls a second per
   running process and per followed file.
   [ADR 0033](adr/0033-following-files.md)
+- **Q56** Developer mode and a browser on the same machine: a request with
+  an `Origin` header is refused and a JSON body must be declared as JSON, in
+  every mode; the `Host` header must name a loopback address or `localhost`
+  only in developer mode on a loopback address, because with mutual TLS the
+  agent does not know its own names (SEC-9).
+  [ADR 0034](adr/0034-requests-from-a-browser.md)

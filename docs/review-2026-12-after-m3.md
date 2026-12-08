@@ -126,6 +126,10 @@ an argument.
 
 Each was reproduced by a reviewer and again independently (section 1).
 
+Fixed since the review: F12
+([ADR 0034](adr/0034-requests-from-a-browser.md)). The table is kept as it
+was written.
+
 | ID | Defect | Where | Severity |
 |---|---|---|---|
 | F1 | A removal that fails part way (or is still in progress) leaves the `request_id` pointing at a process that no longer exists. Every later start with that `request_id` is answered `404 process_not_found` until the agent restarts. The failed `DELETE` answers `500`, and the process is already gone. | `internal/tracker/stop.go:59-68`, `internal/tracker/start.go:28,57`, `internal/process/store.go:137` | Medium to high |

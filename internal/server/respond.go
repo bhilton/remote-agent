@@ -31,6 +31,10 @@ const (
 	codeFileInUse         = "file_in_use"
 	codeChecksumMismatch  = "checksum_mismatch"
 	codeInvalidCursor     = "invalid_cursor"
+
+	codeOriginNotAllowed     = "origin_not_allowed"
+	codeHostNotAllowed       = "host_not_allowed"
+	codeUnsupportedMediaType = "unsupported_media_type"
 )
 
 // errorBody is the body of every error response.

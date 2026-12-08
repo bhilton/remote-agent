@@ -46,7 +46,8 @@ recorded in `docs/adr/`.
 - `docs/plan.md`: milestones, in build order.
 - `docs/review-2026-12-after-m3.md`: the review after M3. Findings and
   proposals, not decisions. Its confirmed defects (F1 to F12) are open until
-  fixed; its questions are Q56 to Q69 in `docs/design.md`.
+  fixed; section 4 lists the ones that are. Its questions are Q56 to Q69 in
+  `docs/design.md`.
 
 ## Where the code is
 - `cmd/remote-agent/`: the binary. `internal/cli` holds its command line,
@@ -68,6 +69,11 @@ recorded in `docs/adr/`.
   (following several files by pattern, the cursor, and following one file;
   ADR 0033). Neither knows HTTP; `server` turns their errors into statuses
   with `files.KindOf`.
+- The agent refuses requests that a browser sends for a web page
+  (`internal/server/guard.go`, ADR 0034). A handler that reads a JSON body
+  calls `requireJSON` before it reads; without it a page can send that
+  request as a form. Do not add a response header that grants a page access
+  (`Access-Control-Allow-Origin` and the like) without a new decision.
 - Open a file that a client names with `files.Open`, never with `os.Open`.
   On Windows `os.Open` keeps the owner of the file from renaming and
   removing it for as long as the agent has it open, which breaks log

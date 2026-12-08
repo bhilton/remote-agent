@@ -120,6 +120,13 @@ func logStart(log *slog.Logger, cfg *config.Config, configPath string, unknown [
 	}
 }
 
+// onLoopback reports whether a bound address can be reached from this
+// machine only. It looks at what was bound, not at the setting.
+func onLoopback(address net.Addr) bool {
+	tcp, ok := address.(*net.TCPAddr)
+	return ok && tcp.IP.IsLoopback()
+}
+
 // serve binds the address, announces it in listen.json and serves until ctx
 // is cancelled.
 //
@@ -147,8 +154,14 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		BootID:        bootID,
 		BootMode:      bootMode,
 	}
+	handler := server.NewHandler(description, processes, log)
+	if cfg.DeveloperMode && onLoopback(listener.Addr()) {
+		// Without authentication, a page in a browser on this machine is
+		// kept out by the name it addresses the agent with (ADR 0034).
+		handler = server.LoopbackHostOnly(handler, log)
+	}
 	srv := &http.Server{
-		Handler:           server.NewHandler(description, processes, log),
+		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		// Every request ends when the agent is asked to stop. Without this
