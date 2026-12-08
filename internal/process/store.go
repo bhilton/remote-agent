@@ -125,30 +125,43 @@ func (s *Store) All(unreadable func(id string, err error)) ([]*Process, error) {
 // reader.
 const removingMark = ".removing"
 
-// Remove removes the records and the captured output of a process.
+// Withdrawn is the directory of a process that was taken out of the store.
+// It is no process to any reader, and only uses disk space.
+type Withdrawn string
+
+// Withdraw takes a process out of the store in one step and returns what is
+// left to remove.
 //
-// The directory is first given a name that is no process ID, in one step,
-// and removed after that. A reader therefore sees the whole process or none
-// of it, and a removal that is cut short leaves nothing that looks like a
-// process; RemoveLeftovers finishes it later.
+// The directory is given a name that is no process ID. A reader therefore
+// sees the whole process or none of it, and a removal that is cut short
+// after this step leaves nothing that looks like a process; RemoveLeftovers
+// finishes it later.
+//
+// This is the step that removes the process. It is separate from removing
+// the directory because that can take long and can fail part way, and a
+// caller that keeps something in step with the store must do so here, where
+// the process goes, and not after the directory has gone.
 //
 // On Windows the rename fails while any program has a file in the directory
 // open. The process is then still there, unchanged, and the error says so.
-func (s *Store) Remove(id string) error {
+func (s *Store) Withdraw(id string) (Withdrawn, error) {
 	if !ValidID(id) {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	doomed := filepath.Join(s.root, id+removingMark)
 	if err := state.RenameReplacing(string(s.Dir(id)), doomed); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return ErrNotFound
+			return "", ErrNotFound
 		}
-		return fmt.Errorf("removing process %s: %w", id, err)
+		return "", fmt.Errorf("removing process %s: %w", id, err)
 	}
-	if err := os.RemoveAll(doomed); err != nil {
-		return fmt.Errorf("removing process %s: %w", id, err)
-	}
-	return nil
+	return Withdrawn(doomed), nil
+}
+
+// Remove removes the directory with everything in it. What a failure leaves
+// behind is removed by RemoveLeftovers.
+func (w Withdrawn) Remove() error {
+	return os.RemoveAll(string(w))
 }
 
 // RemoveLeftovers removes what earlier removals did not finish. A directory

@@ -240,18 +240,26 @@ func TestRunnerLockOfNoProcess(t *testing.T) {
 func TestRemove(t *testing.T) {
 	store, dir := created(t, Request{Script: "echo"})
 	appendEvents(t, dir, Started(startedAt, 4312, 4300), Exited(finishedAt, 0))
-	if err := store.Remove(testID); err != nil {
+	withdrawn, err := store.Withdraw(testID)
+	if err != nil {
 		t.Fatal(err)
 	}
+	// The process is gone with the first step, before its directory is.
 	if _, err := store.Load(testID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("Load after the removal: %v, want ErrNotFound", err)
+		t.Errorf("Load after the first step: %v, want ErrNotFound", err)
+	}
+	if _, err := os.Stat(string(withdrawn)); err != nil {
+		t.Errorf("the first step removed the directory already: %v", err)
+	}
+	if err := withdrawn.Remove(); err != nil {
+		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(store.root); err != nil || len(entries) != 0 {
 		t.Errorf("the store still holds %v (%v)", entries, err)
 	}
 	for _, id := range []string{testID, "../" + testID, ""} {
-		if err := store.Remove(id); !errors.Is(err, ErrNotFound) {
-			t.Errorf("Remove(%q) = %v, want ErrNotFound", id, err)
+		if _, err := store.Withdraw(id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Withdraw(%q) = %v, want ErrNotFound", id, err)
 		}
 	}
 }

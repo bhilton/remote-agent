@@ -64,7 +64,10 @@ type Tracker struct {
 	stopMu sync.Mutex
 
 	// mu makes starting a process one step: looking up the request ID,
-	// making the next ID and recording the request.
+	// making the next ID and recording the request. Taking a process out
+	// of the store and freeing its request ID is one step under it too.
+	// byRequestID must name a process that is in the store whenever mu is
+	// free.
 	mu          sync.Mutex
 	ids         process.IDs
 	byRequestID map[string]string

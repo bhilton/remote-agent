@@ -70,18 +70,50 @@ func (t *Tracker) Delete(id string) error {
 }
 
 // remove removes a finished process.
+//
+// The process is removed once its directory is out of the store. Removing
+// the directory itself comes after that and may fail, for example because
+// a program still has a file in it open. That failure is no failure of the
+// removal: no reader finds the process any more, and what is left is
+// removed with a later check of the age limit. It used to be reported as
+// one, and to skip freeing the request ID.
 func (t *Tracker) remove(p *process.Process) error {
 	t.awaitReap(p.ID)
 	// The runner exits right after it has recorded the outcome. Until then
 	// it has files in the directory open, which on Windows keeps the
 	// directory from being removed.
 	t.awaitRunnerExit(t.store.Dir(p.ID))
-	if err := t.store.Remove(p.ID); err != nil {
+	withdrawn, err := t.withdraw(p)
+	if err != nil {
 		return err
 	}
-	t.forgetRequestID(p)
 	t.log.Info("process removed", "process_id", p.ID)
+	if err := withdrawn.Remove(); err != nil {
+		t.log.Warn("what is left of a removed process cannot be removed yet",
+			"process_id", p.ID, "error", err.Error())
+	}
 	return nil
+}
+
+// withdraw takes the process out of the store and frees its request ID
+// (ADR 0027).
+//
+// Both happen under the lock that a start request holds while it looks up a
+// request ID. A start request therefore finds the request ID with its
+// process or free. Were the request ID freed in a later step, a start
+// request in between would find it taken by a process that is gone, and be
+// answered "not found".
+func (t *Tracker) withdraw(p *process.Process) (process.Withdrawn, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	withdrawn, err := t.store.Withdraw(p.ID)
+	if err != nil {
+		return "", err
+	}
+	if p.RequestID != "" && t.byRequestID[p.RequestID] == p.ID {
+		delete(t.byRequestID, p.RequestID)
+	}
+	return withdrawn, nil
 }
 
 // awaitReap waits a short time until this agent is done with the runner it
@@ -116,16 +148,6 @@ func (t *Tracker) awaitRunnerExit(dir process.Dir) {
 			return
 		}
 		time.Sleep(runnerExitPause)
-	}
-}
-
-// forgetRequestID makes the request ID of a removed process free again: a
-// start request that carries it starts a new process (ADR 0027).
-func (t *Tracker) forgetRequestID(p *process.Process) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if p.RequestID != "" && t.byRequestID[p.RequestID] == p.ID {
-		delete(t.byRequestID, p.RequestID)
 	}
 }
 

@@ -64,6 +64,10 @@ recorded in `docs/adr/`.
   does with processes: start, repeat, list, wait, output, stop, settle,
   remove). The agent keeps no process state in memory; `tracker` reads the
   records on every request.
+- The one thing `tracker` does keep in memory is which process a
+  `request_id` belongs to. Whenever `Tracker.mu` is free, every entry names
+  a process that is in the store: change the store and the entry in one step
+  under that lock, as `withdraw` does for a removal.
 - The file packages: `files` (what a file request does on disk: open, stat,
   list, read, write, remove, checksum, archive; ADR 0032) and `follow`
   (following several files by pattern, the cursor, and following one file;
