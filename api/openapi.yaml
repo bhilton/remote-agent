@@ -934,7 +934,11 @@ components:
           description: >
             The program and its arguments. The program is run directly, with
             no shell, and every argument reaches it unchanged. A program
-            name without a directory is looked up in the PATH of the agent.
+            name without a directory is looked up in the PATH that the
+            command runs with: the one `env` sets, and the PATH of the agent
+            when `env` sets none. On Windows the same holds for PATHEXT. A
+            program that cannot be found is not an error of the request: the
+            process finishes with the outcome `start_failed`.
           example: [/opt/tests/run, --suite, smoke]
         script:
           type: string
@@ -961,6 +965,9 @@ components:
           description: >
             Environment variables for the process. They are added to the
             environment of the agent and replace variables of the same name.
+            A PATH given here is also where a program that `argv` names
+            without a directory is looked up, in place of the PATH of the
+            agent.
         capture:
           $ref: "#/components/schemas/Capture"
         labels:

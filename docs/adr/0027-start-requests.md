@@ -45,6 +45,15 @@ parameter that an endpoint does not know, on every endpoint.
 runs in the agent's working directory. `env` is added to the agent's
 environment. The request body is limited to 16 MiB.
 
+**Finding the program.** A program that `argv` names without a directory is
+looked up in the `PATH` that the command will run with: the one that `env`
+sets, and the agent's when `env` sets none. On Windows the same holds for
+`PATHEXT`, and the names of both variables are matched without regard to
+case, as Windows itself does. A program that is found through an entry of
+`PATH` that is not an absolute path is not run; the start fails. The shell
+that runs a script is found by the agent in its own `PATH`, because the agent
+chooses the shell, not the request.
+
 **Lists.** `GET /v1/processes` returns every process the agent has records of,
 oldest first, and can be narrowed by `state` and by `label=name=value`.
 
@@ -57,6 +66,11 @@ oldest first, and can be narrowed by `state` and by `label=name=value`.
   dropped it would run the process without a deadline and say nothing. The
   configuration file is different: there a file for a newer agent must still
   start an older one, and security settings fail closed.
+- **Looking the program up in the agent's `PATH`, whatever `env` says.** It
+  is what starting a program does when nobody decides otherwise. A client
+  that sets `PATH` to reach a tool it has just put on the machine expects the
+  command to find that tool, as it would after `PATH=... tool` in a shell.
+  It got `start_failed` instead and had to send the full path or a script.
 - **Answering only once the command runs.** The answer would carry the
   process ID of the command and a failed start at once. It also makes the
   start request wait on a second process, and a client still needs the wait
@@ -77,6 +91,12 @@ oldest first, and can be narrowed by `state` and by `label=name=value`.
   deadlines, which are built in M2, are refused until then.
 - The `request_id` is remembered for as long as the process record exists.
   After the record is removed, the same `request_id` starts a new process.
+- A request whose `env` sets a `PATH` must have the program's directory in
+  it. The agent's own `PATH` is not searched as well, so a request that
+  narrows `PATH` and names a program that is only in the agent's fails to
+  start.
+- The runner looks the program up itself when the request sets `PATH`. The
+  standard library looks only in the `PATH` of its own process.
 - A request record that was written while its runner was never started, which
   can only happen when the agent dies in between, stays `accepted`. Startup
   reconciliation in M2 gives it an outcome.

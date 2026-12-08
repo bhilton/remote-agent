@@ -3,8 +3,10 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 
 	"github.com/bhilton/remote-agent/internal/process"
 	"github.com/bhilton/remote-agent/internal/state"
@@ -15,16 +17,13 @@ import (
 // null device, because nothing can type to it (interactive input is a
 // non-goal).
 func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, error) {
-	cmd, err := command(dir, request)
+	env := commandEnvironment(request.Env)
+	cmd, err := command(dir, request, env)
 	if err != nil {
 		return nil, nil, err
 	}
 	cmd.Dir = request.Cwd
-	if len(request.Env) > 0 {
-		// Later entries win, so the request's variables replace the
-		// agent's.
-		cmd.Env = append(os.Environ(), environment(request.Env)...)
-	}
+	cmd.Env = env
 	outputs, err := openOutputs(dir, request.Capture)
 	if err != nil {
 		return nil, nil, err
@@ -46,21 +45,41 @@ func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, e
 
 // command returns the command without its surroundings: a script goes to the
 // platform's shell and an argument list is run as it is, with no shell
-// (ADR 0017).
-func command(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, error) {
+// (ADR 0017). env is the environment the command will run with, as
+// commandEnvironment builds it.
+func command(dir process.Dir, request *process.RequestRecord, env []string) (*exec.Cmd, error) {
 	switch {
 	case request.ScriptFile != "":
 		return shellCommand(dir.ScriptFile(request.ScriptFile))
 	case len(request.Argv) > 0:
-		return exec.Command(request.Argv[0], request.Argv[1:]...), nil
+		return programCommand(request.Argv, request.Env, env)
 	}
 	return nil, errors.New("the request holds no command")
 }
 
+// commandEnvironment returns the environment of the command: the runner's,
+// with the request's variables after it. It is nil, which os/exec takes for
+// the runner's own environment, when the request sets no variables.
+//
+// os/exec keeps the last entry of each name (on Windows without regard to
+// case), so the request's variables replace the runner's. The program
+// lookup reads PATH from this same list by the same rule (lookupVariable).
+func commandEnvironment(variables map[string]string) []string {
+	if len(variables) == 0 {
+		return nil
+	}
+	return append(os.Environ(), environment(variables)...)
+}
+
+// environment returns the variables as entries, sorted by name. The order
+// must not be that of the map: on Windows "PATH" and "Path" are one
+// variable, and the later entry is the one the command gets. Sorted, it is
+// the same entry every time, and the one the program lookup reads.
 func environment(variables map[string]string) []string {
-	entries := make([]string, 0, len(variables))
-	for name, value := range variables {
-		entries = append(entries, name+"="+value)
+	names := slices.Sorted(maps.Keys(variables))
+	entries := make([]string, 0, len(names))
+	for _, name := range names {
+		entries = append(entries, name+"="+variables[name])
 	}
 	return entries
 }
