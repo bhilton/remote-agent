@@ -49,8 +49,13 @@ func newTestAPI(t *testing.T) *testAPI {
 
 func (a *testAPI) do(method, target, body string) *httptest.ResponseRecorder {
 	a.t.Helper()
+	request := httptest.NewRequest(method, target, strings.NewReader(body))
+	if method == http.MethodPost && body != "" {
+		// Every body of a POST request is JSON, and must say so.
+		request.Header.Set("Content-Type", "application/json")
+	}
 	recorder := httptest.NewRecorder()
-	a.handler.ServeHTTP(recorder, httptest.NewRequest(method, target, strings.NewReader(body)))
+	a.handler.ServeHTTP(recorder, request)
 	return recorder
 }
 
@@ -177,7 +182,9 @@ func TestInvalidStartRequests(t *testing.T) {
 	}
 	api := newTestAPI(t)
 	for name, tc := range cases {
-		response := api.do(http.MethodPost, "/v1/processes", tc.body)
+		// Declared as JSON in every case, the empty body too: what is
+		// wrong with each request is its content.
+		response := api.doRequest(http.MethodPost, "/v1/processes", tc.body, map[string]string{"Content-Type": "application/json"})
 		message := requireError(t, name, response, http.StatusBadRequest, codeInvalidRequest)
 		if !strings.Contains(message, tc.mention) {
 			t.Errorf("%s: the message %q does not mention %q", name, message, tc.mention)

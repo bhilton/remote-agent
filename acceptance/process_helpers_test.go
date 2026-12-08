@@ -144,13 +144,26 @@ func (g *gate) open() {
 
 // sendRaw sends a request that the client package has no call for, such as
 // one the agent must refuse, and returns the status and the error code of
-// the answer.
+// the answer. A body is declared as JSON, as a client declares it.
 func sendRaw(t *testing.T, agent *Agent, method, path, body string) (status int, code string) {
+	t.Helper()
+	return sendRawWith(t, agent, method, path, body, func(request *http.Request) {
+		if body != "" {
+			request.Header.Set("Content-Type", "application/json")
+		}
+	})
+}
+
+// sendRawWith is sendRaw for a request that differs from a client's in its
+// headers. prepare changes the request before it is sent; nothing is set
+// for it.
+func sendRawWith(t *testing.T, agent *Agent, method, path, body string, prepare func(*http.Request)) (status int, code string) {
 	t.Helper()
 	request, err := http.NewRequest(method, agent.BaseURL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepare(request)
 	response, err := agent.HTTP.Do(request)
 	if err != nil {
 		t.Fatal(err)

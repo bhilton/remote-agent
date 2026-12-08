@@ -25,7 +25,8 @@ type api struct {
 }
 
 // NewHandler returns the handler for the whole API. Failures that are the
-// agent's own are written to log.
+// agent's own are written to log, and so are requests refused because they
+// come from a web page.
 func NewHandler(info AgentInfo, processes *tracker.Tracker, log *slog.Logger) http.Handler {
 	a := &api{info: info, processes: processes, log: log}
 	mux := http.NewServeMux()
@@ -44,7 +45,7 @@ func NewHandler(info AgentInfo, processes *tracker.Tracker, log *slog.Logger) ht
 	handle(mux, "/v1/files/mkdir", methods{http.MethodPost: a.makeDirectory})
 	handle(mux, "/v1/follow", methods{http.MethodGet: a.followFiles})
 	mux.HandleFunc("/", notFound)
-	return exactPaths(mux)
+	return refuseOrigin(exactPaths(mux), log)
 }
 
 // exactPaths answers "not found" for a path that is not in its plain form,

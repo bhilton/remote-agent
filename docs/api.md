@@ -28,6 +28,8 @@
   | 400 | `invalid_request` | The request is not one the endpoint accepts. The message names the field or parameter. |
   | 400 | `invalid_cursor` | The cursor of a follow request is not one this agent can read. |
   | 403 | `permission_denied` | The operating system refuses the agent's account this operation on this path. |
+  | 403 | `origin_not_allowed` | The request has an `Origin` header, so it comes from a web page. The agent answers no web page ([ADR 0034](adr/0034-requests-from-a-browser.md)). |
+  | 403 | `host_not_allowed` | The `Host` header does not name a loopback address or `localhost`. Only an agent in developer mode on a loopback address answers this. |
   | 404 | `file_not_found` | Nothing is at the path, or a directory on the way to it is missing. |
   | 404 | `not_found` | No endpoint has this path. |
   | 404 | `process_not_found` | The agent has no record of a process with this ID. |
@@ -39,6 +41,7 @@
   | 409 | `directory_not_empty` | The directory holds something, and the removal was not asked for with `recursive`. |
   | 409 | `file_in_use` | Another program holds the file in a way that forbids the operation. This happens on Windows. |
   | 413 | `request_too_large` | The request body is larger than the endpoint accepts. |
+  | 415 | `unsupported_media_type` | The request has a JSON body that is not sent with `Content-Type: application/json`. |
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
   | 422 | `checksum_mismatch` | The uploaded content does not have the checksum the request gave. Nothing was written. |
   | 500 | `internal` | The agent failed to produce the response. |
@@ -49,6 +52,13 @@
   such as a deadline, would run the process without it and say nothing
   ([ADR 0027](adr/0027-start-requests.md)).
 
+- A request from a web page is refused
+  ([ADR 0034](adr/0034-requests-from-a-browser.md)). Any request with an
+  `Origin` header is answered `origin_not_allowed`. A JSON body must be sent
+  with `Content-Type: application/json`; a request without a body needs no
+  `Content-Type`. An agent in developer mode on a loopback address also
+  refuses a request whose `Host` header names anything but a loopback
+  address or `localhost`.
 - A path is matched exactly as written. One with a doubled or trailing slash
   is `not_found`; the agent never redirects.
 - Within `/v1`, fields and endpoints are only ever added. This binds from the

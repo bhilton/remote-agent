@@ -42,6 +42,9 @@ type captureBody struct {
 // add, such as a deadline, change what the process does, and an agent that
 // ignored one would run the process without it and say nothing.
 func decodeStart(w http.ResponseWriter, r *http.Request) (*process.Request, error) {
+	if err := requireJSON(r); err != nil {
+		return nil, err
+	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStartBody))
 	decoder.DisallowUnknownFields()
 	var body startBody
@@ -57,7 +60,8 @@ func decodeStart(w http.ResponseWriter, r *http.Request) (*process.Request, erro
 // decodeNoParameters reads the body of a request that takes no parameters.
 // The body may be left out or be an empty JSON object. Anything else is
 // refused, so that a field a later version adds is not dropped without a
-// word.
+// word. A body that is sent must be declared as JSON; a request without one
+// needs no Content-Type.
 func decodeNoParameters(w http.ResponseWriter, r *http.Request) error {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEmptyBody))
 	decoder.DisallowUnknownFields()
@@ -65,6 +69,9 @@ func decodeNoParameters(w http.ResponseWriter, r *http.Request) error {
 	err := decoder.Decode(&body)
 	if errors.Is(err, io.EOF) {
 		return nil
+	}
+	if typeErr := requireJSON(r); typeErr != nil {
+		return typeErr
 	}
 	if err != nil {
 		return invalidRequest("the body must be left out or be an empty JSON object: %v", err)

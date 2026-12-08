@@ -157,6 +157,10 @@ whose runner is alive is kept whatever the value says.
   shown above;
 - the agent refuses a `listen` address that is not a loopback address, unless
   `developer.allow_non_loopback` is `true`;
+- on a loopback address, the agent answers only a request whose `Host`
+  header names a loopback address or `localhost`, with any port. A web page
+  that points its own host name at the loopback address is refused that way
+  ([ADR 0034](adr/0034-requests-from-a-browser.md));
 - every log line also goes to stderr.
 
 A developer mode file that listens on every interface:
@@ -169,7 +173,9 @@ A developer mode file that listens on every interface:
   }
 }
 ```
-Anyone who can reach that port can use the agent without credentials.
+Anyone who can reach that port can use the agent without credentials. The
+agent then answers whatever the `Host` header names, because other machines
+address it by names it does not know.
 
 ## What the agent writes
 In the state location:

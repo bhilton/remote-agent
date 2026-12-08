@@ -16,7 +16,9 @@ locally without setting up credentials.
 - Production credentials arrive as a file placed on the SUT by a provisioning
   step.
 
-The mechanism is mutual TLS ([ADR 0008](0008-mutual-tls.md)).
+The mechanism is mutual TLS ([ADR 0008](0008-mutual-tls.md)). The loopback
+address keeps other machines out, not a web page in a browser on the same
+machine; [ADR 0034](0034-requests-from-a-browser.md) covers that.
 
 ## Alternatives considered
 - **Assume an isolated network and make security opt-in.** Simpler, but unsafe
