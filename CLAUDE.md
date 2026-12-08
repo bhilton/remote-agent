@@ -103,6 +103,11 @@ recorded in `docs/adr/`.
   process directory; the runner polls for it. The first request stands.
 - The runner keeps the command's tree in a process group on Unix and in a job
   object on Windows (`internal/runner/tree_*.go`, ADR 0014).
+- When a request's `env` sets `PATH` (or `PATHEXT` on Windows), the runner
+  looks up a program named without a directory itself, in the command's
+  environment (`internal/runner/lookpath*.go`, ADR 0027). Do not change the
+  runner's own environment to let `exec.LookPath` do it: that environment is
+  shared by every goroutine and test.
 - On Windows a process stays in the numbers its job reports
   (`ActiveProcesses`, and the number of assigned processes), and at times
   in the job's list of members, for a moment after it has exited and the

@@ -68,6 +68,7 @@ func TestMain(m *testing.M) {
 // colon and a value:
 //
 //	out:TEXT, err:TEXT  print
+//	arg0                print the name the program was started with
 //	args                print the arguments as JSON
 //	env:NAME            print a variable
 //	cwd                 print the working directory
@@ -92,6 +93,8 @@ func commandStandIn(steps string) int {
 			fmt.Fprint(os.Stdout, value)
 		case "err":
 			fmt.Fprint(os.Stderr, value)
+		case "arg0":
+			fmt.Fprint(os.Stdout, os.Args[0])
 		case "args":
 			_ = json.NewEncoder(os.Stdout).Encode(os.Args[1:])
 		case "env":

@@ -176,6 +176,11 @@ Start request:
   working directory.
 - `env` is added to the agent's environment and replaces variables of the
   same name.
+- A program that `argv` names without a directory is looked up in the `PATH`
+  the command runs with: the one `env` sets, and the agent's when `env` sets
+  none (on Windows the same for `PATHEXT`). A request that sets `PATH` must
+  therefore have the program's directory in it
+  ([ADR 0027](adr/0027-start-requests.md)).
 - The exit code of a script is whatever the shell returns.
 - `timeout_seconds` is the deadline, counted from the start of the command.
   A process that is still running then is stopped as by a stop request and
