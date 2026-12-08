@@ -1,6 +1,7 @@
 # Runs on every change (ADR 0022): vet and the whole test suite, including the
-# acceptance suite, on Linux and Windows, and a cross-build of every target.
-# The suite runs on macOS only for pushes to main.
+# acceptance suite, on Linux and Windows, a cross-build of every target, and
+# the checks of formatting and of go fix. The suite runs on macOS only for
+# pushes to main.
 name: CI
 
 on:
@@ -78,6 +79,28 @@ jobs:
     runs-on: macos-latest
     steps: *test-steps
 
+  # gofmt reads every Go file whatever its build tags say, so one run on one
+  # machine covers every target.
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # gofmt exits with success when it finds a file to change, so the step
+      # fails on what it lists. The diff is printed for the log.
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Not formatted with gofmt:"
+            echo "$unformatted"
+            gofmt -d .
+            exit 1
+          fi
+
   cross-build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ubuntu-24.04
@@ -109,6 +132,21 @@ jobs:
       # does not.
       - name: Vet
         run: go vet ./...
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+      # go fix looks only at the files that are built for one target, so it
+      # runs here, once for each. It fails when it has a change to suggest
+      # and prints that change.
+      #
+      # The newexpr fixer is off. It turns a helper that returns a pointer to
+      # its argument, such as client.Seconds, into new(n) and marks it to be
+      # inlined, after which every call reads new(int64(30)) and the
+      # callers of the public client are rewritten by their own go fix.
+      # Whether the client keeps that helper is a decision about its
+      # interface, not one for a fixer to make.
+      - name: Fix
+        run: go fix -newexpr=false -diff ./...
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}

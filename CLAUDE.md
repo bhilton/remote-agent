@@ -213,9 +213,18 @@ recorded in `docs/adr/`.
   directory. Outside developer mode the agent refuses to start until mutual
   TLS exists (SEC-8).
 - Format with `gofmt`. Exported identifiers have doc comments.
+- Keep `go fix` without a suggestion: `go fix -newexpr=false -diff ./...`
+  prints nothing when there is none, and without `-diff` it applies them. It
+  looks only at the files of one target, so run it with `GOOS=windows` and
+  `GOOS=linux` as well when a change touches files behind build tags. The
+  `newexpr` fixer stays off: it would replace `client.Seconds` and helpers
+  like it with `new(int64(n))` at every call.
+- `go.mod` names the exact Go release, patch level included, and CI installs
+  that release. Raise it there when a new release is adopted.
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
-  ARM64) and Windows, once without cgo and once with the race detector, and
-  a cross-build of every target. The same tests run on macOS for pushes to
+  ARM64) and Windows, once without cgo and once with the race detector, a
+  cross-build of every target with `go fix` checked for each, and a check
+  that every file is formatted with `gofmt`. The same tests run on macOS for pushes to
   `main` only, because hosted macOS machines are not always available; run
   the suite locally when a change could behave differently there. The
   Windows job has one more step, which sets the system clock to show that
