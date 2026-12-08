@@ -351,11 +351,6 @@ evidence for each.
   would hold only for an agent that is killed directly. Not measured. Does
   the runner leave the control group, or is the unit's configuration a
   documented condition? Decide together with Q51 and Q47, and before M5.
-- **Q59** A stop request after the command has exited. While the runner
-  stops leftover processes it does not look for a stop request, so a request
-  that was answered with status 202 is ignored for up to the grace period
-  ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)). Should a
-  stop request cut the grace period for leftovers short?
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -531,3 +526,8 @@ evidence for each.
   only in developer mode on a loopback address, because with mutual TLS the
   agent does not know its own names (SEC-9).
   [ADR 0034](adr/0034-requests-from-a-browser.md)
+- **Q59** A stop request after the command has exited: it does not shorten
+  the grace period of the leftover processes. They were asked to end when
+  the command exited and are ended by force no later than the stop would
+  end them. The process finishes as `exited` and keeps reporting the stop.
+  [ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)

@@ -182,6 +182,78 @@ func TestLoadCountsStoppedLeftovers(t *testing.T) {
 	}
 }
 
+// A stop request can come too late to end anything: the command had exited
+// by itself, or the runner was gone. The request was answered with the stop
+// on record, and the finished process keeps it. The outcome is what says
+// how the process ended (ADR 0031).
+func TestLoadKeepsAStopRequestThatEndedNothing(t *testing.T) {
+	withLeftovers := Exited(finishedAt, 4)
+	withLeftovers.LeftoverStopped = 1
+	cases := map[string]struct {
+		events  []Event
+		verdict *Verdict
+		outcome string
+		stop    Stop
+	}{
+		"the command had exited": {
+			events:  []Event{Exited(finishedAt, 4)},
+			outcome: OutcomeExited,
+			stop:    Stop{Reason: StopClient, RequestedAt: stopAt},
+		},
+		// The runner does not take a request up while it stops leftover
+		// processes, so the request is all that tells of the stop.
+		"leftover processes were ended by force": {
+			events:  []Event{Killed(killAt), withLeftovers},
+			outcome: OutcomeExited,
+			stop:    Stop{Reason: StopClient, RequestedAt: stopAt, Forced: true},
+		},
+		"the runner was lost": {
+			verdict: &Verdict{Time: finishedAt, Outcome: OutcomeInterrupted, Reason: InterruptRunnerLost},
+			outcome: OutcomeInterrupted,
+			stop:    Stop{Reason: StopClient, RequestedAt: stopAt},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, dir := created(t, Request{Argv: []string{"prog"}})
+			appendEvents(t, dir, append([]Event{Started(startedAt, 4312, 4300)}, tc.events...)...)
+			if err := dir.RequestStop(stopAt); err != nil {
+				t.Fatal(err)
+			}
+			if tc.verdict != nil {
+				if err := dir.WriteVerdict(*tc.verdict); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := load(t, dir)
+			if p.State != StateFinished || p.Outcome != tc.outcome {
+				t.Errorf("got state %s with outcome %q, want finished as %q", p.State, p.Outcome, tc.outcome)
+			}
+			if p.Stop == nil || *p.Stop != tc.stop {
+				t.Errorf("stop %+v, want %+v", p.Stop, tc.stop)
+			}
+		})
+	}
+}
+
+// A process has one stop. When the deadline passed first, a request from a
+// client that came afterwards does not replace it.
+func TestLoadReportsTheStopThatTheRunnerTookUp(t *testing.T) {
+	_, dir := created(t, Request{Argv: []string{"prog"}, TimeoutSeconds: 1})
+	appendEvents(t, dir, Started(startedAt, 4312, 4300), Stopping(stopAt, StopTimeout))
+	if err := dir.RequestStop(killAt); err != nil {
+		t.Fatal(err)
+	}
+	want := Stop{Reason: StopTimeout, RequestedAt: stopAt}
+	if p := load(t, dir); p.Stop == nil || *p.Stop != want {
+		t.Errorf("while the process is being stopped: stop %+v, want %+v", p.Stop, want)
+	}
+	appendEvents(t, dir, Stopped(finishedAt, StopTimeout, code(0)))
+	if p := load(t, dir); p.Outcome != OutcomeTimedOut || p.Stop == nil || *p.Stop != want {
+		t.Errorf("after the end: outcome %q with stop %+v, want timed out with %+v", p.Outcome, p.Stop, want)
+	}
+}
+
 // A verdict says why the agent gave the outcome, for a client to read.
 func TestVerdictReason(t *testing.T) {
 	_, dir := created(t, Request{Argv: []string{"prog"}})
@@ -199,9 +271,10 @@ func TestVerdictReason(t *testing.T) {
 	if p.Outcome != OutcomeInterrupted || p.InterruptReason != InterruptReboot || !dir.HasVerdict() {
 		t.Errorf("got outcome %q for the reason %q, HasVerdict %v", p.Outcome, p.InterruptReason, dir.HasVerdict())
 	}
-	// A stop that nobody carried out did not happen.
-	if p.Stop != nil {
-		t.Errorf("the interrupted process reports the stop %+v, which no runner took up", p.Stop)
+	// The stop was asked for, and the process says so. The outcome says that
+	// it is not what ended the process.
+	if want := (Stop{Reason: StopClient, RequestedAt: stopAt}); p.Stop == nil || *p.Stop != want {
+		t.Errorf("the interrupted process reports the stop %+v, want %+v", p.Stop, want)
 	}
 }
 

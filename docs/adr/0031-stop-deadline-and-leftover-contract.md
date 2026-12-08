@@ -42,6 +42,11 @@ body is left out or is an empty JSON object.
   and finishes as `stopped`.
 - The grace period is the one of the start request. A stop request cannot
   change it.
+- A request that arrives after the command has ended by itself, while its
+  leftover processes are being stopped, is recorded and starts nothing. The
+  leftover processes were asked to end when the command ended, and they are
+  ended by force when the grace period that began then is over. That is
+  never later than the request would have ended them.
 
 **Outcomes.** `stopped` for a stop request and `timed_out` for a passed
 deadline. `exit_code` is present when the command ended before it had to be
@@ -49,12 +54,21 @@ ended by force; after that the code would only say how the runner ended it.
 A command that ends by itself while it is being stopped still has the outcome
 `stopped` or `timed_out`.
 
+A command that had ended by itself before a stop reached it has the outcome
+`exited` and its exit code. That holds for a stop request that arrives while
+leftover processes are being stopped, and for one that crosses with the end
+of the command. The deadline is for the command: one that passes after the
+command has ended is no stop.
+
 **What the process reports.**
 - `timeout_seconds`, when there is a deadline, `grace_seconds` and
   `leftover_children`, as they apply, defaults included.
-- `stop`, from the moment a stop is asked for or the deadline passes:
-  `reason` (`client` or `timeout`), `requested_at` and `forced`. `forced` is
-  true when anything was ended by force.
+- `stop`, from the moment a stop is asked for or the deadline passes, and
+  from then on for as long as the process is known: `reason` (`client` or
+  `timeout`), `requested_at` and `forced`. `forced` is true when anything
+  was ended by force, leftover processes included. `stop` says that a stop
+  was asked for. `outcome` says how the process ended, and only `stopped`
+  and `timed_out` mean that the stop ended it.
 - `leftover_children_stopped`: how many processes were left behind when the
   command ended and were stopped for that reason.
 - `interrupt_reason`: see [ADR 0029](0029-runner-lock-and-control-files.md).
@@ -71,6 +85,18 @@ A command that ends by itself while it is being stopped still has the outcome
   long as the grace period, and the wait request already does that job.
 - **A separate grace period for leftover processes.** Nothing has asked for
   it.
+- **A stop request that ends leftover processes at once.** The process would
+  finish sooner. A stop would then be graceful while the command runs and
+  forced once it has ended, and a client cannot tell which of the two it is
+  asking for: the process is `running` in both. A client that wants
+  everything gone at once starts the process with the grace period it wants.
+- **The outcome `stopped` for every stop that was answered with status
+  202.** One rule for a client to learn. A command that ran to its end would
+  then be reported as stopped, and a controller that takes `stopped` for an
+  aborted test would misjudge a test that completed.
+- **Reporting `stop` only when a runner carried the stop out.** The answer
+  to a stop request shows the stop before any runner has seen it, so the
+  field would be there and then be gone from the finished process.
 - **An absolute deadline, as a time.** It depends on the clock of the SUT
   (ADR 0023).
 - **No default grace period**, so that every request must choose. Most
@@ -84,3 +110,16 @@ A command that ends by itself while it is being stopped still has the outcome
   programs that ignore the request by ten seconds.
 - A client that reads only `outcome` and `exit_code` still gets a truthful
   answer; the other fields add detail.
+- A finished process can report `stop` with an outcome other than `stopped`
+  or `timed_out`: `exited` when the command had ended by itself, and
+  `interrupted` when the runner was gone before it could act. A client
+  decides by `outcome` and reads `stop` to learn that its request was
+  received.
+- A stop request and the end of a process can cross. The request is then
+  answered with status 202 and the finished process, whose `stop` can carry
+  a `requested_at` later than its `finished_at`.
+- A stop request does not shorten the wait for a process whose leftover
+  processes ignore the request to end.
+- The agent reports a stop from the request it recorded, also for a finished
+  process. The runner does not look for a request once the command has
+  ended.

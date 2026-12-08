@@ -116,6 +116,10 @@ Stopping ([ADR 0014](adr/0014-stopping-a-process.md),
   outcome is `stopped`.
 - The request is safe to repeat. For a process that had already finished the
   status is 200, and the outcome stays what it was.
+- A request that arrives after the command has ended by itself, while what
+  it left behind is being stopped, is recorded and changes nothing else. The
+  leftover processes are already asked to end, and the grace period that
+  began when the command ended still applies. The outcome is `exited`.
 
 Removing ([ADR 0030](adr/0030-removing-processes.md)):
 - `DELETE /v1/processes/{id}` removes the records and the captured output of
@@ -237,9 +241,12 @@ Process record:
   `timed_out` when the command ended before it had to be ended by force. On
   Unix a command that a signal ended has 128 plus the signal number, as a
   shell reports it.
-- `stop` is there from the moment a stop is asked for or the deadline passes.
-  `reason` is `client` or `timeout`, and `forced` says whether anything was
-  ended by force.
+- `stop` is there from the moment a stop is asked for or the deadline
+  passes, and stays. `reason` is `client` or `timeout`, and `forced` says
+  whether anything was ended by force. It says that a stop was asked for;
+  `outcome` says how the process ended. A command that had ended by itself
+  before the stop reached it has the outcome `exited` and still reports the
+  stop.
 - `leftover_children_stopped` counts the processes that the command left
   behind and that were stopped for that reason.
 - `interrupt_reason` says why the outcome is `interrupted`: `reboot` when the

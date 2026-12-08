@@ -113,6 +113,12 @@ See [ADR 0014](adr/0014-stopping-a-process.md).
 The runner enforces deadlines by itself, so a deadline still applies while the
 agent is down.
 
+A stop request and the deadline are about the command. Once the command has
+ended by itself, the runner looks for neither: what the command left behind
+is already being stopped, with the same grace period. The agent reports a
+stop request from the request it recorded, whether or not a runner took it
+up ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
+
 ## 6. Following logs
 See [ADR 0033](adr/0033-following-files.md).
 
