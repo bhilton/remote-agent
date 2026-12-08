@@ -126,7 +126,9 @@ an argument.
 
 Each was reproduced by a reviewer and again independently (section 1).
 
-Fixed since the review: F1. The table is kept as it was written.
+Fixed since the review: F1, and F12
+([ADR 0034](adr/0034-requests-from-a-browser.md)). The table is kept as it
+was written.
 
 | ID | Defect | Where | Severity |
 |---|---|---|---|
