@@ -103,12 +103,22 @@ type Written struct {
 // expected checksum and is flushed to disk. A reader of the path therefore
 // finds the old file or the new one, and an upload that fails leaves the
 // path as it was. The directory must exist.
+//
+// When path is a symbolic link, the file it leads to is written, in its
+// own directory, and the link stays. A link that leads to nothing is
+// refused with ErrNotAFile. A file that is replaced keeps its permission
+// bits, and on Unix its owner and group as far as the agent's account may
+// set them.
 func Write(path string, content io.Reader, opts WriteOptions) (Written, error) {
-	mode, created, err := modeFor(path, opts.Mode)
+	target, err := landingPath(path)
 	if err != nil {
 		return Written{}, err
 	}
-	partial, sum, err := writePartial(path, content, mode)
+	replaced, err := existingFile(target)
+	if err != nil {
+		return Written{}, err
+	}
+	partial, sum, err := writePartial(target, content, modeFor(replaced, opts.Mode), replaced)
 	if err != nil {
 		return Written{}, err
 	}
@@ -116,7 +126,7 @@ func Write(path string, content io.Reader, opts WriteOptions) (Written, error) {
 		_ = os.Remove(partial)
 		return Written{}, fmt.Errorf("%w: it is %s", ErrChecksum, sum)
 	}
-	if err := state.RenameReplacing(partial, path); err != nil {
+	if err := state.RenameReplacing(partial, target); err != nil {
 		_ = os.Remove(partial)
 		return Written{}, err
 	}
@@ -124,33 +134,69 @@ func Write(path string, content io.Reader, opts WriteOptions) (Written, error) {
 	if err != nil {
 		return Written{}, err
 	}
-	return Written{Info: info, SHA256: sum, Created: created}, nil
+	return Written{Info: info, SHA256: sum, Created: replaced == nil}, nil
 }
 
-// modeFor returns the permission bits for the file that will be at path,
-// and whether nothing is there yet. What is there must be a regular file.
-func modeFor(path string, wanted *fs.FileMode) (mode fs.FileMode, created bool, err error) {
+// landingPath returns the path where an upload to path lands: path itself,
+// or the file that path leads to when it is a symbolic link. Renaming the
+// new file to the link would replace the link and leave the file it led to
+// with its old content.
+//
+// The link is read once, here. If it is pointed elsewhere before the
+// rename, the upload lands where the link led when it was read.
+func landingPath(path string) (string, error) {
+	link, err := os.Lstat(path)
+	if err != nil || link.Mode()&fs.ModeSymlink == 0 {
+		// A path that is not a link is used as it is, never passed through
+		// filepath.EvalSymlinks: on Windows that fails on some volume
+		// layouts, and an ordinary upload must not depend on it. An error
+		// of Lstat shows again, classified, when the path is looked at.
+		return path, nil
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		// Writing through would create a file at a path that the request
+		// does not hold.
+		return "", fmt.Errorf("%s is a symbolic link that leads to nothing: %w", path, ErrNotAFile)
+	} else if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+// existingFile describes the file at path that an upload replaces, or
+// returns nil when nothing is there yet. What is there must be a regular
+// file.
+func existingFile(path string) (fs.FileInfo, error) {
 	existing, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		mode, created = defaultFileMode, true
+		return nil, nil
 	case err != nil:
-		return 0, false, err
+		return nil, err
 	case !existing.Mode().IsRegular():
-		return 0, false, fmt.Errorf("%s: %w", path, ErrNotAFile)
-	default:
-		mode = existing.Mode().Perm()
+		return nil, fmt.Errorf("%s: %w", path, ErrNotAFile)
 	}
-	if wanted != nil {
-		mode = wanted.Perm()
+	return existing, nil
+}
+
+// modeFor returns the permission bits for the file that an upload writes:
+// those asked for, else those of the file it replaces, else the default.
+func modeFor(replaced fs.FileInfo, wanted *fs.FileMode) fs.FileMode {
+	switch {
+	case wanted != nil:
+		return wanted.Perm()
+	case replaced != nil:
+		return replaced.Mode().Perm()
 	}
-	return mode, created, nil
+	return defaultFileMode
 }
 
 // writePartial writes the content to a new file next to path and returns
 // its name and the checksum of the content. The file is complete, flushed
-// and closed, and has the given mode. On an error nothing is left behind.
-func writePartial(path string, content io.Reader, mode fs.FileMode) (partial, sum string, err error) {
+// and closed, and has the given mode, and when it replaces a file, that
+// file's owner and group as far as they can be kept. On an error nothing is
+// left behind.
+func writePartial(path string, content io.Reader, mode fs.FileMode, replaced fs.FileInfo) (partial, sum string, err error) {
 	// The name starts with a dot and says what the file is, for whoever
 	// finds one that an agent left behind when it was killed in the middle
 	// of an upload.
@@ -161,6 +207,11 @@ func writePartial(path string, content io.Reader, mode fs.FileMode) (partial, su
 	partial = file.Name()
 	hash := sha256.New()
 	_, err = io.Copy(io.MultiWriter(file, hash), content)
+	if err == nil && replaced != nil {
+		err = keepOwner(file, replaced)
+	}
+	// The mode is set after the owner: a change of owner by an account
+	// that is not the administrator can clear mode bits.
 	if err == nil && runtime.GOOS != "windows" {
 		err = file.Chmod(mode)
 	}

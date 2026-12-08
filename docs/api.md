@@ -279,6 +279,16 @@ See [ADR 0032](adr/0032-file-access.md).
 | `POST /v1/files/mkdir?path=` | Create a directory, with every missing one above it |
 | `DELETE /v1/files?path=&recursive=` | Remove a file, an empty directory or, with `recursive=true`, a directory tree |
 
+Writing ([ADR 0032](adr/0032-file-access.md)):
+- An upload to a path that is a symbolic link replaces the file that the
+  link leads to, and the link stays. A link that leads to nothing is refused
+  with status 409 and the code `not_a_file`. To replace the link itself,
+  remove it first: `DELETE /v1/files` removes a link and not what it leads
+  to.
+- A file that replaces another keeps its permission bits, and its owner and
+  group as far as the agent's account may set them. Other hard links of the
+  replaced file keep the old content.
+
 Reading:
 - A broken download is resumed by asking again with `offset` set to the
   number of bytes the client has, as for captured output.

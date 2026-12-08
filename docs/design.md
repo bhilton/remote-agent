@@ -385,10 +385,6 @@ evidence for each.
   place and still begins with the same 256 bytes continues from the old
   offset; and two rotations between two looks lose the file in the middle.
   None of the three is reported to the client.
-- **Q63** An upload to a path that is a symbolic link replaces the link and
-  leaves its target as it was ([ADR 0032](adr/0032-file-access.md)). Should
-  it write through the link? The same question for the owner and the hard
-  links of a file that is replaced.
 - **Q64** `GET /v1/processes` returns every process and reads every record
   for each request, and the age limit keeps 30 days of them
   ([ADR 0027](adr/0027-start-requests.md),
@@ -531,3 +527,9 @@ evidence for each.
   the command exited and are ended by force no later than the stop would
   end them. The process finishes as `exited` and keeps reporting the stop.
   [ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)
+- **Q63** An upload to a symbolic link, and what a replaced file keeps: the
+  upload writes the file that the link leads to and the link stays; a link
+  that leads to nothing is refused. A replaced file keeps its owner and
+  group as far as the agent's account may set them, and loses its other
+  hard links and its extended attributes.
+  [ADR 0032](adr/0032-file-access.md)
