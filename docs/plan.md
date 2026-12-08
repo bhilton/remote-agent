@@ -26,8 +26,8 @@ machine decides how a handover has to work.
 - `client` package and `api/openapi.yaml`, each with the first endpoint.
 - `go test ./acceptance/...` builds the agent, starts it and runs the suite
   ([ADR 0022](adr/0022-acceptance-harness.md)).
-- Hosted CI on Linux (x86-64 and ARM64) and Windows for every change and on
-  macOS for pushes to `main`, with a cross-build of every target.
+- Hosted CI on Linux (x86-64 and ARM64) and Windows for every change, with
+  a cross-build of every target.
 
 ## M1. Run and track a process
 - Runner role, request and runner records on disk.

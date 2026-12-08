@@ -275,7 +275,8 @@ API, the startup notification and the files it promises to leave on disk
 agent, starts it on the same machine with a temporary state location, and runs
 the suite against it ([ADR 0022](adr/0022-acceptance-harness.md)). It runs
 natively on each operating system, on a developer machine and in hosted CI:
-on Linux and Windows for every change, and on macOS for each push to `main`.
+on Linux and Windows for every change. On macOS it runs on the developer's
+machine, and hosted CI builds and vets that target.
 It covers:
 - process start, tracking, capture, deadlines and stopping;
 - following logs, including rotation, late-appearing files and globs;
