@@ -26,7 +26,8 @@
 //	spawn:STEPS  start another testprog and go on without waiting for it;
 //	             its steps are separated by "|"
 //	listen:PATH  listen on a port of the loopback address for as long as the
-//	             program runs, and write the address to the file at PATH
+//	             program runs, write the address to the file at PATH, and
+//	             answer every connection with PATH
 //	ppid:PATH    write the ID of the process that started this program to
 //	             the file at PATH
 //	hold:PATH    open the file at PATH for appending, creating it when it is
@@ -53,6 +54,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -251,7 +253,11 @@ func spawn(steps []string) {
 }
 
 // listen accepts connections on a port that the operating system chooses,
-// and closes each at once.
+// answers each with the path it was given, and closes it.
+//
+// The answer is how a case tells this program from another one. The port
+// alone cannot: once this program has ended, the operating system gives
+// its port to the next program that asks for any port.
 func listen(path string) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -263,6 +269,7 @@ func listen(path string) {
 			if err != nil {
 				return
 			}
+			_, _ = io.WriteString(connection, path)
 			_ = connection.Close()
 		}
 	}()

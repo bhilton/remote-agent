@@ -205,21 +205,46 @@ func exists(path string) bool {
 	return err == nil
 }
 
+// helperAnswerWait is how long a case waits for a helper program to accept a
+// connection, and then for its answer.
+const helperAnswerWait = 10 * time.Second
+
 // running reports whether the helper program that wrote addressFile in its
-// listen step is still running. Its port accepts a connection for exactly as
-// long as the program runs, whatever ends it.
+// listen step is still running. For exactly as long as it runs, whatever
+// ends it, its port accepts a connection and answers with the path of that
+// file.
+//
+// A connection that is accepted does not show it alone. The operating
+// system gives the port of a program that has ended to the next program
+// that asks for any port, and the cases run in parallel, each with an agent
+// and helper programs that listen. A case that looked only for a connection
+// found a program running that was gone.
 func running(t *testing.T, addressFile string) bool {
 	t.Helper()
 	address, err := os.ReadFile(addressFile)
 	if err != nil {
 		t.Fatalf("reading the address of a helper program: %v", err)
 	}
-	connection, err := net.DialTimeout("tcp", string(address), 10*time.Second)
+	return answersWith(string(address), addressFile, helperAnswerWait)
+}
+
+// answersWith reports whether whatever listens at the address answers a
+// connection with exactly the given text. The wait has an end because
+// something else that listens there may say nothing: an agent waits for a
+// request.
+func answersWith(address, text string, wait time.Duration) bool {
+	connection, err := net.DialTimeout("tcp", address, wait)
 	if err != nil {
 		return false
 	}
-	_ = connection.Close()
-	return true
+	defer connection.Close()
+	if err := connection.SetReadDeadline(time.Now().Add(wait)); err != nil {
+		return false
+	}
+	// One byte more than the text is asked for, so that a longer answer is
+	// not taken for it.
+	answer, _ := io.ReadAll(io.LimitReader(connection, int64(len(text))+1))
+	return string(answer) == text
 }
 
 // requireStopped fails the case unless the process finished with the given
