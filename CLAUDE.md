@@ -44,6 +44,9 @@ recorded in `docs/adr/`.
 - `docs/configuration.md`: reference for the command line, every setting and
   the files the agent writes. Update it in the same change as a setting.
 - `docs/plan.md`: milestones, in build order.
+- `docs/review-2026-12-after-m3.md`: the review after M3. Findings and
+  proposals, not decisions. Its confirmed defects (F1 to F12) are open until
+  fixed; its questions are Q56 to Q69 in `docs/design.md`.
 
 ## Where the code is
 - `cmd/remote-agent/`: the binary. `internal/cli` holds its command line,

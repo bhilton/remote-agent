@@ -279,6 +279,9 @@ the Windows launcher with a desktop session.
 
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
+Q56 to Q69 come from the review after M3
+([review-2026-12-after-m3.md](review-2026-12-after-m3.md)), which holds the
+evidence for each.
 
 ### Connectivity and security
 - **Q4** Is there anything the agent must refuse to do even when fully
@@ -289,6 +292,18 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   service's certificate. ADR 0008 lists the files provisioning places on the
   SUT, and none of them covers this. The system's trust store may be missing
   in a recovery environment (PLAT-4). Needed by M4.
+
+- **Q56** Developer mode and a browser on the same machine. The agent
+  accepts a start request whatever its `Content-Type`, `Origin` and `Host`
+  are, and a web page can send such a request to the loopback address
+  ([ADR 0002](adr/0002-secure-by-default-with-developer-mode.md) treats
+  loopback as enough). Which of these does the agent check, and does the
+  check also apply with mutual TLS?
+- **Q57** Replacing certificates
+  ([ADR 0008](adr/0008-mutual-tls.md), SEC-6): is it renewal only, or must
+  replacing the client CA also end connections that were authenticated under
+  the old one? A follow request never ends and connections have no idle
+  timeout. Needed by M4.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter
@@ -326,6 +341,35 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   a fixed set of interpreters. Until this is settled a start request with
   `interpreter` is refused as an unknown field.
 
+- **Q58** The agent and its runners under a service manager. A runner
+  leaves the agent's session and process group
+  ([ADR 0025](adr/0025-detaching-the-runner.md)), not a control group that a
+  service manager put the agent in. With the defaults of systemd, stopping
+  or restarting the unit ends every runner and tracked process, so REL-4
+  would hold only for an agent that is killed directly. Not measured. Does
+  the runner leave the control group, or is the unit's configuration a
+  documented condition? Decide together with Q51 and Q47, and before M5.
+- **Q59** A stop request after the command has exited. While the runner
+  stops leftover processes it does not look for a stop request, so a request
+  that was answered with status 202 is ignored for up to the grace period
+  ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)). Should a
+  stop request cut the grace period for leftovers short?
+- **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
+  clock that may not advance while the system is suspended or hibernated,
+  differently on each operating system
+  ([ADR 0014](adr/0014-stopping-a-process.md)). Does the deadline count that
+  time?
+- **Q61** Captured output has no size limit, and state is normally on the
+  operating system volume
+  ([ADR 0010](adr/0010-storage-layout.md)). A process that floods its output
+  fills that volume; capture is then cut with nothing in the record to say
+  so, and new processes cannot be started. Is a limit per process needed,
+  and how does a record show that capture was cut?
+- **Q62** PROC-8 starts the agent inside the desktop session, so as the
+  desktop user. PRIV-1 expects full permissions in the typical deployment,
+  and running a process as another user is a non-goal. Which account runs
+  the agent on a Linux machine with a desktop?
+
 ### Log and file access
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
   only. Still to confirm on Windows 10 itself: whether a file that is
@@ -339,12 +383,54 @@ Question numbers are stable. Answered questions move to "Resolved" below.
   grows past the delivered offset within a quarter of a second is not seen
   as truncated, and a rotation that copies the log and truncates it delivers
   the content twice when a pattern also matches the copy. Are these
-  acceptable, or does a test farm rotate logs in one of these ways?
+  acceptable, or does a test farm rotate logs in one of these ways? Two
+  more gaps are not in that record: on a resume, a file that was rewritten in
+  place and still begins with the same 256 bytes continues from the old
+  offset; and two rotations between two looks lose the file in the middle.
+  None of the three is reported to the client.
+- **Q63** An upload to a path that is a symbolic link replaces the link and
+  leaves its target as it was ([ADR 0032](adr/0032-file-access.md)). Should
+  it write through the link? The same question for the owner and the hard
+  links of a file that is replaced.
+- **Q64** `GET /v1/processes` returns every process and reads every record
+  for each request, and the age limit keeps 30 days of them
+  ([ADR 0027](adr/0027-start-requests.md),
+  [ADR 0030](adr/0030-removing-processes.md)). Does the list get a limit and
+  a way to continue before a controller depends on it? PERF-1 gives no
+  number to decide by.
+- **Q65** The follow cursor travels as a query parameter and grows with the
+  number of files ([ADR 0033](adr/0033-following-files.md)). Should it also
+  be accepted in a request body, and how many positions may one cursor hold?
 
 ### Update and compatibility
 - **Q34** Self-update details to validate in a prototype: the fixed entry
   path that hands over to the current version, and handing over the listening
   port on Windows.
+
+- **Q66** The handover of [ADR 0013](adr/0013-self-update.md) under
+  something that restarts the agent. When the old agent starts the new one
+  and exits, a service manager or the launcher
+  ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
+  may end the new agent with the old one, or start a second agent beside it.
+  Nothing keeps two agents from serving one state location. To settle by a
+  prototype together with Q34 and Q58, before M5.
+- **Q67** Records across versions
+  ([ADR 0009](adr/0009-per-process-runner.md)). No record says which version
+  of the binary a runner is, and a record in a format the agent does not
+  know hides its process. What does an agent do with records of a newer
+  format after a fallback, and how does it know which versions still have
+  runners?
+
+### Testing and plan
+- **Q68** Stage 2 of the acceptance suite
+  ([ADR 0022](adr/0022-acceptance-harness.md)). Many cases use the local
+  file system and start local agents, the suite builds the agent itself, and
+  a real reboot ends the test process. Does the suite run on the machine
+  under test with binaries built elsewhere, driven from outside for power
+  events?
+- **Q69** The order of the plan. Real machines and the launcher come after
+  self-update, and the first real controller comes last. Should a small
+  slice on real machines and a first controller come before M5?
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
