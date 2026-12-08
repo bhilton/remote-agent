@@ -100,8 +100,7 @@ func bodyError(err error) error {
 	if stalled(err) {
 		return err
 	}
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return &apiError{
 			status:  http.StatusRequestEntityTooLarge,
 			code:    codeRequestTooLarge,

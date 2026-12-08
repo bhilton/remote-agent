@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -76,8 +77,8 @@ func relativeEntryError(name, entry string) error {
 // name, compared as the operating system compares names (sameVariable). It
 // is the entry os/exec gives the command, which keeps the last of each name.
 func lookupVariable(env []string, name string) (string, bool) {
-	for i := len(env) - 1; i >= 0; i-- {
-		entryName, value, ok := splitEntry(env[i])
+	for _, entry := range slices.Backward(env) {
+		entryName, value, ok := splitEntry(entry)
 		if ok && sameVariable(entryName, name) {
 			return value, true
 		}

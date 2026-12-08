@@ -40,6 +40,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -164,9 +165,7 @@ func (c *Client) sendWithHeader(ctx context.Context, method, path string, query 
 	if err != nil {
 		return nil, fmt.Errorf("client: %w", err)
 	}
-	for name, values := range header {
-		request.Header[name] = values
-	}
+	maps.Copy(request.Header, header)
 	request.Header.Set("Accept", accept)
 	if body != nil {
 		request.Header.Set("Content-Type", contentType)

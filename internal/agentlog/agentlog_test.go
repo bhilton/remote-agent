@@ -80,7 +80,7 @@ func TestLinesHaveTheDocumentedFields(t *testing.T) {
 func TestStartsNewFileAtSizeLimitWithoutSplittingLines(t *testing.T) {
 	dir := t.TempDir()
 	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 300, MaxFiles: 100})
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		log.Logger.Info(strings.Repeat("x", 100), "n", i)
 	}
 	names := logFiles(t, dir)
@@ -100,7 +100,7 @@ func TestStartsNewFileAtSizeLimitWithoutSplittingLines(t *testing.T) {
 		if len(data) > 300 {
 			t.Errorf("%s has %d bytes, over the limit of 300", name, len(data))
 		}
-		for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
 			if !json.Valid([]byte(line)) {
 				t.Errorf("%s holds a partial line: %q", name, line)
 			}
@@ -239,7 +239,7 @@ func messages(t *testing.T, dir string) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, text := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		for text := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
 			var line struct {
 				Msg string `json:"msg"`
 			}

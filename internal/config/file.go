@@ -171,8 +171,7 @@ func (e *settingError) Error() string { return e.path + ": " + e.reason }
 // atPath names the setting an error belongs to. An error from a nested object
 // already names its own, more exact, setting and is passed through.
 func atPath(path string, err error) error {
-	var nested *settingError
-	if errors.As(err, &nested) {
+	if _, ok := errors.AsType[*settingError](err); ok {
 		return err
 	}
 	return &settingError{path: path, reason: err.Error()}

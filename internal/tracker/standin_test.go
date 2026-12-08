@@ -82,7 +82,7 @@ func runnerCommand(fault string) func(process.Dir) *exec.Cmd {
 // "err:TEXT" print, "await:PATH" waits until the file exists, and "exit:N"
 // ends the process with a code.
 func commandStandIn(steps string) int {
-	for _, step := range strings.Split(steps, ";") {
+	for step := range strings.SplitSeq(steps, ";") {
 		name, value, _ := strings.Cut(step, ":")
 		switch name {
 		case "out":

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -104,9 +105,7 @@ func getWithHeader(t *testing.T, agent *Agent, path string, query url.Values, he
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, values := range header {
-		request.Header[name] = values
-	}
+	maps.Copy(request.Header, header)
 	response, err := agent.HTTP.Do(request)
 	if err != nil {
 		t.Fatal(err)
