@@ -117,7 +117,10 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **PLAT-1** Must run on Windows and Linux. The baseline is Windows 10 on
   x86-64 and Ubuntu 24.04 on x86-64 and ARM64. Windows on ARM64 is not in
   scope for now.
-- **PLAT-2** Should run on macOS.
+- **PLAT-2** Should run on macOS, as best effort. No system under test is a
+  Mac; macOS matters because the agent is developed on it. A design may use
+  what only Linux or only Windows has and fall back to something weaker on
+  macOS.
 - **PLAT-3** Must run in Windows safe mode with networking, with as much
   functionality as possible. The launcher service must be registered so that
   it starts in safe mode.
@@ -388,16 +391,17 @@ evidence for each.
   name by up to a quarter of a second
   ([ADR 0033](adr/0033-following-files.md)). Needed by M6, together with
   Q52.
-- **Q55** Following has known gaps
-  ([ADR 0033](adr/0033-following-files.md)): a file that is truncated and
-  grows past the delivered offset within a quarter of a second is not seen
-  as truncated, and a rotation that copies the log and truncates it delivers
-  the content twice when a pattern also matches the copy. Are these
-  acceptable, or does a test farm rotate logs in one of these ways? Two
-  more gaps are not in that record: on a resume, a file that was rewritten in
-  place and still begins with the same 256 bytes continues from the old
-  offset; and two rotations between two looks lose the file in the middle.
-  None of the three is reported to the client.
+- **Q71** File notifications for names. Every look expands every pattern
+  and examines every file that matches, four times a second; one follower
+  of a pattern over a directory of 20,000 files was measured at a third of
+  a processor core, on macOS only.
+  [ADR 0033](adr/0033-following-files.md) rules notifications out for
+  content, partly because Windows reports a write to a file that a program
+  keeps open only later, which was taken from documentation and not
+  measured. Should the agent watch directories for names that appear and
+  change, or expand patterns less often than it reads files? To measure on
+  Linux and Windows first: the cost of a look there, and when each system
+  reports a write and a rename.
 - **Q64** `GET /v1/processes` returns every process and reads every record
   for each request, and the age limit keeps 30 days of them
   ([ADR 0027](adr/0027-start-requests.md),
@@ -540,6 +544,14 @@ evidence for each.
   the command exited and are ended by force no later than the stop would
   end them. The process finishes as `exited` and keeps reporting the stop.
   [ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)
+- **Q55** Gaps in following. A file that was emptied and written again is
+  noticed by comparing the last bytes delivered with the file at every
+  read, also on a resume, and is reported `truncated` or `lost`. A file
+  that held a followed name only between two looks, or only while a client
+  was away, cannot be noticed by the agent; a pattern that matches the
+  rotated names delivers it. A rotation that copies the log and truncates
+  it still delivers the content twice when a pattern matches the copy.
+  [ADR 0033](adr/0033-following-files.md)
 - **Q63** An upload to a symbolic link, and what a replaced file keeps: the
   upload writes the file that the link leads to and the link stays; a link
   that leads to nothing is refused. A replaced file keeps its owner and

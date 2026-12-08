@@ -214,3 +214,82 @@ func TestNewRefusesWhatItCannotFollow(t *testing.T) {
 		}
 	}
 }
+
+// A program empties its log and writes more than the log held before, all
+// between two looks. The size never shows it: the file is as long as what
+// was delivered, or longer. Going on at the offset would leave out the
+// start of the new content without a word.
+func TestAFileRewrittenPastTheOffsetIsDeliveredFromItsStart(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one\n")
+	f := d.follower("", "app.log")
+	d.expect(f, "found 1 app.log@0", `data 1 @0 "one\n"`)
+
+	d.write("app.log", "other content\n")
+	d.expect(f, "truncated 1", `data 1 @0 "other content\n"`)
+
+	d.write("app.log", "four more than before\n")
+	d.expect(f, "truncated 1", `data 1 @0 "four more than before\n"`)
+	d.append("app.log", "appended\n")
+	d.expect(f, `data 1 @22 "appended\n"`)
+}
+
+// The start of a file says little about the rest: many logs begin with the
+// same banner or header every time they are written. What tells a
+// rewritten file from one that was appended to is the content at the place
+// where delivery stands.
+func TestAFileRewrittenWithTheSameStartIsDeliveredFromItsStart(t *testing.T) {
+	d := newLogDir(t)
+	header := strings.Repeat("#", 2*prefixLength) + "\n"
+	d.write("app.log", header+"one\n")
+	f := d.follower("", "app.log")
+	d.expect(f, "found 1 app.log@0", fmt.Sprintf(`data 1 @0 "%d bytes"`, len(header)+4))
+
+	rewritten := header + "two\nthree\n"
+	d.write("app.log", rewritten)
+	d.expect(f, "truncated 1", fmt.Sprintf(`data 1 @0 "%d bytes"`, len(rewritten)))
+}
+
+// A file that only grows must never be taken for a rewritten one, however
+// its content was cut into events and passes before.
+func TestAppendingIsNotTakenForARewrite(t *testing.T) {
+	d := newLogDir(t)
+	for name, size := range map[string]int{
+		"short.log":  3,
+		"chunk.log":  chunkSize,
+		"budget.log": passBudget + chunkSize/2,
+	} {
+		d.write(name, strings.Repeat("x", size))
+		f := d.follower("", name)
+		d.pass(f)
+		for _, more := range []string{"a", strings.Repeat("b", chunkSize+1), "c"} {
+			d.append(name, more)
+			if got := d.pass(f); len(got) != 1 || !strings.HasPrefix(got[0], "data 1 ") {
+				t.Fatalf("%s: appending %d bytes delivered %q, want the appended data alone", name, len(more), got)
+			}
+		}
+		f.Close()
+	}
+}
+
+// A file can take a followed name and lose it again between two looks,
+// when a program rotates twice in a quarter of a second or the looks are
+// held up. A follower of the name alone never sees that file. With a
+// pattern that matches the names rotation gives, it is a file the client
+// asked for like any other, and is delivered whole.
+func TestTwoRotationsBetweenTwoLooksWithinAPattern(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one\n")
+	f := d.follower("", "app.log*")
+	d.expect(f, "found 1 app.log@0", `data 1 @0 "one\n"`)
+
+	d.append("app.log", "late\n")
+	d.rename("app.log", "app.log.1")
+	d.write("app.log", "middle\n")
+	d.rename("app.log.1", "app.log.2")
+	d.rename("app.log", "app.log.1")
+	d.write("app.log", "new\n")
+	d.expect(f, "renamed 1 app.log.2", "found 2 app.log@0", "found 3 app.log.1@0",
+		`data 1 @4 "late\n"`, `data 2 @0 "new\n"`, `data 3 @0 "middle\n"`)
+	d.expect(f)
+}

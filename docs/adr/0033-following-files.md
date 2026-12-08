@@ -61,12 +61,24 @@ compares the names with the identities.
 - Its name now belongs to another file: the old file is delivered to its
   end and reported `rotated`; the new one is `found` and delivered from its
   start.
-- It is shorter than what was delivered: `truncated`, and it is delivered
-  again from offset zero.
+- It no longer holds what was delivered: `truncated`, and it is delivered
+  again from offset zero. That is a file that has become shorter, and also
+  one that was emptied and written again to its old length or past it,
+  which its size does not show.
 - It is gone: delivered to its end from the open handle, then `removed`.
 - It was renamed to a name that matches no pattern, and nothing took its
   name: it is still followed. A rotation that creates the new file a moment
   after the rename looks like this for an instant.
+
+**A read checks that the file continues what was delivered.** The agent
+keeps the last 256 bytes it delivered of each file. Every read of a file
+starts at those bytes and compares them, in the same read that asks for the
+new ones, so that nothing can change the file between the comparison and
+the read. A file that differs there was written anew. The bytes are kept
+from what was delivered and never read back from the file later, because a
+later read would take rewritten content for delivered content. A followed
+read of one file (`follow=true`) checks in the same way and ends when the
+file no longer continues what it sent.
 
 **The response is frames.** The content type is
 `application/vnd.remote-agent.follow`. A frame is one line of JSON. A frame
@@ -77,28 +89,44 @@ and referred to by a number afterwards.
 
 **The cursor holds everything.** Frames come in groups, and each group ends
 with a `cursor` frame. The cursor describes every followed file: its path,
-its identity, the offset delivered so far, and a checksum of its first
-bytes. It is compressed and encoded for a query parameter, and it carries a
-version. A client treats it as opaque.
+its identity, the offset delivered so far, a checksum of its first bytes
+and a checksum of the last bytes delivered. It is compressed and encoded
+for a query parameter, and it carries a version. A client treats it as
+opaque.
 
 A client acts on a group when its cursor has arrived and keeps that cursor.
-After a broken response it asks again with it, and receives every event
-after that group exactly once. This also holds across a restart of the
-agent, because the agent keeps nothing.
+After a broken response it asks again with it, and the agent goes on after
+that group. This also holds across a restart of the agent, because the
+agent keeps nothing.
 
 With a cursor, the agent finds each file again by its identity: under its
 old name, or under another name in the same directory, which covers a
-rotation while the client was away. The checksum of the first bytes guards
-against an identity that the file system gave to a new file. A file that
-cannot be found is reported `lost` with the offset that was delivered, so
-the client knows that bytes may be missing instead of receiving a silent
-gap.
+rotation while the client was away. The two checksums guard against an
+identity that the file system gave to a new file, and against a file that
+was written anew while the client was away. The first bytes alone would
+not: many logs begin with the same banner or header each time they are
+written. A file that cannot be found, or that no longer holds what the
+cursor counted as delivered, is reported `lost` with the offset that was
+delivered, so the client knows that bytes may be missing instead of
+receiving a silent gap.
+
+**What a client can rely on.** Following is made for files that are only
+appended to. For such a file, a client that keeps to the cursors receives
+every byte once and in order: through renames, through rotation by
+renaming, through a broken connection and through a restart of the agent.
+Where the agent can tell that this does not hold, it says so, with
+`truncated` or `lost`. What it cannot tell is listed under the
+consequences. The one that a client has to act on is this: a file that held
+a followed name only between two looks, or only while the client was away,
+is not seen under that name. A client that must not miss such a file lets a
+pattern match the names that rotation gives, `app.log*` and not `app.log`.
+The agent then finds the file under its new name and delivers it whole.
 
 **Quiet and ending.** At least every 15 seconds a cursor frame is sent, so a
 client can tell quiet files from an agent it no longer reaches. A follow
 response never ends normally. With `once=true` it delivers what is there and
 ends normally, with a cursor; a client can so collect logs at intervals of
-its own choosing with the same exactly-once behavior.
+its own choosing, and the same holds for what it receives.
 
 **Fairness and bounds.** One look delivers at most 1 MiB, in chunks of at
 most 64 KiB, and takes the files in turn, so that one busy file does not
@@ -117,6 +145,23 @@ hold back the others, and the memory per request is bounded.
   the notification code on every system to save four `stat` calls a second
   per running process. The request to stop already arrives within a quarter
   of a second.
+- **Telling a rewritten file by its first bytes only**, compared at every
+  look. One checksum would serve the cursor and the look. A log that begins
+  with the same banner each time passes it after every rewrite, and so does
+  any file on a resume that was delivered past its first 256 bytes and
+  starts alike.
+- **Telling a rewritten file by its modification time, or by a checksum of
+  everything delivered.** The time comes from a clock that a system under
+  test may set back, and two writes within its resolution look like one. A
+  checksum of everything has to read the whole file again at every look.
+- **Guessing the file that held a name in between from the other names in
+  the directory.** Programs name their rotated files in different ways. A
+  guess that is wrong misses the file or delivers one that nobody asked
+  for. A pattern says it exactly, and the client knows its program.
+- **Directory notifications to learn of a file that held a name in
+  between.** They could report a second rotation between two looks. Nothing
+  watches while no client follows, which is when several rotations are
+  likely, so a client needs the pattern in any case.
 - **A cursor after every frame.** The cursor grows with the number of
   files, so a busy stream would be mostly cursors.
 - **A cursor that is a number, with the state kept by the agent.** It would
@@ -142,12 +187,33 @@ hold back the others, and the memory per request is bounded.
   and a tenth of a second for a single followed file.
 - Q53 is answered: the polling stays, and its cost is a few `stat` calls a
   second per running process and per followed file.
-- A file that is truncated and grows past the delivered offset between two
-  looks is not noticed as truncated. The client receives the bytes past its
-  offset and misses the ones before.
+- A file that was written anew is noticed unless it holds, at the place
+  where delivery stood, the same bytes that were delivered last: up to 256
+  of them, and on a resume the first 256 of the file as well. A file that
+  is the same up to that place has only been appended to as far as any
+  reader can tell, and going on is right. A file of identical lines without
+  time stamps can differ earlier and still pass.
+- A file whose earlier content changes is delivered again from its start
+  each time the change reaches the last 256 delivered bytes. A program that
+  rewrites the end of its file with every entry, as one that keeps a
+  closing tag there does, has the whole file delivered again for every
+  entry. Following is not made for such files.
+- A file that takes a followed name and loses it again between two looks
+  is never seen under that name: after a second rotation within a quarter
+  of a second, after looks that a slow client held up, and after any number
+  of rotations while a client was away. The agent cannot know that the file
+  existed, so it reports nothing. A pattern that matches the rotated names
+  delivers the file. A first request with such a pattern delivers the older
+  rotated files as well, and a rotation that compresses a file or moves it
+  out of reach of the pattern still takes it away.
+- Each look reads up to 256 bytes of every followed file again. It is the
+  read that asks for new bytes, so a look makes no more calls than without
+  the comparison.
 - Rotation by copying and truncating, with a pattern that also matches the
   copy, delivers the content twice: once from the original and once from
-  the copy. The copy is a new file to the file system.
+  the copy. The copy is a new file to the file system. What the program
+  appended after the agent's last look and before the truncation is gone
+  with it.
 - Bytes written to a rotated file after the new file took its name are not
   delivered. A program that rotates by renaming normally stops writing to
   the old file first.
@@ -159,7 +225,7 @@ hold back the others, and the memory per request is bounded.
   new file with the same first bytes, can mislead a resume. The first is
   not known for any supported file system; the second needs two files that
   begin alike, and then delivers the new file from the old offset.
-- The cursor grows with the number of files, about 100 bytes per file
+- The cursor grows with the number of files, about 120 bytes per file
   before compression. With 256 files it is still a few kilobytes. It is
   sent as a query parameter, so a client or a proxy with a low limit on the
   length of a request line limits the number of files.

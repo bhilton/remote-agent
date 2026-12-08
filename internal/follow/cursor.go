@@ -50,6 +50,19 @@ type position struct {
 	// file still starts with the same bytes.
 	PrefixLength int64  `json:"n,omitempty"`
 	Prefix       string `json:"h,omitempty"`
+	// Tail is a checksum of the last bytes delivered before Offset, as
+	// many as were delivered and at most trailLength. It is empty when the
+	// Follower did not hold all of them.
+	//
+	// The start says little about the rest of a file: many logs begin with
+	// the same banner or header each time they are written, so a file that
+	// was emptied and written again can start as the old one did. A file
+	// that was only appended to still holds, just before the offset, the
+	// bytes that were delivered there.
+	//
+	// A cursor of an agent that did not write this field is still good:
+	// the file is then told by its identity and its start.
+	Tail string `json:"t,omitempty"`
 }
 
 type cursorContent struct {
@@ -113,8 +126,13 @@ func prefixOf(file *os.File, length int64) (string, error) {
 	if _, err := file.ReadAt(start, 0); err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(start)
+	return checksum(start), nil
+}
+
+// checksum returns the checksum of bytes that a cursor keeps.
+func checksum(content []byte) string {
+	sum := sha256.Sum256(content)
 	// Eight bytes tell two logs apart well enough and keep the cursor
 	// short.
-	return hex.EncodeToString(sum[:8]), nil
+	return hex.EncodeToString(sum[:8])
 }

@@ -15,8 +15,10 @@ const (
 	// found again under a name that matches no pattern. It was delivered to
 	// its end, and nothing more comes for it.
 	Rotated = "rotated"
-	// Truncated: a followed file has become shorter. Its content is
-	// delivered again from offset zero.
+	// Truncated: a followed file has become shorter, or was emptied and
+	// written again, so that it no longer holds what was delivered before
+	// the offset, even when it is as long as before or longer. Its content
+	// is delivered again from offset zero.
 	Truncated = "truncated"
 	// Removed: a followed file was removed. It was delivered to its end,
 	// and nothing more comes for it.

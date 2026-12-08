@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -141,4 +142,102 @@ func TestCursorStaysSmall(t *testing.T) {
 	if cursor := d.cursorAfter("app.log"); len(cursor) > 400 {
 		t.Errorf("the cursor for one file has %d characters, want a few hundred at most", len(cursor))
 	}
+}
+
+// The file under the name has the identity the cursor knows and starts
+// with the same bytes, as a log does that begins with a banner each time it
+// is written. It is another content all the same, and what the cursor
+// counted as delivered is not in it.
+func TestResumeAfterARewriteThatStartsAlike(t *testing.T) {
+	d := newLogDir(t)
+	header := strings.Repeat("#", 2*prefixLength) + "\n"
+	d.write("app.log", header+"one\n")
+	cursor := d.cursorAfter("app.log")
+	rewritten := header + "two\nthree\n"
+	d.write("app.log", rewritten)
+
+	f := d.follower(cursor, "app.log")
+	d.expect(f, fmt.Sprintf("lost app.log@%d", len(header)+4), "found 1 app.log@0", fmt.Sprintf(`data 1 @0 "%d bytes"`, len(rewritten)))
+}
+
+// While the client was away the log was rotated more than once, which is
+// what a long absence looks like. With a pattern that matches the rotated
+// names nothing is left out: the file the cursor knew goes on under its new
+// name, and the files in between are new files.
+func TestResumeAfterTwoRotationsWithinAPattern(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one\n")
+	cursor := d.cursorAfter("app.log*")
+	d.append("app.log", "late\n")
+	d.rename("app.log", "app.log.1")
+	d.write("app.log", "middle\n")
+	d.rename("app.log.1", "app.log.2")
+	d.rename("app.log", "app.log.1")
+	d.write("app.log", "new\n")
+
+	f := d.follower(cursor, "app.log*")
+	d.expect(f, "found 1 app.log.2@4", "found 2 app.log@0", "found 3 app.log.1@0",
+		`data 1 @4 "late\n"`, `data 2 @0 "new\n"`, `data 3 @0 "middle\n"`)
+	d.expect(f)
+}
+
+// repack returns the cursor with its content changed, as an agent of
+// another version would have made it.
+func repack(t *testing.T, cursor string, change func(file map[string]any)) string {
+	t.Helper()
+	packed, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var content struct {
+		Version int              `json:"v"`
+		Files   []map[string]any `json:"f"`
+	}
+	if err := json.NewDecoder(flate.NewReader(bytes.NewReader(packed))).Decode(&content); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range content.Files {
+		change(file)
+	}
+	var out bytes.Buffer
+	packer, err := flate.NewWriter(&out, flate.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewEncoder(packer).Encode(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := packer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(out.Bytes())
+}
+
+// The cursor is a contract with every client that holds one. A cursor that
+// an agent made before the checksum of the last delivered bytes existed has
+// none, and is still good: the file is then told by its identity and its
+// start, as it was when the cursor was made. A field that this agent does
+// not know is ignored, so that an older agent can take a newer cursor after
+// a fallback.
+func TestResumeWithACursorOfAnotherAgentVersion(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one\n")
+	cursor := d.cursorAfter("app.log")
+	d.append("app.log", "two\n")
+
+	hadChecksum := false
+	older := repack(t, cursor, func(file map[string]any) {
+		_, hadChecksum = file["t"]
+		delete(file, "t")
+	})
+	if !hadChecksum {
+		t.Error(`the cursor has no checksum of the last delivered bytes under "t", so this test removes nothing`)
+	}
+	f := d.follower(older, "app.log")
+	d.expect(f, "found 1 app.log@4", `data 1 @4 "two\n"`)
+	f.Close()
+
+	newer := repack(t, cursor, func(file map[string]any) { file["zz"] = "a field of a later version" })
+	f = d.follower(newer, "app.log")
+	d.expect(f, "found 1 app.log@4", `data 1 @4 "two\n"`)
 }

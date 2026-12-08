@@ -123,6 +123,16 @@ recorded in `docs/adr/`.
 - The follow cursor (`internal/follow/cursor.go`) is a contract with every
   client that holds one. It carries a version; change its content only by
   adding fields, or raise the version.
+- Every read of a followed file starts at the last bytes that were delivered
+  and compares them, in the one read that also asks for new bytes
+  (`internal/follow/delivery.go`, ADR 0033). That is how a file that was
+  emptied and written again is noticed when its size does not show it. Do
+  not split the comparison from the read, and do not take those bytes from
+  the file again later: either lets a rewrite pass unnoticed.
+- A file that held a followed name only between two looks, or while no
+  client followed, cannot be noticed (F8 of the review). ADR 0033 lists
+  this and the other things following cannot tell. Do not write "exactly
+  once" about following without those limits.
 - A runner holds an operating system lock on `runner.lock` for as long as it
   lives (ADR 0029). That lock is the only test of whether a runner is alive:
   do not add one that compares process IDs. The agent writes an outcome for a
@@ -180,7 +190,11 @@ recorded in `docs/adr/`.
   the agent or the client is listed in `acceptance/dependencies_test.go`, and
   a new one is added there in the same change.
 - Targets: Windows 10 on x86-64, Ubuntu 24.04 on x86-64 and ARM64. macOS is
-  desirable. Code must compile for every target: keep operating system
+  best effort (PLAT-2): no system under test is a Mac, and it matters as the
+  machine the agent is developed on. Do not let macOS constrain a design; a
+  mechanism that only Linux or only Windows has is fine, with a weaker
+  fallback on macOS. A number measured on macOS says little about
+  production. Code must compile for every target: keep operating system
   specific code behind build tags.
 - Module path `github.com/bhilton/remote-agent`, one module (ADR 0021).
 - Operating system calls go through `golang.org/x/sys`. A Windows call it
