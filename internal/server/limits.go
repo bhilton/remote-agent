@@ -10,7 +10,7 @@ import (
 // request headers. It is not a setting (ADR 0035).
 const readHeaderTimeout = 10 * time.Second
 
-// Limits bound what a client can hold on to (ADR 0035). Both must be
+// Limits bound what a client can hold on to (ADR 0035). All must be
 // greater than zero; the configuration makes sure they are.
 type Limits struct {
 	// IdleTimeout is how long a connection with no request in progress
@@ -19,6 +19,10 @@ type Limits struct {
 	// StallTimeout is how long a read of a request body, or a write of a
 	// response, may wait for the client before the request is ended.
 	StallTimeout time.Duration
+	// MaxOpen is how many connections are open at a time. It is a limit on
+	// the listener, not on the server: NewServer does not use it, and the
+	// caller serves on LimitConnections with it.
+	MaxOpen int
 }
 
 // NewServer returns the HTTP server for handler, with the agent's limits on

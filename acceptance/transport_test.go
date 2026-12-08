@@ -29,13 +29,25 @@ type failureReporter interface {
 
 // newCheckedTransport returns the transport that every request of the suite
 // goes through: the client package and the cases' own requests both use it.
+//
+// Each one keeps connections of its own, so that closing its idle
+// connections closes the ones to its agent and no others.
 func newCheckedTransport(t *testing.T) http.RoundTripper {
 	t.Helper()
 	api, err := loadAPIDocument()
 	if err != nil {
 		t.Fatalf("loading the API description: %v", err)
 	}
-	return &checkedTransport{report: t, api: api, next: http.DefaultTransport}
+	return &checkedTransport{report: t, api: api, next: http.DefaultTransport.(*http.Transport).Clone()}
+}
+
+// CloseIdleConnections passes the request on to the transport that holds
+// the connections. http.Client looks for this method, and without it
+// Client.CloseIdleConnections does nothing and says nothing.
+func (c *checkedTransport) CloseIdleConnections() {
+	if next, ok := c.next.(interface{ CloseIdleConnections() }); ok {
+		next.CloseIdleConnections()
+	}
 }
 
 // RoundTrip implements http.RoundTripper.

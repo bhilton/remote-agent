@@ -92,6 +92,15 @@ recorded in `docs/adr/`.
   watches the connection for a client that goes away, and a read deadline
   would end that watch and cancel a request that is only waiting. The
   comment at the top of that file lists the rules; each has a test.
+- The agent has at most `connections.max_open` connections open at a time
+  (`internal/server/connlimit.go`, ADR 0035). At the limit it stops
+  accepting, so further connections wait in the operating system's queue.
+  Do not answer them with a refusal instead without a new decision. A
+  connection gives its place back when it is closed, once; the HTTP server
+  closes every connection it was given, so nothing else has to. The wrapper
+  around a connection hides every method that `net.Conn` does not list, so
+  it passes on `CloseWrite`, which the HTTP server uses to end a response
+  before it closes a connection with an unread request body.
 - An error that a handler does not know is the agent's own failure
   (`fail` in `internal/server/respond.go`): its text goes to the agent's log
   and never into the response, because it names files inside the state

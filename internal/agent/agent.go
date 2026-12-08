@@ -155,16 +155,18 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		// kept out by the name it addresses the agent with (ADR 0034).
 		handler = server.LoopbackHostOnly(handler, log)
 	}
-	srv := server.NewServer(handler, log, server.Limits{
+	limits := server.Limits{
 		IdleTimeout:  cfg.Connections.IdleTimeout,
 		StallTimeout: cfg.Connections.StallTimeout,
-	})
+		MaxOpen:      cfg.Connections.MaxOpen,
+	}
+	srv := server.NewServer(handler, log, limits)
 	// Every request ends when the agent is asked to stop. Without this a
 	// request that waits for a process, or follows its output, would hold
 	// the agent until the shutdown timeout.
 	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	failed := make(chan error, 1)
-	go func() { failed <- srv.Serve(listener) }()
+	go func() { failed <- srv.Serve(server.LimitConnections(listener, limits.MaxOpen, log)) }()
 
 	// The file is written only now that connections are accepted, because a
 	// reader connects as soon as it sees the file (ADR 0022).

@@ -111,6 +111,52 @@ func (c *plainConnection) requireClosed(why string) {
 	}
 }
 
+// requireNoAnswer fails the case when the agent sends anything, or closes
+// the connection, within the time given.
+func (c *plainConnection) requireNoAnswer(within time.Duration, why string) {
+	c.t.Helper()
+	_ = c.conn.SetReadDeadline(time.Now().Add(within))
+	_, err := c.reader.Peek(1)
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		c.t.Fatalf("the agent answered or closed the connection within %s (%v): %s", within, err, why)
+	}
+}
+
+// askForAgent sends a request for the agent's description and leaves the
+// answer on the connection.
+func (c *plainConnection) askForAgent() {
+	c.t.Helper()
+	c.send("GET /v1/agent HTTP/1.1\r\nHost: %s\r\n\r\n", c.host)
+}
+
+// requireAgentAnswer reads the answer to askForAgent, and leaves the
+// connection open for another request.
+func (c *plainConnection) requireAgentAnswer() {
+	c.t.Helper()
+	response := c.response(http.MethodGet)
+	if _, err := io.Copy(io.Discard, response.Body); err != nil || response.StatusCode != http.StatusOK {
+		c.t.Fatalf("the request on the connection was answered with status %d (%v)", response.StatusCode, err)
+	}
+}
+
+// limitWarnings returns the warnings in the agent's log that carry the
+// field max_open, which is how the agent says that it reached the limit on
+// open connections.
+func limitWarnings(t *testing.T, agent *Agent) []map[string]any {
+	t.Helper()
+	logDir := filepath.Join(agent.StateDir, "agent", "log")
+	var found []map[string]any
+	for _, name := range fileNames(t, logDir) {
+		for _, line := range readLogLines(t, filepath.Join(logDir, name)) {
+			if _, ok := line["max_open"]; ok && line["level"] == "WARN" {
+				found = append(found, line)
+			}
+		}
+	}
+	return found
+}
+
 // A connection that a client keeps open and no longer uses is closed by the
 // agent.
 func TestIdleConnectionIsClosed(t *testing.T) {
@@ -118,11 +164,8 @@ func TestIdleConnectionIsClosed(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t, connectionLimits(1, 60))
 	c := connectTo(t, agent)
-	c.send("GET /v1/agent HTTP/1.1\r\nHost: %s\r\n\r\n", c.host)
-	response := c.response(http.MethodGet)
-	if _, err := io.Copy(io.Discard, response.Body); err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("the request on the connection was answered with status %d (%v)", response.StatusCode, err)
-	}
+	c.askForAgent()
+	c.requireAgentAnswer()
 	c.requireClosed("it has been idle for far longer than the limit of one second")
 }
 
@@ -251,5 +294,42 @@ func TestQuietRequestsOutlastTheLimits(t *testing.T) {
 	}
 	if p := <-waited; p == nil || p.State != client.StateFinished {
 		t.Errorf("the wait returned %+v, want the finished process", p)
+	}
+}
+
+// The agent has no more connections open at a time than the limit says. One
+// that comes on top is not refused: it waits, and is served as soon as
+// another one is closed. The agent says in its log that it reached the
+// limit, and says it once.
+func TestConnectionBeyondTheLimitWaitsForAPlace(t *testing.T) {
+	covers(t, "ADR 0035")
+	t.Parallel()
+	const limit = 3
+	agent := startAgent(t, withSetting("connections", map[string]any{"max_open": limit}))
+	// The connection on which the suite saw the agent come up would hold one
+	// of the places. From here on the case uses connections of its own only.
+	agent.HTTP.CloseIdleConnections()
+
+	held := make([]*plainConnection, limit)
+	for i := range held {
+		held[i] = connectTo(t, agent)
+		held[i].askForAgent()
+		held[i].requireAgentAnswer()
+	}
+	late := connectTo(t, agent)
+	late.askForAgent()
+	late.requireNoAnswer(2*time.Second, fmt.Sprintf("%d connections are open already, which is the limit", limit))
+
+	_ = held[0].conn.Close()
+	late.requireAgentAnswer()
+
+	// The agent is at the limit for the second time now, within the same
+	// minute, and that is no second warning.
+	warnings := limitWarnings(t, agent)
+	if len(warnings) != 1 {
+		t.Fatalf("the agent's log has %d warnings about the limit, want one: %v", len(warnings), warnings)
+	}
+	if got, _ := warnings[0]["max_open"].(float64); got != limit {
+		t.Errorf("the warning names the limit %v, want %d", warnings[0]["max_open"], limit)
 	}
 }

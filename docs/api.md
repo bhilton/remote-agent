@@ -64,6 +64,11 @@
   client resumes by offset or cursor as after any broken connection. A wait
   for a process and a quiet follow are not ended
   ([ADR 0035](adr/0035-limits-on-connections.md)).
+- The agent has at most 256 connections open at a time; the number is a
+  setting. A connection beyond that is not refused. It waits until another
+  one is closed, so its first request takes longer to be answered. A wait
+  and a follow each hold a connection for as long as they last
+  ([ADR 0035](adr/0035-limits-on-connections.md)).
 
 - A request from a web page is refused
   ([ADR 0034](adr/0034-requests-from-a-browser.md)). Any request with an

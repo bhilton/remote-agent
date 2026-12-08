@@ -43,7 +43,7 @@ func (b *lockedBuffer) String() string {
 }
 
 // liveServer is a server from NewServer that listens on the loopback
-// address.
+// address, through LimitConnections when the limits set MaxOpen.
 type liveServer struct {
 	t       *testing.T
 	address string
@@ -57,8 +57,15 @@ func startLive(t *testing.T, handler http.Handler, limits Limits) *liveServer {
 		t.Fatal(err)
 	}
 	log := &lockedBuffer{}
-	srv := NewServer(handler, slog.New(slog.NewJSONHandler(log, nil)), limits)
-	go func() { _ = srv.Serve(listener) }()
+	logger := slog.New(slog.NewJSONHandler(log, nil))
+	srv := NewServer(handler, logger, limits)
+	// As the agent does it; a test that sets no MaxOpen serves on the
+	// plain listener.
+	served := listener
+	if limits.MaxOpen > 0 {
+		served = LimitConnections(listener, limits.MaxOpen, logger)
+	}
+	go func() { _ = srv.Serve(served) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return &liveServer{t: t, address: listener.Addr().String(), log: log}
 }

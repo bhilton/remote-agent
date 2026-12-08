@@ -33,6 +33,9 @@ const (
 	// DefaultStallTimeoutSeconds is how long a transfer may stand still
 	// before the agent ends it (ADR 0035).
 	DefaultStallTimeoutSeconds = 60
+	// DefaultMaxOpenConnections is how many connections the agent has open
+	// at a time (ADR 0035).
+	DefaultMaxOpenConnections = 256
 	// devStateDirName is the developer mode state location, under the
 	// operating system's temporary directory.
 	devStateDirName = "remote-agent-dev"
@@ -94,6 +97,9 @@ type Connections struct {
 	// StallTimeout is how long a read of a request body, or a write of a
 	// response, may wait for the client.
 	StallTimeout time.Duration
+	// MaxOpen is how many connections the agent has open at a time.
+	// Further ones wait in the operating system's queue.
+	MaxOpen int
 }
 
 // Developer holds the settings that exist only in developer mode.

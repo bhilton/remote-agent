@@ -151,6 +151,7 @@ func connectionsOf(settings *connectionsFileSettings) (Connections, error) {
 	limits := Connections{
 		IdleTimeout:  DefaultIdleTimeoutSeconds * time.Second,
 		StallTimeout: DefaultStallTimeoutSeconds * time.Second,
+		MaxOpen:      DefaultMaxOpenConnections,
 	}
 	if settings == nil {
 		return limits, nil
@@ -160,6 +161,9 @@ func connectionsOf(settings *connectionsFileSettings) (Connections, error) {
 		return Connections{}, err
 	}
 	if limits.StallTimeout, err = connectionTimeout("connections.stall_timeout_seconds", settings.stallTimeoutSeconds, limits.StallTimeout); err != nil {
+		return Connections{}, err
+	}
+	if limits.MaxOpen, err = maxOpenConnections(settings.maxOpen); err != nil {
 		return Connections{}, err
 	}
 	return limits, nil
@@ -175,4 +179,20 @@ func connectionTimeout(name string, seconds *int64, fallback time.Duration) (tim
 		return 0, fmt.Errorf("%s: must be from 1 to %d", name, maxConnectionTimeoutSeconds)
 	}
 	return time.Duration(*seconds) * time.Second, nil
+}
+
+// maxOpenConnectionsLimit is the largest value of connections.max_open
+// (ADR 0035). There is no value that turns the limit off.
+const maxOpenConnectionsLimit = 65536
+
+// maxOpenConnections returns the validated limit on open connections, or the
+// default when the file leaves it out.
+func maxOpenConnections(value *int64) (int, error) {
+	if value == nil {
+		return DefaultMaxOpenConnections, nil
+	}
+	if *value < 1 || *value > maxOpenConnectionsLimit {
+		return 0, fmt.Errorf("connections.max_open: must be from 1 to %d", maxOpenConnectionsLimit)
+	}
+	return int(*value), nil
 }

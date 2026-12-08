@@ -33,7 +33,7 @@ func TestLoadDeveloperDefaultsWithoutFile(t *testing.T) {
 		StateDir:      filepath.Join(os.TempDir(), "remote-agent-dev"),
 		Log:           Log{Level: slog.LevelInfo, MaxFileMB: 10, MaxFiles: 10},
 		ProcessMaxAge: 30 * 24 * time.Hour,
-		Connections:   Connections{IdleTimeout: 120 * time.Second, StallTimeout: 60 * time.Second},
+		Connections:   Connections{IdleTimeout: 120 * time.Second, StallTimeout: 60 * time.Second, MaxOpen: 256},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -50,7 +50,7 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		"log": {"level": "debug", "max_file_mb": 3, "max_files": 4},
 		"boot_mode": "recovery",
 		"processes": {"max_age_seconds": 90},
-		"connections": {"idle_timeout_seconds": 86400, "stall_timeout_seconds": 1},
+		"connections": {"idle_timeout_seconds": 86400, "stall_timeout_seconds": 1, "max_open": 65536},
 		"developer": {"allow_non_loopback": true, "boot_id": "simulated-2"}
 	}`)
 	cfg, _, err := Load(Options{Path: path, Dev: true})
@@ -64,7 +64,7 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		Log:           Log{Level: slog.LevelDebug, MaxFileMB: 3, MaxFiles: 4},
 		BootMode:      "recovery",
 		ProcessMaxAge: 90 * time.Second,
-		Connections:   Connections{IdleTimeout: 24 * time.Hour, StallTimeout: time.Second},
+		Connections:   Connections{IdleTimeout: 24 * time.Hour, StallTimeout: time.Second, MaxOpen: 65536},
 		Developer:     Developer{AllowNonLoopback: true, BootID: "simulated-2"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -175,6 +175,10 @@ func TestLoadRejectsInvalidFiles(t *testing.T) {
 		"stall negative":      {`{"connections": {"stall_timeout_seconds": -5}}`, "connections.stall_timeout_seconds: must be from 1 to 86400"},
 		"stall past a day":    {`{"connections": {"stall_timeout_seconds": 86401}}`, "connections.stall_timeout_seconds: must be from 1 to 86400"},
 		"stall fraction":      {`{"connections": {"stall_timeout_seconds": 0.5}}`, "connections.stall_timeout_seconds: must be a whole number"},
+		"max open zero":       {`{"connections": {"max_open": 0}}`, "connections.max_open: must be from 1 to 65536"},
+		"max open past limit": {`{"connections": {"max_open": 65537}}`, "connections.max_open: must be from 1 to 65536"},
+		"max open string":     {`{"connections": {"max_open": "256"}}`, "connections.max_open: must be a whole number"},
+		"max open fraction":   {`{"connections": {"max_open": 2.5}}`, "connections.max_open: must be a whole number"},
 		"boot identity empty": {`{"developer": {"boot_id": ""}}`, "developer.boot_id: must not be empty"},
 		"boot identity type":  {`{"developer": {"boot_id": 7}}`, "developer.boot_id: must be a string"},
 	}
