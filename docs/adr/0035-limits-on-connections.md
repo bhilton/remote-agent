@@ -19,6 +19,12 @@ M3):
 None of this needs an attacker. A controller that hangs, is suspended or
 loses its network without closing its connections does all three.
 
+Nothing limited how many connections were open at a time either. Each one
+costs the agent memory and a file descriptor, and a download, an upload or a
+follow costs an open file as well. A client that opens connections in a loop
+by mistake could use up what the operating system gives the agent, and with
+it what the programs under test on the same machine need.
+
 Two kinds of request are long on purpose and must stay possible: a transfer
 of any size, and a request that waits, which is a wait for a process
 ([ADR 0016](0016-waiting-for-completion.md)) or a follow that has nothing to
@@ -51,6 +57,22 @@ no value that turns a limit off.
 The ten seconds for the request headers stay as they are and are not a
 setting.
 
+**At most `connections.max_open` connections are open at a time**, 256 by
+default. A whole number from 1 to 65536.
+
+- A connection counts from the moment the agent accepts it until it is
+  closed, whatever it is doing: idle, in a transfer, in a wait or in a
+  follow.
+- At the limit the agent accepts no further connection until one is closed.
+  A client that connects meanwhile is not refused. The operating system
+  holds its connection in the queue of the listening socket, and the agent
+  serves it when its turn comes. Such a client sees a request that takes
+  longer to be answered.
+- The agent writes a warning to its log when it reaches the limit, and no
+  more than one a minute while it stays there.
+- A wait and a follow each hold one connection for as long as they last, so
+  the limit is also the limit on how many of them there are.
+
 ## Alternatives considered
 - **A limit on a whole request and a whole response**, which is what the
   server's own read and write timeouts are. It cannot be set to a value that
@@ -71,6 +93,21 @@ setting.
   keep-alive probes find a client that is gone; a client that is there and
   does not read shows as soon as there is something to send.
 
+- **Refusing a connection beyond the limit**, by closing it at once or with
+  status 503. The client would learn sooner that the agent is busy. It would
+  also have to try again by itself, and a short burst of connections, which
+  waiting absorbs without anyone noticing, would turn into failures.
+- **No limit, and leaving it to the operating system's limit on open
+  files.** When that is reached, the agent can also no longer open a log
+  file, a record or a file that a client asks for, and what fails first is a
+  matter of chance.
+- **Limits of their own on waits and on follows.** While each holds a
+  connection, the limit on connections covers both, and one number is easier
+  to reason about than three.
+- **Closing the connection that has been idle longest to make room.** It
+  would serve a new client sooner at the cost of one that may be about to
+  send its next request. The idle limit already closes such connections.
+
 ## Consequences
 - A client that keeps connections for reuse must be ready for the agent to
   close an idle one. Client libraries do this by themselves; the usual
@@ -85,3 +122,21 @@ setting.
   write itself.
 - `408` and `request_timeout` are new. A client that knows neither treats
   the answer as any other refusal.
+- At the limit on open connections every new request waits, `GET /v1/agent`
+  included. From outside, an agent at the limit looks like one that does not
+  answer; the warning in its log tells the two apart. A client that keeps
+  far fewer connections than the limit never meets it.
+- A client that is gone without closing its connections keeps their places
+  until the idle limit, the stall limit or the operating system's keep-alive
+  probes end them. A quiet follow from such a client keeps its place for the
+  longest: until the probes give up.
+- The default leaves room under the usual limits on open files. A
+  connection takes one descriptor, and a transfer or a follow one or a few
+  more for the files it has open. A much higher value has to fit the limit
+  that the operating system gives the agent.
+- How many connections wait in the operating system's queue, and what
+  happens to one that finds the queue full, is up to the operating system.
+- The limit counts connections, and bounds requests only while a connection
+  carries one request at a time. That holds for HTTP/1.1, which is what the
+  agent speaks. If HTTP/2 comes with mutual TLS, one connection can carry
+  many requests at once, and the limit has to be looked at again (Q70).

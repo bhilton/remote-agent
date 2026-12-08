@@ -50,6 +50,13 @@ info:
     not transfers that stall and are not ended.
 
 
+    The agent has a limited number of connections open at a time, 256 unless
+    it is configured otherwise. A connection beyond that is not refused: it
+    waits until another one is closed, and its first request is answered
+    later. A request that waits for a process and a followed file each hold
+    their connection for as long as they last.
+
+
     The file endpoints take any absolute path. The agent acts with the
     rights of its account and refuses no path because of where it points:
     every authenticated client has full access, and can run any command as

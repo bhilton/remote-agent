@@ -195,7 +195,8 @@ Settled so far:
   ([ADR 0010](adr/0010-storage-layout.md)).
 - Connections use mutual TLS ([ADR 0008](adr/0008-mutual-tls.md)).
 - An idle connection is closed, and a transfer that stalls is ended. A
-  request that waits and a quiet follow are neither
+  request that waits and a quiet follow are neither. The number of open
+  connections is limited, and further ones wait
   ([ADR 0035](adr/0035-limits-on-connections.md)).
 - The protocol is a versioned HTTP API with JSON bodies. Files and logs are
   plain byte streams addressed by offset
@@ -309,6 +310,15 @@ evidence for each.
   replacing the client CA also end connections that were authenticated under
   the old one? A follow request never ends, and a connection that stays in
   use is never closed by the agent. Needed by M4.
+- **Q70** HTTP/2 and the limit on open connections. The limit of
+  [ADR 0035](adr/0035-limits-on-connections.md) bounds waits and follows
+  only while a connection carries one request at a time. With TLS the
+  server would offer HTTP/2 ([ADR 0012](adr/0012-http-api.md)), where one
+  connection carries many. Either the agent stays with HTTP/1.1, or it
+  limits the requests of one connection as well. The stall guard
+  (`internal/server/stall.go`) is written against how the server treats an
+  HTTP/1.1 connection and has to be checked again in the same step. Needed
+  by M4.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter
