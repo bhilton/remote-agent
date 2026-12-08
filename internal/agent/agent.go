@@ -27,11 +27,6 @@ import (
 )
 
 const (
-	// readHeaderTimeout bounds how long a connection may take to send its
-	// request headers, so that idle connections cannot pile up. There is no
-	// limit on a whole request or response: transfers and followed logs can
-	// last as long as a process runs.
-	readHeaderTimeout = 10 * time.Second
 	// shutdownTimeout is how long requests in flight get to finish when the
 	// agent is asked to stop.
 	shutdownTimeout = 5 * time.Second
@@ -160,15 +155,14 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		// kept out by the name it addresses the agent with (ADR 0034).
 		handler = server.LoopbackHostOnly(handler, log)
 	}
-	srv := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: readHeaderTimeout,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-		// Every request ends when the agent is asked to stop. Without this
-		// a request that waits for a process, or follows its output, would
-		// hold the agent until the shutdown timeout.
-		BaseContext: func(net.Listener) context.Context { return ctx },
-	}
+	srv := server.NewServer(handler, log, server.Limits{
+		IdleTimeout:  cfg.Connections.IdleTimeout,
+		StallTimeout: cfg.Connections.StallTimeout,
+	})
+	// Every request ends when the agent is asked to stop. Without this a
+	// request that waits for a process, or follows its output, would hold
+	// the agent until the shutdown timeout.
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()
 

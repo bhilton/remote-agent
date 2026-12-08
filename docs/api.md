@@ -35,6 +35,7 @@
   | 404 | `process_not_found` | The agent has no record of a process with this ID. |
   | 404 | `output_not_captured` | The stream of this process is not captured in a file of its own. |
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
+  | 408 | `request_timeout` | The request body stopped arriving for longer than the agent waits, 60 seconds unless configured otherwise. Nothing was done; the connection is closed, and the request can be sent again ([ADR 0035](adr/0035-limits-on-connections.md)). |
   | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
   | 409 | `not_a_file` | The operation needs a regular file, and the path names something else. |
   | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. On Unix also: the path leads through something that is not a directory. Windows reports that as `file_not_found`. |
@@ -56,6 +57,13 @@
   is a parameter given twice where one value is expected. An agent that dropped a field it does not know,
   such as a deadline, would run the process without it and say nothing
   ([ADR 0027](adr/0027-start-requests.md)).
+
+- The agent closes a connection that has had no request in progress for 120
+  seconds, and ends a transfer in which no byte has moved for 60 seconds;
+  both values are settings. A response that stalls is cut off, and the
+  client resumes by offset or cursor as after any broken connection. A wait
+  for a process and a quiet follow are not ended
+  ([ADR 0035](adr/0035-limits-on-connections.md)).
 
 - A request from a web page is refused
   ([ADR 0034](adr/0034-requests-from-a-browser.md)). Any request with an

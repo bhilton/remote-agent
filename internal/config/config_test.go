@@ -33,6 +33,7 @@ func TestLoadDeveloperDefaultsWithoutFile(t *testing.T) {
 		StateDir:      filepath.Join(os.TempDir(), "remote-agent-dev"),
 		Log:           Log{Level: slog.LevelInfo, MaxFileMB: 10, MaxFiles: 10},
 		ProcessMaxAge: 30 * 24 * time.Hour,
+		Connections:   Connections{IdleTimeout: 120 * time.Second, StallTimeout: 60 * time.Second},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -49,6 +50,7 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		"log": {"level": "debug", "max_file_mb": 3, "max_files": 4},
 		"boot_mode": "recovery",
 		"processes": {"max_age_seconds": 90},
+		"connections": {"idle_timeout_seconds": 86400, "stall_timeout_seconds": 1},
 		"developer": {"allow_non_loopback": true, "boot_id": "simulated-2"}
 	}`)
 	cfg, _, err := Load(Options{Path: path, Dev: true})
@@ -62,6 +64,7 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		Log:           Log{Level: slog.LevelDebug, MaxFileMB: 3, MaxFiles: 4},
 		BootMode:      "recovery",
 		ProcessMaxAge: 90 * time.Second,
+		Connections:   Connections{IdleTimeout: 24 * time.Hour, StallTimeout: time.Second},
 		Developer:     Developer{AllowNonLoopback: true, BootID: "simulated-2"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -103,13 +106,14 @@ func TestLoadReportsUnknownSettings(t *testing.T) {
 		"Listen": "127.0.0.1:1",
 		"log": {"colour": true},
 		"processes": {"limit": 5},
+		"connections": {"max_connections": 5},
 		"developer": {"clock": "x"}
 	}`)
 	cfg, unknown, err := Load(Options{Path: path, Dev: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Listen", "developer.clock", "log.colour", "processes.limit", "tls"}
+	want := []string{"Listen", "connections.max_connections", "developer.clock", "log.colour", "processes.limit", "tls"}
 	if !reflect.DeepEqual(unknown, want) {
 		t.Errorf("unknown = %v, want %v", unknown, want)
 	}
@@ -161,6 +165,16 @@ func TestLoadRejectsInvalidFiles(t *testing.T) {
 		"age below zero":      {`{"processes": {"max_age_seconds": -1}}`, "processes.max_age_seconds: "},
 		"age with a fraction": {`{"processes": {"max_age_seconds": 0.5}}`, "processes.max_age_seconds: must be a whole number"},
 		"age past the limit":  {`{"processes": {"max_age_seconds": 9223372036854775807}}`, "processes.max_age_seconds: "},
+		"connections type":    {`{"connections": 60}`, "connections: must be an object"},
+		"idle zero":           {`{"connections": {"idle_timeout_seconds": 0}}`, "connections.idle_timeout_seconds: must be from 1 to 86400"},
+		"idle past a day":     {`{"connections": {"idle_timeout_seconds": 86401}}`, "connections.idle_timeout_seconds: must be from 1 to 86400"},
+		"idle fraction":       {`{"connections": {"idle_timeout_seconds": 1.5}}`, "connections.idle_timeout_seconds: must be a whole number"},
+		"idle string":         {`{"connections": {"idle_timeout_seconds": "120"}}`, "connections.idle_timeout_seconds: must be a whole number"},
+		"idle null":           {`{"connections": {"idle_timeout_seconds": null}}`, "connections.idle_timeout_seconds: must be a whole number, not null"},
+		"stall zero":          {`{"connections": {"stall_timeout_seconds": 0}}`, "connections.stall_timeout_seconds: must be from 1 to 86400"},
+		"stall negative":      {`{"connections": {"stall_timeout_seconds": -5}}`, "connections.stall_timeout_seconds: must be from 1 to 86400"},
+		"stall past a day":    {`{"connections": {"stall_timeout_seconds": 86401}}`, "connections.stall_timeout_seconds: must be from 1 to 86400"},
+		"stall fraction":      {`{"connections": {"stall_timeout_seconds": 0.5}}`, "connections.stall_timeout_seconds: must be a whole number"},
 		"boot identity empty": {`{"developer": {"boot_id": ""}}`, "developer.boot_id: must not be empty"},
 		"boot identity type":  {`{"developer": {"boot_id": 7}}`, "developer.boot_id: must be a string"},
 	}
