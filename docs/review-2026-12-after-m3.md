@@ -2,6 +2,10 @@
 
 - **Date:** 2026-12-07
 - **Reviewed:** commit `cd3931f` (M0 to M3 built, M4 to M7 design only)
+- **Milestone numbers:** those of the plan at that commit. `plan.md` now
+  has another order (Q69). What this document calls M5 (self-update) is M8
+  there, M6 (real machines) is M7, M7 (release) is M10, and the startup
+  notification of M4 is M9.
 - **Status:** findings and proposals. Nothing here is a decision. A proposal
   that is taken up becomes an ADR, an open question in `design.md` or a change
   to `plan.md`.

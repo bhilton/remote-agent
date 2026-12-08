@@ -16,7 +16,7 @@ one module.
 
 ```
 cmd/remote-agent/            agent, runner and self-check roles
-cmd/remote-agent-launcher/   Windows launcher, added in M6
+cmd/remote-agent-launcher/   Windows launcher, added in M7
 client/                      public Go client for /v1
 internal/                    everything else, one package per concern
 acceptance/                  the acceptance suite
@@ -28,7 +28,7 @@ docs/
   depends only on the standard library.
 - The acceptance suite calls the agent through `client`. It never imports
   `internal/`, and a test in the suite enforces that.
-- The command-line tool is built on `client` at M7.
+- The command-line tool is built on `client` at M10.
 - Neither `client` nor `/v1` carries a compatibility promise before the first
   release. The rule that `/v1` only grows (ADR 0012) binds from then on.
 

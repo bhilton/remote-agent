@@ -53,7 +53,7 @@ suite together with the unit tests.
   failed, which says nothing about the change.
 - Developers run the same command locally.
 - Hosted Windows runners provide Windows Server. Windows 10 itself is first
-  exercised in stage 2, on virtual machines (M6).
+  exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
 - **A makefile or shell script.** Not available on stock Windows, and it would

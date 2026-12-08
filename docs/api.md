@@ -85,7 +85,7 @@
 ## Agent
 | Request | Purpose |
 |---|---|
-| `GET /v1/agent` | Version, operating system, architecture, start time, developer mode, boot identity and boot mode ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). The result of the last update is added in M5. |
+| `GET /v1/agent` | Version, operating system, architecture, start time, developer mode, boot identity and boot mode ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). The result of the last update is added in M8. |
 | `GET /v1/agent/versions` | Installed versions, which is current, which is the fallback |
 | `PUT /v1/agent/versions/{version}?sha256=...` | Upload a version. The body is the binary. |
 | `DELETE /v1/agent/versions/{version}` | Remove a version that is not in use |

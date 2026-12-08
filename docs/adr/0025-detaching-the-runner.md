@@ -90,7 +90,7 @@ started afterwards.
 - **A job object that forbids leaving is a limit the agent cannot lift.** A
   deployment must not start the agent inside a job that is terminated as a
   whole unless that job permits leaving it. This applies to the Windows
-  launcher (ADR 0006, M6), which must start the agent accordingly, and to a
+  launcher (ADR 0006, M7), which must start the agent accordingly, and to a
   scheduled task or a service wrapper that puts what it starts into a job.
 - Each runner on Windows has a console host process of its own.
 - Not verified, and left for the virtual machines of stage 2: Windows 10

@@ -1,11 +1,17 @@
 # Build plan
 
-> **Draft for review.** Each milestone ends with its acceptance cases passing
-> on Linux and Windows through the single-host flow
-> ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
-> with each milestone and is never written after the fact.
+Each milestone ends with its acceptance cases passing on Linux and Windows
+through the single-host flow
+([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
+with each milestone and is never written after the fact.
 
-Built: M0, M1, M2 and M3.
+Built: M0, M1, M2 and M3. M4 onward is planned.
+
+The milestones after M3 are ordered so that each one is tested by the next
+before more is built on it: the API by a real controller, and what M1 to M3
+assume about processes, files and restarts by real machines. Self-update
+comes after both, because how the agent is started and restarted on a real
+machine decides how a handover has to work.
 
 ## M0. Skeleton and test harness
 - Go module and repository layout
@@ -50,23 +56,70 @@ Built: M0, M1, M2 and M3.
 - **Spike first:** renaming and removing a file on Windows while the agent
   holds it open ([ADR 0033](adr/0033-following-files.md)).
 
-## M4. Security and startup notification
-- Mutual TLS with two CAs, certificate reload, developer mode guard.
-- Startup command and startup notification with retry.
+## M4. Mutual TLS
+Without it the agent cannot be put on a network (SEC-8).
+- Mutual TLS with two CAs, certificate reload, developer mode guard
+  ([ADR 0008](adr/0008-mutual-tls.md)).
+- **Decide first:** what replacing a certificate does to connections that
+  are open (Q57), and whether the agent offers HTTP/2 (Q70).
+- The acceptance suite runs under TLS as well as in developer mode. The
+  simulated reboot needs developer mode, so which cases run in which mode is
+  decided here.
 
-## M5. Self-update
+## M5. Contracts that are cheap to change now
+Each of these is part of what a client depends on, and none has a client
+yet.
+- `GET /v1/processes` with a limit and a way to continue (Q64).
+- The follow cursor in a request body, and a bound on the files it names
+  (Q65).
+- The version of the binary in a runner's records, and a state directory
+  and a cursor written by each released version kept as test fixtures
+  (Q67).
+- An error code for a full disk, and a record that shows when captured
+  output was cut (Q61).
+- Targets for PERF-1, from measurements on Linux and Windows.
+
+## M6. A first controller
+- A small real client of `/v1`, in the language of the first controller
+  ([ADR 0012](adr/0012-http-api.md)). It starts a command, waits for it,
+  follows its output and its logs, moves files, and gets past a restart of
+  the agent, against agents on Linux and Windows.
+- What it finds missing or wrong in the API becomes an open question in
+  `design.md` before anything else is built on that part.
+- It answers whether a Python SDK is shipped (Q35).
+
+## M7. Real machines and the launcher
+- Stage 2 acceptance on virtual machines with Windows 10 and Ubuntu 24.04:
+  the suite on the machine with binaries built elsewhere, driven from
+  outside for power events (Q68).
+- Real reboot, hang, hibernation, fast startup, logoff and a stop by the
+  operating system (Q47, Q52, Q54).
+- How the agent is started on each system, and as which account: a systemd
+  unit on Linux with its runners outside the unit's reach (Q58, Q62), and
+  the Windows launcher service for the desktop session and safe mode
+  ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+- Linux session start, documented (PROC-8).
+- The process tree on Linux (Q51) and the script interpreter in a recovery
+  environment (Q44).
+
+## M8. Self-update
+- **Prototype first:** the handover under a systemd unit and under the
+  launcher, and what keeps two agents from serving one state location
+  (Q34, Q66).
 - Version upload and storage, self-check role.
 - Handover from old agent to new, automatic fallback.
 - Fixed entry path that starts the current version.
 - **Spike first:** handing over the listening port on Windows.
 
-## M6. Sessions and real machines
-- Windows launcher service: desktop session, safe mode.
-- Linux session start, documented.
-- Stage 2 acceptance on virtual machines: real reboot, hang, hibernation.
+## M9. Startup notification
+Until it exists a controller learns of a restart by asking the agent.
+- Startup command and startup notification with retry (CONN-3, CONN-5).
+- **Decide first:** which CA verifies the remote service (Q43).
+- A record of the previous agent start, and of the processes not yet
+  reported as interrupted.
 
-## M7. Release readiness
+## M10. Release readiness
 - OpenAPI document complete and published.
 - Command-line client. Python SDK, if adopted (Q35).
-- macOS: review of any acceptance cases that fail or are skipped there.
-- Installation and operations documentation. License.
+- macOS: what is weaker there, documented (PLAT-2).
+- Installation and operations documentation. License (Q20).
