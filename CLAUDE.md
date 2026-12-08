@@ -46,7 +46,8 @@ recorded in `docs/adr/`.
 - `docs/plan.md`: milestones, in build order.
 - `docs/review-2026-12-after-m3.md`: the review after M3. Findings and
   proposals, not decisions. Its confirmed defects (F1 to F12) are open until
-  fixed; its questions are Q56 to Q69 in `docs/design.md`.
+  fixed; section 4 lists the ones that are. Its questions are Q56 to Q69 in
+  `docs/design.md`.
 
 ## Where the code is
 - `cmd/remote-agent/`: the binary. `internal/cli` holds its command line,
@@ -63,6 +64,10 @@ recorded in `docs/adr/`.
   does with processes: start, repeat, list, wait, output, stop, settle,
   remove). The agent keeps no process state in memory; `tracker` reads the
   records on every request.
+- The one thing `tracker` does keep in memory is which process a
+  `request_id` belongs to. Whenever `Tracker.mu` is free, every entry names
+  a process that is in the store: change the store and the entry in one step
+  under that lock, as `withdraw` does for a removal.
 - The file packages: `files` (what a file request does on disk: open, stat,
   list, read, write, remove, checksum, archive; ADR 0032) and `follow`
   (following several files by pattern, the cursor, and following one file;
