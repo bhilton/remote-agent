@@ -78,7 +78,7 @@ all of them. An environment that needs different settings gets its own file.
 | `state_dir` | The state location: the agent's log, the records and captured output of processes, and its other files ([ADR 0010](adr/0010-storage-layout.md)) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
 | `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
-| `log.max_files` | Number of log files kept; the oldest are deleted. A whole number, at least 1. | `10` |
+| `log.max_files` | Number of log files kept; the oldest are deleted, by the sequence number in their names. A whole number, at least 1. | `10` |
 | `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
 | `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
 | `developer.allow_non_loopback` | Lets a developer mode agent listen on an address that other machines can reach | `false` |
@@ -208,7 +208,13 @@ stays when the agent stops, and the next agent replaces it; the process ID
 and the start time tell a reader whether it describes a running agent.
 
 Log files are named `agent-<start time>-<sequence>.log`, for example
-`agent-20261207T101500Z-000001.log`. Each line is one JSON object with `time`
+`agent-20261207T101500Z-000001.log`. The sequence number does not begin
+again at an agent start: every new file gets one more than the highest in
+the directory. Sort the files by that number to read them in the order they
+were written. The start time comes from the clock of the machine, which can
+be wrong or set back, so it says when the agent believed it started and not
+where the file belongs in the order
+([ADR 0020](adr/0020-agent-log.md)). Each line is one JSON object with `time`
 (RFC 3339, UTC), `level` (`DEBUG`, `INFO`, `WARN` or `ERROR`) and `msg`:
 ```json
 {"time":"2026-12-07T10:15:00.124Z","level":"INFO","msg":"serving","address":"127.0.0.1:50123"}

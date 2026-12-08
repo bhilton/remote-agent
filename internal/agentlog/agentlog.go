@@ -3,7 +3,9 @@
 // The log is JSON lines produced with log/slog. Every line has "time"
 // (RFC 3339, UTC), "level" and "msg". Lines go to files in the log directory
 // of the state location. A new file is started at every agent start and when
-// the current file reaches the size limit; files are never renamed.
+// the current file reaches the size limit; files are never renamed. Each
+// file's name ends in a sequence number that continues across agent starts,
+// and that number, not the clock, says which files are the oldest.
 package agentlog
 
 import (
@@ -17,13 +19,15 @@ import (
 type Options struct {
 	// Dir is the directory the files are written to. It is created if needed.
 	Dir string
-	// Start is the agent's start time. It is part of every file name.
+	// Start is the agent's start time. It is part of every file name, and
+	// nothing depends on it being right.
 	Start time.Time
 	// Level is the lowest level that is written.
 	Level slog.Level
 	// MaxFileBytes is the size at which a new file is started.
 	MaxFileBytes int64
-	// MaxFiles is the number of files kept in Dir. Older ones are deleted.
+	// MaxFiles is the number of log files kept in Dir. The ones with the
+	// lowest sequence numbers are deleted.
 	MaxFiles int
 	// Stderr, when not nil, receives a copy of every line. It is set in
 	// developer mode.
