@@ -247,6 +247,14 @@ paths:
         Its `stop` field says whether force was needed.
 
 
+        A request that arrives after the command has ended by itself, while
+        the processes it left behind are being stopped, is recorded and
+        changes nothing else. Those processes were asked to end when the
+        command ended and are ended by force when the grace period that
+        began then is over. The process finishes with the outcome `exited`
+        and reports the stop.
+
+
         The request is safe to repeat. The first request stands, and a later
         one changes nothing. A process that had already finished keeps its
         outcome; the answer is then status 200. A process that was stopped
@@ -1069,8 +1077,9 @@ components:
           enum: [exited, stopped, timed_out, start_failed, interrupted]
           description: >
             How a finished process ended. `exited`: the command ended by
-            itself and `exit_code` holds its exit code. `stopped`: a client
-            asked for the process to be stopped. `timed_out`: the process
+            itself and `exit_code` holds its exit code, also when a stop
+            was asked for after it had ended. `stopped`: the process was
+            stopped because a client asked. `timed_out`: the process
             passed its deadline and was stopped. `start_failed`: the command
             could not be started. `interrupted`: the system was restarted or
             the runner that owned the process was lost, so the exit code is
@@ -1161,9 +1170,12 @@ components:
     Stop:
       type: object
       description: >
-        The stop of a process. It is present from the moment a client asks
-        for the stop or the deadline passes, also while the process is still
-        ending.
+        The stop that was asked of a process. It is present from the moment
+        a client asks for the stop or the deadline passes, while the process
+        is still ending and after it has finished. It says that a stop was
+        asked for, and `outcome` says how the process ended: a process whose
+        command had ended by itself before the stop reached it has the
+        outcome `exited`.
       required: [reason, requested_at, forced]
       properties:
         reason:
@@ -1180,6 +1192,7 @@ components:
           description: >
             True when processes were ended by force, because they were still
             running after the grace period or the grace period was zero.
+            Processes that the command left behind count.
     CapturedOutput:
       type: object
       description: >

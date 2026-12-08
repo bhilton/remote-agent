@@ -170,8 +170,9 @@ type Process struct {
 	GraceSeconds int64 `json:"grace_seconds"`
 	// LeftoverChildren is LeftoverStop or LeftoverKeep.
 	LeftoverChildren string `json:"leftover_children"`
-	// Stop describes the stop of the process. It is set from the moment a
-	// client asks for the stop or the deadline passes, and nil otherwise.
+	// Stop describes the stop that was asked of the process. It is set from
+	// the moment a client asks for the stop or the deadline passes, and
+	// stays set on the finished process. It is nil otherwise.
 	Stop *Stop `json:"stop"`
 	// LeftoverChildrenStopped is how many processes the command left behind
 	// when it ended and that were stopped for that reason.
@@ -181,7 +182,10 @@ type Process struct {
 	InterruptReason string `json:"interrupt_reason"`
 }
 
-// Stop describes the stop of a process.
+// Stop describes the stop that was asked of a process. It says that a stop
+// was asked for; Process.Outcome says how the process ended. A process whose
+// command had ended by itself before the stop reached it has OutcomeExited
+// and still reports the stop.
 type Stop struct {
 	// Reason is StopReasonClient or StopReasonTimeout.
 	Reason string `json:"reason"`
@@ -189,6 +193,7 @@ type Stop struct {
 	RequestedAt time.Time `json:"requested_at"`
 	// Forced is true when processes were ended by force, because they were
 	// still running after the grace period or the grace period was zero.
+	// Processes that the command left behind count.
 	Forced bool `json:"forced"`
 }
 
@@ -274,9 +279,11 @@ func (c *Client) WaitProcess(ctx context.Context, id string, timeout time.Durati
 // does not wait for the process to end: call WaitProcess for that.
 //
 // The process is first asked to end, and what is still running after its
-// grace period is ended by force. It finishes with OutcomeStopped. The call
-// is safe to repeat. requested is false when the process had already
-// finished, in which case it keeps the outcome it had.
+// grace period is ended by force. It finishes with OutcomeStopped, unless
+// its command had already ended by itself: then it finishes with
+// OutcomeExited once what the command left behind is gone, and reports the
+// stop. The call is safe to repeat. requested is false when the process had
+// already finished, in which case it keeps the outcome it had.
 func (c *Client) StopProcess(ctx context.Context, id string) (p *Process, requested bool, err error) {
 	var stopped Process
 	status, err := c.doJSON(ctx, http.MethodPost, "/v1/processes/"+url.PathEscape(id)+"/stop", nil, nil, &stopped)

@@ -126,7 +126,7 @@ an argument.
 
 Each was reproduced by a reviewer and again independently (section 1).
 
-Fixed since the review: F1, F2, F4, F5, F10, and F12
+Fixed since the review: F1, F2, F3, F4, F5, F10, and F12
 ([ADR 0034](adr/0034-requests-from-a-browser.md)). The table is kept as it
 was written.
 

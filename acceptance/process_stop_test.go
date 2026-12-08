@@ -117,6 +117,49 @@ func TestStopWithoutAGracePeriodKillsAtOnce(t *testing.T) {
 	}
 }
 
+// A stop request can arrive after the command has ended by itself, while
+// what it left behind is still being stopped. The stop is asked for and
+// stays on record. It does not end what is left by force before the grace
+// period is over, and the outcome stays that of the command, which ended by
+// itself.
+func TestStopAfterTheCommandHasEnded(t *testing.T) {
+	covers(t, "PROC-5", "PROC-11", "ADR 0031")
+	t.Parallel()
+	agent := startAgent(t)
+	scratch := t.TempDir()
+	asked, address, done := filepath.Join(scratch, "asked"), filepath.Join(scratch, "address"), filepath.Join(scratch, "done")
+	release := newGate(t)
+	started := startProcess(t, agent, client.StartRequest{
+		Argv:         steps("spawn:ignore:"+asked+"|listen:"+address+"|await:"+release.path+"|mark:"+done, "await:"+address, "exit:4"),
+		GraceSeconds: client.Seconds(60),
+	})
+	// The program that is left is asked to end only once the command has
+	// ended.
+	awaitFile(t, asked)
+
+	stopping := stopProcess(t, agent, started.ID)
+	if stopping.State != client.StateRunning || stopping.Stop == nil || stopping.Stop.Reason != client.StopReasonClient {
+		t.Fatalf("right after the request: state %q with stop %+v, want running with the stop on record for the reason client", stopping.State, stopping.Stop)
+	}
+
+	// The program ends by itself within the grace period, as it may.
+	release.open()
+	finished := waitFinished(t, agent, started.ID)
+	requireExited(t, finished, 4)
+	if finished.Stop == nil || finished.Stop.Reason != client.StopReasonClient || finished.Stop.Forced {
+		t.Fatalf("the finished process has stop %+v, want the stop that was asked for, without force", finished.Stop)
+	}
+	if !finished.Stop.RequestedAt.Equal(stopping.Stop.RequestedAt) {
+		t.Errorf("the stop was asked for at %s, then at %s; the request must stand", stopping.Stop.RequestedAt, finished.Stop.RequestedAt)
+	}
+	if finished.LeftoverChildrenStopped != 1 {
+		t.Errorf("leftover_children_stopped is %d, want 1", finished.LeftoverChildrenStopped)
+	}
+	if !exists(done) {
+		t.Error("the program that the command left behind did not reach its end: it was ended by force within the grace period")
+	}
+}
+
 // A stop reaches everything the command started, not only the command: the
 // request to end, and the forced end after the grace period.
 func TestStopReachesTheWholeTree(t *testing.T) {

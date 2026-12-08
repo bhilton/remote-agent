@@ -25,8 +25,8 @@ type Process struct {
 	// InterruptReason says why the outcome is OutcomeInterrupted, when that
 	// is known: InterruptReboot or InterruptRunnerLost.
 	InterruptReason string
-	// Stop describes the stop of the process. It is nil while nobody has
-	// asked for one and the deadline has not passed.
+	// Stop describes the stop that was asked of the process. It is nil
+	// when nobody asked for one and the deadline did not pass.
 	Stop *Stop
 	// LeftoverStopped is the number of processes the command left behind
 	// when it exited and that the runner stopped.
@@ -59,16 +59,23 @@ type Process struct {
 	// is nil when the stream has no file of its own.
 	Stdout *Output
 	Stderr *Output
+
+	// killed is true when the runner recorded that it ended something by
+	// force. It becomes Stop.Forced once the events are read.
+	killed bool
 }
 
-// Stop describes the stop of a process.
+// Stop describes the stop that was asked of a process. It says that a stop
+// was asked for, not that the stop is what ended the process: the outcome
+// says that. A command that had exited by itself before the request reached
+// the runner has OutcomeExited and still reports the stop (ADR 0031).
 type Stop struct {
 	// Reason is StopClient or StopTimeout.
 	Reason string
 	// RequestedAt is when the client asked, or when the deadline passed.
 	RequestedAt time.Time
-	// Forced is true when the grace period ran out and what was left of the
-	// process tree was ended by force.
+	// Forced is true when anything of the process tree was ended by force,
+	// leftover processes included.
 	Forced bool
 }
 
@@ -101,37 +108,50 @@ func (d Dir) Load() (*Process, error) {
 	for _, event := range events {
 		process.apply(event)
 	}
-	if process.Finished() {
-		return process, nil
-	}
 	// The runner's own record of the outcome wins over a verdict: the
 	// runner saw the command end.
-	verdict, err := d.readVerdict()
-	if err != nil {
-		return nil, err
-	}
-	if verdict != nil {
-		process.finish(verdict.Outcome, verdict.Detail, verdict.Time)
-		process.InterruptReason = verdict.Reason
-		return process, nil
-	}
-	if process.Stop == nil {
-		if err := process.applyPendingStop(d); err != nil {
+	if !process.Finished() {
+		if err := process.applyVerdict(d); err != nil {
 			return nil, err
 		}
+	}
+	if err := process.completeStop(d); err != nil {
+		return nil, err
 	}
 	return process, nil
 }
 
-// applyPendingStop reports a stop that a client has asked for and that the
-// runner has not taken up yet. Without it the answer to a stop request would
-// not show the stop.
-func (p *Process) applyPendingStop(d Dir) error {
-	request, err := d.StopRequest()
-	if err != nil || request == nil {
+// applyVerdict gives the process the outcome that the agent wrote for it,
+// when there is one.
+func (p *Process) applyVerdict(d Dir) error {
+	verdict, err := d.readVerdict()
+	if err != nil || verdict == nil {
 		return err
 	}
-	p.Stop = &Stop{Reason: StopClient, RequestedAt: request.Time}
+	p.finish(verdict.Outcome, verdict.Detail, verdict.Time)
+	p.InterruptReason = verdict.Reason
+	return nil
+}
+
+// completeStop reports a stop that a client asked for and that no runner
+// took up, and says whether force was used.
+//
+// The request counts for a finished process too. A runner does not take a
+// request up once the command has exited by itself, which includes the time
+// it spends stopping leftover processes, and a runner that is gone takes
+// nothing up. The request was answered with the stop on record all the
+// same, and a stop that is on record must not disappear when the process
+// finishes. A finished process is therefore not described by its events
+// alone (ADR 0031).
+func (p *Process) completeStop(d Dir) error {
+	if p.Stop == nil {
+		request, err := d.StopRequest()
+		if err != nil || request == nil {
+			return err
+		}
+		p.Stop = &Stop{Reason: StopClient, RequestedAt: request.Time}
+	}
+	p.Stop.Forced = p.killed
 	return nil
 }
 
@@ -188,12 +208,11 @@ func (p *Process) apply(event Event) {
 	case eventStopping:
 		p.Stop = &Stop{Reason: event.Reason, RequestedAt: event.Time}
 	case eventKilled:
-		// Leftover processes of a command that exited by itself can be
-		// killed too. That is no stop of the process, and there is then no
-		// stop to mark.
-		if p.Stop != nil {
-			p.Stop.Forced = true
-		}
+		// The stop that this belongs to may not be known yet: leftover
+		// processes of a command that exited by itself are killed without a
+		// "stopping" event, and a stop request for such a process is read
+		// after the events. completeStop puts the two together.
+		p.killed = true
 	case eventFinished:
 		p.finish(event.Outcome, event.Detail, event.Time)
 		p.ExitCode = event.ExitCode

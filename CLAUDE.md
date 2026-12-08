@@ -106,6 +106,12 @@ recorded in `docs/adr/`.
   whenever it reads a process it did not start.
 - The agent asks a runner to act by writing a file into `control/` of the
   process directory; the runner polls for it. The first request stands.
+- A process reports a stop from the stop request on record, whether or not
+  a runner took it up and also once it has finished (`completeStop` in
+  `internal/process/process.go`, ADR 0031). After the command has ended by
+  itself the runner looks neither for a stop request nor at the deadline:
+  leftover processes keep the grace period that began at the exit. Do not
+  make a stop end them sooner without a new decision.
 - The runner keeps the command's tree in a process group on Unix and in a job
   object on Windows (`internal/runner/tree_*.go`, ADR 0014).
 - When a request's `env` sets `PATH` (or `PATHEXT` on Windows), the runner

@@ -63,6 +63,14 @@ func (r *run) supervise(cmd *exec.Cmd, tree *tree) process.Event {
 // afterExit deals with a command that ended by itself: whatever it left
 // running is stopped, unless the request says to keep it (ADR 0018). The
 // process is finished once that is done.
+//
+// From here on the runner looks neither for a stop request nor at the
+// deadline, on purpose (ADR 0031). Both are about the command, which has
+// ended. The leftover processes have been asked to end and are killed when
+// the grace period that began at the exit is over, which is never later
+// than a stop that came now would kill them, and a stop cannot shorten a
+// grace period. A stop request that arrives now is reported by whoever
+// reads the process, from the request itself.
 func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree *tree) process.Event {
 	leftover := 0
 	if !r.request.KeepsLeftovers() {

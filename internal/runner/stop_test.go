@@ -146,6 +146,29 @@ func TestDeadlineLeavesACommandThatEndsInTime(t *testing.T) {
 	}
 }
 
+// The deadline is for the command. One that passes after the command has
+// ended, while leftover processes are being stopped, is no stop: they keep
+// the grace period that began when the command ended (ADR 0031).
+func TestDeadlineAfterTheCommandHasEnded(t *testing.T) {
+	scratch := t.TempDir()
+	child := "ignore:" + scratch + "/child-asked|pid:" + scratch + "/child-pid|touch:" + scratch + "/child-ready|await:" + scratch + "/never"
+	request := standIn("spawn:" + child + ";await:" + scratch + "/child-ready;exit:3")
+	request.TimeoutSeconds = 1
+	request.GraceSeconds = seconds(2)
+	r := startRunner(t, recorded(t, request))
+	r.pidFiles = append(r.pidFiles, scratch+"/child-pid")
+	p := r.finish()
+
+	requireExited(t, p, 3)
+	if p.Stop != nil {
+		t.Errorf("the process has a stop, %+v, although the command ended before its deadline", p.Stop)
+	}
+	if took := p.FinishedAt.Sub(p.StartedAt); took < 2*time.Second {
+		t.Errorf("the process finished %s after its start, before the grace period of two seconds was over", took)
+	}
+	requireGone(t, "the leftover process", r.pidIn(scratch+"/child-pid"))
+}
+
 // A stop is for the whole tree. A process that the command started and that
 // does not end when asked is killed with the grace period, although the
 // command itself ended in time and keeps its exit code (ADR 0014).
@@ -232,6 +255,39 @@ func TestLeftoverProcessesThatDoNotEndAreKilled(t *testing.T) {
 	requireExited(t, p, 0)
 	if p.LeftoverStopped != 1 {
 		t.Errorf("%d leftover processes were stopped, want 1", p.LeftoverStopped)
+	}
+	requireGone(t, "the leftover process", r.pidIn(scratch+"/child-pid"))
+}
+
+// A stop request that arrives while the runner stops leftover processes
+// changes nothing about when they are ended. They were asked to end when the
+// command exited and are killed once the grace period that began then is
+// over, which is no later than a stop would kill them. The command ended by
+// itself, so the process has exited, and it reports that a stop was asked
+// for (ADR 0031).
+func TestStopRequestWhileLeftoverProcessesAreStopped(t *testing.T) {
+	scratch := t.TempDir()
+	child := "ignore:" + scratch + "/child-asked|pid:" + scratch + "/child-pid|touch:" + scratch + "/child-ready|await:" + scratch + "/never"
+	request := standIn("spawn:" + child + ";await:" + scratch + "/child-ready;exit:3")
+	request.GraceSeconds = seconds(1)
+	r := startRunner(t, recorded(t, request))
+	r.pidFiles = append(r.pidFiles, scratch+"/child-pid")
+	// The child is asked to end only once the command has exited.
+	r.await(scratch + "/child-asked")
+	at := r.stopNow()
+	p := r.finish()
+
+	requireExited(t, p, 3)
+	if p.LeftoverStopped != 1 {
+		t.Errorf("%d leftover processes were stopped, want 1", p.LeftoverStopped)
+	}
+	if p.Stop == nil || p.Stop.Reason != process.StopClient || !p.Stop.RequestedAt.Equal(at) || !p.Stop.Forced {
+		t.Errorf("stop %+v, want the request of the client at %s on record, with force used", p.Stop, at)
+	}
+	// The grace period began after the start, so a process that finished
+	// sooner than one grace period after it had its leftovers killed early.
+	if took := p.FinishedAt.Sub(p.StartedAt); took < time.Second {
+		t.Errorf("the process finished %s after its start, before the grace period of one second was over", took)
 	}
 	requireGone(t, "the leftover process", r.pidIn(scratch+"/child-pid"))
 }
