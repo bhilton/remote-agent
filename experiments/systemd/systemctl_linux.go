@@ -104,8 +104,10 @@ func (u unit) journal(since time.Time) string {
 	// The journal writes in batches; without this the last lines can be
 	// missing.
 	_, _ = command("journalctl", "--sync")
+	// To the microsecond: rows follow each other within a second, and a
+	// time in whole seconds would repeat the end of the row before.
 	output, err := command("journalctl", "--unit="+string(u), "--no-pager", "--output=short-monotonic",
-		"--since=@"+strconv.FormatInt(since.Unix(), 10))
+		fmt.Sprintf("--since=@%d.%06d", since.Unix(), since.Nanosecond()/1000))
 	if err != nil {
 		return err.Error()
 	}

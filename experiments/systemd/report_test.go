@@ -79,7 +79,7 @@ func TestReportHasOneRowForEachMeasurement(t *testing.T) {
 		},
 		Handover: []handoverResult{{
 			Variant: "`Type=simple`", Successor: "killed", StartedAfterwards: 1, Serving: "nobody",
-			Unit: "inactive, dead", MainProcess: "none", OldGroup: "/system.slice/b.service", SuccessorGroup: "/system.slice/b.service",
+			Unit: "inactive, dead", MainProcess: "none", AfterStop: "nothing was running", OldGroup: "/system.slice/b.service", SuccessorGroup: "/system.slice/b.service",
 		}},
 		Rights:  []rightsResult{{What: "a scope", Result: "refused: a | b"}},
 		Invalid: []string{"restart: something: not running"},
@@ -94,7 +94,7 @@ func TestReportHasOneRowForEachMeasurement(t *testing.T) {
 		// One row for each kind of unit, however many rows it had.
 		"| default settings | `/system.slice/a.service` | `/system.slice/a.service` | `/system.slice/a.service` | none survived |",
 		"| `KillMode=process` | `/system.slice/a.service` | `/system.slice/a.service` | `/system.slice/a.service` | `/system.slice/a.service` |",
-		"| `Type=simple` | killed | 1 | nobody | inactive, dead | none | 0 |",
+		"| `Type=simple` | killed | 1 | nobody | inactive, dead | none | nothing was running |",
 		// A bar in a cell would start a new cell.
 		`| a scope | refused: a \| b |`,
 		"- restart: something: not running",

@@ -83,6 +83,10 @@ type standinOptions struct {
 	// SuccessorScope starts the successor in a transient scope unit of its
 	// own, outside the control group of the unit.
 	SuccessorScope bool
+	// Reparent starts the successor through a process that exits at once.
+	// The successor then has systemd for its parent before the old
+	// instance names it as the main process.
+	Reparent bool
 }
 
 // parseStandinOptions reads the flags that arguments builds.
@@ -95,6 +99,7 @@ func parseStandinOptions(args []string) (standinOptions, error) {
 	flags.BoolVar(&o.Notify, "notify", false, "notify systemd")
 	flags.StringVar(&o.PIDFile, "pidfile", "", "file to write the process ID to")
 	flags.BoolVar(&o.SuccessorScope, "successor-scope", false, "start the successor in a scope of its own")
+	flags.BoolVar(&o.Reparent, "reparent", false, "start the successor through a process that exits at once")
 	if err := flags.Parse(args); err != nil {
 		return o, err
 	}
@@ -121,6 +126,9 @@ func (o standinOptions) arguments(mode string) []string {
 	if o.SuccessorScope {
 		args = append(args, "-successor-scope")
 	}
+	if o.Reparent {
+		args = append(args, "-reparent")
+	}
 	return args
 }
 
@@ -140,6 +148,8 @@ func standin(args []string) int {
 		return o.serve()
 	case "launch":
 		return o.launch()
+	case "spawn":
+		return o.spawn()
 	default:
 		fmt.Fprintf(os.Stderr, "standin: unknown part %q\n", args[0])
 		return 2
@@ -231,7 +241,7 @@ func (o standinOptions) announce() error {
 func (o standinOptions) handOver(listener net.Listener) int {
 	next := o
 	next.Generation++
-	if _, _, err := detach.Start(next.command); err != nil {
+	if err := next.start(); err != nil {
 		fmt.Fprintf(os.Stderr, "standin: starting the successor: %v\n", err)
 		return 3
 	}
@@ -255,6 +265,33 @@ func (o standinOptions) handOver(listener net.Listener) int {
 	return 0
 }
 
+// start starts this instance from the instance before it: directly, or
+// through a process that only starts it and exits. In the second case the
+// instance is an orphan by the time start returns, and the kernel has
+// given it process 1 for a parent.
+func (o standinOptions) start() error {
+	if !o.Reparent {
+		_, _, err := detach.Start(o.command)
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	intermediate := exec.Command(self, o.arguments("spawn")...)
+	intermediate.Stderr = os.Stderr
+	return intermediate.Run()
+}
+
+// spawn is the process in between: it starts the instance and exits.
+func (o standinOptions) spawn() int {
+	if _, _, err := detach.Start(o.command); err != nil {
+		fmt.Fprintf(os.Stderr, "standin: spawn: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 // command builds the command line of this instance, to be started by the
 // instance before it. A successor is started the way the agent starts a
 // runner: in a session of its own and with nothing else done to separate
@@ -270,7 +307,7 @@ func (o standinOptions) command() *exec.Cmd {
 		// systemd-run asks for a scope that holds itself and then turns
 		// into the program, so the instance is in the scope from its
 		// first moment.
-		scope := fmt.Sprintf("--unit=%s%d-%d.scope", successorScopePrefix, os.Getpid(), o.Generation)
+		scope := fmt.Sprintf("--unit=%s%d.scope", successorScopePrefix, o.Generation)
 		args = append([]string{"--scope", "--quiet", "--collect", scope, "--", self}, args...)
 		program = "systemd-run"
 	}
@@ -282,7 +319,7 @@ func (o standinOptions) command() *exec.Cmd {
 
 // successorScopePrefix starts the name of every scope a successor is put
 // in, so that the experiment can find and stop them.
-const successorScopePrefix = "remote-agent-experiment-successor-"
+const successorScopePrefix = "remote-agent-experiment-successor-generation-"
 
 // launch is the start command of a unit with Type=forking: it starts the
 // instance that serves and exits once that instance has written its PID

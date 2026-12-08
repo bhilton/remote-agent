@@ -62,6 +62,11 @@ var handoverVariants = []handoverVariant{
 		Options:  standinOptions{Notify: true},
 	},
 	{
+		Name:     "`Type=notify`, `Restart=always`, as above, and the successor is started through a process that exits",
+		Settings: []string{"Type=notify", "Restart=always"},
+		Options:  standinOptions{Notify: true, Reparent: true},
+	},
+	{
 		Name:     "`Type=forking`, `PIDFile=`, `Restart=always`, the successor rewrites the file",
 		Settings: []string{"Type=forking", "PIDFile=" + handoverPIDFile, "Restart=always"},
 		Forking:  true,
@@ -141,7 +146,7 @@ func (e *handoverExperiment) row(variant handoverVariant) (result handoverResult
 	later := startedAfterwards(events, old, successor)
 	result = handoverResult{
 		Variant:           variant.Name,
-		Successor:         fateOf(successor, events),
+		Successor:         fateOf(successor.instance(), events),
 		StartedAfterwards: len(later),
 		Serving:           e.servedBy(options.Port, successor, later),
 		Unit:              state.String(),
@@ -149,18 +154,30 @@ func (e *handoverExperiment) row(variant handoverVariant) (result handoverResult
 		OldGroup:          old.Group,
 		SuccessorGroup:    successor.Group,
 	}
-	if state.Restarts > 0 {
-		result.Unit += fmt.Sprintf(", restarted %d times", state.Restarts)
-	}
+	result.AfterStop, err = e.stopUnit(old, successor, later)
+	return result, err
+}
 
-	// Whatever still runs after a stop of the unit is outside what
-	// systemd supervises.
+// stopUnit stops the unit and says what that did to each instance that
+// was running. An instance that keeps running is outside what systemd
+// supervises, and one that is killed got no chance to end in an orderly
+// way.
+func (e *handoverExperiment) stopUnit(old, successor standinEvent, later []identity) (string, error) {
+	running := living(readEvents(e.dir))
 	if err := systemctl("stop", string(handoverUnit)); err != nil {
-		return result, err
+		return "", err
 	}
+	// An instance that was asked to stop records that and exits at once.
 	time.Sleep(time.Second)
-	result.LeftAfterStop = len(living(readEvents(e.dir)))
-	return result, nil
+	events := readEvents(e.dir)
+	var fates []string
+	for _, instance := range running {
+		fates = append(fates, whichInstance(instance.PID, old, successor, later)+": "+fateOf(instance, events))
+	}
+	if len(fates) == 0 {
+		return "nothing was running", nil
+	}
+	return strings.Join(fates, "; "), nil
 }
 
 // startUnit installs and starts the unit and returns the instance that
@@ -247,17 +264,19 @@ func startedAfterwards(events []standinEvent, old, successor standinEvent) []ide
 	return later
 }
 
-// fateOf says what became of the successor.
-func fateOf(successor standinEvent, events []standinEvent) string {
-	if successor.instance().alive() {
-		return "kept running"
+// fateOf says what became of an instance. One that is gone and never
+// recorded the termination signal was ended by a signal it could not
+// catch.
+func fateOf(instance identity, events []standinEvent) string {
+	if instance.alive() {
+		return "keeps running"
 	}
 	for _, event := range events {
-		if event.Event == eventStopRequested && event.instance() == successor.instance() {
-			return "ended on `SIGTERM` from systemd"
+		if event.Event == eventStopRequested && event.instance() == instance {
+			return "ended on `SIGTERM`"
 		}
 	}
-	return "killed"
+	return "killed, no orderly stop"
 }
 
 // servedBy asks the port which instance holds it.

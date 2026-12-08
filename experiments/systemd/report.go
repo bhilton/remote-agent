@@ -61,9 +61,9 @@ type handoverResult struct {
 	// systemd takes for its main process.
 	Unit        string
 	MainProcess string
-	// LeftAfterStop is how many instances still ran after the unit was
-	// stopped at the end.
-	LeftAfterStop int
+	// AfterStop says what a stop of the unit at the end did to each
+	// instance that was still running.
+	AfterStop string
 	// Control groups of the old instance and of its successor.
 	OldGroup, SuccessorGroup string
 }
@@ -164,7 +164,7 @@ func restartGroupRows(results []restartResult) [][]string {
 var handoverHeader = []string{
 	"Unit", "The successor", "Instances systemd started afterwards",
 	"The port is answered by", "Unit in the end", "Main process for systemd",
-	"Left running after `systemctl stop`",
+	"`systemctl stop` in the end",
 }
 
 func handoverRows(results []handoverResult) [][]string {
@@ -172,7 +172,7 @@ func handoverRows(results []handoverResult) [][]string {
 	for _, r := range results {
 		rows = append(rows, []string{
 			r.Variant, r.Successor, fmt.Sprint(r.StartedAfterwards), r.Serving,
-			r.Unit, r.MainProcess, fmt.Sprint(r.LeftAfterStop),
+			r.Unit, r.MainProcess, r.AfterStop,
 		})
 	}
 	return rows

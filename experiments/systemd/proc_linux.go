@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,7 +107,10 @@ func ignoresSignal(pid int, signal syscall.Signal) (bool, error) {
 	return ignores(mask, int(signal)), nil
 }
 
-// findByCommandLine returns the processes whose arguments are exactly args.
+// findByCommandLine returns the processes that run the program named
+// args[0] with exactly the arguments that follow. The program is compared
+// by its file name alone: systemd-run replaces the name it was given with
+// the full path before it starts the program.
 func findByCommandLine(args ...string) []int {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -118,7 +122,8 @@ func findByCommandLine(args ...string) []int {
 		if err != nil {
 			continue
 		}
-		if slices.Equal(commandLineOf(pid), args) {
+		line := commandLineOf(pid)
+		if len(line) > 0 && filepath.Base(line[0]) == args[0] && slices.Equal(line[1:], args[1:]) {
 			found = append(found, pid)
 		}
 	}

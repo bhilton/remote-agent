@@ -17,8 +17,14 @@ import (
 	"github.com/bhilton/remote-agent/client"
 )
 
-// restartUnit is the unit that runs the real agent.
-const restartUnit = unit("remote-agent-experiment.service")
+const (
+	// restartUnit is the unit that runs the real agent.
+	restartUnit = unit("remote-agent-experiment.service")
+	// runnerScope is the scope a runner and its command are moved to. A
+	// row has one tracked process and removes the scope when it ends, so
+	// one name serves every row.
+	runnerScope = unit("remote-agent-experiment-runner.scope")
+)
 
 // restartConfig is one kind of unit the restart experiment runs under.
 type restartConfig struct {
@@ -173,11 +179,10 @@ func (e *restartExperiment) row(config restartConfig, action restartAction, trac
 			result.AgentGroup, result.RunnerGroup)
 	}
 	if config.Scope {
-		scope := unit(fmt.Sprintf("remote-agent-experiment-runner-%d.scope", process.runner.PID))
-		if err := moveToScope(scope, process.runner.PID, process.command.PID); err != nil {
+		if err := moveToScope(runnerScope, process.runner.PID, process.command.PID); err != nil {
 			return result, err
 		}
-		cleanup = append(cleanup, func() { _ = systemctl("stop", string(scope)) })
+		cleanup = append(cleanup, func() { _ = systemctl("stop", string(runnerScope)) })
 		result.RunnerGroup, result.CommandGroup = process.runner.group(), process.command.group()
 	}
 

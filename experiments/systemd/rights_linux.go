@@ -110,7 +110,11 @@ func (e *rightsExperiment) stopUnitAroundScope(environment []string) (rightsResu
 	if _, err := command("systemd-run", args...); err != nil {
 		return rightsResult{}, err
 	}
-	defer func() { _ = systemctl("stop", string(rightsUnit)) }()
+	began := time.Now()
+	defer func() {
+		_ = systemctl("stop", string(rightsUnit))
+		appendLog(filepath.Join(e.logs, "rights.log"), what, rightsUnit.journal(began.Add(-time.Second)))
+	}()
 
 	inUnit, inScope, err := waitForSleepers()
 	if err != nil {
