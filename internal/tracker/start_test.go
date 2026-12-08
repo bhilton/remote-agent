@@ -97,8 +97,7 @@ func TestStartWithoutRequestIDAlwaysStarts(t *testing.T) {
 func TestStartRefusesAnInvalidRequest(t *testing.T) {
 	f := newFixture(t)
 	_, _, err := f.Start(&process.Request{})
-	var invalid *process.InvalidError
-	if !errors.As(err, &invalid) {
+	if _, ok := errors.AsType[*process.InvalidError](err); !ok {
 		t.Errorf("error = %v, want a *process.InvalidError", err)
 	}
 	if entries, _ := os.ReadDir(f.root); len(entries) != 0 {

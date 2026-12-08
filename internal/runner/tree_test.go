@@ -36,9 +36,7 @@ func TestTreeCountsOnlyWhatRunsRightAfterTheCommandExited(t *testing.T) {
 	var wrong sync.Map
 	var group sync.WaitGroup
 	for range workers {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			for number := range numbers {
 				// Every other command leaves a process behind.
 				leaves := number % 2
@@ -50,7 +48,7 @@ func TestTreeCountsOnlyWhatRunsRightAfterTheCommandExited(t *testing.T) {
 					wrong.Store(number, fmt.Sprintf("the tree counted %d processes after the command exited, and the command left %d behind", counted, leaves))
 				}
 			}
-		}()
+		})
 	}
 	for number := range commands {
 		numbers <- number

@@ -166,8 +166,7 @@ func (f *Follower) follow(send func(Event) error, file *followed) error {
 // problemText returns the reason of an error without the path, which the
 // event carries by itself.
 func problemText(err error) string {
-	var pathError *fs.PathError
-	if errors.As(err, &pathError) {
+	if pathError, ok := errors.AsType[*fs.PathError](err); ok {
 		return pathError.Err.Error()
 	}
 	return err.Error()

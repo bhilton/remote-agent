@@ -66,7 +66,7 @@ func extensions(pathext string) []string {
 		return defaultExtensions
 	}
 	var exts []string
-	for _, ext := range strings.Split(strings.ToLower(pathext), ";") {
+	for ext := range strings.SplitSeq(strings.ToLower(pathext), ";") {
 		if ext == "" {
 			continue
 		}

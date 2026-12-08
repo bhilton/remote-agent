@@ -86,7 +86,7 @@ func TestMain(m *testing.M) {
 //
 // Steps that only one operating system has are in platformStep.
 func commandStandIn(steps string) int {
-	for _, step := range strings.Split(steps, ";") {
+	for step := range strings.SplitSeq(steps, ";") {
 		name, value, _ := strings.Cut(step, ":")
 		switch name {
 		case "out":

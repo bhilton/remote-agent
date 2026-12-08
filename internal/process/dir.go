@@ -123,7 +123,7 @@ func (d Dir) readEvents() ([]Event, error) {
 		return nil, err
 	}
 	var events []Event
-	for _, line := range bytes.Split(data, []byte("\n")) {
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		var event Event
 		// A line that does not parse is one the runner is still writing, or
 		// was writing when the machine went down. Every complete line
