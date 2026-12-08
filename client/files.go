@@ -107,6 +107,11 @@ type WrittenFile struct {
 // a part, and an upload that fails leaves the path as it was. The directory
 // of the file must exist. The call is safe to repeat when content can be
 // read again from its start.
+//
+// When path is a symbolic link, the file that the link leads to is replaced
+// and the link stays; a link that leads to nothing is refused with the code
+// "not_a_file". A file that replaces another keeps its permission bits, and
+// its owner and group as far as the agent's account may set them.
 func (c *Client) WriteFile(ctx context.Context, path string, content io.Reader, opts WriteFileOptions) (written *WrittenFile, created bool, err error) {
 	query := filePath(path)
 	if opts.SHA256 != "" {

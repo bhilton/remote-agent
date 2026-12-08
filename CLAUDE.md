@@ -93,6 +93,12 @@ recorded in `docs/adr/`.
   removing it for as long as the agent has it open, which breaks log
   rotation. Captured output in a process directory is the agent's own and
   is opened the plain way.
+- An upload replaces a file by renaming a new one over it, so a reader never
+  finds a part (`files.Write`, ADR 0032). Two things follow from the rename
+  and are handled on purpose: an upload to a symbolic link writes the file
+  the link leads to, in that file's directory, and the new file is given the
+  owner and group of the one it replaces. Do not write in place to keep
+  more of the old file.
 - A followed file is known by its identity (`files.Identity`), not its name.
   Following is polling on purpose (ADR 0033): do not add file notifications
   without a new decision.

@@ -61,6 +61,22 @@ gets 0644. The answer is 201 for a new file and 200 for a replaced one, and
 holds the checksum of what was written. The directory must exist;
 `POST /v1/files/mkdir` creates a directory with every missing one above it.
 
+An upload to a path that is a symbolic link writes the file that the link
+leads to, as a read of the path reads that file. The link stays. The
+temporary file is then in the directory of that file, not of the link. A
+link that leads to nothing is refused with status 409 and the code
+`not_a_file`.
+
+A file that replaces another keeps the owner and the group of the file it
+replaces, on systems that have them, as far as the agent's account may set
+them: both when the agent runs as the administrator, otherwise the group
+when the account is a member of it. What it may not set is that of the
+agent's account. Nothing else of the replaced file is kept. Its other hard
+links keep the old content, and its extended attributes, its access control
+list and its security label are those of a new file in that directory. On
+Windows the file has the owner and the access control list of a new file in
+that directory.
+
 **Describing and listing.** `GET /v1/files/stat` describes what a path names
 and follows symbolic links. `GET /v1/files/list` lists a directory, with
 `recursive` at every depth and with `glob` only the entries whose name
@@ -115,6 +131,28 @@ file can still rename and remove it while the agent delivers it.
   multipart body, and sniffs content types. The agent needs one range and
   its own errors.
 - **Uploading in parts with resume.** Uploads are small (FILE-2).
+- **Replacing a symbolic link with the uploaded file.** It is what renaming
+  a new file to the path does when nothing decides otherwise. The file that
+  the link led to then keeps its old content, and whoever reads it by its
+  own path reads that. A client that wants this can still have it: it
+  removes the link, which leaves the file alone, and uploads. A client that
+  wants to write through could not, because the API does not say where a
+  link leads.
+- **Refusing an upload to a symbolic link.** Nothing unexpected happens,
+  but a path that is a link by the layout of the system, as many
+  configuration files are, would need extra requests.
+- **Creating the file that a link names when it is missing.** It is what
+  opening a file for writing does. The agent would create a file at a path
+  that the request does not hold, in a directory the client may never have
+  seen. Refusing can be relaxed later without breaking a client.
+- **Writing in place when a file is replaced.** It keeps the owner, the
+  hard links and every attribute without further work. A reader would then
+  find a part of the new content, and an upload that fails would leave a
+  damaged file.
+- **Refusing an upload when the owner cannot be kept.** Nothing would change
+  without notice. An agent that does not run as the administrator could
+  then not replace a file of a group it shares, which it can otherwise
+  write.
 - **A compressed archive.** Compression costs processor time on the system
   under test, and what is pulled is often compressed already. A client that
   wants compression can ask its transport for it later; nothing in the
@@ -140,6 +178,16 @@ file can still rename and remove it while the agent delivers it.
   where the account may write the file but not create one.
 - A temporary upload file is left behind when the agent is killed during an
   upload. Its name starts with a dot and tells what it is.
+- An upload through a symbolic link needs the right to create a file in the
+  directory of the file, not of the link, and an error names that
+  directory.
+- A link that leads to nothing, or that leads to a directory, cannot be
+  uploaded to. The client removes the link first or names the file itself.
+- A file that an agent without the administrator's rights replaces can
+  change its owner to the agent's account. The answer does not say so; the
+  API does not report owners.
+- An upload breaks the hard links of the file it replaces: the other names
+  keep the old content.
 - A file that is truncated while it is read plainly makes the response end
   short, which the client sees as a broken response.
 - The archive stops at the first thing it cannot read. A tree with one

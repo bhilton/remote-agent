@@ -458,6 +458,21 @@ paths:
         other name behind.
 
 
+        When the path is a symbolic link, the file that the link leads to is
+        replaced, in its own directory, and the link stays. A link that
+        leads to nothing is refused with status 409 and the code
+        `not_a_file`. To replace the link itself, remove it first.
+
+
+        A file that replaces another keeps the permission bits, the owner
+        and the group of the file it replaces. The owner and the group are
+        kept as far as the agent's account may set them; what it may not set
+        is that of the agent's account. Other hard links of the replaced
+        file keep the old content, and extended attributes are not kept. On
+        Windows the file has the owner and the access control list of a new
+        file in its directory.
+
+
         A body that ends before all of it arrived, because the client
         stopped sending or the connection broke, is refused with status 400
         and the code `invalid_request`. Nothing is written.
