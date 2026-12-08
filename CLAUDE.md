@@ -78,6 +78,11 @@ recorded in `docs/adr/`.
   calls `requireJSON` before it reads; without it a page can send that
   request as a form. Do not add a response header that grants a page access
   (`Access-Control-Allow-Origin` and the like) without a new decision.
+- An error that a handler does not know is the agent's own failure
+  (`fail` in `internal/server/respond.go`): its text goes to the agent's log
+  and never into the response, because it names files inside the state
+  location. An error that a client causes gets a code of its own or
+  `invalid_request`; do not let one fall through to `internal`.
 - Open a file that a client names with `files.Open`, never with `os.Open`.
   On Windows `os.Open` keeps the owner of the file from renaming and
   removing it for as long as the agent has it open, which breaks log

@@ -49,7 +49,8 @@ const (
 	// KindOther is a failure that the client did not cause and cannot
 	// avoid, such as a disk that is full.
 	KindOther Kind = iota
-	// KindInvalid: the request is wrong in itself.
+	// KindInvalid: the request is wrong in itself. That includes a path with
+	// a name that the file system cannot hold, whatever is on disk.
 	KindInvalid
 	// KindNotFound: nothing has this path.
 	KindNotFound
@@ -74,7 +75,7 @@ const (
 func KindOf(err error) Kind {
 	var invalidRequest *InvalidError
 	switch {
-	case errors.As(err, &invalidRequest):
+	case errors.As(err, &invalidRequest), nameRefused(err):
 		return KindInvalid
 	case errors.Is(err, ErrChecksum):
 		return KindChecksum

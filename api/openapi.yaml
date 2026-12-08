@@ -448,6 +448,11 @@ paths:
         The directory of the file must exist. The body has no size limit.
         An agent that is killed during an upload leaves the file with the
         other name behind.
+
+
+        A body that ends before all of it arrived, because the client
+        stopped sending or the connection broke, is refused with status 400
+        and the code `invalid_request`. Nothing is written.
       parameters:
         - $ref: "#/components/parameters/FilePath"
         - name: sha256
@@ -1369,9 +1374,14 @@ components:
                 `not_found`: no endpoint has this path.
                 `method_not_allowed`: the endpoint does not support the
                 method; the Allow header lists the ones it does.
-                `internal`: the agent failed to produce the response.
+                `internal`: the agent failed to carry out the request, and
+                the reason is in its log; or the operating system refused a
+                file operation for a reason that has no code of its own,
+                such as a full disk, and the message is what it said.
                 `invalid_request`: the request is not one the agent
-                understands; the message says what is wrong.
+                understands; the message says what is wrong. Also a path
+                with a name that the file system cannot hold, and an upload
+                whose body did not arrive in full.
                 `request_too_large`: the request body is over the limit of
                 16 MiB.
                 `request_id_reused`: the `request_id` was used before for a

@@ -24,3 +24,9 @@ func inUse(err error) bool {
 func fileOnTheWay(error) bool {
 	return false
 }
+
+// nameRefused reports whether err means that the path holds a name that the
+// file system cannot hold, such as one with a reserved character.
+func nameRefused(err error) bool {
+	return errors.Is(err, windows.ERROR_INVALID_NAME)
+}

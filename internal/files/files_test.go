@@ -101,6 +101,29 @@ func TestWriteThatBreaksOffLeavesNothing(t *testing.T) {
 	}
 }
 
+// A name that the file system cannot hold is wrong whatever is on disk: one
+// with a character Windows reserves, and elsewhere one longer than a name
+// may be. It was once reported like a failure of the disk.
+func TestKindOfANameTheFileSystemRefuses(t *testing.T) {
+	name := strings.Repeat("n", 300)
+	if runtime.GOOS == "windows" {
+		name = "a|b"
+	}
+	path := filepath.Join(t.TempDir(), name)
+	if _, err := Stat(path); KindOf(err) != KindInvalid {
+		t.Errorf("stat: got %v (kind %d), want kind %d", err, KindOf(err), KindInvalid)
+	}
+	if _, _, err := OpenRegular(path); KindOf(err) != KindInvalid {
+		t.Errorf("open: got %v (kind %d), want kind %d", err, KindOf(err), KindInvalid)
+	}
+	if _, err := Write(path, strings.NewReader("x"), WriteOptions{}); KindOf(err) != KindInvalid {
+		t.Errorf("write: got %v (kind %d), want kind %d", err, KindOf(err), KindInvalid)
+	}
+	if _, _, err := MakeDirectory(path); KindOf(err) != KindInvalid {
+		t.Errorf("mkdir: got %v (kind %d), want kind %d", err, KindOf(err), KindInvalid)
+	}
+}
+
 // A missing directory on the way to a path is "not found" on every system.
 // Go names the Windows error for it ENOTDIR, which once made it "not a
 // directory" there.
