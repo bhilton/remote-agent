@@ -69,7 +69,7 @@ type ReadFileOptions struct {
 //
 // With Follow the reader never ends with io.EOF. It ends with another error
 // when the connection breaks, the agent stops, or the file is truncated,
-// renamed, replaced or removed. Use Follow to get past a rotation.
+// written anew, renamed, replaced or removed. Use Follow to get past a rotation.
 func (c *Client) ReadFile(ctx context.Context, path string, opts ReadFileOptions) (io.ReadCloser, error) {
 	query := filePath(path)
 	if opts.Offset != 0 {

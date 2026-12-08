@@ -24,14 +24,16 @@ const (
 	// delivered to its end, which is at Offset, and nothing more comes for
 	// it.
 	FollowRotated = "rotated"
-	// FollowTruncated: the file became shorter. Its content is delivered
-	// again from offset zero.
+	// FollowTruncated: the file no longer holds what was delivered. It
+	// became shorter, or it was emptied and written anew. Its content is
+	// delivered again from offset zero.
 	FollowTruncated = "truncated"
 	// FollowRemoved: the file was removed. It was delivered to its end,
 	// which is at Offset, and nothing more comes for it.
 	FollowRemoved = "removed"
 	// FollowLost: the file that the cursor knew as Path cannot be found any
-	// more, so what it held past Offset cannot be delivered.
+	// more, or no longer holds what the cursor counted as delivered, so what
+	// it held past Offset cannot be delivered.
 	FollowLost = "lost"
 	// FollowError: a file cannot be followed, and Message says why.
 	FollowError = "error"
@@ -100,8 +102,14 @@ type FollowStream struct {
 //
 // The agent keeps nothing about a client. To go on after a stream that
 // ended with an error, call Follow again with the Cursor of the last batch
-// that Next returned; every event after that batch is then delivered, once.
-// This also holds after the agent was restarted.
+// that Next returned; the agent then goes on after that batch. This also
+// holds after the agent was restarted.
+//
+// Following is made for files that are only appended to. A file that held a
+// followed name only between two looks of the agent, or only while no
+// stream was open, is not seen under that name: to not miss a rotated file,
+// let a path match the names that rotation gives, "app.log*" and not
+// "app.log".
 func (c *Client) Follow(ctx context.Context, opts FollowOptions) (*FollowStream, error) {
 	query := url.Values{"path": opts.Paths}
 	if opts.Cursor != "" {

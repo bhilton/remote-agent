@@ -311,7 +311,8 @@ Reading:
   or `follow`.
 - A followed read of a file never ends normally, because a file has no end
   that the agent can know. It ends abnormally when the client closes it, the
-  agent stops, or the file is truncated, renamed, replaced or removed. To
+  agent stops, or the file is truncated, written anew, renamed, replaced or
+  removed. To
   follow a log through its rotation, use `GET /v1/follow`.
 
 Writing:
@@ -383,9 +384,9 @@ overhead.
 | `data` | `len` bytes of the file follow, which belong at `offset`. |
 | `renamed` | The file has a new name, `path`, which matches as well. It is still followed. |
 | `rotated` | The file lost its name to another file. It was delivered to its end, at `offset`. |
-| `truncated` | The file became shorter. Its content is delivered again from offset zero. |
+| `truncated` | The file no longer holds what was delivered: it became shorter, or it was emptied and written anew. Its content is delivered again from offset zero. |
 | `removed` | The file was removed. It was delivered to its end, at `offset`. |
-| `lost` | The file that the cursor knew as `path` cannot be found. What it held past `offset` cannot be delivered. |
+| `lost` | The file that the cursor knew as `path` cannot be found, or no longer holds what the cursor counted as delivered. What it held past `offset` cannot be delivered. |
 | `error` | A file cannot be followed, and `message` says why. |
 | `cursor` | Ends a group of frames. |
 
@@ -393,9 +394,20 @@ Later versions add events, and a client skips the ones it does not know.
 
 Frames come in groups that end with a `cursor` frame. A client acts on a
 group when its cursor has arrived and keeps that cursor. After a response
-that broke off it asks again with the cursor and receives everything after
-that group exactly once. The agent keeps nothing about a client, so a cursor
-is also good after the agent was restarted. A client treats it as opaque.
+that broke off it asks again with the cursor, and the agent goes on after
+that group. The agent keeps nothing about a client, so a cursor is also good
+after the agent was restarted. A client treats it as opaque.
+
+Following is made for files that are only appended to. For such a file a
+client that keeps to the cursors receives every byte once and in order,
+through renames, rotation by renaming and a broken connection. Where the
+agent can tell that this does not hold, it says so with `truncated` or
+`lost`.
+
+A file that held a followed name only between two looks, or only while the
+client was away, is not seen under that name, and the agent cannot report
+it. A client that must not miss a rotated file lets a pattern match the
+names that rotation gives: `app.log*` and not `app.log`.
 
 A cursor frame arrives at least every 15 seconds, so that a client can tell
 quiet files from an agent it no longer reaches. Without `once` the response
@@ -403,7 +415,7 @@ never ends normally. With `once=true` it delivers what is there and ends
 normally, with a cursor as its last frame.
 
 The agent looks at the files four times a second while a client follows
-them. What it cannot tell apart is listed in
+them. Everything it cannot tell is listed in
 [ADR 0033](adr/0033-following-files.md).
 
 ## Startup notification (sent by the agent)

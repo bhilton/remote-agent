@@ -129,6 +129,28 @@ func TestFollowReportsTruncationAndRemoval(t *testing.T) {
 	f.requireEvents("found 1 state.log 0", "truncated 1", "removed 1 11", "found 2 state.log 0")
 }
 
+// A file that is written anew with more than it held is as long as what was
+// delivered, or longer, so its size does not show that it was emptied. The
+// client is told all the same, and receives the new content from its start
+// and not from where the old content ended.
+func TestFollowReportsAFileThatWasRewritten(t *testing.T) {
+	covers(t, "LOG-4", "ADR 0033")
+	t.Parallel()
+	agent := startAgent(t)
+	path := filepath.Join(t.TempDir(), "state.log")
+	writeLocal(t, path, "first\n")
+
+	f := follow(t, agent, client.FollowOptions{Paths: []string{path}})
+	f.untilData(1, "first\n")
+
+	// One call empties the file and writes it, which takes far less time
+	// than the agent leaves between two looks.
+	writeLocal(t, path, "a second content, longer than the first\n")
+	f.untilEvents("truncated 1")
+	f.untilData(1, "first\na second content, longer than the first\n")
+	f.requireEvents("found 1 state.log 0", "truncated 1")
+}
+
 // A client that lost its connection goes on from its last cursor and
 // receives everything after it exactly once: what was appended, and what a
 // rotation did in the meantime. The agent keeps nothing, so the cursor is

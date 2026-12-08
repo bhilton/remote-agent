@@ -152,7 +152,7 @@ func (f *Follower) start(send func(Event) error, path string, offset int64, endi
 		return nil
 	}
 	delete(f.problems, path)
-	return f.follow(send, &followed{path: path, file: file, id: held.Identity, offset: offset, ending: ending})
+	return f.follow(send, &followed{path: path, id: held.Identity, delivery: newDelivery(file, offset), ending: ending})
 }
 
 // follow adds an open file to the followed ones and announces it.
@@ -182,9 +182,9 @@ func (f *Follower) resumeFile(send func(Event) error, p position, names map[stri
 		// one may follow.
 		return nil
 	}
-	if file := openIfSame(p.Path, id, p); file != nil {
+	if resumed := openIfSame(p.Path, id, p); resumed != nil {
 		delete(names, p.Path)
-		return f.follow(send, &followed{path: p.Path, file: file, id: id, offset: p.Offset})
+		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed})
 	}
 	// The file no longer has its name: it was rotated while no one
 	// followed. Under another name that matches, it is still a file the
@@ -193,23 +193,25 @@ func (f *Follower) resumeFile(send func(Event) error, p position, names map[stri
 		if names[path] != id {
 			continue
 		}
-		if file := openIfSame(path, id, p); file != nil {
+		if resumed := openIfSame(path, id, p); resumed != nil {
 			delete(names, path)
-			return f.follow(send, &followed{path: path, file: file, id: id, offset: p.Offset})
+			return f.follow(send, &followed{path: path, id: id, delivery: resumed})
 		}
 	}
 	// Rotation normally renames a log within its directory. Found there,
 	// the rest of the file is delivered before it is given up.
-	if file := findInDirectory(filepath.Dir(p.Path), id, p); file != nil {
-		return f.follow(send, &followed{path: p.Path, file: file, id: id, offset: p.Offset, ending: Rotated})
+	if resumed := findInDirectory(filepath.Dir(p.Path), id, p); resumed != nil {
+		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed, ending: Rotated})
 	}
 	return send(Event{Kind: Lost, Path: p.Path, Offset: p.Offset})
 }
 
 // openIfSame opens the file at path when it is the file that the position
-// means: it has the identity, and it starts with the bytes the cursor has a
-// checksum of. Otherwise it returns nil.
-func openIfSame(path string, id files.Identity, p position) *os.File {
+// means, and returns its delivery from the position's offset on. Otherwise
+// it returns nil. The file is the one meant when it has the identity, starts
+// with the bytes the cursor has a checksum of, and holds before the offset
+// the bytes the cursor has a checksum of.
+func openIfSame(path string, id files.Identity, p position) *delivery {
 	if at, err := files.IdentityAt(path); err != nil || at != id {
 		return nil
 	}
@@ -222,7 +224,12 @@ func openIfSame(path string, id files.Identity, p position) *os.File {
 		_ = file.Close()
 		return nil
 	}
-	return file
+	d, same := continues(file, p)
+	if !same {
+		_ = file.Close()
+		return nil
+	}
+	return d
 }
 
 // startsAs reports whether the file starts with the bytes the position has
@@ -237,9 +244,30 @@ func startsAs(file *os.File, size int64, p position) bool {
 	return err == nil && prefix == p.Prefix
 }
 
+// continues returns the delivery of the file from the position's offset
+// on, keeping the bytes before the offset as the file holds them now. It
+// reports false when those bytes are not the ones the position has a
+// checksum of, or cannot be read.
+func continues(file *os.File, p position) (*delivery, bool) {
+	d := newDelivery(file, p.Offset)
+	err := d.takeTrail()
+	if errors.Is(err, errRewritten) {
+		// Shorter than the offset: truncated. It is followed, and its
+		// first read reports the truncation, also when it has grown past
+		// the offset by then.
+		return d, true
+	}
+	if err != nil || (p.Tail != "" && checksum(d.kept) != p.Tail) {
+		return nil, false
+	}
+	// A cursor without the checksum comes from an agent that did not
+	// write one. The bytes the file holds now are the best there is.
+	return d, true
+}
+
 // findInDirectory looks through a directory for the file of a position and
-// returns it open, or nil.
-func findInDirectory(dir string, id files.Identity, p position) *os.File {
+// returns its delivery, or nil.
+func findInDirectory(dir string, id files.Identity, p position) *delivery {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -248,8 +276,8 @@ func findInDirectory(dir string, id files.Identity, p position) *os.File {
 		if !entry.Type().IsRegular() {
 			continue
 		}
-		if file := openIfSame(filepath.Join(dir, entry.Name()), id, p); file != nil {
-			return file
+		if resumed := openIfSame(filepath.Join(dir, entry.Name()), id, p); resumed != nil {
+			return resumed
 		}
 	}
 	return nil

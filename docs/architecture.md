@@ -134,6 +134,10 @@ See [ADR 0033](adr/0033-following-files.md).
 - A file is tracked by its identity on disk, not its name, and the agent
   keeps it open. A rotated file is therefore read to its end, also when its
   name already belongs to the new file.
+- Every read of a followed file begins at the last bytes that were
+  delivered and compares them with what the file holds there. A file that
+  differs was emptied and written again, which its size need not show; the
+  client is told, and the file is delivered from its start.
 - On Windows the agent opens every file it holds so that the owner of the
   file can still rename and remove it.
 - The response carries a cursor after each group of events. After an

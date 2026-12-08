@@ -1,7 +1,6 @@
 package follow
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,7 +43,9 @@ type Follower struct {
 	// next is the file that the next pass reads first. Passes take turns,
 	// so that one file that is written without pause does not hold up the
 	// others.
-	next   int
+	next int
+	// buffer is what a file is read into: the bytes before the offset that
+	// each read checks, and a chunk.
 	buffer []byte
 }
 
@@ -52,10 +53,10 @@ type Follower struct {
 type followed struct {
 	number int
 	// path is the name the file is followed under.
-	path   string
-	file   *os.File
-	id     files.Identity
-	offset int64
+	path string
+	id   files.Identity
+	// delivery holds the open file and where delivery of it stands.
+	*delivery
 	// ending is Rotated or Removed once the file is to be read to its end
 	// and then given up, and empty before.
 	ending string
@@ -76,7 +77,7 @@ type parkedFile struct {
 // that one stood. The errors are a files.InvalidError for a pattern and
 // ErrCursor.
 func New(patterns []string, cursor string) (*Follower, error) {
-	f := &Follower{problems: map[string]string{}, buffer: make([]byte, chunkSize)}
+	f := &Follower{problems: map[string]string{}, buffer: make([]byte, chunkSize+trailLength)}
 	if len(patterns) == 0 || len(patterns) > MaxPatterns {
 		return nil, files.Invalid("between 1 and %d paths are needed, and %d were given", MaxPatterns, len(patterns))
 	}
@@ -153,6 +154,9 @@ func (f *Follower) Cursor() string {
 // position returns where delivery of the file stands, for a cursor.
 func (file *followed) position() position {
 	p := position{Path: file.path, Identity: file.id.String(), Offset: file.offset}
+	if file.trailComplete() {
+		p.Tail = checksum(file.kept)
+	}
 	length := min(file.offset, prefixLength)
 	if length == 0 {
 		return p
@@ -160,8 +164,9 @@ func (file *followed) position() position {
 	if file.prefixed != length {
 		prefix, err := prefixOf(file.file, length)
 		if err != nil {
-			// Without a checksum the file is told by its identity alone
-			// when the cursor is used.
+			// Without a checksum of its start the file is told by its
+			// identity and its last delivered bytes when the cursor is
+			// used.
 			return p
 		}
 		file.prefix, file.prefixed = prefix, length

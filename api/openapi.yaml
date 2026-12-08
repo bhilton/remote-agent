@@ -402,8 +402,8 @@ paths:
         are appended. A file has no end that the agent could know of, so such
         a response never ends normally. It ends abnormally when the client
         closes it, when the agent stops, and when the file is truncated,
-        renamed, replaced or removed, after what the file still held was
-        sent. To follow files through a rotation, and files that do not
+        written anew, renamed, replaced or removed, after what the file
+        still held was sent. To follow files through a rotation, and files that do not
         exist yet, use `/v1/follow`.
 
 
@@ -792,10 +792,24 @@ paths:
         Frames come in groups, and each group ends with a `cursor` frame. A
         client acts on a group once its cursor has arrived, and keeps that
         cursor. After a response that broke off, it asks again with the last
-        cursor and receives everything after it, exactly once. The agent
-        keeps nothing about a client: the cursor holds all of it, and it is
-        also valid for the agent after a restart. A cursor is not valid for
-        another machine. Apart from that a client reads nothing from it.
+        cursor, and the agent goes on after it. The agent keeps nothing
+        about a client: the cursor holds all of it, and it is also valid for
+        the agent after a restart. A cursor is not valid for another
+        machine. Apart from that a client reads nothing from it.
+
+
+        Following is made for files that are only appended to. For such a
+        file, a client that keeps to the cursors receives every byte once
+        and in order, through renames, rotation by renaming and a broken
+        connection. Where the agent can tell that this does not hold, it
+        says so with the event `truncated` or `lost`.
+
+
+        A file that held a followed name only between two looks, or only
+        while the client was away, is not seen under that name, and the
+        agent cannot report it. A client that must not miss a rotated file
+        lets a pattern match the names that rotation gives, such as
+        `app.log*` in place of `app.log`.
 
 
         At least every 15 seconds a frame arrives, a repeated cursor if
@@ -809,9 +823,7 @@ paths:
         with a cursor as its last frame.
 
 
-        The agent looks at the files four times a second. A file that is
-        truncated and grows past its earlier size between two looks is not
-        noticed as truncated.
+        The agent looks at the files four times a second.
       parameters:
         - name: path
           in: query
@@ -1372,8 +1384,9 @@ components:
         for it.
 
 
-        `truncated`: the file has become shorter. Its content is delivered
-        again from offset zero.
+        `truncated`: the file no longer holds what was delivered. It has
+        become shorter, or it was emptied and written anew. Its content is
+        delivered again from offset zero.
 
 
         `removed`: the file was removed. It was delivered to its end, which
@@ -1381,7 +1394,8 @@ components:
 
 
         `lost`: the file that the cursor knew under `path` cannot be found
-        any more. What it held past `offset` cannot be delivered.
+        any more, or no longer holds what the cursor counted as delivered.
+        What it held past `offset` cannot be delivered.
 
 
         `error`: the file at `path` matches but cannot be followed, and

@@ -70,18 +70,24 @@ func (f *Follower) readFile(send func(Event) error, file *followed, budget *int)
 	if held.Size < file.offset {
 		// Emptied in place, as a rotation that copies the log away does.
 		// What was appended since the last pass and before that is gone.
-		file.offset, file.prefixed = 0, 0
-		if err := send(Event{Kind: Truncated, File: file.number}); err != nil {
+		if err := restart(send, file); err != nil {
 			return false, err
 		}
 	}
 	for *budget > 0 {
-		count, readErr := file.file.ReadAt(f.buffer, file.offset)
-		if count > 0 {
-			event := Event{Kind: Data, File: file.number, Offset: file.offset, Data: f.buffer[:count]}
-			file.offset += int64(count)
-			*budget -= count
-			if err := send(event); err != nil {
+		at := file.offset
+		data, readErr := file.next(f.buffer)
+		if errors.Is(readErr, errRewritten) {
+			// Emptied and written again, as far as the offset or past it,
+			// so that the size did not show it.
+			if err := restart(send, file); err != nil {
+				return false, err
+			}
+			continue
+		}
+		if len(data) > 0 {
+			*budget -= len(data)
+			if err := send(Event{Kind: Data, File: file.number, Offset: at, Data: data}); err != nil {
 				return false, err
 			}
 		}
@@ -96,6 +102,14 @@ func (f *Follower) readFile(send func(Event) error, file *followed, budget *int)
 		}
 	}
 	return false, nil
+}
+
+// restart delivers a file again from offset zero, because what it held
+// before the offset is gone, and tells the client.
+func restart(send func(Event) error, file *followed) error {
+	file.reset()
+	file.prefix, file.prefixed = "", 0
+	return send(Event{Kind: Truncated, File: file.number})
 }
 
 // park stops following a file that cannot be read and reports the problem.

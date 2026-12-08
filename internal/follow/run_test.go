@@ -204,3 +204,28 @@ func TestTailGivesUpWhenTheFileIsTruncated(t *testing.T) {
 		t.Errorf("Tail ended with %v, want ErrNoLongerThere", err)
 	}
 }
+
+// A file that was emptied and written again past the offset is as long as
+// before or longer, so its size does not show what happened. The bytes that
+// follow the offset now do not continue what was delivered.
+func TestTailGivesUpWhenTheFileIsRewrittenPastTheOffset(t *testing.T) {
+	for name, start := range map[string]int64{"from the start": 0, "from an offset": 4} {
+		t.Run(name, func(t *testing.T) {
+			d := newLogDir(t)
+			d.write("app.log", "one\ntwo\n")
+			// Without the check Tail goes on for ever, so the context ends
+			// it, and the test fails on how it ended.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			output, done := d.tail(ctx, "app.log", start)
+			waitFor(t, "the content", func() bool { return output.String() == "one\ntwo\n"[start:] })
+			d.write("app.log", "a new content that is longer than the old one\n")
+			if err := <-done; !errors.Is(err, ErrNoLongerThere) {
+				t.Errorf("Tail ended with %v, want ErrNoLongerThere", err)
+			}
+			if got := output.String(); got != "one\ntwo\n"[start:] {
+				t.Errorf("Tail delivered %q, want nothing of the new content after the old", got)
+			}
+		})
+	}
+}
