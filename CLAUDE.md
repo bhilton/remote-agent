@@ -57,6 +57,11 @@ recorded in `docs/adr/`.
   `/v1` handlers), `agent` (wires them together), `buildinfo` (the version),
   `boot` (the boot identity and boot mode of each operating system,
   ADR 0023).
+- The agent's log files are ordered by the sequence number in their names,
+  which continues across agent starts (`internal/agentlog/fileset.go`,
+  ADR 0020). Do not order or prune them by the start time in the name or by
+  modification time: both come from the clock, which a system under test
+  can set back (ADR 0023).
 - The process packages, from the disk upward: `process` (the records in a
   process directory, and reading a process from them), `runner` (the runner
   role: starts one command and records what happened), `detach` (starts a
