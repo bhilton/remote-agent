@@ -24,6 +24,13 @@ after that. Such a name is no process ID. A reader finds the whole process or
 none of it. A removal that is cut short is finished when the agent starts and
 with every later check of the age limit.
 
+The rename is the removal. From that step on the process is unknown and its
+`request_id` is free, and the request is answered with status 204. When the
+directory cannot be removed afterwards, the agent logs a warning and what is
+left is removed with a later check of the age limit. A start request that
+arrives during a removal finds the `request_id` with its process or free,
+never in between.
+
 The outcome of a process is on record a moment before its runner has exited.
 A removal waits for the runner to exit, and for the agent to have taken note
 of it, for up to five seconds each, so that nothing reads or writes the
