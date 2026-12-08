@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,9 +44,12 @@ func WriteListenFile(layout Layout, info ListenInfo) error {
 // so that a reader sees either the previous content or all of the new
 // content, never a part. It creates the directory of path when needed.
 //
-// The temporary name carries the process ID. Two agents can share a state
-// location for a moment during an update (ADR 0013), and each must write its
-// own temporary file.
+// Every write has a temporary file of its own, so several goroutines and
+// several processes may write the same path at the same moment: each write
+// succeeds, and the file holds the content of the one that renamed last.
+// The temporary name carries the process ID, because two agents can share a
+// state location for a moment during an update (ADR 0013), and a number
+// that this process uses once.
 func WriteFileAtomic(path string, data []byte) error {
 	return writeFile(path, data, false)
 }
@@ -59,11 +63,17 @@ func WriteFileDurable(path string, data []byte) error {
 	return writeFile(path, data, true)
 }
 
+// temporaryFiles counts the temporary files this process has named.
+var temporaryFiles atomic.Uint64
+
 func writeFile(path string, data []byte, flush bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), DirMode); err != nil {
 		return err
 	}
-	temporary := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
+	// The number keeps two writers in this process apart. With the process
+	// ID alone they shared one temporary file: their content mixed, and the
+	// one that renamed second found the file gone and failed.
+	temporary := fmt.Sprintf("%s.tmp-%d-%d", path, os.Getpid(), temporaryFiles.Add(1))
 	if err := writeTemporary(temporary, data, flush); err != nil {
 		_ = os.Remove(temporary)
 		return err

@@ -34,12 +34,26 @@ func (t *Tracker) Stop(id string) (p *process.Process, asked bool, err error) {
 	if err != nil || p.Finished() {
 		return p, false, err
 	}
-	if err := t.store.Dir(id).RequestStop(now()); err != nil {
+	if err := t.requestStop(id); err != nil {
 		return nil, false, fmt.Errorf("recording the stop request: %w", err)
 	}
 	t.log.Info("stop requested", "process_id", id)
 	p, err = t.current(id)
 	return p, err == nil, err
+}
+
+// requestStop writes the request to stop the process, unless one is there.
+//
+// The first request stands (ADR 0029): its time is the one every answer and
+// the finished process report. Looking for a request and writing one are
+// two steps on disk, so they are one step under a lock here. Without it two
+// requests at the same moment both find none and both write, and the later
+// one replaces the earlier under a runner that may have read it already.
+// The agent is the only writer of this file.
+func (t *Tracker) requestStop(id string) error {
+	t.stopMu.Lock()
+	defer t.stopMu.Unlock()
+	return t.store.Dir(id).RequestStop(now())
 }
 
 // Delete removes the records and the captured output of a finished process.

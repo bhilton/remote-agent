@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,6 +38,55 @@ func TestStop(t *testing.T) {
 	}
 	if _, _, err := f.Stop("01ARYZ6S410000000000000000"); !errors.Is(err, process.ErrNotFound) {
 		t.Errorf("Stop of an unknown process: %v, want ErrNotFound", err)
+	}
+}
+
+// Stop requests for one process that arrive at the same moment are all
+// answered, and with the same stop: the first request stands, and the
+// others find it there.
+//
+// They used to write the request under one temporary name, and some were
+// answered with an error. Had they all been written, the last would have
+// replaced the first and its time.
+func TestStopFromSeveralRequestsAtOnce(t *testing.T) {
+	f := newFixture(t)
+	p := f.start(standIn(f.gate().await()))
+	f.waitRunning(p.ID)
+
+	const requests = 8
+	var group sync.WaitGroup
+	times := make(chan time.Time, requests)
+	release := make(chan struct{})
+	for range requests {
+		group.Go(func() {
+			<-release
+			stopping, _, err := f.Stop(p.ID)
+			switch {
+			case err != nil:
+				t.Errorf("Stop: %v", err)
+			case stopping.Stop == nil:
+				t.Errorf("Stop answered without the stop on record: %+v", stopping)
+			default:
+				times <- stopping.Stop.RequestedAt
+			}
+		})
+	}
+	close(release)
+	group.Wait()
+	close(times)
+	var first time.Time
+	for at := range times {
+		if first.IsZero() {
+			first = at
+		}
+		if !at.Equal(first) {
+			t.Errorf("two answers name different stop requests: %s and %s", first, at)
+		}
+	}
+	finished := f.waitFinished(p.ID)
+	requireStopped(t, finished)
+	if !finished.Stop.RequestedAt.Equal(first) {
+		t.Errorf("the finished process names the stop request of %s, the answers that of %s", finished.Stop.RequestedAt, first)
 	}
 }
 
