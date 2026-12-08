@@ -214,10 +214,16 @@ func (a *api) putFileContent(w http.ResponseWriter, r *http.Request) {
 	written, err := files.Write(path, body, opts)
 	if err != nil {
 		if body.failure != nil {
-			// The content did not arrive: the client ended it early or the
-			// connection broke. Nothing is wrong with the agent or the disk,
-			// so this is not answered or logged as a failure of theirs.
+			// The content did not arrive: the client ended it early, the
+			// connection broke or the client stopped sending. Nothing is
+			// wrong with the agent or the disk, so this is not answered or
+			// logged as a failure of theirs. A body that stopped arriving
+			// keeps its own error: it is answered with 408, which tells the
+			// client that it can send the request again.
 			err = invalidRequest("the content did not arrive in full: %v", body.failure)
+			if stalled(body.failure) {
+				err = body.failure
+			}
 		}
 		a.failFile(w, err)
 		return

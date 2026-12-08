@@ -194,6 +194,9 @@ Settled so far:
 - Binaries, configuration and state are in three separate locations
   ([ADR 0010](adr/0010-storage-layout.md)).
 - Connections use mutual TLS ([ADR 0008](adr/0008-mutual-tls.md)).
+- An idle connection is closed, and a transfer that stalls is ended. A
+  request that waits and a quiet follow are neither
+  ([ADR 0035](adr/0035-limits-on-connections.md)).
 - The protocol is a versioned HTTP API with JSON bodies. Files and logs are
   plain byte streams addressed by offset
   ([ADR 0012](adr/0012-http-api.md)).
@@ -304,8 +307,8 @@ evidence for each.
 - **Q57** Replacing certificates
   ([ADR 0008](adr/0008-mutual-tls.md), SEC-6): is it renewal only, or must
   replacing the client CA also end connections that were authenticated under
-  the old one? A follow request never ends and connections have no idle
-  timeout. Needed by M4.
+  the old one? A follow request never ends, and a connection that stays in
+  use is never closed by the agent. Needed by M4.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter

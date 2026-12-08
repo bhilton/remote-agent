@@ -31,6 +31,7 @@ const (
 	codeFileInUse         = "file_in_use"
 	codeChecksumMismatch  = "checksum_mismatch"
 	codeInvalidCursor     = "invalid_cursor"
+	codeRequestTimeout    = "request_timeout"
 
 	codeOriginNotAllowed     = "origin_not_allowed"
 	codeHostNotAllowed       = "host_not_allowed"
@@ -112,6 +113,12 @@ func answerKnown(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.As(err, &known):
 		writeError(w, known.status, known.code, known.message)
+	case stalled(err):
+		// The rest of the body may still arrive at any time, and it could
+		// not be told from a new request: the connection cannot be used
+		// again (ADR 0035).
+		w.Header().Set("Connection", "close")
+		writeError(w, http.StatusRequestTimeout, codeRequestTimeout, err.Error())
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, invalid.Error())
 	case errors.Is(err, process.ErrNotFound):

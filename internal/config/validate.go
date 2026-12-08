@@ -140,3 +140,39 @@ func processMaxAgeOf(settings *processesFileSettings) (time.Duration, error) {
 	}
 	return time.Duration(seconds) * time.Second, nil
 }
+
+// maxConnectionTimeoutSeconds is the largest limit on connections: a day is
+// long enough for any link, and there is no value that turns a limit off
+// (ADR 0035).
+const maxConnectionTimeoutSeconds = 24 * 3600
+
+// connectionsOf returns the validated limits on connections.
+func connectionsOf(settings *connectionsFileSettings) (Connections, error) {
+	limits := Connections{
+		IdleTimeout:  DefaultIdleTimeoutSeconds * time.Second,
+		StallTimeout: DefaultStallTimeoutSeconds * time.Second,
+	}
+	if settings == nil {
+		return limits, nil
+	}
+	var err error
+	if limits.IdleTimeout, err = connectionTimeout("connections.idle_timeout_seconds", settings.idleTimeoutSeconds, limits.IdleTimeout); err != nil {
+		return Connections{}, err
+	}
+	if limits.StallTimeout, err = connectionTimeout("connections.stall_timeout_seconds", settings.stallTimeoutSeconds, limits.StallTimeout); err != nil {
+		return Connections{}, err
+	}
+	return limits, nil
+}
+
+// connectionTimeout returns the validated value of one limit on connections,
+// or fallback when the file leaves it out.
+func connectionTimeout(name string, seconds *int64, fallback time.Duration) (time.Duration, error) {
+	if seconds == nil {
+		return fallback, nil
+	}
+	if *seconds < 1 || *seconds > maxConnectionTimeoutSeconds {
+		return 0, fmt.Errorf("%s: must be from 1 to %d", name, maxConnectionTimeoutSeconds)
+	}
+	return time.Duration(*seconds) * time.Second, nil
+}

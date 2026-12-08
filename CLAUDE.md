@@ -83,6 +83,15 @@ recorded in `docs/adr/`.
   calls `requireJSON` before it reads; without it a page can send that
   request as a form. Do not add a response header that grants a page access
   (`Access-Control-Allow-Origin` and the like) without a new decision.
+- The HTTP server is built by `server.NewServer`, with its limits
+  (ADR 0035). Do not give it a read or write timeout for a whole request:
+  transfers, waits and follows are long on purpose. A stalled transfer is
+  ended by a deadline that is set again for each read of a request body and
+  each write of a response (`internal/server/stall.go`). The guard sets no
+  read deadline once a request body is complete or closed: the server then
+  watches the connection for a client that goes away, and a read deadline
+  would end that watch and cancel a request that is only waiting. The
+  comment at the top of that file lists the rules; each has a test.
 - An error that a handler does not know is the agent's own failure
   (`fail` in `internal/server/respond.go`): its text goes to the agent's log
   and never into the response, because it names files inside the state

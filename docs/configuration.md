@@ -59,6 +59,10 @@ here instead.
   },
   "processes": {
     "max_age_seconds": 2592000
+  },
+  "connections": {
+    "idle_timeout_seconds": 120,
+    "stall_timeout_seconds": 60
   }
 }
 ```
@@ -80,6 +84,8 @@ all of them. An environment that needs different settings gets its own file.
 | `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
 | `log.max_files` | Number of log files kept; the oldest are deleted, by the sequence number in their names. A whole number, at least 1. | `10` |
 | `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
+| `connections.idle_timeout_seconds` | Time after which the agent closes a connection that has no request in progress. A whole number of seconds from 1 to 86400. | `120` |
+| `connections.stall_timeout_seconds` | Time for which a transfer may stand still before the agent ends it. A whole number of seconds from 1 to 86400. | `60` |
 | `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
 | `developer.allow_non_loopback` | Lets a developer mode agent listen on an address that other machines can reach | `false` |
 | `developer.boot_id` | Replaces the boot identity that the agent reads from the operating system | None |
@@ -120,6 +126,19 @@ remove its processes (OPS-6, [ADR 0030](adr/0030-removing-processes.md)).
 - The age is measured by the system clock. A clock that jumps forward makes
   the agent remove processes early. Where the clock cannot be trusted, set
   the limit to 0 and let the client remove what it has read.
+
+**`connections`** limits what a client that hangs, or that has lost its
+network, can hold on to ([ADR 0035](adr/0035-limits-on-connections.md)).
+- `idle_timeout_seconds` is about a connection between two requests. A
+  client that keeps connections for reuse should close an idle one sooner
+  than the agent does, or be ready to send a request again.
+- `stall_timeout_seconds` is about a request body that the agent is reading
+  and a response that it is sending. It is not a limit on how long a
+  transfer may take: it starts again whenever bytes move. Raise it for a
+  link on which a transfer can stand still for a minute and then go on.
+- Neither limits a request that waits for a process or a follow that has
+  nothing to deliver.
+- Neither can be turned off. The largest value is a day.
 
 **`boot_mode`** is for an environment that the agent cannot recognize by
 itself. A recovery environment has a configuration file of its own, and that

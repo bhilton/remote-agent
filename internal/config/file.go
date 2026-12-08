@@ -12,12 +12,13 @@ import (
 // fileSettings is the configuration file as written: a nil field is a setting
 // the file leaves out.
 type fileSettings struct {
-	listen    *string
-	stateDir  *string
-	log       *logFileSettings
-	bootMode  *string
-	processes *processesFileSettings
-	developer *developerFileSettings
+	listen      *string
+	stateDir    *string
+	log         *logFileSettings
+	bootMode    *string
+	processes   *processesFileSettings
+	connections *connectionsFileSettings
+	developer   *developerFileSettings
 	// unknown lists the settings the agent does not know, as dotted paths
 	// such as "log.colour".
 	unknown []string
@@ -31,6 +32,11 @@ type logFileSettings struct {
 
 type processesFileSettings struct {
 	maxAgeSeconds *int64
+}
+
+type connectionsFileSettings struct {
+	idleTimeoutSeconds  *int64
+	stallTimeoutSeconds *int64
 }
 
 type developerFileSettings struct {
@@ -55,12 +61,13 @@ func parseSettings(data []byte) (*fileSettings, error) {
 	}
 	settings := &fileSettings{}
 	err := decodeObject(data, "", settings, map[string]fieldDecoder{
-		"listen":    func(raw json.RawMessage) error { return decodeValue(raw, &settings.listen, "a string") },
-		"state_dir": func(raw json.RawMessage) error { return decodeValue(raw, &settings.stateDir, "a string") },
-		"log":       func(raw json.RawMessage) error { return parseLog(raw, settings) },
-		"boot_mode": func(raw json.RawMessage) error { return decodeValue(raw, &settings.bootMode, "a string") },
-		"processes": func(raw json.RawMessage) error { return parseProcesses(raw, settings) },
-		"developer": func(raw json.RawMessage) error { return parseDeveloper(raw, settings) },
+		"listen":      func(raw json.RawMessage) error { return decodeValue(raw, &settings.listen, "a string") },
+		"state_dir":   func(raw json.RawMessage) error { return decodeValue(raw, &settings.stateDir, "a string") },
+		"log":         func(raw json.RawMessage) error { return parseLog(raw, settings) },
+		"boot_mode":   func(raw json.RawMessage) error { return decodeValue(raw, &settings.bootMode, "a string") },
+		"processes":   func(raw json.RawMessage) error { return parseProcesses(raw, settings) },
+		"connections": func(raw json.RawMessage) error { return parseConnections(raw, settings) },
+		"developer":   func(raw json.RawMessage) error { return parseDeveloper(raw, settings) },
 	})
 	if err != nil {
 		return nil, err
@@ -83,6 +90,18 @@ func parseProcesses(raw json.RawMessage, settings *fileSettings) error {
 	return decodeObject(raw, "processes", settings, map[string]fieldDecoder{
 		"max_age_seconds": func(raw json.RawMessage) error {
 			return decodeValue(raw, &settings.processes.maxAgeSeconds, "a whole number")
+		},
+	})
+}
+
+func parseConnections(raw json.RawMessage, settings *fileSettings) error {
+	settings.connections = &connectionsFileSettings{}
+	return decodeObject(raw, "connections", settings, map[string]fieldDecoder{
+		"idle_timeout_seconds": func(raw json.RawMessage) error {
+			return decodeValue(raw, &settings.connections.idleTimeoutSeconds, "a whole number")
+		},
+		"stall_timeout_seconds": func(raw json.RawMessage) error {
+			return decodeValue(raw, &settings.connections.stallTimeoutSeconds, "a whole number")
 		},
 	})
 }
