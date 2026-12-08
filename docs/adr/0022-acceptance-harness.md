@@ -47,13 +47,15 @@ suite together with the unit tests.
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
   ARM64) and on Windows, and cross-builds every target.
-- On macOS, hosted CI runs the suite for each push to `main` and not for pull
-  requests. Hosted macOS machines are at times unavailable for longer than a
-  job may wait for one. The job is then cancelled and the run counts as
-  failed, which says nothing about the change.
+- On macOS, hosted CI builds and vets the target and does not run the
+  suite. Hosted macOS machines are at times unavailable for longer than a
+  job may wait for one; the job is then cancelled and the run counts as
+  failed, which says nothing about the change and hides the runs that fail
+  for a reason. macOS is best effort (PLAT-2) and the agent is developed on
+  it, so the suite runs there on a developer's machine.
 - Developers run the same command locally.
 - Hosted Windows runners provide Windows Server. Windows 10 itself is first
-  exercised in stage 2, on virtual machines (M6).
+  exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
 - **A makefile or shell script.** Not available on stock Windows, and it would

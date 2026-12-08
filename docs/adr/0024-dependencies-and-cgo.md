@@ -57,7 +57,7 @@ current rule.
 - **No rule.** A library that is new or abandoned would then run with full
   privileges on every system under test.
 - **The standard library's `flag` package for the command line.** Enough for
-  one command with two options. The command-line client planned for M7 has
+  one command with two options. The command-line client planned for M10 has
   many commands, and their parsing, help and validation would be written by
   hand.
 - **Allowing cgo in shipped binaries where it is convenient.** Cross-building

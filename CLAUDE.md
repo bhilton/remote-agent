@@ -249,9 +249,10 @@ recorded in `docs/adr/`.
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
   ARM64) and Windows, once without cgo and once with the race detector, a
   cross-build of every target with `go fix` checked for each, and a check
-  that every file is formatted with `gofmt`. The same tests run on macOS for pushes to
-  `main` only, because hosted macOS machines are not always available; run
-  the suite locally when a change could behave differently there. The
+  that every file is formatted with `gofmt`. The suite does not run on a
+  hosted macOS machine: those are at times unavailable, and a run that fails
+  for that hides the runs that fail for a reason. CI builds and vets
+  darwin/arm64 only, so run the suite locally on macOS before pushing. The
   Windows job has one more step, which sets the system clock to show that
   the boot identity does not follow it; that test is skipped everywhere
   else.
