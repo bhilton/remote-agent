@@ -295,6 +295,14 @@ From the forward-fit reviewer, with the code locations checked.
   deployment must set the unit not to kill the group, and the records must
   say so. Q51 should be decided together with this.
 
+Measured since the review, on Ubuntu 24.04 with systemd 255:
+[experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md).
+Both bets fail as stated. Under a unit with default settings a restart, a
+stop, and also a kill of the agent alone end every runner and tracked
+process. Under `Type=simple` systemd ends the new agent when the old one
+exits, and where it cannot, it starts a second agent beside it. The options
+that the measurements leave open are under Q58 and Q66 in `design.md`.
+
 **Moderate change**
 
 - **Mutual TLS.** The agent side extends cleanly. The acceptance harness

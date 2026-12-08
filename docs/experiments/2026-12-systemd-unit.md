@@ -1,0 +1,305 @@
+# The agent under a systemd unit
+
+- **Date:** 2026-12-08
+- **Measured:** the agent of commit `e229482` (M0 to M3), with the experiment
+  in `experiments/systemd`
+- **Status:** measurements. Nothing here is a decision. What they leave open
+  is listed under Q58 and Q66 in [design.md](../design.md).
+
+## 1. Why
+
+The review after M3 ranked two bets highest and marked both "not measured"
+([review](../review-2026-12-after-m3.md), section 3):
+
+1. A runner that is detached from the agent's session and process group
+   ([ADR 0025](../adr/0025-detaching-the-runner.md)) survives whatever
+   restarts the agent (REL-4). systemd does not go by sessions or process
+   groups. It keeps every process of a unit in one control group.
+2. For an update the old agent starts the new one and exits
+   ([ADR 0013](../adr/0013-self-update.md)). systemd watches one main
+   process of a unit.
+
+REL-3 names a service as the first way the agent is started, and no test had
+run the agent under one.
+
+## 2. How
+
+`experiments/systemd` is a program that runs as root on a machine that can
+be thrown away. The workflow `.github/workflows/systemd-experiment.yml` runs
+it on a hosted CI machine, on demand and for a pull request that changes the
+experiment or `internal/detach`. It prints the tables below, and keeps the
+journal of every row as an artifact of the run. It fails only when a
+measurement could not be taken as planned, never for what a row shows.
+
+The tables are from the run of 2026-12-08. The run before it, on another
+machine of the same image, gave the same rows in experiment A.
+
+| What | Value |
+| --- | --- |
+| Operating system | Ubuntu 24.04.5 LTS, x86-64 |
+| Kernel | 7.0 |
+| systemd | 255 (255.4-1ubuntu8.19) |
+| Control groups | the unified hierarchy (cgroup v2) |
+| Machine | a virtual machine; the two runs were on different hypervisors |
+| `DefaultTimeoutStopUSec` | 1min 30s |
+| `DefaultRestartUSec` | 100ms |
+| `DefaultStartLimitBurst`, `DefaultStartLimitIntervalUSec` | 5 in 10s |
+
+Every unit is a system unit, installed under `/run/systemd/system`, and
+runs as root unless a row says otherwise. "Default settings" means a unit
+with a description and an `ExecStart` line and nothing else: `Type=simple`,
+`KillMode=control-group`, `Restart=no`.
+
+## 3. Experiment A: restarting the unit while a process is tracked
+
+A real agent runs as `remote-agent serve --dev --config <file>` with a state
+location of its own. One command is started through the API with the Go
+client. The experiment waits until the agent reports it `running`, notes the
+runner and the command by process ID and start time, does one thing to the
+unit, and reads the process again from the agent that runs afterwards. Where
+the unit was left stopped, the experiment starts it first.
+
+Two commands, because systemd stops a unit with `SIGTERM` first:
+`sleep 3600`, which ends on that signal, and a script that ignores it and
+then becomes the same `sleep`. The runner itself ignores `SIGTERM` by design
+(`internal/cli`).
+
+In the rows "runner moved to a scope" the experiment asks systemd for a
+transient scope unit that takes over the runner and the command, after the
+agent has started them. That is the request `systemd-run --scope` makes for
+itself. It stands in for an agent that would make the request when it
+starts a runner.
+
+| Unit | Done to the unit | Command | Took | Unit right after | Runner | Command | The agent reports afterwards |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| default settings | `systemctl restart` | ends on `SIGTERM` | under 1 s | active, running | ended | ended | `exited`, exit code 143 |
+| default settings | `systemctl restart` | ignores `SIGTERM` | 90 s | active, running | ended | ended | `interrupted`, `runner_lost` |
+| default settings | `systemctl stop`, then `start` | ends on `SIGTERM` | under 1 s | inactive, dead | ended | ended | `exited`, exit code 143 |
+| default settings | `systemctl stop`, then `start` | ignores `SIGTERM` | 90 s | failed (result timeout) | ended | ended | `interrupted`, `runner_lost` |
+| default settings | `SIGKILL` to the main process | ends on `SIGTERM` | under 1 s | failed (result signal) | ended | ended | `exited`, exit code 143 |
+| default settings | `SIGKILL` to the main process | ignores `SIGTERM` | 90 s | failed (result signal) | ended | ended | `interrupted`, `runner_lost` |
+| `KillMode=process` | `systemctl restart` | ends on `SIGTERM` | under 1 s | active, running | survived | survived | `running` |
+| `KillMode=process` | `systemctl restart` | ignores `SIGTERM` | under 1 s | active, running | survived | survived | `running` |
+| `KillMode=process` | `systemctl stop`, then `start` | ends on `SIGTERM` | under 1 s | inactive, dead | survived | survived | `running` |
+| `KillMode=process` | `systemctl stop`, then `start` | ignores `SIGTERM` | under 1 s | inactive, dead | survived | survived | `running` |
+| `KillMode=process` | `SIGKILL` to the main process | ends on `SIGTERM` | under 1 s | failed (result signal) | survived | survived | `running` |
+| `KillMode=process` | `SIGKILL` to the main process | ignores `SIGTERM` | under 1 s | failed (result signal) | survived | survived | `running` |
+| `KillMode=mixed` | `systemctl restart` | ends on `SIGTERM` | under 1 s | active, running | ended | ended | `interrupted`, `runner_lost` |
+| `KillMode=mixed` | `systemctl restart` | ignores `SIGTERM` | under 1 s | active, running | ended | ended | `interrupted`, `runner_lost` |
+| `KillMode=mixed` | `systemctl stop`, then `start` | ends on `SIGTERM` | under 1 s | inactive, dead | ended | ended | `interrupted`, `runner_lost` |
+| `KillMode=mixed` | `systemctl stop`, then `start` | ignores `SIGTERM` | under 1 s | inactive, dead | ended | ended | `interrupted`, `runner_lost` |
+| `KillMode=mixed` | `SIGKILL` to the main process | ends on `SIGTERM` | under 1 s | failed (result signal) | ended | ended | `interrupted`, `runner_lost` |
+| `KillMode=mixed` | `SIGKILL` to the main process | ignores `SIGTERM` | under 1 s | failed (result signal) | ended | ended | `interrupted`, `runner_lost` |
+| default settings, runner moved to a scope | `systemctl restart` | ends on `SIGTERM` | under 1 s | active, running | survived | survived | `running` |
+| default settings, runner moved to a scope | `systemctl restart` | ignores `SIGTERM` | under 1 s | active, running | survived | survived | `running` |
+| default settings, runner moved to a scope | `systemctl stop`, then `start` | ends on `SIGTERM` | under 1 s | inactive, dead | survived | survived | `running` |
+| default settings, runner moved to a scope | `systemctl stop`, then `start` | ignores `SIGTERM` | under 1 s | inactive, dead | survived | survived | `running` |
+| default settings, runner moved to a scope | `SIGKILL` to the main process | ends on `SIGTERM` | under 1 s | failed (result signal) | survived | survived | `running` |
+| default settings, runner moved to a scope | `SIGKILL` to the main process | ignores `SIGTERM` | under 1 s | failed (result signal) | survived | survived | `running` |
+
+Control groups, from `/proc/<pid>/cgroup`:
+
+| Unit | Agent | Runner before | Command before | Survivors afterwards |
+| --- | --- | --- | --- | --- |
+| default settings | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` | none survived |
+| `KillMode=process` | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` |
+| `KillMode=mixed` | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment.service` | none survived |
+| default settings, runner moved to a scope | `/system.slice/remote-agent-experiment.service` | `/system.slice/remote-agent-experiment-runner.scope` | `/system.slice/remote-agent-experiment-runner.scope` | `/system.slice/remote-agent-experiment-runner.scope` |
+
+What the rows show:
+
+- **Under a unit with default settings no tracked process survives
+  anything that restarts the agent.** A restart, a stop, and `SIGKILL` to
+  the agent alone all end the runner and the command. The last one matters:
+  when the main process of a unit ends, for whatever reason, systemd stops
+  the unit, and stopping means signalling every process in the control
+  group. Q58 assumed that REL-4 would still hold for an agent that is killed
+  directly. It does not.
+- **What the agent then reports depends on the command, not on what
+  happened.** A command that ends on `SIGTERM` is reported `exited` with
+  exit code 143. The runner outlives it for the moment it takes to write the
+  outcome, because the runner ignores the signal and systemd waits for the
+  control group to empty. Nothing in the record says that systemd ended the
+  command. A client cannot tell it from a command that was killed by
+  something else, or that exits with 143 by itself.
+- **A command that does not end on `SIGTERM` holds the unit for the whole
+  stop timeout.** The restart took 90 seconds, during which no agent
+  served. systemd then killed runner and command (`State 'final-sigterm'
+  timed out. Killing.` in the journal), and the next agent reported
+  `interrupted` with `runner_lost`. A plain stop ended as `failed` with
+  result `timeout`.
+- **`KillMode=process` keeps runner and command alive in all three cases**,
+  and the agent that starts afterwards picks the process up as `running`.
+  They stay in the unit's control group. systemd says so at every stop
+  (`Unit process … remains running after unit stopped`) and at every start
+  (`Found left-over process … in control group while starting unit.
+  Ignoring. This usually indicates unclean termination of a previous run,
+  or service implementation deficiencies.`). The manual page systemd.kill(5)
+  advises against the setting for that reason.
+- **`KillMode=mixed` is worse than the default for the record.** systemd
+  sends `SIGTERM` to the agent only and `SIGKILL` to everything else as soon
+  as the agent has ended. Every process is reported `runner_lost`, also the
+  command that would have ended on `SIGTERM`. Nothing waits 90 seconds.
+- **A runner in a scope of its own survives all three**, with the unit at
+  default settings, and is reported `running` afterwards. systemd logs no
+  warning, because the processes are in a unit of their own
+  (`/system.slice/<name>.scope`), which `systemctl` lists and can stop.
+- With `KillMode=process` and with a scope, stopping the agent's unit no
+  longer stops what the agent tracks. That is what REL-4 asks for, and it is
+  also a change for whoever expects `systemctl stop` to leave nothing
+  running.
+
+## 4. Experiment B: a main process that starts a successor and exits
+
+The handover of ADR 0013 is not built, so a stand-in plays the agent. It
+serves on a fixed port. When told to, it starts a successor in a session of
+its own, the way the agent starts a runner, closes its port, waits until the
+successor serves on that port, and exits with code 0. Like the agent it
+fails at once when the port is taken and ends in an orderly way on
+`SIGTERM`. Every instance records what happens to it.
+
+After the old instance has exited, the experiment waits until the unit and
+the set of running instances have not changed for five seconds, and then
+looks. At the end it stops the unit, to see whether systemd still reaches
+whatever serves.
+
+| Unit | The successor | Instances systemd started afterwards | The port is answered by | Unit in the end | Main process for systemd | `systemctl stop` in the end |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Type=simple`, `Restart=always` | ended on `SIGTERM` | 1 | an instance that systemd started afterwards | active, running | an instance that systemd started afterwards | an instance that systemd started afterwards: ended on `SIGTERM` |
+| `Type=simple`, `Restart=no` | ended on `SIGTERM` | 0 | nobody | inactive, dead | none | nothing was running |
+| `Type=simple`, `Restart=always`, `KillMode=process` | keeps running | 4 | the successor | failed (result exit-code) | none | the successor: keeps running |
+| `Type=simple`, `Restart=no`, `KillMode=process` | keeps running | 0 | the successor | inactive, dead | none | the successor: keeps running |
+| `Type=simple`, `Restart=always`, successor started in a scope | keeps running | 4 | the successor | failed (result exit-code) | none | the successor: keeps running |
+| `Type=notify`, `Restart=always`, the old instance sends `MAINPID=` | keeps running | 0 | the successor | active, running | the successor | the successor: killed, no orderly stop |
+| `Type=notify`, `Restart=always`, as above, and the successor is started through a process that exits | keeps running | 0 | the successor | active, running | the successor | the successor: ended on `SIGTERM` |
+| `Type=forking`, `PIDFile=`, `Restart=always`, the successor rewrites the file | keeps running | 0 | the successor | active, running | the successor | the successor: ended on `SIGTERM` |
+
+Control groups:
+
+| Unit | Old instance | Successor |
+| --- | --- | --- |
+| `Type=simple`, `Restart=always` | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+| `Type=simple`, `Restart=no` | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+| `Type=simple`, `Restart=always`, `KillMode=process` | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+| `Type=simple`, `Restart=no`, `KillMode=process` | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+| `Type=simple`, `Restart=always`, successor started in a scope | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-successor-generation-2.scope` |
+| `Type=notify`, `Restart=always`, the old instance sends `MAINPID=` | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+| `Type=notify`, `Restart=always`, as above, and the successor is started through a process that exits | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+| `Type=forking`, `PIDFile=`, `Restart=always`, the successor rewrites the file | `/system.slice/remote-agent-experiment-handover.service` | `/system.slice/remote-agent-experiment-handover.service` |
+
+What the rows show:
+
+- **Under `Type=simple` the handover as designed never completes.** When
+  the old instance exits, systemd takes the service to have ended and sends
+  `SIGTERM` to what is left in the control group, which is the successor.
+  With `Restart=always` systemd then starts an instance of its own from the
+  unit's command, about a quarter of a second after the exit, and that one
+  serves. With `Restart=no` nothing serves afterwards, and the unit counts
+  as stopped normally, not as failed.
+- **A successor that systemd cannot end is a successor systemd does not
+  know.** With `KillMode=process`, or with the successor started in a scope,
+  it keeps running and serving. systemd has no main process for the unit.
+  With `Restart=always` it starts a second instance beside the successor.
+  The stand-in fails on the taken port, so systemd starts it four times and
+  then gives up (`Start request repeated too quickly`), and the unit ends
+  `failed`. A stop of the unit does not reach the successor in either case.
+- **The real agent would do more than fail on the port.** It settles
+  unfinished processes and applies the age limit before it binds
+  (`internal/agent/agent.go`), and nothing keeps two agents from one state
+  location (review, section 9). This part is from reading, not measured.
+- **systemd follows the successor when it is told to, in two ways.**
+  - `Type=notify`: the old instance sends `MAINPID=<successor>` on the
+    notification socket before it exits. The default `NotifyAccess=main`
+    is enough, since the old instance is the main process when it sends.
+    The unit stays active with no restart, and the successor is the main
+    process.
+  - `Type=forking` with `PIDFile=`: the successor writes its process ID to
+    the file before the old instance exits. systemd reads the file again
+    when the main process ends and takes the successor.
+- **With `Type=notify` the successor must be a child of systemd before it
+  is named.** Started directly, it is still a child of the old instance
+  when the message arrives. systemd accepts it and logs `Supervising process
+  … which is not our child. We'll most likely not notice when it exits.` A
+  later stop of the unit then killed it with `SIGKILL` at once, with no
+  orderly stop. Started through a process that exits, so that process 1
+  becomes its parent first, there is no warning and the stop is orderly. The
+  `Type=forking` row needs no such step: systemd reads the PID file only
+  after the old instance has ended, and the successor is an orphan by then.
+
+## 5. Experiment C: what a unit of a standard user may ask for
+
+Moving a runner into a scope is a request to systemd, and root may make it.
+The agent must also run as a standard user (PRIV-1). The experiment creates
+a user with no group but its own and runs each request as that user, inside
+a system unit with `User=`.
+
+| What was tried | Result |
+| --- | --- |
+| `systemd-run --scope`: a scope from the system manager | refused: Failed to start transient scope unit: Interactive authentication required. |
+| `systemd-run --user --scope` while the user has no user manager | refused: Failed to connect to bus: No such file or directory |
+| `systemd-run --user --scope` once lingering is enabled for the user, which starts a user manager | works |
+| Stopping a unit of that user after its command started a program with `systemd-run --user --scope` | the program was in `/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/run-r<id>.scope`, the unit in `/system.slice/remote-agent-experiment-rights.service`; after the stop the program still runs |
+
+What the rows show:
+
+- The system manager refuses a standard user. Only a policy that grants the
+  right would change that (polkit, not measured).
+- A user manager grants it. A user who is not logged in has one only when
+  lingering is enabled for that user (`loginctl enable-linger`, once, as
+  root). A system unit also has to be told where the user manager is: the
+  experiment set `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` for the
+  unit.
+- A process that a system unit of that user moved into such a scope left
+  the unit's control group and survived a stop of the unit. This row used
+  `sleep` for both parts, not the agent.
+
+What each way of keeping a runner alive needs:
+
+| Way | Needs |
+| --- | --- |
+| `KillMode=process` | One line in the unit file, written by whoever installs the unit. Nothing while the agent runs. |
+| A scope from the system manager | The agent runs as root, or a policy grants its user the right. |
+| A scope from the user manager | Lingering for the agent's user, enabled once by root, and two environment variables in the unit. |
+
+## 6. Not measured
+
+- A user unit, where a user manager and not the system manager runs the
+  agent.
+- A desktop session (PROC-8): an agent started inside a graphical login, the
+  scope of that session, and what a logout does.
+- Real hardware, ARM64, another distribution, another version of systemd,
+  and a machine with the older control group hierarchy.
+- A shutdown or reboot while a runner is in a scope or left over in the
+  unit's control group, and how long systemd then waits for a command that
+  ignores `SIGTERM`.
+- The agent itself making the request for a scope: how it reaches systemd
+  without cgo, what it does when the request is refused, and the same as a
+  standard user. Experiment A moved the runner from outside, and
+  experiment C used stand-in programs.
+- A policy that lets a standard user ask the system manager, and
+  `Delegate=`.
+- The real handover, which is not built: the fallback, where the old agent
+  resumes, and a second handover from a successor. The stand-in also pauses
+  half a second after `MAINPID=` instead of waiting for systemd to confirm.
+- `Type=forking` for a unit that does not run as root, where systemd is
+  stricter about who may write the PID file.
+- The resource accounting of the unit, and what the out-of-memory handling
+  of systemd does to a unit whose control group holds the tracked commands.
+- Windows: a service stop, a logoff and the launcher (Q47, Q52).
+
+## 7. Running it again
+
+On demand: the workflow "systemd experiment". By hand, as root, on a
+machine that can be thrown away:
+
+```
+go build -o remote-agent ./cmd/remote-agent
+go build -o systemd-experiment ./experiments/systemd
+sudo ./systemd-experiment run -agent ./remote-agent -report report.md -logs logs
+```
+
+It installs units under `/run/systemd/system`, creates the user
+`ra-experiment` and enables lingering for it, and removes all of that when
+it ends. `-only restart,handover,rights` selects experiments. Three rows
+with default settings wait for the stop timeout of 90 seconds each; the
+hosted run took ten minutes.

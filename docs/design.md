@@ -361,12 +361,43 @@ evidence for each.
 
 - **Q58** The agent and its runners under a service manager. A runner
   leaves the agent's session and process group
-  ([ADR 0025](adr/0025-detaching-the-runner.md)), not a control group that a
-  service manager put the agent in. With the defaults of systemd, stopping
-  or restarting the unit ends every runner and tracked process, so REL-4
-  would hold only for an agent that is killed directly. Not measured. Does
-  the runner leave the control group, or is the unit's configuration a
-  documented condition? Decide together with Q51 and Q47, and before M5.
+  ([ADR 0025](adr/0025-detaching-the-runner.md)), not the control group
+  that a service manager put the agent in. Measured on Ubuntu 24.04 with
+  systemd 255 ([experiment](experiments/2026-12-systemd-unit.md)): under a
+  unit with default settings a restart of the unit, a stop, and a kill of
+  the agent alone each end every runner and tracked command, so REL-4 does
+  not hold under such a unit in any case. A command that ends on `SIGTERM`
+  is then reported `exited` with code 143, with nothing to say that systemd
+  ended it. One that does not holds the restart for the stop timeout of 90
+  seconds and is reported `interrupted`. What the measurements leave open:
+  - **The agent moves each runner into a transient scope unit.** Measured,
+    with the move made from outside: runner and command survive all three,
+    and the unit keeps its default settings. Costs: code for Linux only in
+    how a runner is started, which asks systemd over D-Bus without cgo or
+    through `systemd-run`; a fallback where systemd is absent or refuses;
+    and a right. Root has it. A standard user is refused by the system
+    manager and needs a user manager, which means lingering enabled once by
+    root and two environment variables in the unit; measured with stand-in
+    programs, not the agent. A scope is also the control group that Q51
+    asks about.
+  - **`KillMode=process` as a documented condition of the unit.** Measured:
+    runner and command survive all three. Costs: no code. The manual of
+    systemd advises against the setting, and the journal gets a warning at
+    every stop and start of the unit. It also breaks the handover of
+    ADR 0013 in a second way (Q66): the successor survives unsupervised and
+    systemd starts another agent beside it.
+  - **REL-4 is narrowed** to an agent that no service manager runs. Costs:
+    no code. Every restart of the unit, one for an update included, ends
+    every tracked process, and one command that ignores `SIGTERM` delays
+    the restart by the stop timeout.
+  - `KillMode=mixed` is ruled out: everything ends, always as
+    `runner_lost`.
+
+  With either of the first two, stopping the unit no longer stops what the
+  agent tracks; say whether that is wanted and how an operator stops the
+  rest. Not measured: a user unit, a desktop session (PROC-8, Q62), a
+  shutdown with runners in scopes, real hardware. Decide together with Q51,
+  Q47 and Q66, and before M5.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -418,12 +449,48 @@ evidence for each.
   port on Windows.
 
 - **Q66** The handover of [ADR 0013](adr/0013-self-update.md) under
-  something that restarts the agent. When the old agent starts the new one
-  and exits, a service manager or the launcher
+  something that restarts the agent. Measured with a stand-in for the agent
+  under systemd 255 ([experiment](experiments/2026-12-systemd-unit.md)):
+  under `Type=simple` the handover as designed never completes. When the
+  old agent exits, systemd ends the successor. With `Restart=always` it
+  then starts an agent of its own from the unit's command; with
+  `Restart=no` nothing serves afterwards. Where the successor is out of
+  systemd's reach (`KillMode=process`, or a scope of its own) it serves on,
+  unsupervised, and with `Restart=always` systemd starts a second agent
+  beside it, four times, until the unit counts as failed. What the
+  measurements leave open:
+  - **`Type=notify`, and the old agent names its successor** with
+    `MAINPID=` before it exits. Measured: systemd follows, with no restart.
+    The successor has to be started through a process that exits, so that
+    it is a child of systemd when it is named; otherwise systemd warns that
+    it cannot supervise it, and a later stop of the unit killed it with no
+    orderly stop. Costs: the notification protocol in the agent, which is a
+    datagram to a socket named in the environment and needs no library; a
+    unit of that type as a condition of deployment; the start through an
+    intermediate process; and an agent that is not under systemd has to
+    skip all of it.
+  - **`Type=forking` with a PID file** that the successor rewrites before
+    the old agent exits. Measured: systemd follows, and a later stop is
+    orderly. Costs: the agent has to be started by a command that exits,
+    which it has no mode for, and has to keep a PID file. Measured as root
+    only.
+  - **systemd performs the switch.** The old agent makes the new version
+    current and exits, and `Restart=always` starts it; measured as the
+    first row of the experiment, where systemd's own instance served a
+    quarter of a second after the exit. Costs: the old agent no longer
+    guards the new one, so the fallback of ADR 0013 moves into whatever the
+    unit starts (the fixed entry path of Q34). ADR 0013 rejected a switch
+    by the service manager because none is guaranteed, so the agent would
+    keep its own handover for that case and have two ways to update. It
+    also needs Q58 answered, or every update ends every tracked process.
+
+  Whichever is chosen: systemd does start a second agent beside a running
+  one, and the agent settles processes and applies the age limit before it
+  binds its port, so a lock on the state location is needed in any case.
+  Not measured: the real handover and its fallback, a second handover in a
+  row, and the launcher
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
-  may end the new agent with the old one, or start a second agent beside it.
-  Nothing keeps two agents from serving one state location. To settle by a
-  prototype together with Q34 and Q58, before M5.
+  on Windows. To settle together with Q34 and Q58, before M5.
 - **Q67** Records across versions
   ([ADR 0009](adr/0009-per-process-runner.md)). No record says which version
   of the binary a runner is, and a record in a format the agent does not
