@@ -306,7 +306,7 @@ evidence for each.
 - **Q43** Startup notification: which CA the agent uses to verify the remote
   service's certificate. ADR 0008 lists the files provisioning places on the
   SUT, and none of them covers this. The system's trust store may be missing
-  in a recovery environment (PLAT-4). Needed by M4.
+  in a recovery environment (PLAT-4). Needed by M9.
 
 - **Q57** Replacing certificates
   ([ADR 0008](adr/0008-mutual-tls.md), SEC-6): is it renewal only, or must
@@ -341,16 +341,16 @@ evidence for each.
   itself, programs with windows in an interactive desktop session, a standard
   user reading the boot time, hibernation and fast startup
   ([ADR 0014](adr/0014-stopping-a-process.md),
-  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Needed by M6,
+  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Needed by M7,
   together with Q47.
 - **Q44** Default script interpreter in a Linux recovery environment
   (PLAT-4), where `bash` may not be installed
-  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)). Needed by M6.
+  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)). Needed by M7.
 - **Q47** Detaching the runner on Windows
   ([ADR 0025](adr/0025-detaching-the-runner.md)) is measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, an agent that the operating system stops (service stop, logoff,
-  shutdown), and an agent in an interactive desktop session. Needed by M6.
+  shutdown), and an agent in an interactive desktop session. Needed by M7.
 - **Q49** A script interpreter chosen by the client
   ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)) is not built.
   The interpreter decides more than the program to start: PowerShell runs a
@@ -366,7 +366,7 @@ evidence for each.
   or restarting the unit ends every runner and tracked process, so REL-4
   would hold only for an agent that is killed directly. Not measured. Does
   the runner leave the control group, or is the unit's configuration a
-  documented condition? Decide together with Q51 and Q47, and before M5.
+  documented condition? Decide together with Q51 and Q47, and before M8.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -389,7 +389,7 @@ evidence for each.
   removed while the agent holds it open keeps its name until the agent
   closes it, which would delay a program that creates a new file under that
   name by up to a quarter of a second
-  ([ADR 0033](adr/0033-following-files.md)). Needed by M6, together with
+  ([ADR 0033](adr/0033-following-files.md)). Needed by M7, together with
   Q52.
 - **Q71** File notifications for names. Every look expands every pattern
   and examines every file that matches, four times a second; one follower
@@ -423,7 +423,7 @@ evidence for each.
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
   may end the new agent with the old one, or start a second agent beside it.
   Nothing keeps two agents from serving one state location. To settle by a
-  prototype together with Q34 and Q58, before M5.
+  prototype together with Q34 and Q58, before M8.
 - **Q67** Records across versions
   ([ADR 0009](adr/0009-per-process-runner.md)). No record says which version
   of the binary a runner is, and a record in a format the agent does not
@@ -438,9 +438,6 @@ evidence for each.
   a real reboot ends the test process. Does the suite run on the machine
   under test with binaries built elsewhere, driven from outside for power
   events?
-- **Q69** The order of the plan. Real machines and the launcher come after
-  self-update, and the first real controller comes last. Should a small
-  slice on real machines and a first controller come before M5?
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
@@ -558,3 +555,8 @@ evidence for each.
   group as far as the agent's account may set them, and loses its other
   hard links and its extended attributes.
   [ADR 0032](adr/0032-file-access.md)
+- **Q69** The order of the plan after M3: mutual TLS alone, then the
+  contracts that are cheap to change, a first controller, real machines with
+  the launcher, self-update, the startup notification, and release
+  readiness. Each is tested by the next before more is built on it.
+  [plan.md](plan.md)
