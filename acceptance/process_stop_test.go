@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -189,4 +190,43 @@ func TestInvalidStopRequestsAreRefused(t *testing.T) {
 		t.Errorf("a stop request with an empty object got status %d with code %q, want 202", status, code)
 	}
 	requireStopped(t, waitFinished(t, agent, second.ID), client.OutcomeStopped, client.StopReasonClient, true)
+}
+
+// Stop requests for one process that arrive at the same moment are all
+// answered, and every answer names the same stop: the first request stands.
+func TestStopRequestsAtTheSameMoment(t *testing.T) {
+	covers(t, "PROC-5", "ADR 0029")
+	t.Parallel()
+	agent := startAgent(t)
+	started := startProcess(t, agent, client.StartRequest{
+		Argv:         steps("await:" + newGate(t).path),
+		GraceSeconds: client.Seconds(0),
+	})
+	waitRunning(t, agent, started.ID)
+
+	const requests = 8
+	var group sync.WaitGroup
+	times := make(chan time.Time, requests)
+	for range requests {
+		group.Go(func() {
+			p, _, err := agent.Client.StopProcess(context.Background(), started.ID)
+			switch {
+			case err != nil:
+				t.Errorf("a stop request: %v", err)
+			case p.Stop == nil:
+				t.Errorf("a stop request was answered without the stop on record: %+v", p)
+			default:
+				times <- p.Stop.RequestedAt
+			}
+		})
+	}
+	group.Wait()
+	close(times)
+	finished := waitFinished(t, agent, started.ID)
+	requireStopped(t, finished, client.OutcomeStopped, client.StopReasonClient, true)
+	for at := range times {
+		if !at.Equal(finished.Stop.RequestedAt) {
+			t.Errorf("an answer names a stop request of %s, the finished process that of %s", at, finished.Stop.RequestedAt)
+		}
+	}
 }

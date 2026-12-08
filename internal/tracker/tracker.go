@@ -59,6 +59,10 @@ type Tracker struct {
 	warnAboutJob  sync.Once
 	warnAboutLock sync.Once
 
+	// stopMu makes asking for a stop one step: looking whether a request
+	// is there and writing one.
+	stopMu sync.Mutex
+
 	// mu makes starting a process one step: looking up the request ID,
 	// making the next ID and recording the request.
 	mu          sync.Mutex

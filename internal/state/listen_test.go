@@ -1,9 +1,11 @@
 package state
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -65,6 +67,62 @@ func TestWriteFile(t *testing.T) {
 				if got, err := os.ReadFile(path); err != nil || string(got) != content {
 					t.Errorf("the file holds %q (%v), want %q", got, err, content)
 				}
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].Name() != "record.json" {
+				t.Errorf("the directory holds %v, want only record.json", entries)
+			}
+		})
+	}
+}
+
+// Several goroutines of one agent write the same record at the same moment:
+// two stop requests for one process do, and so do two readers that both find
+// a runner gone. Every write succeeds, and the file holds the whole content
+// of one of them.
+//
+// The temporary name used to be the same for every writer in a process. Two
+// writers then wrote into one temporary file, and the one that renamed it
+// second found it gone.
+func TestWriteFileFromSeveralGoroutines(t *testing.T) {
+	writers := map[string]func(string, []byte) error{"atomic": WriteFileAtomic, "durable": WriteFileDurable}
+	for name, write := range writers {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "record.json")
+			const goroutines, rounds = 8, 25
+			// Contents of different lengths, so that one written over
+			// another would show.
+			content := func(g int) string { return strings.Repeat(fmt.Sprintf("writer %d;", g), 50*(g+1)) }
+			var group sync.WaitGroup
+			failed := make(chan error, goroutines*rounds)
+			for g := range goroutines {
+				group.Go(func() {
+					for range rounds {
+						if err := write(path, []byte(content(g))); err != nil {
+							failed <- err
+						}
+					}
+				})
+			}
+			group.Wait()
+			close(failed)
+			for err := range failed {
+				t.Errorf("a write failed: %v", err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			whole := false
+			for g := range goroutines {
+				whole = whole || string(got) == content(g)
+			}
+			if !whole {
+				t.Errorf("the file holds %d bytes that are not the content of one writer: %.60q...", len(got), got)
 			}
 			entries, err := os.ReadDir(dir)
 			if err != nil {

@@ -71,7 +71,8 @@ func (d Dir) HasVerdict() bool {
 
 // RequestStop asks the runner to stop the process, by writing
 // control/stop.json. A request that is already there stands, so that the
-// time of the first one is kept.
+// time of the first one is kept. Looking and writing are two steps: callers
+// that can run at the same moment must take turns, as the tracker does.
 func (d Dir) RequestStop(at time.Time) error {
 	if d.StopRequested() {
 		return nil
