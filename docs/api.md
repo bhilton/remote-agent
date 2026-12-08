@@ -25,7 +25,7 @@
 
   | Status | Code | Meaning |
   |---|---|---|
-  | 400 | `invalid_request` | The request is not one the endpoint accepts. The message names the field or parameter. |
+  | 400 | `invalid_request` | The request is not one the endpoint accepts. The message names the field or parameter. Also: a path with a name that the file system cannot hold, and an upload whose body did not arrive in full. |
   | 400 | `invalid_cursor` | The cursor of a follow request is not one this agent can read. |
   | 403 | `permission_denied` | The operating system refuses the agent's account this operation on this path. |
   | 403 | `origin_not_allowed` | The request has an `Origin` header, so it comes from a web page. The agent answers no web page ([ADR 0034](adr/0034-requests-from-a-browser.md)). |
@@ -44,8 +44,13 @@
   | 415 | `unsupported_media_type` | The request has a JSON body that is not sent with `Content-Type: application/json`. |
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
   | 422 | `checksum_mismatch` | The uploaded content does not have the checksum the request gave. Nothing was written. |
-  | 500 | `internal` | The agent failed to produce the response. |
+  | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own, such as a full disk. |
 
+- A failure of the agent's own is written to the agent's log, and the
+  message of the `internal` response says no more than that it happened: the
+  reason names files inside the state location, which are not part of this
+  API. For a file request the message is what the operating system said
+  about the path the request named.
 - A request is checked strictly. A field in a JSON body or a query parameter
   that the endpoint does not know is refused with `invalid_request`, and so
   is a parameter given twice where one value is expected. An agent that dropped a field it does not know,
@@ -280,6 +285,9 @@ Writing:
   new one, never a part, and a failed upload leaves the path as it was.
 - With `sha256`, content with another checksum is refused with
   `checksum_mismatch` and nothing is written.
+- A body that ends before all of it arrived, because the client stopped
+  sending or the connection broke, is refused with `invalid_request`, and
+  nothing is written.
 - `mode` is the permission bits as an octal number, such as `0755`. Without
   it a replaced file keeps its bits and a new file gets `0644`. It has no
   effect on Windows.

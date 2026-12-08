@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -80,8 +81,23 @@ func (a *api) failFile(w http.ResponseWriter, err error) {
 	case files.KindChecksum:
 		writeError(w, http.StatusUnprocessableEntity, codeChecksumMismatch, err.Error())
 	default:
-		a.fail(w, err)
+		a.failFileOther(w, err)
 	}
+}
+
+// failFileOther answers a file request that failed for a reason with no
+// code of its own, such as a full disk or a device that reports an error.
+//
+// The message is the operating system's, unlike the one for a failure of
+// the agent's own (internalMessage). It names the path the client sent and
+// nothing of the agent's, and a client that fills a disk has to be able to
+// see that it did.
+func (a *api) failFileOther(w http.ResponseWriter, err error) {
+	if answerKnown(w, err) {
+		return
+	}
+	a.log.Error("file request failed", "error", err.Error())
+	writeError(w, http.StatusInternalServerError, codeInternal, err.Error())
 }
 
 // pathOf returns the path that a request names in its "path" parameter.
@@ -194,12 +210,39 @@ func (a *api) putFileContent(w http.ResponseWriter, r *http.Request) {
 		a.failFile(w, err)
 		return
 	}
-	written, err := files.Write(path, r.Body, opts)
+	body := &receivedBody{from: r.Body}
+	written, err := files.Write(path, body, opts)
 	if err != nil {
+		if body.failure != nil {
+			// The content did not arrive: the client ended it early or the
+			// connection broke. Nothing is wrong with the agent or the disk,
+			// so this is not answered or logged as a failure of theirs.
+			err = invalidRequest("the content did not arrive in full: %v", body.failure)
+		}
 		a.failFile(w, err)
 		return
 	}
 	writeJSON(w, createdOrOK(written.Created), writtenBody{fileBody: fileBodyOf(written.Info), SHA256: written.SHA256})
+}
+
+// receivedBody reads the body of a request and keeps the error that ended
+// it early, if one did.
+//
+// Whoever copies the body to disk returns one error for everything that can
+// go wrong, and an error of reading the request looks like any other there.
+// It has to be told apart: it is the client's failure and every other one is
+// the agent's or the disk's.
+type receivedBody struct {
+	from    io.Reader
+	failure error
+}
+
+func (b *receivedBody) Read(buffer []byte) (int, error) {
+	n, err := b.from.Read(buffer)
+	if err != nil && err != io.EOF {
+		b.failure = err
+	}
+	return n, err
 }
 
 // writeOptionsOf reads the optional parameters of an upload.

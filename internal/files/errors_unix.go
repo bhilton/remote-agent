@@ -18,3 +18,9 @@ func inUse(error) bool {
 func fileOnTheWay(err error) bool {
 	return errors.Is(err, syscall.ENOTDIR)
 }
+
+// nameRefused reports whether err means that the path holds a name that the
+// file system cannot hold: here, one that is too long.
+func nameRefused(err error) bool {
+	return errors.Is(err, syscall.ENAMETOOLONG)
+}

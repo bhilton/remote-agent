@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/bhilton/remote-agent/internal/process"
@@ -489,8 +491,28 @@ func TestUnknownErrorsAreInternal(t *testing.T) {
 	var log strings.Builder
 	recorder := httptest.NewRecorder()
 	(&api{log: slog.New(slog.NewJSONHandler(&log, nil))}).fail(recorder, errors.New("the disk is gone"))
-	requireError(t, "unknown error", recorder, http.StatusInternalServerError, codeInternal)
+	message := requireError(t, "unknown error", recorder, http.StatusInternalServerError, codeInternal)
 	if !strings.Contains(log.String(), "the disk is gone") {
 		t.Errorf("the log %q does not hold the error", log.String())
+	}
+	if strings.Contains(message, "the disk is gone") {
+		t.Errorf("the message %q repeats the error, which is for the log only", message)
+	}
+}
+
+// A file request that fails for a reason with no code of its own is about
+// the path the client sent. The client is told what the operating system
+// said, and it is logged, because it may be a fault of the machine.
+func TestFileErrorsWithoutACodeKeepTheirMessage(t *testing.T) {
+	var log strings.Builder
+	recorder := httptest.NewRecorder()
+	full := &fs.PathError{Op: "write", Path: "/data/big.bin", Err: syscall.ENOSPC}
+	(&api{log: slog.New(slog.NewJSONHandler(&log, nil))}).failFile(recorder, full)
+	message := requireError(t, "full disk", recorder, http.StatusInternalServerError, codeInternal)
+	if message != full.Error() {
+		t.Errorf("the message is %q, want %q", message, full.Error())
+	}
+	if !strings.Contains(log.String(), `"level":"ERROR"`) || !strings.Contains(log.String(), "/data/big.bin") {
+		t.Errorf("the log %q does not hold the failure", log.String())
 	}
 }
