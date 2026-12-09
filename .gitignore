@@ -1,0 +1,11 @@
+# What a build leaves behind when it is run in the repository without -o: a
+# binary named after the package directory, and a test binary. Listing them
+# keeps `git add` from picking one up.
+#
+# This is the first line only. CI refuses any tracked file that is a binary
+# or larger than 1 MB, whatever its name (.github/workflows/ci.yml).
+/remote-agent
+/systemd
+/testprog
+*.exe
+*.test

@@ -233,6 +233,12 @@ recorded in `docs/adr/`.
   desktop firewall ask for permission.
 - Cross-build one target: `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...`.
   The targets are windows/amd64, linux/amd64, linux/arm64 and darwin/arm64.
+- Never commit a build output. `go build` of a single package, run in the
+  repository without `-o`, leaves a binary named after the package
+  directory in the root; `go build ./...` writes none. `.gitignore` lists
+  the names that are known, and CI refuses any tracked file that is a
+  binary or larger than 1 MB, whatever its name. A file of that kind that
+  is wanted needs an exception by name in the workflow.
 - Run an agent locally: `go run ./cmd/remote-agent serve --dev`. It serves on
   `127.0.0.1:8443` and keeps state in `remote-agent-dev` under the temporary
   directory. Outside developer mode the agent refuses to start until mutual
@@ -248,8 +254,9 @@ recorded in `docs/adr/`.
   that release. Raise it there when a new release is adopted.
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
   ARM64) and Windows, once without cgo and once with the race detector, a
-  cross-build of every target with `go fix` checked for each, and a check
-  that every file is formatted with `gofmt`. The suite does not run on a
+  cross-build of every target with `go fix` checked for each, a check
+  that every file is formatted with `gofmt`, and a check that no tracked
+  file is a binary or larger than 1 MB. The suite does not run on a
   hosted macOS machine: those are at times unavailable, and a run that fails
   for that hides the runs that fail for a reason. CI builds and vets
   darwin/arm64 only, so run the suite locally on macOS before pushing. The
