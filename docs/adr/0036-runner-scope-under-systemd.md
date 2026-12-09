@@ -1,6 +1,6 @@
 # 0036. Under a systemd service a runner asks for a scope of its own
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-08
 
 ## Context
@@ -175,7 +175,7 @@ the way the test that sets the clock runs on Windows.
   and the command, and `SIGKILL` after the stop timeout. The runner ignores
   `SIGTERM`, so a command that ends on it is recorded as exited with code
   143, as it is today under a unit, and a command that ignores it holds the
-  shutdown for up to 90 seconds. Not measured; Q58 keeps it as open.
+  shutdown for up to 90 seconds. Not measured (Q72).
 - **A standard user needs more than the unit file.** Lingering for that
   user and `XDG_RUNTIME_DIR` in the unit, or the request fails and the
   warning says so. The scope then lives under that user's manager and ends

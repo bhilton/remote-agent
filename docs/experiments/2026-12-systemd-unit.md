@@ -3,8 +3,10 @@
 - **Date:** 2026-12-08
 - **Measured:** the agent of commit `e229482` (M0 to M3), with the experiment
   in `experiments/systemd`
-- **Status:** measurements. Nothing here is a decision. What they leave open
-  is listed under Q58 and Q66 in [design.md](../design.md).
+- **Status:** measurements. Nothing here is a decision. The decision about
+  runners that was taken from them is
+  [ADR 0036](../adr/0036-runner-scope-under-systemd.md); what they leave
+  open is listed under Q66 and Q72 in [design.md](../design.md).
 
 ## 1. Why
 
@@ -268,7 +270,7 @@ What each way of keeping a runner alive needs:
 
 Experiment A moved the runner into a scope from outside. Here a stand-in
 for the runner makes the request itself, which is what
-[ADR 0036](../adr/0036-runner-scope-under-systemd.md) proposes for the
+[ADR 0036](../adr/0036-runner-scope-under-systemd.md) decides for the
 runner. It is a Go program, built without cgo, that connects to systemd with
 `github.com/godbus/dbus/v5`, calls `StartTransientUnit` with its own process
 ID, and reads `/proc/self/cgroup` until that names the scope, for at most

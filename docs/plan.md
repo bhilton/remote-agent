@@ -95,7 +95,8 @@ yet.
 - Real reboot, hang, hibernation, fast startup, logoff and a stop by the
   operating system (Q47, Q52, Q54).
 - How the agent is started on each system, and as which account: a systemd
-  unit on Linux with its runners outside the unit's reach (Q58, Q62; what a
+  unit on Linux with each runner in a scope of its own
+  ([ADR 0036](adr/0036-runner-scope-under-systemd.md), Q62, Q72; what a
   unit does to runners is measured in
   [experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md)),
   and

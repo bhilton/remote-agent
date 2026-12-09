@@ -48,7 +48,7 @@ recorded in `docs/adr/`.
   Measurements, not decisions. `2026-12-systemd-unit.md` is the agent under
   a systemd unit: with default settings a restart of the unit ends every
   runner, a process that asked systemd for a scope of its own survives, and
-  systemd ends the successor of a handover (Q58, Q66).
+  systemd ends the successor of a handover (ADR 0036, Q66, Q72).
 - `docs/review-2026-12-after-m3.md`: the review after M3. Findings and
   proposals, not decisions. Its confirmed defects (F1 to F12) are open until
   fixed; section 4 lists the ones that are. Its questions are Q56 to Q69 in

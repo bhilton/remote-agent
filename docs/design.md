@@ -360,30 +360,12 @@ evidence for each.
   a fixed set of interpreters. Until this is settled a start request with
   `interpreter` is refused as an unknown field.
 
-- **Q58** The agent and its runners under a service manager. A runner
-  leaves the agent's session and process group
-  ([ADR 0025](adr/0025-detaching-the-runner.md)), not the control group
-  that a service manager put the agent in. Measured on Ubuntu 24.04 with
-  systemd 255 ([experiment](experiments/2026-12-systemd-unit.md)): under a
-  unit with default settings a restart of the unit, a stop, and a kill of
-  the agent alone each end every runner and tracked command, so REL-4 does
-  not hold under such a unit in any case. A command that ends on `SIGTERM`
-  is then reported `exited` with code 143, with nothing to say that systemd
-  ended it. One that does not holds the restart for the stop timeout of 90
-  seconds and is reported `interrupted`.
-
-  Proposed in [ADR 0036](adr/0036-runner-scope-under-systemd.md): a runner
-  that finds itself inside a service asks systemd for a scope of its own
-  before it starts the command. Measured with a stand-in that makes that
-  request for itself: runner and command survive all three, with the unit
-  at default settings. The record weighs the other ways (`KillMode=process`
-  in the unit file, narrowing REL-4) and says how an operator stops what
-  the agent tracks. Open until that record is accepted.
-
-  Not measured, and open after it: a shutdown with runners in scopes and
-  what is recorded then, a user unit, a desktop session (PROC-8, Q62), the
-  agent as a standard user under a unit, real hardware. A scope is also
-  the control group that Q51 asks about. Decide Q66 with this, before M8.
+- **Q72** Runner scopes beyond a system unit that runs the agent as root
+  ([ADR 0036](adr/0036-runner-scope-under-systemd.md)). Not measured: a
+  shutdown while runners are in scopes, and what a process is recorded as
+  then; a user unit; a desktop session (PROC-8, Q62); the agent as a
+  standard user under a unit, which needs lingering for that user; real
+  hardware. Needed by M7.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -405,7 +387,8 @@ evidence for each.
   farm replaces it:
   - **Linux, tests need no desktop:** a systemd system unit runs the agent
     as root. This is the default, and the deployment that the
-    [experiment](experiments/2026-12-systemd-unit.md) measured (Q58, Q66).
+    [experiment](experiments/2026-12-systemd-unit.md) measured (Q66,
+    [ADR 0036](adr/0036-runner-scope-under-systemd.md)).
   - **Linux, tests need the desktop:** the agent is started inside the
     desktop session, as the desktop user (PROC-8). This is the documented
     alternative. The agent then has the rights of that user only, and
@@ -486,7 +469,9 @@ evidence for each.
     unit starts (the fixed entry path of Q34). ADR 0013 rejected a switch
     by the service manager because none is guaranteed, so the agent would
     keep its own handover for that case and have two ways to update. It
-    also needs Q58 answered, or every update ends every tracked process.
+    also needs the scopes of
+    [ADR 0036](adr/0036-runner-scope-under-systemd.md), or every update
+    ends every tracked process.
 
   Whichever is chosen: systemd does start a second agent beside a running
   one, and the agent settles processes and applies the age limit before it
@@ -494,7 +479,7 @@ evidence for each.
   Not measured: the real handover and its fallback, a second handover in a
   row, and the launcher
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
-  on Windows. To settle together with Q34 and Q58, before M8.
+  on Windows. To settle together with Q34, before M8.
 - **Q67** Records across versions
   ([ADR 0009](adr/0009-per-process-runner.md)). No record says which version
   of the binary a runner is, and a record in a format the agent does not
@@ -620,6 +605,17 @@ evidence for each.
   rotated names delivers it. A rotation that copies the log and truncates
   it still delivers the content twice when a pattern matches the copy.
   [ADR 0033](adr/0033-following-files.md)
+- **Q58** The agent and its runners under a service manager. Under a
+  systemd unit with default settings a restart of the unit, a stop, and a
+  kill of the agent alone each end every runner and tracked command,
+  because systemd goes by the unit's control group. A runner that finds
+  itself inside a service therefore asks systemd for a scope of its own
+  before it starts the command; measured with a stand-in, runner and
+  command then survive all three. When the request is refused the command
+  runs all the same and the record says so. Stopping the agent's unit
+  leaves tracked processes running. What is still not measured is Q72.
+  [ADR 0036](adr/0036-runner-scope-under-systemd.md),
+  [experiment](experiments/2026-12-systemd-unit.md)
 - **Q63** An upload to a symbolic link, and what a replaced file keeps: the
   upload writes the file that the link leads to and the link stays; a link
   that leads to nothing is refused. A replaced file keeps its owner and
