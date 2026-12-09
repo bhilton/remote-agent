@@ -370,35 +370,20 @@ evidence for each.
   not hold under such a unit in any case. A command that ends on `SIGTERM`
   is then reported `exited` with code 143, with nothing to say that systemd
   ended it. One that does not holds the restart for the stop timeout of 90
-  seconds and is reported `interrupted`. What the measurements leave open:
-  - **The agent moves each runner into a transient scope unit.** Measured,
-    with the move made from outside: runner and command survive all three,
-    and the unit keeps its default settings. Costs: code for Linux only in
-    how a runner is started, which asks systemd over D-Bus without cgo or
-    through `systemd-run`; a fallback where systemd is absent or refuses;
-    and a right. Root has it. A standard user is refused by the system
-    manager and needs a user manager, which means lingering enabled once by
-    root and two environment variables in the unit; measured with stand-in
-    programs, not the agent. A scope is also the control group that Q51
-    asks about.
-  - **`KillMode=process` as a documented condition of the unit.** Measured:
-    runner and command survive all three. Costs: no code. The manual of
-    systemd advises against the setting, and the journal gets a warning at
-    every stop and start of the unit. It also breaks the handover of
-    ADR 0013 in a second way (Q66): the successor survives unsupervised and
-    systemd starts another agent beside it.
-  - **REL-4 is narrowed** to an agent that no service manager runs. Costs:
-    no code. Every restart of the unit, one for an update included, ends
-    every tracked process, and one command that ignores `SIGTERM` delays
-    the restart by the stop timeout.
-  - `KillMode=mixed` is ruled out: everything ends, always as
-    `runner_lost`.
+  seconds and is reported `interrupted`.
 
-  With either of the first two, stopping the unit no longer stops what the
-  agent tracks; say whether that is wanted and how an operator stops the
-  rest. Not measured: a user unit, a desktop session (PROC-8, Q62), a
-  shutdown with runners in scopes, real hardware. Decide together with Q51,
-  Q47 and Q66, and before M8.
+  Proposed in [ADR 0036](adr/0036-runner-scope-under-systemd.md): a runner
+  that finds itself inside a service asks systemd for a scope of its own
+  before it starts the command. Measured with a stand-in that makes that
+  request for itself: runner and command survive all three, with the unit
+  at default settings. The record weighs the other ways (`KillMode=process`
+  in the unit file, narrowing REL-4) and says how an operator stops what
+  the agent tracks. Open until that record is accepted.
+
+  Not measured, and open after it: a shutdown with runners in scopes and
+  what is recorded then, a user unit, a desktop session (PROC-8, Q62), the
+  agent as a standard user under a unit, real hardware. A scope is also
+  the control group that Q51 asks about. Decide Q66 with this, before M8.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
