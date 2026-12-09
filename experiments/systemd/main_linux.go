@@ -28,6 +28,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return runExperiments(args[1:], stdout, stderr)
 	case "standin":
 		return standin(args[1:])
+	case "selfscope":
+		return selfScope(args[1:])
 	default:
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -38,7 +40,7 @@ const usage = "usage: systemd run -agent PATH [-report FILE] [-logs DIR] [-work-
 
 // experimentNames are the values of -only, in the order the experiments
 // run.
-var experimentNames = []string{"restart", "handover", "rights"}
+var experimentNames = []string{"restart", "handover", "rights", "selfscope"}
 
 // runOptions is the command line of "run".
 type runOptions struct {
@@ -148,13 +150,23 @@ func measure(options runOptions, progress io.Writer) (*report, error) {
 		result.Handover = rows
 		invalid(problems...)
 	}
+	// The rights and selfscope experiments both need a standard user. It
+	// is created once, by whichever asks first.
+	user := &standardUser{}
+	defer user.remove()
 	if slices.Contains(options.Only, "rights") {
-		experiment := rightsExperiment{logs: options.Logs, progress: progress}
+		experiment := rightsExperiment{user: user, logs: options.Logs, progress: progress}
 		rows, err := experiment.run()
 		result.Rights = rows
 		if err != nil {
 			invalid(fmt.Errorf("rights: %w", err))
 		}
+	}
+	if slices.Contains(options.Only, "selfscope") {
+		experiment := selfScopeExperiment{self: self, dir: filepath.Join(options.WorkDir, "selfscope"), logs: options.Logs, user: user, progress: progress}
+		results, problems := experiment.run()
+		result.SelfScope = results
+		invalid(problems...)
 	}
 	return result, nil
 }

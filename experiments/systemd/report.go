@@ -14,6 +14,7 @@ type report struct {
 	Restart     []restartResult
 	Handover    []handoverResult
 	Rights      []rightsResult
+	SelfScope   selfScopeResults
 	// Invalid lists measurements that could not be taken as planned. A run
 	// with an entry here ends with a failure.
 	Invalid []string
@@ -99,6 +100,9 @@ func (r *report) write(w io.Writer) {
 		fmt.Fprintln(w, "\n## C. What a unit that runs as a standard user may ask for")
 		fmt.Fprintln(w)
 		table(w, []string{"What was tried", "Result"}, rightsRows(r.Rights))
+	}
+	if !r.SelfScope.empty() {
+		r.SelfScope.write(w)
 	}
 	if len(r.Invalid) > 0 {
 		fmt.Fprintln(w, "\n## Measurements that were not valid")

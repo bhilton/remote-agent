@@ -13,7 +13,7 @@
 //   - For an update the old agent starts the new one and exits (ADR 0013).
 //     systemd watches one main process of a unit.
 //
-// Three experiments:
+// Four experiments:
 //
 //   - restart: a real agent runs as a system unit and tracks one command.
 //     The unit is restarted, stopped and started, or its main process is
@@ -28,17 +28,26 @@
 //   - rights: what a unit that runs as a standard user may ask systemd for,
 //     since moving a runner out of the unit's control group needs a right
 //     from somewhere.
+//   - selfscope: a runner that asks systemd for a scope of its own, from
+//     inside the process and over D-Bus (enterScope), before it starts its
+//     command. The report says whether it and its command survive a
+//     restart, a stop and a kill of the agent's unit, how long the request
+//     takes over the system bus and over systemd's own socket, what a
+//     standard user gets on each bus, and whether systemd forgets the scope
+//     once its processes are gone.
 //
 // Usage, as root, on a machine that can be thrown away:
 //
 //	systemd run -agent /path/to/remote-agent -report report.md
 //
-// It installs units under /run/systemd/system, creates a system user for
-// the rights experiment and enables lingering for it, and removes all of
-// that when it ends. It is made for a hosted CI machine
+// It installs units under /run/systemd/system, creates one standard user
+// for the rights and selfscope experiments and enables lingering for it,
+// and removes all of that when it ends. It is made for a hosted CI machine
 // (.github/workflows/systemd-experiment.yml). The results that were
 // recorded are in docs/experiments.
 //
-// The program also plays the stand-in agent itself ("systemd standin"),
-// the way the tests of internal/detach let the test binary play a part.
+// The program also plays the stand-ins itself: the agent that hands over
+// ("systemd standin"), and the agent and runner of the selfscope
+// experiment ("systemd selfscope"), the way the tests of internal/detach
+// let the test binary play a part.
 package main

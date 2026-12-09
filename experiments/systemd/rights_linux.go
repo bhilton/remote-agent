@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,7 @@ var (
 // asks what a unit that runs as a standard user may do, because the agent
 // must also run as one (PRIV-1).
 type rightsExperiment struct {
+	user     *standardUser
 	logs     string
 	progress io.Writer
 }
@@ -41,11 +43,10 @@ type rightsExperiment struct {
 // experiment could not be set up.
 func (e *rightsExperiment) run() ([]rightsResult, error) {
 	fmt.Fprintln(e.progress, "rights: what a unit of a standard user may ask systemd for")
-	uid, err := createUser()
+	uid, err := e.user.uid()
 	if err != nil {
 		return nil, err
 	}
-	defer removeUser()
 	// A program finds the user manager through these, which a login
 	// session sets and a system unit does not.
 	environment := []string{
@@ -73,9 +74,6 @@ func (e *rightsExperiment) run() ([]rightsResult, error) {
 	}
 	return append(results, survival), nil
 }
-
-// worked is the result of a request that systemd granted.
-const worked = "works"
 
 // try runs one command as the standard user, inside a transient system
 // unit, and says whether it worked.
@@ -159,6 +157,31 @@ func waitForSleepers() (inUnit, inScope identity, err error) {
 	return inUnit, inScope, nil
 }
 
+// standardUser is the user of rightsUser, shared by the experiments that
+// need one, so that a run creates and removes it once.
+type standardUser struct {
+	created bool
+	id      string
+	err     error
+}
+
+// uid creates the user the first time it is asked for and returns its
+// user ID.
+func (u *standardUser) uid() (string, error) {
+	if !u.created {
+		u.created = true
+		u.id, u.err = createUser()
+	}
+	return u.id, u.err
+}
+
+// remove removes the user, if uid was ever asked for.
+func (u *standardUser) remove() {
+	if u.created {
+		removeUser()
+	}
+}
+
 // createUser makes the standard user and returns its user ID.
 func createUser() (string, error) {
 	// The user may be left from a run that was interrupted.
@@ -181,6 +204,38 @@ func startUserManager(uid string) error {
 		return fmt.Errorf("no user manager for %s: %s did not appear", rightsUser, socket)
 	}
 	return nil
+}
+
+// stopUserManager disables lingering and waits until the user manager is
+// gone, which is when its runtime directory is removed. Another experiment
+// may have left lingering enabled.
+//
+// logind keeps a user manager for UserStopDelaySec (10 seconds by default)
+// after it is no longer needed, so the wait is long.
+func stopUserManager(uid string) error {
+	if _, err := command("loginctl", "disable-linger", rightsUser); err != nil {
+		return err
+	}
+	// It fails when the user has no session, which is the usual case.
+	_, _ = command("loginctl", "terminate-user", rightsUser)
+	runtimeDir := "/run/user/" + uid
+	gone := waitFor(time.Minute, func() bool {
+		_, err := os.Stat(runtimeDir)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+	if !gone {
+		return fmt.Errorf("the user manager of %s did not stop: %s is still there", rightsUser, runtimeDir)
+	}
+	return nil
+}
+
+// waitForUserBus waits a while for the user's bus socket, which a user
+// manager opens shortly after its own socket. It reports whether the socket
+// is there: a system without a bus for each user has none, and that is a
+// result, not a failure.
+func waitForUserBus(uid string) bool {
+	socket := "/run/user/" + uid + "/bus"
+	return waitFor(15*time.Second, func() bool { _, err := os.Stat(socket); return err == nil })
 }
 
 // removeUser undoes createUser and startUserManager. Each step may find
