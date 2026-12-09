@@ -34,7 +34,8 @@ measurement could not be taken as planned, never for what a row shows.
 The tables are from runs of 2026-12-08. Every run of the program gave the
 same tables for experiments A to C. A run of an earlier version, on a
 machine with another hypervisor, gave the same rows in experiment A.
-Experiment D was run once, so its durations are those of one run.
+Experiment D was run twice and gave the same rows. Its durations are those
+of the first run; the second was within a millisecond of each.
 
 | What | Value |
 | --- | --- |
