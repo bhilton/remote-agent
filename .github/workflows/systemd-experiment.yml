@@ -11,6 +11,14 @@ name: systemd experiment
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: >-
+          Experiments to run, separated by commas (restart, handover,
+          rights, selfscope). Empty runs all of them.
+        type: string
+        required: false
+        default: ""
   pull_request:
     paths:
       - experiments/systemd/**
@@ -49,12 +57,19 @@ jobs:
           go build -o "$RUNNER_TEMP/experiment/systemd-experiment" ./experiments/systemd
       # The report goes to the summary of the run even when a measurement
       # was not valid, since the valid rows still count.
+      # A pull request has no inputs, so it runs every experiment. The input
+      # reaches the shell through the environment, never as text in the
+      # script.
       - name: Measure
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           cd "$RUNNER_TEMP/experiment"
+          only=()
+          if [ -n "$ONLY" ]; then only=(-only "$ONLY"); fi
           status=0
           sudo ./systemd-experiment run -agent ./remote-agent \
-            -report report.md -logs logs || status=$?
+            -report report.md -logs logs "${only[@]}" || status=$?
           if [ -f report.md ]; then cat report.md >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
       # The journal of every row, which says why systemd did what the

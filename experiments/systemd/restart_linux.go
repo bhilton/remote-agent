@@ -64,16 +64,7 @@ var restartActions = []restartAction{
 		// stopped, so only the stop is here.
 		return systemctl("stop", string(restartUnit))
 	}},
-	{Name: "`SIGKILL` to the main process", do: func() error {
-		if err := systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", string(restartUnit)); err != nil {
-			return err
-		}
-		// The command only sends the signal. What systemd then does with
-		// the rest of the unit is the measurement, so wait for it: at most
-		// the time a unit is given to stop, and some more.
-		_, err := restartUnit.waitUntil(3*time.Minute, func(s unitState) bool { return !s.running() && s.settled() })
-		return err
-	}},
+	{Name: "`SIGKILL` to the main process", do: restartUnit.killMain},
 }
 
 // trackedCommand is a command the agent is asked to run.

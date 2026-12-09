@@ -98,6 +98,25 @@ func (u unit) waitUntil(timeout time.Duration, done func(unitState) bool) (unitS
 	return state, nil
 }
 
+// killMain sends SIGKILL to the unit's main process and returns once
+// systemd has finished with the unit.
+func (u unit) killMain() error {
+	if err := systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", string(u)); err != nil {
+		return err
+	}
+	// The command only sends the signal. What systemd then does with the
+	// rest of the unit is the measurement, so wait for it: at most the time
+	// a unit is given to stop, and some more.
+	_, err := u.waitUntil(3*time.Minute, func(s unitState) bool { return !s.running() && s.settled() })
+	return err
+}
+
+// listing returns the line that `systemctl list-units --all` shows for the
+// unit, or "" when it lists none: systemd has then forgotten the unit.
+func (u unit) listing() (string, error) {
+	return command("systemctl", "list-units", "--all", "--plain", "--no-legend", "--no-pager", string(u))
+}
+
 // journal returns what the journal holds for the unit since a moment, as
 // plain lines. It is kept beside the report to explain a result.
 func (u unit) journal(since time.Time) string {

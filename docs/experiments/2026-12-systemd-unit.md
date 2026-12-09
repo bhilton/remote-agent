@@ -3,8 +3,10 @@
 - **Date:** 2026-12-08
 - **Measured:** the agent of commit `e229482` (M0 to M3), with the experiment
   in `experiments/systemd`
-- **Status:** measurements. Nothing here is a decision. What they leave open
-  is listed under Q58 and Q66 in [design.md](../design.md).
+- **Status:** measurements. Nothing here is a decision. The decision about
+  runners that was taken from them is
+  [ADR 0036](../adr/0036-runner-scope-under-systemd.md); what they leave
+  open is listed under Q66 and Q72 in [design.md](../design.md).
 
 ## 1. Why
 
@@ -31,9 +33,11 @@ experiment or `internal/detach`. It prints the tables below, and keeps the
 journal of every row as an artifact of the run. It fails only when a
 measurement could not be taken as planned, never for what a row shows.
 
-The tables are from a run of 2026-12-08. Every run of the program as it is
-gave the same tables. A run of an earlier version, on a machine with another
-hypervisor, gave the same rows in experiment A.
+The tables are from runs of 2026-12-08. Every run of the program gave the
+same tables for experiments A to C. A run of an earlier version, on a
+machine with another hypervisor, gave the same rows in experiment A.
+Experiment D was run twice and gave the same rows. Its durations are those
+of the first run; the second was within a millisecond of each.
 
 | What | Value |
 | --- | --- |
@@ -260,9 +264,84 @@ What each way of keeping a runner alive needs:
 | --- | --- |
 | `KillMode=process` | One line in the unit file, written by whoever installs the unit. Nothing while the agent runs. |
 | A scope from the system manager | The agent runs as root, or a policy grants its user the right. |
-| A scope from the user manager | Lingering for the agent's user, enabled once by root, and two environment variables in the unit. |
+| A scope from the user manager | Lingering for the agent's user, enabled once by root, and `XDG_RUNTIME_DIR` in the unit. Experiment C also set `DBUS_SESSION_BUS_ADDRESS`; the request of experiment D did not need it. |
 
-## 6. Not measured
+## 6. Experiment D: a process that asks for a scope of its own
+
+Experiment A moved the runner into a scope from outside. Here a stand-in
+for the runner makes the request itself, which is what
+[ADR 0036](../adr/0036-runner-scope-under-systemd.md) decides for the
+runner. It is a Go program, built without cgo, that connects to systemd with
+`github.com/godbus/dbus/v5`, calls `StartTransientUnit` with its own process
+ID, and reads `/proc/self/cgroup` until that names the scope, for at most
+five seconds. The scope is given `CollectMode=inactive-or-failed`. The
+stand-in ignores `SIGTERM`, as the runner does, and then starts `sleep 3600`
+as its command.
+
+A stand-in for the agent is the main process of a unit with default
+settings. It starts the runner stand-in in a session of its own through
+`internal/detach`, the way the agent starts a runner, and stays until it is
+stopped.
+
+A runner in a scope it asked for, as root over the system bus:
+
+| Done to the unit | Took | Unit right after | Runner | Command |
+| --- | --- | --- | --- | --- |
+| `systemctl restart` | under 1 s | active, running | survived | survived |
+| `systemctl stop` | under 1 s | inactive, dead | survived | survived |
+| `SIGKILL` to the main process | under 1 s | failed (result signal) | survived | survived |
+
+Control groups, the same in all three rows but for the number in the name
+of the scope:
+
+| Agent | Runner before its request | Runner after its request | Command | Survivors afterwards |
+| --- | --- | --- | --- | --- |
+| `/system.slice/remote-agent-experiment-selfscope.service` | `/system.slice/remote-agent-experiment-selfscope.service` | `/system.slice/remote-agent-experiment-selfscope-<n>.scope` | `/system.slice/remote-agent-experiment-selfscope-<n>.scope` | `/system.slice/remote-agent-experiment-selfscope-<n>.scope` |
+
+The request as root, 20 times on each way to reach the system manager, each
+by a fresh process inside a unit of its own:
+
+| Way | Worked | Connecting: median | Connecting: largest | Request until in the scope: median | Request until in the scope: largest |
+| --- | --- | --- | --- | --- | --- |
+| The system bus | 20 of 20 | 0.9 ms | 1.2 ms | 3.4 ms | 3.8 ms |
+| systemd's own socket, `/run/systemd/private` | 20 of 20 | 1.7 ms | 2.1 ms | 3.6 ms | 4.1 ms |
+
+The request by a standard user, inside a system unit with `User=`:
+
+| What was tried | Result | Control group afterwards |
+| --- | --- | --- |
+| The system bus | refused: `org.freedesktop.DBus.Error.InteractiveAuthorizationRequired`: Interactive authentication required. | unchanged |
+| The user's bus while the user has no user manager | could not connect: there is no socket at `/run/user/<uid>/bus` | unchanged |
+| The user's bus once lingering is enabled | works | `/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/remote-agent-experiment-selfscope-<n>.scope` |
+| The user manager's own socket, with lingering enabled | works | `/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/remote-agent-experiment-selfscope-<n>.scope` |
+
+Once the experiment had killed the survivors of the first table, each of
+the three scopes was gone from `systemctl list-units --all`.
+
+What the rows show:
+
+- **The request can be made from inside a Go program without cgo**, and
+  what the program starts afterwards is born in the scope.
+- **A runner that asked for itself survives all three**, with its command,
+  as the runner that was moved from outside did in experiment A.
+- **The request costs a few milliseconds for each process:** about one to
+  connect and under four until the process finds itself in the scope, with
+  little spread over 20 requests. That is on a hosted virtual machine with
+  nothing else to do, and says little about a loaded system under test.
+- **Root can reach the system manager in two ways.** The system bus was not
+  the slower one. systemd's own socket needs no bus daemon, and is an
+  interface systemd keeps for its own tools.
+- **A refusal has a name a program can test for.** The system manager
+  answers a standard user with
+  `org.freedesktop.DBus.Error.InteractiveAuthorizationRequired`. Without a
+  user manager there is nothing to connect to.
+- **With lingering, a standard user gets the scope from the user manager**,
+  and `XDG_RUNTIME_DIR` in the unit was enough to find it. The scope then
+  lies under that user's manager, not under `system.slice`.
+- **An empty scope leaves nothing behind**, also when its processes were
+  killed.
+
+## 7. Not measured
 
 - A user unit, where a user manager and not the system manager runs the
   agent.
@@ -273,10 +352,10 @@ What each way of keeping a runner alive needs:
 - A shutdown or reboot while a runner is in a scope or left over in the
   unit's control group, and how long systemd then waits for a command that
   ignores `SIGTERM`.
-- The agent itself making the request for a scope: how it reaches systemd
-  without cgo, what it does when the request is refused, and the same as a
-  standard user. Experiment A moved the runner from outside, and
-  experiment C used stand-in programs.
+- The runner of the agent itself making the request for a scope, what it
+  does when the request is refused, and the agent as a standard user under
+  a unit. Experiment A moved the runner from outside, and experiments C and
+  D used stand-in programs.
 - A policy that lets a standard user ask the system manager, and
   `Delegate=`.
 - The real handover, which is not built: the fallback, where the old agent
@@ -288,7 +367,7 @@ What each way of keeping a runner alive needs:
   of systemd does to a unit whose control group holds the tracked commands.
 - Windows: a service stop, a logoff and the launcher (Q47, Q52).
 
-## 7. Running it again
+## 8. Running it again
 
 On demand: the workflow "systemd experiment". By hand, as root, on a
 machine that can be thrown away:
@@ -301,6 +380,6 @@ sudo ./systemd-experiment run -agent ./remote-agent -report report.md -logs logs
 
 It installs units under `/run/systemd/system`, creates the user
 `ra-experiment` and enables lingering for it, and removes all of that when
-it ends. `-only restart,handover,rights` selects experiments. Three rows
-with default settings wait for the stop timeout of 90 seconds each; the
-hosted run took ten minutes.
+it ends. `-only restart,handover,rights,selfscope` selects experiments.
+Three rows with default settings wait for the stop timeout of 90 seconds
+each; the hosted run took ten minutes.
