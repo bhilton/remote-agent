@@ -44,6 +44,10 @@ recorded in `docs/adr/`.
 - `docs/configuration.md`: reference for the command line, every setting and
   the files the agent writes. Update it in the same change as a setting.
 - `docs/plan.md`: milestones, in build order.
+- `docs/experiments/`: what was measured, one document per experiment.
+  Measurements, not decisions. `2026-12-systemd-unit.md` is the agent under
+  a systemd unit: with default settings a restart of the unit ends every
+  runner, and systemd ends the successor of a handover (Q58, Q66).
 - `docs/review-2026-12-after-m3.md`: the review after M3. Findings and
   proposals, not decisions. Its confirmed defects (F1 to F12) are open until
   fixed; section 4 lists the ones that are. Its questions are Q56 to Q69 in
@@ -176,6 +180,13 @@ recorded in `docs/adr/`.
   program the cases run as a tracked process; the suite builds it next to
   the agent, so cases need no shell or system tool to behave the same on
   every operating system.
+- `experiments/systemd/`: the program behind
+  `docs/experiments/2026-12-systemd-unit.md`. It installs system units and
+  creates a user, so it runs as root on a machine that can be thrown away:
+  the workflow `.github/workflows/systemd-experiment.yml`, on demand and for
+  a pull request that changes the experiment or `internal/detach`. Nothing
+  that ships imports it. Run it again when how a runner is started changes,
+  and put the new tables into the document.
 - `api/openapi.yaml`: the API description. Change it in the same commit as
   the endpoint, the client call and the acceptance case.
 
