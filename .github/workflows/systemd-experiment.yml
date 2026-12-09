@@ -1,0 +1,80 @@
+# Measures how the agent and its runners behave under a systemd unit
+# (experiments/systemd). It is an experiment and not a test: it prints a
+# report, and a row that shows processes being killed is a result. The job
+# fails only when a measurement could not be taken as planned.
+#
+# It runs on demand, and for a pull request that changes the experiment or
+# the way a runner is detached, because those change what it measures. It is
+# not part of CI: the rows with default settings wait for systemd's stop
+# timeout, a minute and a half each.
+name: systemd experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - experiments/systemd/**
+      - internal/detach/**
+      - .github/workflows/systemd-experiment.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: systemd-experiment-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The agent is measured as it ships: built without cgo (ADR 0011).
+  CGO_ENABLED: "0"
+
+jobs:
+  measure:
+    name: Measure on Ubuntu 24.04
+    # A hosted machine is a virtual machine with systemd as process 1 and
+    # root through sudo, and it is thrown away afterwards. The experiment
+    # installs units and creates a user, so it must not run anywhere that
+    # is kept.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build the agent and the experiment
+        run: |
+          mkdir -p "$RUNNER_TEMP/experiment"
+          go build -o "$RUNNER_TEMP/experiment/remote-agent" ./cmd/remote-agent
+          go build -o "$RUNNER_TEMP/experiment/systemd-experiment" ./experiments/systemd
+      # The report goes to the summary of the run even when a measurement
+      # was not valid, since the valid rows still count.
+      - name: Measure
+        run: |
+          cd "$RUNNER_TEMP/experiment"
+          status=0
+          sudo ./systemd-experiment run -agent ./remote-agent \
+            -report report.md -logs logs || status=$?
+          if [ -f report.md ]; then cat report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+      # The journal of every row, which says why systemd did what the
+      # report shows.
+      - name: Print the journal of each row
+        if: always()
+        run: |
+          for log in "$RUNNER_TEMP"/experiment/logs/*.log; do
+            if [ -f "$log" ]; then
+              echo "::group::$(basename "$log")"
+              sudo cat "$log"
+              echo "::endgroup::"
+            fi
+          done
+      - name: Keep the report and the journals
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: systemd-experiment
+          path: |
+            ${{ runner.temp }}/experiment/report.md
+            ${{ runner.temp }}/experiment/logs/
+          if-no-files-found: warn

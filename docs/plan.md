@@ -95,7 +95,10 @@ yet.
 - Real reboot, hang, hibernation, fast startup, logoff and a stop by the
   operating system (Q47, Q52, Q54).
 - How the agent is started on each system, and as which account: a systemd
-  unit on Linux with its runners outside the unit's reach (Q58, Q62), and
+  unit on Linux with its runners outside the unit's reach (Q58, Q62; what a
+  unit does to runners is measured in
+  [experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md)),
+  and
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
@@ -105,7 +108,10 @@ yet.
 ## M8. Self-update
 - **Prototype first:** the handover under a systemd unit and under the
   launcher, and what keeps two agents from serving one state location
-  (Q34, Q66).
+  (Q34, Q66). Under a systemd unit a stand-in has been measured
+  ([experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md)):
+  the handover as designed does not complete there, and Q66 lists what
+  does.
 - Version upload and storage, self-check role.
 - Handover from old agent to new, automatic fallback.
 - Fixed entry path that starts the current version.
