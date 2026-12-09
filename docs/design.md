@@ -415,6 +415,24 @@ evidence for each.
   and running a process as another user is a non-goal. Which account runs
   the agent on a Linux machine with a desktop?
 
+  Working assumption, agreed on 2026-12-08 because no real deployment has
+  been described. It is not a decision, and the description of a real test
+  farm replaces it:
+  - **Linux, tests need no desktop:** a systemd system unit runs the agent
+    as root. This is the default, and the deployment that the
+    [experiment](experiments/2026-12-systemd-unit.md) measured (Q58, Q66).
+  - **Linux, tests need the desktop:** the agent is started inside the
+    desktop session, as the desktop user (PROC-8). This is the documented
+    alternative. The agent then has the rights of that user only, and
+    nothing about this deployment is measured.
+  - **Windows:** the launcher service runs as the system account and starts
+    the agent elevated in the logged-in session
+    ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+    Provisioning sets up automatic logon.
+
+  M7 and M8 are designed against these three. Still open: a Linux machine
+  whose tests need both the desktop and full permissions.
+
 ### Log and file access
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
   only. Still to confirm on Windows 10 itself: whether a file that is
