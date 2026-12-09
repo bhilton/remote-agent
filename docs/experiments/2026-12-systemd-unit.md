@@ -31,8 +31,9 @@ experiment or `internal/detach`. It prints the tables below, and keeps the
 journal of every row as an artifact of the run. It fails only when a
 measurement could not be taken as planned, never for what a row shows.
 
-The tables are from the run of 2026-12-08. The run before it, on another
-machine of the same image, gave the same rows in experiment A.
+The tables are from a run of 2026-12-08. Every run of the program as it is
+gave the same tables. A run of an earlier version, on a machine with another
+hypervisor, gave the same rows in experiment A.
 
 | What | Value |
 | --- | --- |
@@ -40,7 +41,7 @@ machine of the same image, gave the same rows in experiment A.
 | Kernel | 7.0 |
 | systemd | 255 (255.4-1ubuntu8.19) |
 | Control groups | the unified hierarchy (cgroup v2) |
-| Machine | a virtual machine; the two runs were on different hypervisors |
+| Machine | a virtual machine of the hosted `ubuntu-24.04` image |
 | `DefaultTimeoutStopUSec` | 1min 30s |
 | `DefaultRestartUSec` | 100ms |
 | `DefaultStartLimitBurst`, `DefaultStartLimitIntervalUSec` | 5 in 10s |
