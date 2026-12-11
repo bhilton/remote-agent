@@ -168,7 +168,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **SEC-5** Authentication uses mutual TLS
   ([ADR 0008](adr/0008-mutual-tls.md)).
 - **SEC-6** Certificates are renewed by replacing the files. The agent must
-  load the new ones without a restart.
+  load the new ones without a restart. A client whose CA has been replaced
+  must lose the connections it has open
+  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)).
 - **SEC-7** Agent certificates and client certificates come from two different
   CAs, so an agent's certificate can never be used to control another agent.
 - **SEC-8** Outside developer mode, the agent must refuse to start unless
@@ -197,6 +199,10 @@ Settled so far:
 - Binaries, configuration and state are in three separate locations
   ([ADR 0010](adr/0010-storage-layout.md)).
 - Connections use mutual TLS ([ADR 0008](adr/0008-mutual-tls.md)).
+- The agent looks at its certificate files at a fixed interval and loads
+  them when their content has changed. A new client CA is checked against
+  every open connection, and a connection it does not cover is closed
+  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)).
 - An idle connection is closed, and a transfer that stalls is ended. A
   request that waits and a quiet follow are neither. The number of open
   connections is limited, and further ones wait
@@ -204,6 +210,8 @@ Settled so far:
 - The protocol is a versioned HTTP API with JSON bodies. Files and logs are
   plain byte streams addressed by offset
   ([ADR 0012](adr/0012-http-api.md)).
+- The agent speaks HTTP/1.1 only, under TLS as well, so a connection carries
+  one request at a time ([ADR 0037](adr/0037-http-1-1-only.md)).
 - On Windows, an optional launcher service starts the agent in the user's
   desktop session
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
@@ -309,20 +317,21 @@ evidence for each.
   SUT, and none of them covers this. The system's trust store may be missing
   in a recovery environment (PLAT-4). Needed by M9.
 
-- **Q57** Replacing certificates
-  ([ADR 0008](adr/0008-mutual-tls.md), SEC-6): is it renewal only, or must
-  replacing the client CA also end connections that were authenticated under
-  the old one? A follow request never ends, and a connection that stays in
-  use is never closed by the agent. Needed by M4.
-- **Q70** HTTP/2 and the limit on open connections. The limit of
-  [ADR 0035](adr/0035-limits-on-connections.md) bounds waits and follows
-  only while a connection carries one request at a time. With TLS the
-  server would offer HTTP/2 ([ADR 0012](adr/0012-http-api.md)), where one
-  connection carries many. Either the agent stays with HTTP/1.1, or it
-  limits the requests of one connection as well. The stall guard
-  (`internal/server/stall.go`) is written against how the server treats an
-  HTTP/1.1 connection and has to be checked again in the same step. Needed
-  by M4.
+- **Q73** The validity period of a certificate and the clock of the system
+  under test. A TLS handshake compares a certificate's validity period with
+  the clock, and a test can set that clock to anything
+  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). With the usual
+  check, a clock set back or forward far enough refuses every client, and
+  the agent cannot be reached until the clock is right again. Does the
+  agent check the validity period of a client certificate, and what do
+  clients do about the agent's own? Needed by M4.
+- **Q74** Loading replaced certificate files
+  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)):
+  what the agent does with a file it cannot load, which a file that is
+  still being written is for a moment; how it treats a certificate and a
+  key that are replaced one after the other and do not match in between;
+  and how long the interval between two looks is, and whether it is a
+  setting. Needed by M4.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter
@@ -605,6 +614,12 @@ evidence for each.
   rotated names delivers it. A rotation that copies the log and truncates
   it still delivers the content twice when a pattern matches the copy.
   [ADR 0033](adr/0033-following-files.md)
+- **Q57** Replacing certificates: the agent loads replaced files by itself
+  within a few seconds. A new client CA is checked against every open
+  connection, and a connection whose client certificate it does not cover
+  is closed. A new certificate and key for the agent affect new connections
+  only. What is still open is Q73 and Q74.
+  [ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)
 - **Q58** The agent and its runners under a service manager. Under a
   systemd unit with default settings a restart of the unit, a stop, and a
   kill of the agent alone each end every runner and tracked command,
@@ -627,3 +642,6 @@ evidence for each.
   the launcher, self-update, the startup notification, and release
   readiness. Each is tested by the next before more is built on it.
   [plan.md](plan.md)
+- **Q70** HTTP/2: the agent speaks HTTP/1.1 only, under TLS as well. The
+  limit on open connections and the stall guard stay as they are.
+  [ADR 0037](adr/0037-http-1-1-only.md)

@@ -21,8 +21,8 @@ The agent serves a versioned HTTP API (paths under `/v1`).
   the last byte offset it received.
 - Changes in a followed set of files (a file appears, rotates or is truncated)
   are delivered as a stream of small JSON events.
-- With TLS the server offers HTTP/2, so many streams share one connection. In
-  developer mode it serves plain HTTP/1.1.
+- The agent speaks HTTP/1.1, in developer mode and under TLS
+  ([ADR 0037](0037-http-1-1-only.md)).
 - The API is described in an OpenAPI document, which the acceptance suite
   tests against.
 
