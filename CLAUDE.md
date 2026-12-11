@@ -28,6 +28,12 @@ recorded in `docs/adr/`.
 
 ## How we work
 - One session per topic. Each session ends with its result written into the repo.
+- A slice of work that changes code follows `.claude/skills/slice/SKILL.md`
+  (`/slice`): the session designs and writes the contract, the
+  `slice-implementer` agent (`.claude/agents/slice-implementer.md`) writes
+  the code from a brief, and the session then checks the result, runs
+  `/simplify`, runs `/code-review`, and opens the pull request. The review
+  comes last because nothing that changes after it has been reviewed.
 - When a design question is settled, add an ADR (`docs/adr/NNNN-title.md`, from
   `docs/adr/0000-template.md`) and update `docs/design.md` to match.
 - Track open questions in the "Open questions" section of `docs/design.md`
