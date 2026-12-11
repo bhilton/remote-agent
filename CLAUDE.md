@@ -15,8 +15,9 @@ behind, the boot identity and boot mode, and removing processes on request
 and by age. M3 is file access and log following: reading with resume,
 writing, describing, listing, checksum, removal, a directory as one archive,
 and following several files through rotation with a cursor. Everything after
-M3 is design only. The design is in `docs/design.md`, and decisions are
-recorded in `docs/adr/`.
+M3 is design only. For M4, mutual TLS, the two decisions that come before
+the code are made (ADR 0037, ADR 0038) and nothing is built. The design is
+in `docs/design.md`, and decisions are recorded in `docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal
@@ -103,6 +104,11 @@ recorded in `docs/adr/`.
   watches the connection for a client that goes away, and a read deadline
   would end that watch and cancel a request that is only waiting. The
   comment at the top of that file lists the rules; each has a test.
+- The agent speaks HTTP/1.1 only, under TLS as well (ADR 0037). Go's HTTP
+  server offers HTTP/2 by itself once it serves TLS, so serving TLS takes a
+  deliberate step to keep it off. The limit on open connections and the
+  stall guard both rest on a connection that carries one request at a time.
+  Do not offer HTTP/2 without a new decision.
 - The agent has at most `connections.max_open` connections open at a time
   (`internal/server/connlimit.go`, ADR 0035). At the limit it stops
   accepting, so further connections wait in the operating system's queue.

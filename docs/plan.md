@@ -5,7 +5,11 @@ through the single-host flow
 ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 with each milestone and is never written after the fact.
 
-Built: M0, M1, M2 and M3. M4 onward is planned.
+Built: M0, M1, M2 and M3. Of M4, the two decisions that come first are
+made ([ADR 0037](adr/0037-http-1-1-only.md),
+[ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)), and
+nothing is built: mutual TLS itself and the suite under TLS are left. M5
+onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
@@ -61,7 +65,13 @@ Without it the agent cannot be put on a network (SEC-8).
 - Mutual TLS with two CAs, certificate reload, developer mode guard
   ([ADR 0008](adr/0008-mutual-tls.md)).
 - **Decide first:** what replacing a certificate does to connections that
-  are open (Q57), and whether the agent offers HTTP/2 (Q70).
+  are open (Q57), and whether the agent offers HTTP/2 (Q70). Decided: a
+  replaced client CA closes the open connections it does not cover
+  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)), and
+  the agent speaks HTTP/1.1 only ([ADR 0037](adr/0037-http-1-1-only.md)).
+  Two questions that came up with them are settled when mutual TLS is
+  designed: the validity period against a clock that a test sets (Q73),
+  and a replaced file that cannot be loaded (Q74).
 - The acceptance suite runs under TLS as well as in developer mode. The
   simulated reboot needs developer mode, so which cases run in which mode is
   decided here.

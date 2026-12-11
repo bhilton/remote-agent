@@ -137,6 +137,6 @@ default. A whole number from 1 to 65536.
 - How many connections wait in the operating system's queue, and what
   happens to one that finds the queue full, is up to the operating system.
 - The limit counts connections, and bounds requests only while a connection
-  carries one request at a time. That holds for HTTP/1.1, which is what the
-  agent speaks. If HTTP/2 comes with mutual TLS, one connection can carry
-  many requests at once, and the limit has to be looked at again (Q70).
+  carries one request at a time. That holds for HTTP/1.1, which is all the
+  agent speaks, under TLS as well
+  ([ADR 0037](0037-http-1-1-only.md)).
