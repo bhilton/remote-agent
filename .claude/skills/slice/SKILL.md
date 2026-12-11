@@ -17,6 +17,38 @@ ends with `/simplify` and `/code-review`, in that order.
 
 The slice: $ARGUMENTS
 
+## Which slice
+
+When the line above names the work, that is the slice. When it does not
+("the next slice", or nothing), `docs/plan.md` decides: it lists the
+milestones in build order, and its `Built:` paragraph says how far the work
+has come.
+
+1. Take the first milestone that the `Built:` paragraph does not list as
+   complete.
+2. In that milestone, an item marked "Decide first", "Spike first" or
+   "Prototype first" that is still open comes before everything else, and is
+   a slice of its own. A decision ends in an ADR, a spike or a prototype in
+   `docs/experiments/`. The plan puts them first because the items after
+   them are built on the answer.
+3. Otherwise take the first item, from the top, that the `Built:` paragraph
+   does not list. If the paragraph and the code disagree about what exists,
+   the code is right: say so, and correct the paragraph in this slice.
+4. An item is often more than one pull request. Cut it so that the first
+   slice can be tested on its own and nothing later has to undo it.
+
+Then tell the owner which slice you took and why, in a line or two.
+
+- If the plan left no choice, go on to step 0 without waiting. The owner can
+  stop you, and step 1 asks before anything is decided.
+- If you had to choose (how to cut an item, or two items the plan does not
+  order), give your choice, the alternative and the reasons, and wait for
+  the answer.
+- If something looks as if it should go ahead of the plan (a confirmed
+  defect that is open, a check that fails on `main`), say so and ask. Do
+  not reorder the plan on your own, and do not pass over the problem
+  either.
+
 ## 0. Which parts apply
 
 - If you are not running on Fable, say so to the owner before you start. The
@@ -137,9 +169,15 @@ time.
 
 1. Commit and open the pull request. The description states what changed and
    why, with no text about how or by whom it was written.
-2. If the slice settled a convention, the `CLAUDE.md` update is part of the
+2. If the slice built an item of a milestone, or part of one, the `Built:`
+   paragraph of `docs/plan.md` says so in the same pull request, down to the
+   item and to what is left of it. The next slice is found from that
+   paragraph, so a slice that leaves it stale makes the next one start in
+   the wrong place. When the item was the last of its milestone, the status
+   paragraph of `CLAUDE.md` changes too.
+3. If the slice settled a convention, the `CLAUDE.md` update is part of the
    same pull request.
-3. Tell the owner, in the closing message: what the review found, which
+4. Tell the owner, in the closing message: what the review found, which
    findings were rejected and why, and anything that was not verified.
-4. When CI is green and nothing is left unverified, ask the owner whether to
+5. When CI is green and nothing is left unverified, ask the owner whether to
    merge. Do not merge without that answer.
