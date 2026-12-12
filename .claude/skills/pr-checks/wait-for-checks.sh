@@ -115,15 +115,16 @@ names() {
   awk -F '\t' -v verdict="$1" '$1 == verdict { print "  " $2 " (" $3 ")" }' <<<"$checks"
 }
 
-# How many workflow runs of the head commit have not completed.
+# How many workflow runs of the head commit have not completed. The commit
+# has to be given in full: an abbreviated one matches no run.
 unfinished_runs() {
   quiet_gh run list --repo "$repo" --commit "$pr_head" --json status \
-    --jq '[.[] | select(.status != "completed")] | length' ||
-    die "could not read the workflow runs of $pr_head"
+    --jq '[.[] | select(.status != "completed")] | length'
 }
 
 # Succeeds when the checks of the head commit have all finished.
 finished() {
+  local runs
   # No check at all means the checks have not been created yet, which is the
   # state of a pull request for a moment after it is opened and after each
   # push. Taking it for "nothing is pending" would report success before
@@ -133,7 +134,8 @@ finished() {
   # A workflow run can be unfinished while every check it has created so far
   # is complete: a job that waits for another job gets its check only when
   # it starts. The run is asked only once the checks look finished.
-  [ "$(unfinished_runs)" -eq 0 ]
+  runs=$(unfinished_runs) || die "could not read the workflow runs of $pr_head"
+  [ "$runs" -eq 0 ]
 }
 
 where() {
@@ -148,6 +150,7 @@ report_not_open() {
 
 # Prints the result of checks that have all finished, and exits.
 report_finished() {
+  local runs
   local failed
   failed=$(count fail)
   if [ "$failed" -eq 0 ]; then
