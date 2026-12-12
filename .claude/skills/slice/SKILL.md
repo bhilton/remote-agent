@@ -168,7 +168,11 @@ time.
 ## 7. Land it
 
 1. Commit and open the pull request. The description states what changed and
-   why, with no text about how or by whom it was written.
+   why, with no text about how or by whom it was written. Then start the
+   wait for its checks in the background, as the `pr-checks` skill
+   (`.claude/skills/pr-checks/SKILL.md`) describes, and go on with the items
+   below while they run. Without it the session never learns that the checks
+   have finished, and the owner has to come back and look.
 2. If the slice built an item of a milestone, or part of one, the `Built:`
    paragraph of `docs/plan.md` says so in the same pull request, down to the
    item and to what is left of it. The next slice is found from that
@@ -179,5 +183,7 @@ time.
    same pull request.
 4. Tell the owner, in the closing message: what the review found, which
    findings were rejected and why, and anything that was not verified.
-5. When CI is green and nothing is left unverified, ask the owner whether to
-   merge. Do not merge without that answer.
+5. When the wait ends, tell the owner the result. If a check failed because
+   of the change, fix it, push and start the wait again. When every check
+   passed and nothing is left unverified, ask the owner whether to merge. Do
+   not merge without that answer, and do not enable auto-merge.
