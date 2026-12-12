@@ -45,21 +45,23 @@ func bootedAs(id string) func(*Options) {
 
 // An agent that starts gives every process that has no outcome and no
 // runner the outcome that fits what is known (ADR 0029): the system was
-// restarted, or the runner was lost before or after it started the command.
+// restarted, or the runner was lost. Either way the process is interrupted,
+// whether or not a start is on record; verdictForLostRunner says why a
+// missing start does not make it start_failed.
 func TestStartSettlesWhatAnEarlierAgentLeft(t *testing.T) {
 	cases := map[string]struct {
 		recordedBoot, boot string
 		started            bool
-		outcome, reason    string
+		reason             string
 	}{
-		"runner lost while the command ran":  {"boot-1", "boot-1", true, process.OutcomeInterrupted, process.InterruptRunnerLost},
-		"runner lost before the start":       {"boot-1", "boot-1", false, process.OutcomeStartFailed, ""},
-		"system restarted while it ran":      {"boot-1", "boot-2", true, process.OutcomeInterrupted, process.InterruptReboot},
-		"system restarted before the start":  {"boot-1", "boot-2", false, process.OutcomeInterrupted, process.InterruptReboot},
-		"record without a boot identity":     {"", "boot-2", true, process.OutcomeInterrupted, process.InterruptRunnerLost},
-		"boot identity that cannot be read":  {"boot-1", "", true, process.OutcomeInterrupted, process.InterruptRunnerLost},
-		"neither side has a boot identity":   {"", "", false, process.OutcomeStartFailed, ""},
-		"another system on the same machine": {"linux:1", "windows:1", true, process.OutcomeInterrupted, process.InterruptReboot},
+		"runner lost while the command ran":  {"boot-1", "boot-1", true, process.InterruptRunnerLost},
+		"runner lost before the start":       {"boot-1", "boot-1", false, process.InterruptRunnerLost},
+		"system restarted while it ran":      {"boot-1", "boot-2", true, process.InterruptReboot},
+		"system restarted before the start":  {"boot-1", "boot-2", false, process.InterruptReboot},
+		"record without a boot identity":     {"", "boot-2", true, process.InterruptRunnerLost},
+		"boot identity that cannot be read":  {"boot-1", "", true, process.InterruptRunnerLost},
+		"neither side has a boot identity":   {"", "", false, process.InterruptRunnerLost},
+		"another system on the same machine": {"linux:1", "windows:1", true, process.InterruptReboot},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -74,14 +76,32 @@ func TestStartSettlesWhatAnEarlierAgentLeft(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if p.Outcome != tc.outcome || p.InterruptReason != tc.reason || p.ExitCode != nil || p.Detail == "" || p.FinishedAt.IsZero() {
-				t.Errorf("got outcome %q for the reason %q, exit code %v, detail %q; want %q for %q with an explanation and no exit code",
-					p.Outcome, p.InterruptReason, p.ExitCode, p.Detail, tc.outcome, tc.reason)
+			if p.Outcome != process.OutcomeInterrupted || p.InterruptReason != tc.reason || p.ExitCode != nil || p.Detail == "" || p.FinishedAt.IsZero() {
+				t.Errorf("got outcome %q for the reason %q, exit code %v, detail %q; want interrupted for %q with an explanation and no exit code",
+					p.Outcome, p.InterruptReason, p.ExitCode, p.Detail, tc.reason)
+			}
+			if tc.reason == process.InterruptRunnerLost && !tc.started {
+				requireStartNotRecorded(t, p)
 			}
 			if !strings.Contains(f.log.String(), "a process has no runner") {
 				t.Errorf("the log does not say that the process had no runner: %s", f.log.String())
 			}
 		})
+	}
+}
+
+// requireStartNotRecorded checks what a process says when its runner was
+// lost before it recorded a start: no start is reported, and the detail
+// says what that most likely means and where the runner's own messages are.
+func requireStartNotRecorded(t *testing.T, p *process.Process) {
+	t.Helper()
+	if !p.StartedAt.IsZero() || p.PID != 0 {
+		t.Errorf("the process reports a start at %s with process ID %d; none was recorded", p.StartedAt, p.PID)
+	}
+	for _, want := range []string{"before it recorded a start", "most likely not started", "runner.log"} {
+		if !strings.Contains(p.Detail, want) {
+			t.Errorf("the detail %q does not say %q", p.Detail, want)
+		}
 	}
 }
 

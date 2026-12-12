@@ -9,8 +9,9 @@ const formatVersion = 1
 
 // States of a process.
 const (
-	// StateAccepted means the request is on disk and the command has not
-	// been started yet.
+	// StateAccepted means the request is on disk and no start of the
+	// command is on record yet. The runner records the start after it
+	// starts the command, so the command may already run.
 	StateAccepted = "accepted"
 	// StateRunning means the command was started and has not ended.
 	StateRunning = "running"
@@ -22,10 +23,12 @@ const (
 const (
 	// OutcomeExited means the command ended by itself.
 	OutcomeExited = "exited"
-	// OutcomeStartFailed means the command could not be started.
+	// OutcomeStartFailed means the command could not be started, so it did
+	// not run.
 	OutcomeStartFailed = "start_failed"
 	// OutcomeInterrupted means the system restarted or the runner was lost
-	// while the command ran, so its exit status is not known.
+	// before the process finished, so its exit status is not known. It says
+	// nothing about whether the command was started.
 	OutcomeInterrupted = "interrupted"
 	// OutcomeStopped means the process was stopped because a client asked.
 	OutcomeStopped = "stopped"
@@ -44,7 +47,8 @@ const (
 
 // Reasons for the outcome OutcomeInterrupted.
 const (
-	// InterruptReboot means the system was restarted while the process ran.
+	// InterruptReboot means the system was restarted before the process
+	// finished.
 	InterruptReboot = "reboot"
 	// InterruptRunnerLost means the runner ended without recording an
 	// outcome while the system kept running.

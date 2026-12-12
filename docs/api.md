@@ -269,7 +269,12 @@ Process record:
   behind and that were stopped for that reason.
 - `interrupt_reason` says why the outcome is `interrupted`: `reboot` when the
   system was restarted, `runner_lost` when the runner ended without recording
-  an outcome ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+  an outcome ([ADR 0029](adr/0029-runner-lock-and-control-files.md)). Both
+  are given whether or not the command had been started. An interrupted
+  process without `started_at` has no start on record: its command was most
+  likely not started, but the start is recorded after the command is
+  started, so that is not certain. `start_failed` is the outcome that says
+  the command did not run.
 - A script is reported by `script_file`, the name of the file in the process
   directory that holds its text, in place of `argv`.
 - `stdout` and `stderr` are there for each stream that is captured in a file

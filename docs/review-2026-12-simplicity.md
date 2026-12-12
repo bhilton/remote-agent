@@ -33,7 +33,7 @@ as they were; they change together in the slice that builds it.
 | 10 | Adopted as a working rule: a mechanism is built for a requirement, a promised contract, or a measured failure of one; a behaviour that a review reproduced with nothing broken is a question for the owner. A slice names the requirement IDs it serves. | "How we work" in the project instructions; the slice skill | Done |
 | 9 | Two rules for what is written from now on: a record only for a decision that had a real alternative, amended in place when the decision changes; a standing rule in the project instructions only for a trap, in a sentence, with a pointer to the record. Existing records stay as they are. Not taken: moving the resolved questions out of `design.md` (question numbers are cited 123 times and that list is their index), and a checklist for M7 (the plan already has it). | "How we work" in the project instructions | Done |
 | 2, the rest | Kept: the agent speaks HTTP/1.1 only after the stall guard and the connection limit are gone. The reason becomes that developer mode and TLS speak one protocol, so what the suite tests is what runs. ADR 0037 is amended in place with that reason in the slice that removes the two mechanisms. | Here only, until that slice. | Done; the amendment is not written |
-| Section 9 | A defect by reading, to be reproduced by a test first: a process whose runner is gone is given the outcome `interrupted` with `runner_lost` in every state, also when no start was recorded. `start_failed` is then written only by a runner that tried to start the command and could not. The detail for a process without a recorded start says that the command was most likely not started. | Here only. | Not built |
+| Section 9 | A defect by reading, to be reproduced by a test first: a process whose runner is gone is given the outcome `interrupted` with `runner_lost` in every state, also when no start was recorded. `start_failed` is then written only by a runner that tried to start the command and could not. The detail for a process without a recorded start says that the command was most likely not started. | ADR 0029 (amended), `api/openapi.yaml` | Built. The agent itself still writes `start_failed` in one case, when it could not start the runner at all (ADR 0027): no runner existed, so it is certain that the command did not run. |
 | 11 | One path for every command. Decided beyond the recommendation: the start request takes an option to wait for the end and an option to return the captured output, so that a short command takes one request (PROC-12, new). The record is removed with a second request. A helper in the client alone was not chosen, because the first controller is written in its own language. A trivial command is measured on Windows and Linux with the PERF-1 targets; a start on Windows 10 that costs a large part of a second reopens the one path. | PROC-12 and Q75 in `design.md`, M4 in `plan.md` | Done; the options and the measurement are not built |
 
 ## 1. Why and how
@@ -383,14 +383,19 @@ started.
 
 ## 9. Seen in passing
 
-Not excess, and not verified by a test. The runner starts the command and
-then records that it started (`internal/runner/runner.go`, `outcome`). A
-runner that is killed between the two, with no reboot, leaves the state
-`accepted`, and the agent then gives the outcome `start_failed` with the
-text that the runner was gone before it started the command
-(`internal/tracker/settle.go`, `verdictWithoutRunner`). The command may have
-run. The window is small, but the systemd experiment showed that runners are
-lost without a reboot. It deserves a look as a defect.
+Nothing is open here. The one item was a defect and is fixed.
+
+**Fixed since the review.** The runner starts the command and then records
+that it started (`internal/runner/runner.go`, `outcome`). A runner that is
+killed between the two, with no reboot, leaves the state `accepted`. The
+agent gave such a process the outcome `start_failed`, which says that the
+command did not run, although it may have. The agent did so in two places:
+when it found a process without a runner, and when a runner it had started
+ended without recording an outcome. Tests that place an `accepted` process
+without a runner in the store showed both. A process whose runner is gone
+is now `interrupted` with `runner_lost` whether or not a start is on record
+(`internal/tracker/settle.go`, `verdictForLostRunner`;
+[ADR 0029](adr/0029-runner-lock-and-control-files.md)).
 
 ## 10. Recommendations
 

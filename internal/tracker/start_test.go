@@ -123,13 +123,20 @@ func TestRunnerThatCannotBeStarted(t *testing.T) {
 	}
 }
 
-// A runner that ends without recording anything never started the command.
-// The agent gives the process its outcome and points at the runner's log.
-func TestRunnerThatEndsBeforeItStartsTheCommand(t *testing.T) {
+// A runner that ends without recording anything has most likely not started
+// the command, but the records cannot show that (verdictForLostRunner). The
+// process is interrupted, as for any lost runner, and not start_failed. The
+// detail says how the runner ended and points at its log.
+func TestRunnerThatEndsBeforeItRecordsAStart(t *testing.T) {
 	f := fixtureAt(t, storeRoot(t), faultEndEarly)
 	p := f.waitFinished(f.start(standIn("exit:0")).ID)
-	if p.Outcome != process.OutcomeStartFailed || !strings.Contains(p.Detail, "runner.log") || p.ExitCode != nil {
-		t.Errorf("got outcome %q, detail %q; want start_failed that points at runner.log", p.Outcome, p.Detail)
+	if p.Outcome != process.OutcomeInterrupted || p.InterruptReason != process.InterruptRunnerLost || p.ExitCode != nil {
+		t.Errorf("got outcome %q for the reason %q, exit code %v; want interrupted because the runner was lost, and no exit code",
+			p.Outcome, p.InterruptReason, p.ExitCode)
+	}
+	requireStartNotRecorded(t, p)
+	if !strings.Contains(p.Detail, "exit status 7") {
+		t.Errorf("the detail %q does not say how the runner ended", p.Detail)
 	}
 	log, err := os.ReadFile(process.Dir(filepath.Join(f.root, p.ID)).RunnerLogFile())
 	if err != nil || !strings.Contains(string(log), "ends early") {

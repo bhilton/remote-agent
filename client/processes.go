@@ -11,8 +11,8 @@ import (
 
 // States of a process.
 const (
-	// StateAccepted means the request is recorded and the command has not
-	// been started yet.
+	// StateAccepted means the request is recorded and no start of the
+	// command is on record yet.
 	StateAccepted = "accepted"
 	// StateRunning means the command was started and has not ended.
 	StateRunning = "running"
@@ -30,11 +30,15 @@ const (
 	// OutcomeTimedOut means the process passed its deadline and was
 	// stopped.
 	OutcomeTimedOut = "timed_out"
-	// OutcomeStartFailed means the command could not be started.
+	// OutcomeStartFailed means the command could not be started, so it did
+	// not run.
 	OutcomeStartFailed = "start_failed"
 	// OutcomeInterrupted means the system was restarted or the runner that
 	// owned the process was lost, so the exit code is not known.
-	// InterruptReason says which.
+	// InterruptReason says which. A process that has this outcome and a
+	// nil StartedAt has no start on record: its command was most likely
+	// not started, but that is not certain, because the start is recorded
+	// after the command is started.
 	OutcomeInterrupted = "interrupted"
 )
 
