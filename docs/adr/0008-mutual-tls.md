@@ -28,9 +28,10 @@ own certificate when it sends the startup notification.
 - A key stolen from one SUT cannot be used to control other agents, because
   it does not come from the client CA.
 - Certificates are renewed by replacing the files. The agent loads the new
-  ones without a restart. A replaced client CA also closes the open
-  connections whose client certificate it does not cover
-  ([ADR 0038](0038-replaced-certificates-and-open-connections.md)).
+  ones without a restart. A replaced file applies to connections opened
+  from then on; a client is cut off by replacing the client CA and
+  restarting the agent
+  ([ADR 0041](0041-replaced-certificates-apply-to-new-connections.md)).
 - SUT names and addresses change when machines are reimaged, so clients check
   that the agent's certificate chains to the agent CA and do not check the
   host name.

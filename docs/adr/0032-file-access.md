@@ -61,11 +61,16 @@ gets 0644. The answer is 201 for a new file and 200 for a replaced one, and
 holds the checksum of what was written. The directory must exist;
 `POST /v1/files/mkdir` creates a directory with every missing one above it.
 
-An upload to a path that is a symbolic link writes the file that the link
-leads to, as a read of the path reads that file. The link stays. The
-temporary file is then in the directory of that file, not of the link. A
-link that leads to nothing is refused with status 409 and the code
-`not_a_file`.
+An upload to a path that is a symbolic link replaces the link with the
+uploaded file, as a file that is moved to the path would. The file that the
+link led to is not touched. What the link led to decides what the new file
+keeps, as for any replaced file: its permission bits, and its owner and
+group as described below. A link that leads to nothing is replaced by a new
+file. A link that leads to a directory is refused like a directory, with
+status 409 and the code `not_a_file`.
+
+Not built yet: until the slice that changes it, the agent writes the file
+that the link leads to, and refuses a link that leads to nothing.
 
 A file that replaces another keeps the owner and the group of the file it
 replaces, on systems that have them, as far as the agent's account may set
@@ -131,20 +136,15 @@ file can still rename and remove it while the agent delivers it.
   multipart body, and sniffs content types. The agent needs one range and
   its own errors.
 - **Uploading in parts with resume.** Uploads are small (FILE-2).
-- **Replacing a symbolic link with the uploaded file.** It is what renaming
-  a new file to the path does when nothing decides otherwise. The file that
-  the link led to then keeps its old content, and whoever reads it by its
-  own path reads that. A client that wants this can still have it: it
-  removes the link, which leaves the file alone, and uploads. A client that
-  wants to write through could not, because the API does not say where a
-  link leads.
+- **Writing the file that a symbolic link leads to.** It matches what a
+  read of the path does, and a path that is a link by the layout of the
+  system keeps that layout. But a client that uploads to a path expects the
+  path to hold its upload as a file of its own afterwards, and writing
+  through changes a file under another name, one that the request did not
+  mention. A client that wants to write through names that file itself.
 - **Refusing an upload to a symbolic link.** Nothing unexpected happens,
   but a path that is a link by the layout of the system, as many
   configuration files are, would need extra requests.
-- **Creating the file that a link names when it is missing.** It is what
-  opening a file for writing does. The agent would create a file at a path
-  that the request does not hold, in a directory the client may never have
-  seen. Refusing can be relaxed later without breaking a client.
 - **Writing in place when a file is replaced.** It keeps the owner, the
   hard links and every attribute without further work. A reader would then
   find a part of the new content, and an upload that fails would leave a
@@ -178,11 +178,14 @@ file can still rename and remove it while the agent delivers it.
   where the account may write the file but not create one.
 - A temporary upload file is left behind when the agent is killed during an
   upload. Its name starts with a dot and tells what it is.
-- An upload through a symbolic link needs the right to create a file in the
-  directory of the file, not of the link, and an error names that
-  directory.
-- A link that leads to nothing, or that leads to a directory, cannot be
-  uploaded to. The client removes the link first or names the file itself.
+- After an upload to a symbolic link, the file that the link led to still
+  has its old content, and whoever reads it by its own path reads that. The
+  answer does not say that a link was replaced.
+- A path that is a link by the layout of the system, as some configuration
+  files are, loses that layout when it is uploaded to. A client that wants
+  to keep it uploads to the file that the link leads to.
+- A link that leads to a directory cannot be uploaded to. The client
+  removes the link first.
 - A file that an agent without the administrator's rights replaces can
   change its owner to the agent's account. The answer does not say so; the
   API does not report owners.

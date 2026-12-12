@@ -1,6 +1,6 @@
 # 0038. Replaced certificates and open connections
 
-- **Status:** accepted
+- **Status:** superseded by [0041](0041-replaced-certificates-apply-to-new-connections.md)
 - **Date:** 2026-12-10
 
 ## Context

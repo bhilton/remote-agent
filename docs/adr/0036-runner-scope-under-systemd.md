@@ -1,6 +1,6 @@
 # 0036. Under a systemd service a runner asks for a scope of its own
 
-- **Status:** accepted
+- **Status:** superseded by [0040](0040-unit-file-keeps-runners-alive.md)
 - **Date:** 2026-12-08
 
 ## Context

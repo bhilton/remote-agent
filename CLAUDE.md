@@ -17,7 +17,7 @@ writing, describing, listing, checksum, removal, a directory as one archive,
 and following several files through rotation with a cursor. Everything after
 M3 is design only, except for the first item of M4: the list of processes
 is answered in pages (ADR 0039). For M5, mutual TLS, the two decisions that
-come before the code are made (ADR 0037, ADR 0038) and nothing is built.
+come before the code are made (ADR 0037, ADR 0041) and nothing is built.
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
 
@@ -31,6 +31,15 @@ The design is in `docs/design.md`, and decisions are recorded in
 
 ## How we work
 - One session per topic. Each session ends with its result written into the repo.
+- A mechanism is built for a requirement in `docs/design.md`, for a contract
+  the agent has promised (`api/openapi.yaml`), or for a failure of one of
+  those that was measured or reproduced. A behaviour that a review
+  reproduced without a requirement or a contract being broken is put to the
+  owner as a question: does a requirement change? It is not built until one
+  does. A slice names the requirement IDs it serves. The reason is in
+  `docs/review-2026-12-simplicity.md`, section 2: several mechanisms were
+  built as answers to review findings that broke no requirement, and were
+  later judged to be excess.
 - A slice of work that changes code follows `.claude/skills/slice/SKILL.md`
   (`/slice`): the session designs and writes the contract, the
   `slice-implementer` agent (`.claude/agents/slice-implementer.md`) writes
@@ -43,8 +52,16 @@ The design is in `docs/design.md`, and decisions are recorded in
   and ends when no check is pending. The session then reports the result
   and, when every check passed, asks the owner whether to merge. Nothing is
   merged without that answer, and nothing enables auto-merge.
-- When a design question is settled, add an ADR (`docs/adr/NNNN-title.md`, from
-  `docs/adr/0000-template.md`) and update `docs/design.md` to match.
+- When a design question is settled and the decision had a real
+  alternative, add an ADR (`docs/adr/NNNN-title.md`, from
+  `docs/adr/0000-template.md`) and update `docs/design.md` to match. A
+  decision that restates a requirement or has no alternative goes into
+  `docs/design.md` only. A change to a decision amends its record in place;
+  a record is superseded only when the decision is reversed. Without this
+  the records grow faster than the code and drift from it.
+- A rule goes into this file only when it is a trap that someone changing
+  the code would step into. It states the rule in a sentence and points to
+  the record for the reason, so that the reason is kept in one place.
 - Track open questions in the "Open questions" section of `docs/design.md`
   until they are resolved.
 - Keep this file up to date as the stack, build commands and conventions are
@@ -62,12 +79,18 @@ The design is in `docs/design.md`, and decisions are recorded in
 - `docs/experiments/`: what was measured, one document per experiment.
   Measurements, not decisions. `2026-12-systemd-unit.md` is the agent under
   a systemd unit: with default settings a restart of the unit ends every
-  runner, a process that asked systemd for a scope of its own survives, and
-  systemd ends the successor of a handover (ADR 0036, Q66, Q72).
+  runner, with `KillMode=process` in the unit file runners and commands
+  survive, and systemd ends the successor of a handover (ADR 0040, Q66,
+  Q72). The runner asks systemd for nothing.
 - `docs/review-2026-12-after-m3.md`: the review after M3. Findings and
   proposals, not decisions. Its confirmed defects (F1 to F12) are open until
   fixed; section 4 lists the ones that are. Its questions are Q56 to Q69 in
   `docs/design.md`.
+- `docs/review-2026-12-simplicity.md`: the review for excess, made before
+  M4 was continued. Findings and proposals, not decisions. Its findings are
+  S1 to S26, and section 10 lists what it recommends, in order. Section 3
+  lists the heavy mechanisms that were tested and found necessary; do not
+  propose removing one of those without new evidence.
 
 ## Where the code is
 - `cmd/remote-agent/`: the binary. `internal/cli` holds its command line,
@@ -145,9 +168,11 @@ The design is in `docs/design.md`, and decisions are recorded in
 - A followed file is known by its identity (`files.Identity`), not its name.
   Following is polling on purpose (ADR 0033): do not add file notifications
   without a new decision.
-- The follow cursor (`internal/follow/cursor.go`) is a contract with every
-  client that holds one. It carries a version; change its content only by
-  adding fields, or raise the version.
+- The follow cursor (`internal/follow/cursor.go`) carries a version. Until
+  the first deployed version its content may change freely, because no
+  client holds a cursor (ADR 0021). From then on it is a contract with
+  every client that holds one: change it only by adding fields, or raise
+  the version.
 - Every read of a followed file starts at the last bytes that were delivered
   and compares them, in the one read that also asks for new bytes
   (`internal/follow/delivery.go`, ADR 0033). That is how a file that was
@@ -199,8 +224,10 @@ The design is in `docs/design.md`, and decisions are recorded in
   A test that leaves a process behind waits for it with
   `internal/testproc`, or Windows cannot remove the test binary afterwards.
 - The runner is the same binary, started as `remote-agent runner
-  --process-dir <dir>`. The records are a contract between versions of the
-  binary, so change them only by adding fields.
+  --process-dir <dir>`. Until the first deployed version the records may
+  change freely (ADR 0021). From then on they are a contract between
+  versions of the binary and change only by adding fields; `docs/plan.md`
+  holds the step that freezes them, in M7.
 - `client/`: the public Go client. Standard library only; a test enforces it.
 - `acceptance/`: the black-box suite. It uses `client` and the documented
   files only and never imports `internal/`; a test enforces it. Each case
