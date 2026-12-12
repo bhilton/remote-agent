@@ -199,11 +199,11 @@ The design is in `docs/design.md`, and decisions are recorded in
   make a stop end them sooner without a new decision.
 - The runner keeps the command's tree in a process group on Unix and in a job
   object on Windows (`internal/runner/tree_*.go`, ADR 0014).
-- When a request's `env` sets `PATH` (or `PATHEXT` on Windows), the runner
-  looks up a program named without a directory itself, in the command's
-  environment (`internal/runner/lookpath*.go`, ADR 0027). Do not change the
-  runner's own environment to let `exec.LookPath` do it: that environment is
-  shared by every goroutine and test.
+- The runner finds a program named without a directory in its own `PATH`,
+  which is safe only because the agent refuses a start request that names
+  its program that way and sets `PATH` in `env` (or `PATHEXT` on Windows):
+  do not remove or loosen that refusal (`internal/process/program.go`,
+  ADR 0027).
 - On Windows a process stays in the numbers its job reports
   (`ActiveProcesses`, and the number of assigned processes), and at times
   in the job's list of members, for a moment after it has exited and the

@@ -1,63 +1,143 @@
 package acceptance
 
 import (
+	"context"
+	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/bhilton/remote-agent/client"
 )
 
-// A program named without a directory is looked up in the PATH that the
-// command runs with. A request that sets PATH in env reaches a program in
-// that PATH, and no longer one that is only in the agent's.
-func TestProgramIsLookedUpInThePathOfTheRequest(t *testing.T) {
-	covers(t, "PROC-1", "PROC-2", "ADR 0027")
+// helperByName returns the helper program's directory, which is not in the
+// agent's PATH, and its name without that directory and without the
+// extension Windows gives it.
+func helperByName() (dir, name string) {
+	dir, name = filepath.Split(helperBinary)
+	return filepath.Clean(dir), strings.TrimSuffix(name, ".exe")
+}
+
+// stepsByName is steps with the helper program named without its directory.
+func stepsByName(list ...string) []string {
+	_, name := helperByName()
+	return append([]string{name, "steps"}, list...)
+}
+
+// lookupVariablesOnWindowsOnly are names that Windows takes for variables
+// its program lookup reads, and that other systems take for variables like
+// any other: Windows compares names without regard to case, and only its
+// lookup reads PATHEXT.
+var lookupVariablesOnWindowsOnly = []string{"Path", "PATHEXT"}
+
+// The agent looks a program that is named without a directory up in its own
+// PATH. A request that names its program that way and also sets PATH in env
+// is refused, because its sender expects the PATH of the request to decide
+// what runs. Nothing is recorded: no process exists afterwards, and the
+// request_id of a refused request is still free.
+func TestProgramWithoutDirectoryIsRefusedWhenEnvSetsPath(t *testing.T) {
+	covers(t, "PROC-1", "ADR 0027")
 	t.Parallel()
 	agent := startAgent(t)
-	// The helper program is in a directory of its own, which is not in the
-	// agent's PATH. Its name is given without that directory.
-	helperDir, helperName := filepath.Split(helperBinary)
-	helperDir = filepath.Clean(helperDir)
-	byName := append([]string{helperName}, steps("exit:7")[1:]...)
+	helperDir, _ := helperByName()
+	byName := stepsByName("exit:7")
+
+	refused := map[string]client.StartRequest{
+		// The helper program is only in the PATH of the request.
+		"a program in the PATH of the request": {Argv: byName, Env: map[string]string{"PATH": helperDir}},
+		// The suite itself was started by the go command, so the agent,
+		// which has the suite's environment, has "go" in its own PATH. This
+		// is the request that would run the agent's copy without a word.
+		"a program in the PATH of the agent": {Argv: []string{"go", "version"}, Env: map[string]string{"PATH": t.TempDir()}},
+		"an empty PATH":                      {Argv: byName, Env: map[string]string{"PATH": ""}},
+	}
+	if runtime.GOOS == "windows" {
+		for _, variable := range lookupVariablesOnWindowsOnly {
+			refused["the variable spelled "+variable] = client.StartRequest{Argv: byName, Env: map[string]string{variable: helperDir}}
+		}
+	}
+	for name, request := range refused {
+		t.Run(name, func(t *testing.T) {
+			requireLookupRefused(t, agent, request)
+		})
+	}
+
+	// A repeat of a refused request is refused the same way, also with a
+	// request_id.
+	repeated := client.StartRequest{RequestID: "refused-twice", Argv: byName, Env: map[string]string{"PATH": helperDir}}
+	requireLookupRefused(t, agent, repeated)
+	requireLookupRefused(t, agent, repeated)
+
+	if all, err := agent.Client.Processes(context.Background(), client.ProcessFilter{}); err != nil || len(all) != 0 {
+		t.Errorf("the agent lists %d processes (%v) after refusing every request, want none", len(all), err)
+	}
+
+	// The refused request was not recorded, so its request_id starts a
+	// process when the request is put right.
+	repeated.Argv = steps("exit:7")
+	requireExited(t, waitFinished(t, agent, startProcess(t, agent, repeated).ID), 7)
+}
+
+// requireLookupRefused fails the case unless the agent refuses the request
+// as invalid and says what the client can do instead.
+func requireLookupRefused(t *testing.T, agent *Agent, request client.StartRequest) {
+	t.Helper()
+	_, _, err := agent.Client.StartProcess(context.Background(), request)
+	requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
+	for _, advice := range []string{"full path", "script"} {
+		if !strings.Contains(err.Error(), advice) {
+			t.Errorf("the refusal says %q, want it to name %q as a way out", err, advice)
+		}
+	}
+}
+
+// The refusal is narrow. Everything else about finding a program is as it
+// is without it: a name without a directory is looked up in the agent's
+// PATH, a program named with its directory runs whatever env sets, and a
+// script finds its programs in the PATH of the request, because the shell
+// looks them up in the environment of the command.
+func TestProgramLookupOutsideTheRefusal(t *testing.T) {
+	covers(t, "PROC-1", "PROC-2", "PROC-10", "ADR 0027")
+	t.Parallel()
+	agent := startAgent(t)
+	helperDir, helperName := helperByName()
 	elsewhere := t.TempDir()
 
-	t.Run("found in the PATH of the request", func(t *testing.T) {
-		started := startProcess(t, agent, client.StartRequest{Argv: byName, Env: map[string]string{"PATH": helperDir}})
-		finished := waitFinished(t, agent, started.ID)
-		if finished.Outcome != client.OutcomeExited || finished.ExitCode == nil || *finished.ExitCode != 7 {
-			t.Errorf("outcome %q with detail %q, want the helper program to run and exit with 7", finished.Outcome, finished.Detail)
-		}
-	})
-	t.Run("found in a later entry of that PATH", func(t *testing.T) {
-		path := strings.Join([]string{elsewhere, helperDir}, string(filepath.ListSeparator))
-		started := startProcess(t, agent, client.StartRequest{Argv: byName, Env: map[string]string{"PATH": path}})
-		finished := waitFinished(t, agent, started.ID)
-		if finished.Outcome != client.OutcomeExited || finished.ExitCode == nil || *finished.ExitCode != 7 {
-			t.Errorf("outcome %q with detail %q, want the helper program to run and exit with 7", finished.Outcome, finished.Detail)
-		}
-	})
-	t.Run("not found without it", func(t *testing.T) {
-		started := startProcess(t, agent, client.StartRequest{Argv: byName})
-		finished := waitFinished(t, agent, started.ID)
-		if finished.Outcome != client.OutcomeStartFailed || finished.Detail == "" {
-			t.Errorf("outcome %q with detail %q, want start_failed and a reason", finished.Outcome, finished.Detail)
-		}
-	})
-	// The suite itself was started by the go command, so the agent, which
-	// has the suite's environment, finds "go" in its own PATH.
-	t.Run("the agent's PATH is not searched as well", func(t *testing.T) {
-		started := startProcess(t, agent, client.StartRequest{Argv: []string{"go", "version"}, Env: map[string]string{"PATH": elsewhere}})
-		finished := waitFinished(t, agent, started.ID)
-		if finished.Outcome != client.OutcomeStartFailed || finished.Detail == "" {
-			t.Errorf("outcome %q with detail %q, want start_failed and a reason", finished.Outcome, finished.Detail)
-		}
-	})
-	t.Run("the agent's PATH is searched when the request sets none", func(t *testing.T) {
+	t.Run("a name in the agent's PATH, with other variables", func(t *testing.T) {
 		started := startProcess(t, agent, client.StartRequest{Argv: []string{"go", "version"}, Env: map[string]string{"OTHER": "value"}})
+		requireExited(t, waitFinished(t, agent, started.ID), 0)
+	})
+	t.Run("a name that is not in the agent's PATH", func(t *testing.T) {
+		started := startProcess(t, agent, client.StartRequest{Argv: stepsByName("exit:7")})
 		finished := waitFinished(t, agent, started.ID)
-		if finished.Outcome != client.OutcomeExited || finished.ExitCode == nil || *finished.ExitCode != 0 {
-			t.Errorf("outcome %q with detail %q, want the go command to run", finished.Outcome, finished.Detail)
+		if finished.Outcome != client.OutcomeStartFailed || finished.Detail == "" {
+			t.Errorf("outcome %q with detail %q, want start_failed and a reason", finished.Outcome, finished.Detail)
 		}
 	})
+	t.Run("a full path, with PATH and PATHEXT set", func(t *testing.T) {
+		env := map[string]string{"PATH": elsewhere, "PATHEXT": ".COM"}
+		started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:7"), Env: env})
+		requireExited(t, waitFinished(t, agent, started.ID), 7)
+	})
+	t.Run("a script finds its program in the PATH of the request", func(t *testing.T) {
+		shell := script(
+			helperName+" steps exit:7\n",
+			"@echo off\n"+helperName+" steps exit:7\nexit /b %errorlevel%\n",
+		)
+		started := startProcess(t, agent, client.StartRequest{Script: shell.text, Env: map[string]string{"PATH": helperDir}})
+		requireExited(t, waitFinished(t, agent, started.ID), 7)
+	})
+	// Unix compares variable names exactly and its lookup reads PATH alone:
+	// these are other variables there, and the request is accepted.
+	if runtime.GOOS != "windows" {
+		t.Run("a name in the agent's PATH, with variables only Windows reads", func(t *testing.T) {
+			env := map[string]string{}
+			for _, variable := range lookupVariablesOnWindowsOnly {
+				env[variable] = elsewhere
+			}
+			started := startProcess(t, agent, client.StartRequest{Argv: []string{"go", "version"}, Env: env})
+			requireExited(t, waitFinished(t, agent, started.ID), 0)
+		})
+	}
 }

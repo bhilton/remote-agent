@@ -95,15 +95,23 @@ func TestStartWithoutRequestIDAlwaysStarts(t *testing.T) {
 	}
 }
 
+// A request that is not valid is refused before its request ID is looked at
+// or anything is written: the store stays empty, a repeat is refused the same
+// way, and the request ID is free for the request once it is put right.
 func TestStartRefusesAnInvalidRequest(t *testing.T) {
 	f := newFixture(t)
-	_, _, err := f.Start(&process.Request{})
-	if _, ok := errors.AsType[*process.InvalidError](err); !ok {
-		t.Errorf("error = %v, want a *process.InvalidError", err)
+	for range 2 {
+		_, _, err := f.Start(&process.Request{RequestID: "request-1"})
+		if _, ok := errors.AsType[*process.InvalidError](err); !ok {
+			t.Errorf("error = %v, want a *process.InvalidError", err)
+		}
+		if entries, _ := os.ReadDir(f.root); len(entries) != 0 {
+			t.Errorf("a refused request left %d entries in the store", len(entries))
+		}
 	}
-	if entries, _ := os.ReadDir(f.root); len(entries) != 0 {
-		t.Errorf("a refused request left %d entries in the store", len(entries))
-	}
+	valid := standIn("exit:0")
+	valid.RequestID = "request-1"
+	f.waitFinished(f.start(valid).ID)
 }
 
 // The request is accepted and on disk when the runner turns out not to
