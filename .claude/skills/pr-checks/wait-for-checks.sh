@@ -85,10 +85,19 @@ cleanup() {
   [ -z "$workdir" ] || rm -rf "$workdir"
 }
 
+# Runs gh and keeps what it writes to standard error for the case that it
+# fails. gh adds a hint of several lines to some commands that succeed, and
+# a wait would print it once for every read.
+quiet_gh() {
+  gh "$@" 2>"$workdir/errors" && return 0
+  cat "$workdir/errors" >&2
+  return 1
+}
+
 # Reads the pull request into pr_state, pr_head and checks.
 read_state() {
   local snapshot
-  snapshot=$(gh pr view "$url" --json state,headRefOid,statusCheckRollup --jq "$SNAPSHOT") ||
+  snapshot=$(quiet_gh pr view "$url" --json state,headRefOid,statusCheckRollup --jq "$SNAPSHOT") ||
     die "could not read $url"
   pr_state=$(sed -n 1p <<<"$snapshot")
   pr_head=$(sed -n 2p <<<"$snapshot")
@@ -108,7 +117,7 @@ names() {
 
 # How many workflow runs of the head commit have not completed.
 unfinished_runs() {
-  gh run list --repo "$repo" --commit "$pr_head" --json status \
+  quiet_gh run list --repo "$repo" --commit "$pr_head" --json status \
     --jq '[.[] | select(.status != "completed")] | length' ||
     die "could not read the workflow runs of $pr_head"
 }
@@ -222,16 +231,16 @@ while [ $# -gt 0 ]; do
 done
 [ $# -le 1 ] || { usage; exit 4; }
 
-# A number, or nothing, means a pull request of the repository gh finds from
-# the current directory. The listener takes a URL only.
-# ${1+...} and not "$@": bash 3.2 takes an empty "$@" for an unset variable.
-url=$(gh pr view ${1+"$1"} --json url --jq .url) || die "could not find the pull request"
-repo=${url%/pull/*}
-
 trap cleanup EXIT
 trap 'exit 4' INT TERM
 workdir=$(mktemp -d "${TMPDIR:-/tmp}/$PROGRAM.XXXXXX") || die "could not create a directory"
 mkfifo "$workdir/lines" || die "could not create a pipe"
+
+# A number, or nothing, means a pull request of the repository gh finds from
+# the current directory. The listener takes a URL only.
+# ${1+...} and not "$@": bash 3.2 takes an empty "$@" for an unset variable.
+url=$(quiet_gh pr view ${1+"$1"} --json url --jq .url) || die "could not find the pull request"
+repo=${url%/pull/*}
 
 # A push starts new checks, so a changed head gets a new listener and with
 # it the whole timeout again.
