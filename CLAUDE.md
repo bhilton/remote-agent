@@ -37,6 +37,12 @@ The design is in `docs/design.md`, and decisions are recorded in
   the code from a brief, and the session then checks the result, runs
   `/simplify`, runs `/code-review`, and opens the pull request. The review
   comes last because nothing that changes after it has been reviewed.
+- A session that opens a pull request, or pushes to one, waits for its
+  checks itself with `.claude/skills/pr-checks/SKILL.md` (`/pr-checks`): a
+  script that runs in the background, listens for events instead of polling,
+  and ends when no check is pending. The session then reports the result
+  and, when every check passed, asks the owner whether to merge. Nothing is
+  merged without that answer, and nothing enables auto-merge.
 - When a design question is settled, add an ADR (`docs/adr/NNNN-title.md`, from
   `docs/adr/0000-template.md`) and update `docs/design.md` to match.
 - Track open questions in the "Open questions" section of `docs/design.md`
