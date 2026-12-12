@@ -28,14 +28,8 @@ const (
 	// process are kept: thirty days.
 	DefaultProcessMaxAgeSeconds = 30 * 24 * 3600
 	// DefaultIdleTimeoutSeconds is how long a connection with no request in
-	// progress stays open (ADR 0035).
+	// progress stays open (ADR 0042).
 	DefaultIdleTimeoutSeconds = 120
-	// DefaultStallTimeoutSeconds is how long a transfer may stand still
-	// before the agent ends it (ADR 0035).
-	DefaultStallTimeoutSeconds = 60
-	// DefaultMaxOpenConnections is how many connections the agent has open
-	// at a time (ADR 0035).
-	DefaultMaxOpenConnections = 256
 	// devStateDirName is the developer mode state location, under the
 	// operating system's temporary directory.
 	devStateDirName = "remote-agent-dev"
@@ -73,8 +67,9 @@ type Config struct {
 	// finished process are kept (OPS-6). Zero keeps them until a client
 	// removes them.
 	ProcessMaxAge time.Duration
-	// Connections holds the limits on what a client can hold on to.
-	Connections Connections
+	// IdleTimeout is how long a connection with no request in progress
+	// stays open (ADR 0042).
+	IdleTimeout time.Duration
 	// Developer holds the settings that exist only in developer mode.
 	Developer Developer
 }
@@ -87,19 +82,6 @@ type Log struct {
 	MaxFileMB int
 	// MaxFiles is the number of log files that are kept.
 	MaxFiles int
-}
-
-// Connections holds the limits on connections (ADR 0035).
-type Connections struct {
-	// IdleTimeout is how long a connection with no request in progress
-	// stays open.
-	IdleTimeout time.Duration
-	// StallTimeout is how long a read of a request body, or a write of a
-	// response, may wait for the client.
-	StallTimeout time.Duration
-	// MaxOpen is how many connections the agent has open at a time.
-	// Further ones wait in the operating system's queue.
-	MaxOpen int
 }
 
 // Developer holds the settings that exist only in developer mode.
@@ -196,7 +178,7 @@ func build(settings *fileSettings, baseDir string, dev bool) (*Config, error) {
 	if cfg.ProcessMaxAge, err = processMaxAgeOf(settings.processes); err != nil {
 		return nil, err
 	}
-	if cfg.Connections, err = connectionsOf(settings.connections); err != nil {
+	if cfg.IdleTimeout, err = idleTimeoutOf(settings.connections); err != nil {
 		return nil, err
 	}
 	return cfg, nil

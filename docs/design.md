@@ -207,15 +207,17 @@ Settled so far:
   stay as they are, and the agent offers no TLS session resumption. A
   client is cut off by replacing the client CA and restarting the agent
   ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)).
-- An idle connection is closed, and a transfer that stalls is ended. A
-  request that waits and a quiet follow are neither. The number of open
-  connections is limited, and further ones wait
-  ([ADR 0035](adr/0035-limits-on-connections.md)).
+- A connection with no request in progress is closed after a time, and the
+  headers of a request have ten seconds to arrive. Nothing else limits a
+  connection: the agent does not end a transfer that stands still, and it
+  does not limit how many connections are open
+  ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md)).
 - The protocol is a versioned HTTP API with JSON bodies. Files and logs are
   plain byte streams addressed by offset
   ([ADR 0012](adr/0012-http-api.md)).
-- The agent speaks HTTP/1.1 only, under TLS as well, so a connection carries
-  one request at a time ([ADR 0037](adr/0037-http-1-1-only.md)).
+- The agent speaks HTTP/1.1 only, under TLS as well, so developer mode and
+  TLS speak one version and what the acceptance suite shows in one holds in
+  the other ([ADR 0037](adr/0037-http-1-1-only.md)).
 - On Windows, an optional launcher service starts the agent in the user's
   desktop session
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
@@ -686,6 +688,6 @@ evidence for each.
   sorts after every ID in the store, also after a restart with the clock
   set back.
   [ADR 0039](adr/0039-process-list-in-pages.md)
-- **Q70** HTTP/2: the agent speaks HTTP/1.1 only, under TLS as well. The
-  limit on open connections and the stall guard stay as they are.
+- **Q70** HTTP/2: the agent speaks HTTP/1.1 only, under TLS as well, so
+  that developer mode and TLS speak one version.
   [ADR 0037](adr/0037-http-1-1-only.md)

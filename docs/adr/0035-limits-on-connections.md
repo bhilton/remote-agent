@@ -1,6 +1,6 @@
 # 0035. Limits on connections
 
-- **Status:** accepted
+- **Status:** superseded by [0042](0042-connections-have-an-idle-limit-only.md)
 - **Date:** 2026-12-07
 
 ## Context
