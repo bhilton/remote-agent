@@ -35,9 +35,7 @@ type processesFileSettings struct {
 }
 
 type connectionsFileSettings struct {
-	idleTimeoutSeconds  *int64
-	stallTimeoutSeconds *int64
-	maxOpen             *int64
+	idleTimeoutSeconds *int64
 }
 
 type developerFileSettings struct {
@@ -100,12 +98,6 @@ func parseConnections(raw json.RawMessage, settings *fileSettings) error {
 	return decodeObject(raw, "connections", settings, map[string]fieldDecoder{
 		"idle_timeout_seconds": func(raw json.RawMessage) error {
 			return decodeValue(raw, &settings.connections.idleTimeoutSeconds, "a whole number")
-		},
-		"stall_timeout_seconds": func(raw json.RawMessage) error {
-			return decodeValue(raw, &settings.connections.stallTimeoutSeconds, "a whole number")
-		},
-		"max_open": func(raw json.RawMessage) error {
-			return decodeValue(raw, &settings.connections.maxOpen, "a whole number")
 		},
 	})
 }

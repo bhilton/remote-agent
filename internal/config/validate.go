@@ -141,58 +141,18 @@ func processMaxAgeOf(settings *processesFileSettings) (time.Duration, error) {
 	return time.Duration(seconds) * time.Second, nil
 }
 
-// maxConnectionTimeoutSeconds is the largest limit on connections: a day is
-// long enough for any link, and there is no value that turns a limit off
-// (ADR 0035).
-const maxConnectionTimeoutSeconds = 24 * 3600
+// maxIdleTimeoutSeconds is the largest idle limit: a day is long enough for
+// any client, and there is no value that turns the limit off (ADR 0042).
+const maxIdleTimeoutSeconds = 24 * 3600
 
-// connectionsOf returns the validated limits on connections.
-func connectionsOf(settings *connectionsFileSettings) (Connections, error) {
-	limits := Connections{
-		IdleTimeout:  DefaultIdleTimeoutSeconds * time.Second,
-		StallTimeout: DefaultStallTimeoutSeconds * time.Second,
-		MaxOpen:      DefaultMaxOpenConnections,
+// idleTimeoutOf returns the validated idle limit of a connection.
+func idleTimeoutOf(settings *connectionsFileSettings) (time.Duration, error) {
+	seconds := int64(DefaultIdleTimeoutSeconds)
+	if settings != nil && settings.idleTimeoutSeconds != nil {
+		seconds = *settings.idleTimeoutSeconds
 	}
-	if settings == nil {
-		return limits, nil
+	if seconds < 1 || seconds > maxIdleTimeoutSeconds {
+		return 0, fmt.Errorf("connections.idle_timeout_seconds: must be from 1 to %d", maxIdleTimeoutSeconds)
 	}
-	var err error
-	if limits.IdleTimeout, err = connectionTimeout("connections.idle_timeout_seconds", settings.idleTimeoutSeconds, limits.IdleTimeout); err != nil {
-		return Connections{}, err
-	}
-	if limits.StallTimeout, err = connectionTimeout("connections.stall_timeout_seconds", settings.stallTimeoutSeconds, limits.StallTimeout); err != nil {
-		return Connections{}, err
-	}
-	if limits.MaxOpen, err = maxOpenConnections(settings.maxOpen); err != nil {
-		return Connections{}, err
-	}
-	return limits, nil
-}
-
-// connectionTimeout returns the validated value of one limit on connections,
-// or fallback when the file leaves it out.
-func connectionTimeout(name string, seconds *int64, fallback time.Duration) (time.Duration, error) {
-	if seconds == nil {
-		return fallback, nil
-	}
-	if *seconds < 1 || *seconds > maxConnectionTimeoutSeconds {
-		return 0, fmt.Errorf("%s: must be from 1 to %d", name, maxConnectionTimeoutSeconds)
-	}
-	return time.Duration(*seconds) * time.Second, nil
-}
-
-// maxOpenConnectionsLimit is the largest value of connections.max_open
-// (ADR 0035). There is no value that turns the limit off.
-const maxOpenConnectionsLimit = 65536
-
-// maxOpenConnections returns the validated limit on open connections, or the
-// default when the file leaves it out.
-func maxOpenConnections(value *int64) (int, error) {
-	if value == nil {
-		return DefaultMaxOpenConnections, nil
-	}
-	if *value < 1 || *value > maxOpenConnectionsLimit {
-		return 0, fmt.Errorf("connections.max_open: must be from 1 to %d", maxOpenConnectionsLimit)
-	}
-	return int(*value), nil
+	return time.Duration(seconds) * time.Second, nil
 }

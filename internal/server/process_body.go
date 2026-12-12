@@ -52,7 +52,7 @@ func decodeStart(w http.ResponseWriter, r *http.Request) (*process.Request, erro
 		return nil, bodyError(err)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, afterObject(err)
+		return nil, invalidRequest("the body must be one JSON object and nothing more")
 	}
 	return body.request()
 }
@@ -70,9 +70,6 @@ func decodeNoParameters(w http.ResponseWriter, r *http.Request) error {
 	if errors.Is(err, io.EOF) {
 		return nil
 	}
-	if stalled(err) {
-		return err
-	}
 	if typeErr := requireJSON(r); typeErr != nil {
 		return typeErr
 	}
@@ -80,26 +77,13 @@ func decodeNoParameters(w http.ResponseWriter, r *http.Request) error {
 		return invalidRequest("the body must be left out or be an empty JSON object: %v", err)
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return afterObject(err)
+		return invalidRequest("the body must be one JSON object and nothing more")
 	}
 	return nil
 }
 
-// afterObject returns the error for a body in which something other than
-// its end follows the one JSON object. err is what the decoder found there.
-func afterObject(err error) error {
-	if stalled(err) {
-		return err
-	}
-	return invalidRequest("the body must be one JSON object and nothing more")
-}
-
-// bodyError returns the error for a body that could not be decoded. A body
-// that stopped arriving keeps its own error, which is answered with 408.
+// bodyError returns the error for a body that could not be decoded.
 func bodyError(err error) error {
-	if stalled(err) {
-		return err
-	}
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return &apiError{
 			status:  http.StatusRequestEntityTooLarge,

@@ -61,9 +61,7 @@ here instead.
     "max_age_seconds": 2592000
   },
   "connections": {
-    "idle_timeout_seconds": 120,
-    "stall_timeout_seconds": 60,
-    "max_open": 256
+    "idle_timeout_seconds": 120
   }
 }
 ```
@@ -86,8 +84,6 @@ all of them. An environment that needs different settings gets its own file.
 | `log.max_files` | Number of log files kept; the oldest are deleted, by the sequence number in their names. A whole number, at least 1. | `10` |
 | `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
 | `connections.idle_timeout_seconds` | Time after which the agent closes a connection that has no request in progress. A whole number of seconds from 1 to 86400. | `120` |
-| `connections.stall_timeout_seconds` | Time for which a transfer may stand still before the agent ends it. A whole number of seconds from 1 to 86400. | `60` |
-| `connections.max_open` | Number of connections that the agent has open at a time. Further ones wait. A whole number from 1 to 65536. | `256` |
 | `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
 | `developer.allow_non_loopback` | Lets a developer mode agent listen on an address that other machines can reach | `false` |
 | `developer.boot_id` | Replaces the boot identity that the agent reads from the operating system | None |
@@ -129,26 +125,14 @@ remove its processes (OPS-6, [ADR 0030](adr/0030-removing-processes.md)).
   the agent remove processes early. Where the clock cannot be trusted, set
   the limit to 0 and let the client remove what it has read.
 
-**`connections`** limits what a client that hangs, or that has lost its
-network, can hold on to ([ADR 0035](adr/0035-limits-on-connections.md)).
-- `idle_timeout_seconds` is about a connection between two requests. A
-  client that keeps connections for reuse should close an idle one sooner
+**`connections.idle_timeout_seconds`** is about a connection between two
+requests ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md)).
+- A client that keeps connections for reuse should close an idle one sooner
   than the agent does, or be ready to send a request again.
-- `stall_timeout_seconds` is about a request body that the agent is reading
-  and a response that it is sending. It is not a limit on how long a
-  transfer may take: it starts again whenever bytes move. Raise it for a
-  link on which a transfer can stand still for a minute and then go on.
-- Neither limits a request that waits for a process or a follow that has
-  nothing to deliver.
-- `max_open` counts every connection from the moment the agent accepts it
-  until it is closed. At the limit a new connection is not refused: it
-  waits in the queue of the operating system until another one is closed,
-  and its request is answered later. The agent writes a warning with the
-  field `max_open` to its log when it reaches the limit, and no more than
-  one a minute while it stays there. A wait and a follow each hold a
-  connection for as long as they last, so the value must be well above the
-  number of them that the clients keep at a time.
-- Neither can be turned off. The largest value is a day.
+- It does not limit a request in progress, however long that takes and
+  whether or not bytes move: a transfer, a request that waits for a process,
+  or a follow that has nothing to deliver. The agent has no limit for those.
+- It cannot be turned off. The largest value is a day.
 
 **`boot_mode`** is for an environment that the agent cannot recognize by
 itself. A recovery environment has a configuration file of its own, and that

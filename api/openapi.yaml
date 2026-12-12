@@ -40,21 +40,13 @@ info:
 
 
     The agent closes a connection on which no request has been in progress
-    for some time, 120 seconds unless it is configured otherwise. A transfer
-    must keep moving: when no byte of a request body arrives, or the client
-    takes no byte of a response, for 60 seconds unless configured otherwise,
-    the agent ends the request. A request body that stalls is answered with
-    status 408 and the code `request_timeout`, and the connection is closed.
-    A response that stalls is cut off, as when a connection breaks. A request
-    that waits for a process, and a followed file that has nothing new, are
-    not transfers that stall and are not ended.
-
-
-    The agent has a limited number of connections open at a time, 256 unless
-    it is configured otherwise. A connection beyond that is not refused: it
-    waits until another one is closed, and its first request is answered
-    later. A request that waits for a process and a followed file each hold
-    their connection for as long as they last.
+    for some time, 120 seconds unless it is configured otherwise, and one
+    that takes longer than ten seconds to send the headers of a request. It
+    sets no other time limit. A request may take as long as it takes, and
+    the agent does not end one that stands still: a request body that stops
+    arriving is waited for, and so is a client that stops reading a
+    response. A client sets its own time limits and closes the connection
+    when one passes.
 
 
     The file endpoints take any absolute path. The agent acts with the
@@ -123,8 +115,6 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "403":
-          $ref: "#/components/responses/Error"
-        "408":
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
@@ -347,8 +337,6 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
-          $ref: "#/components/responses/Error"
-        "408":
           $ref: "#/components/responses/Error"
         "415":
           $ref: "#/components/responses/Error"
@@ -580,8 +568,6 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
-        "408":
-          $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
         "422":
@@ -761,8 +747,6 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "404":
-          $ref: "#/components/responses/Error"
-        "408":
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
@@ -1542,9 +1526,6 @@ components:
                 authentication on a loopback address.
                 `unsupported_media_type`: the request has a body that is not
                 sent as `application/json`, where JSON is expected.
-                `request_timeout`: the request body stopped arriving for
-                longer than the agent waits. Nothing was done, and the
-                request can be sent again.
               example: not_found
             message:
               type: string

@@ -145,7 +145,7 @@ about the code it read. Anything changed afterwards has not been reviewed.
 
 Much of the complexity in this codebase is there on purpose, and `CLAUDE.md`
 records where: the comparison joined to the read in `follow`, the lock as the
-only test of a live runner, the per-read deadlines in `server`, and others.
+only test of a live runner, and others.
 Refuse a simplification that undoes one of these, and add the comment that
 would have stopped the suggestion if it is missing.
 

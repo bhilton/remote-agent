@@ -10,21 +10,22 @@ HTTP/1.1 in developer mode. Mutual TLS comes next
 as soon as it serves TLS, so the choice between the two versions has to be
 made before TLS is built, or it is made by default.
 
-On HTTP/1.1 a connection carries one request at a time. On HTTP/2 it
-carries many at once. Two parts of the agent are built on the first:
+Left to that default the agent would speak two versions. In developer
+mode it serves plain HTTP, where Go's server speaks HTTP/1.1 and nothing
+else unless it is configured to. Under TLS it would speak HTTP/2 with every
+client that offers it. The two differ in what the long requests of this API
+rest on. On HTTP/1.1 a connection carries one request at a time, a response
+that breaks off is a connection that closes, and a client that goes away is
+noticed on its connection. On HTTP/2 a connection carries many requests, a
+response that breaks off is one request that is reset while the connection
+stays open, and each request has its own flow control.
 
-- **The limit on open connections**
-  ([ADR 0035](0035-limits-on-connections.md)). A wait and a follow each hold
-  a connection for as long as they last, so `connections.max_open` is also
-  the limit on how many of them there are. With many requests on one
-  connection it would bound neither.
-- **The stall guard** (`internal/server/stall.go`). It ends a transfer in
-  which no byte moves, by setting a deadline on the connection for each read
-  and each write. Its rules follow from how the HTTP/1 server uses those
-  deadlines, and each has a test. On HTTP/2 a deadline belongs to one
-  request of a connection, and a response that is cut is a request that is
-  reset while the connection stays open. Each rule would have to be worked
-  out and tested again.
+The acceptance suite is what shows that transfers, waits and follows behave
+as promised ([ADR 0022](0022-acceptance-harness.md)). It runs in developer
+mode today. It is to run under TLS as well, but the cases that need
+developer mode, such as the simulated reboot, will run nowhere else. With
+two versions, what the suite shows in developer mode would be shown for a
+version that an agent on a network does not speak.
 
 No requirement asks for HTTP/2. What it offers is many requests on one
 connection. The agent serves a few clients that run a few processes at a
@@ -41,29 +42,19 @@ The agent speaks HTTP/1.1 only, in developer mode and under TLS.
   built could bring HTTP/2 back unnoticed, because Go offers it by default.
 
 ## Alternatives considered
-- **HTTP/2 with a limit on the requests of one connection, and a stall
-  guard checked against it.** It is the version of this decision that
-  keeps both protections. It adds a second limit and a second set of guard
-  rules in the milestone that also adds TLS, for a benefit nobody has asked
-  for.
-- **HTTP/2 with one limit on requests in progress in place of the limit on
-  connections.** A connection would then cost the agent memory and a file
-  descriptor without counting against anything, which is what ADR 0035 set
-  out to end.
-- **Go's default: offer HTTP/2 and change nothing else.** The limit on
-  connections would stop limiting waits and follows, and the stall guard
-  would run against a server it was not written or tested for.
+- **Go's default: HTTP/2 under TLS for a client that offers it, HTTP/1.1 in
+  developer mode.** It costs nothing to build. Every case about a transfer,
+  a wait or a follow would have to run in both modes to say anything about
+  both versions, and the cases that need developer mode could not. A
+  difference between the versions would show first on a real machine.
 
 ## Consequences
-- ADR 0035 holds as written: one connection, one request, and
-  `connections.max_open` bounds waits and follows.
-- The stall guard and its tests stay as they are.
+- Developer mode and TLS speak one version, so what the acceptance suite
+  shows in one mode holds in the other. A response that is cut looks the
+  same to a client in both: the connection is closed.
 - A client that wants several waits or follows at once opens a connection
   for each, with a TLS handshake for each. For the number of clients the
   agent serves, that cost is small.
-- A response that is cut looks the same to a client in developer mode and
-  under TLS: the connection is closed. What the acceptance suite shows about
-  broken transfers in one mode holds in the other.
 - The version is agreed in the handshake, so offering HTTP/2 later would
-  break no client that speaks HTTP/1.1. It needs a new decision that covers
-  the limit on connections and the stall guard.
+  break no client that speaks HTTP/1.1. It needs a new decision, and the
+  suite would then have to show the long requests under both versions.
