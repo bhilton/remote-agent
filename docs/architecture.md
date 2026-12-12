@@ -23,8 +23,8 @@ A finished process has one outcome:
 | `exited` | Ended by itself | yes |
 | `stopped` | Stopped at a client's request | yes, if it exited within the grace period |
 | `timed_out` | Passed its deadline and was stopped | yes, if it exited within the grace period |
-| `interrupted` | The system rebooted, or the runner was lost | no |
-| `start_failed` | The command could not be started | no |
+| `interrupted` | The system rebooted, or the runner was lost. The command may or may not have been started. | no |
+| `start_failed` | The command could not be started, so it did not run | no |
 
 Starting a process:
 1. The agent assigns an ID, writes the request to disk and flushes it
@@ -89,10 +89,10 @@ Rules:
    - the lock is held: the runner is alive, and the process is picked up;
    - the lock is free and the request record names another boot: write
      `verdict.json` with `interrupted` (reason: reboot);
-   - the lock is free, same boot, the command was started: write
-     `verdict.json` with `interrupted` (reason: runner lost);
-   - the lock is free, same boot, the command was never started: write
-     `verdict.json` with `start_failed`.
+   - the lock is free, same boot: write `verdict.json` with `interrupted`
+     (reason: runner lost), whether or not a start is on record. The runner
+     records the start after it starts the command, so a missing record
+     does not show that the command did not run.
 3. Apply the age limit to old finished processes (OPS-6,
    [ADR 0030](adr/0030-removing-processes.md)).
 4. Start serving, then write `listen.json`.

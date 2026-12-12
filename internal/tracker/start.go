@@ -67,7 +67,10 @@ func (t *Tracker) repeated(id string, request *process.Request) (*process.Proces
 
 // launch starts the runner of a process whose request is on disk. A runner
 // that cannot be started is an outcome of the process, not an error of the
-// request: the request was accepted and recorded.
+// request: the request was accepted and recorded. The outcome is
+// start_failed, because here it is certain that the command did not run:
+// there was never a runner that could have started it. A runner that was
+// started and is gone is another matter (verdictForLostRunner).
 func (t *Tracker) launch(id string, dir process.Dir) {
 	runner, err := t.startRunner(dir)
 	if err != nil {
@@ -126,7 +129,7 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 		return
 	}
 	if !p.Finished() {
-		verdict := verdictForLostRunner(p, waitErr)
+		verdict := verdictForLostRunner(p, howRunnerEnded(waitErr))
 		t.log.Error("the runner ended without recording an outcome", "process_id", id, "detail", verdict.Detail)
 		t.giveVerdict(id, dir, verdict)
 		return
@@ -134,26 +137,13 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 	t.log.Info("process finished", "process_id", id, "outcome", p.Outcome)
 }
 
-// verdictForLostRunner decides the outcome of a process whose runner ended
-// without recording one. If the runner never recorded a start, the command
-// did not run. Otherwise it ran, may still be running, and its exit status
-// is not known.
-func verdictForLostRunner(p *process.Process, waitErr error) process.Verdict {
-	how := "with exit code 0"
+// howRunnerEnded says how a runner that this agent waited for ended, for
+// the detail of the verdict on its process.
+func howRunnerEnded(waitErr error) string {
 	if waitErr != nil {
-		how = "with " + waitErr.Error()
+		return "the runner ended with " + waitErr.Error()
 	}
-	if p.State == process.StateAccepted {
-		return process.Verdict{
-			Outcome: process.OutcomeStartFailed,
-			Detail:  "the runner ended " + how + " before it started the command; see runner.log in the process directory",
-		}
-	}
-	return process.Verdict{
-		Outcome: process.OutcomeInterrupted,
-		Reason:  process.InterruptRunnerLost,
-		Detail:  "the runner ended " + how + " while the command was running",
-	}
+	return "the runner ended with exit code 0"
 }
 
 func (t *Tracker) giveVerdict(id string, dir process.Dir, verdict process.Verdict) {

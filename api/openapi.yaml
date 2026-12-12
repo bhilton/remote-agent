@@ -1133,8 +1133,8 @@ components:
       type: string
       enum: [accepted, running, finished]
       description: >
-        `accepted`: the request is recorded and the command has not been
-        started yet. `running`: the command was started. `finished`: the
+        `accepted`: the request is recorded and no start of the command is
+        on record yet. `running`: the command was started. `finished`: the
         process has an outcome.
     Process:
       type: object
@@ -1169,10 +1169,13 @@ components:
             was asked for after it had ended. `stopped`: the process was
             stopped because a client asked. `timed_out`: the process
             passed its deadline and was stopped. `start_failed`: the command
-            could not be started. `interrupted`: the system was restarted or
-            the runner that owned the process was lost, so the exit code is
-            not known; `interrupt_reason` says which. Later versions add
-            outcomes.
+            could not be started, so it did not run. `interrupted`: the
+            system was restarted or the runner that owned the process was
+            lost, so the exit code is not known; `interrupt_reason` says
+            which. An interrupted process without `started_at` has no start
+            on record: its command was most likely not started, but that is
+            not certain, because the start is recorded after the command is
+            started. Later versions add outcomes.
         exit_code:
           type: integer
           format: int64
@@ -1253,7 +1256,8 @@ components:
             Why the outcome is `interrupted`. `reboot`: the system was
             restarted while the process had not finished. `runner_lost`: the
             runner that owned the process ended without recording an
-            outcome, and the system was not restarted. Later versions add
+            outcome, and the system was not restarted. Both are given
+            whether or not the command had been started. Later versions add
             reasons.
     Stop:
       type: object

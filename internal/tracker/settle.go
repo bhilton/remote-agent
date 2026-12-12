@@ -86,8 +86,7 @@ func (t *Tracker) restartedSince(p *process.Process) bool {
 // verdictWithoutRunner decides the outcome of an unfinished process that
 // has no runner.
 func (t *Tracker) verdictWithoutRunner(p *process.Process) process.Verdict {
-	switch {
-	case t.restartedSince(p):
+	if t.restartedSince(p) {
 		// Whether the command had been started cannot be told for certain:
 		// the system may have gone down before the runner's record of the
 		// start reached the disk.
@@ -96,16 +95,31 @@ func (t *Tracker) verdictWithoutRunner(p *process.Process) process.Verdict {
 			Reason:  process.InterruptReboot,
 			Detail:  "the system was restarted while the process was " + p.State,
 		}
-	case p.State == process.StateAccepted:
-		return process.Verdict{
-			Outcome: process.OutcomeStartFailed,
-			Detail:  "the runner was gone before it started the command; see runner.log in the process directory",
-		}
+	}
+	return verdictForLostRunner(p, "the runner was gone")
+}
+
+// verdictForLostRunner decides the outcome of an unfinished process whose
+// runner is gone while the system kept running. lost says what is known of
+// how the runner went, as the start of a sentence.
+//
+// The outcome is interrupted whether or not a start is on record. The
+// runner starts the command first and records the start second (outcome in
+// internal/runner/runner.go), so a runner that is ended between the two
+// leaves a process that reads as accepted and whose command ran. The
+// outcome start_failed promises a client that the command did not run, and
+// the agent cannot know that from a missing record: only a runner that
+// tried to start the command and could not records it.
+func verdictForLostRunner(p *process.Process, lost string) process.Verdict {
+	detail := lost + " while the command was running; the command may have gone on without it"
+	if p.State == process.StateAccepted {
+		detail = lost + " before it recorded a start; the command was most likely not started; " +
+			"see runner.log in the process directory"
 	}
 	return process.Verdict{
 		Outcome: process.OutcomeInterrupted,
 		Reason:  process.InterruptRunnerLost,
-		Detail:  "the runner was gone while the command was running; the command may have gone on without it",
+		Detail:  detail,
 	}
 }
 

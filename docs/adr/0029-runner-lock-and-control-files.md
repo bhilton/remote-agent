@@ -51,8 +51,22 @@ the runner was alive when the answer was made.
 | Found | Outcome | `interrupt_reason` |
 |---|---|---|
 | The boot identity in the request record differs from the current one ([ADR 0023](0023-boot-identity-and-boot-mode.md)) | `interrupted` | `reboot` |
-| Same boot, the command was never started | `start_failed` | |
-| Same boot, the command was started | `interrupted` | `runner_lost` |
+| Same boot, with or without a start on record | `interrupted` | `runner_lost` |
+
+A lost runner is the same outcome whether or not a start is on record. The
+runner starts the command first and records the start second, so a runner
+that is ended between the two leaves a process that reads as `accepted` and
+whose command ran. `start_failed` promises a client that the command did not
+run, and the agent cannot know that from a missing record. For a process
+without a start on record the explanation says that the command was most
+likely not started, and points to `runner.log`. `start_failed` is recorded
+by a runner that tried to start the command and could not, and by the agent
+when it could not start the runner itself
+([ADR 0027](0027-start-requests.md)): in both it is certain that the command
+did not run.
+
+The agent gives the same outcome to a process it started itself when the
+runner ends without recording one.
 
 `interrupt_reason` is a field of the process in the API, so that a client
 does not have to read the explanation meant for people.
@@ -99,8 +113,11 @@ second, and keeps doing so: log following brought no file notifications
   lock.
 - An agent that is restarted in the moment between accepting a process and
   its runner taking the lock finds no runner. The process finishes as
-  `start_failed`, and the runner, when it gets to work, does not start the
-  command. The client sees a process that did not run and can start it again.
+  `interrupted` with `runner_lost`, and the runner, when it gets to work,
+  does not start the command. The command did not run in this case, but the
+  agent cannot tell the case from a runner that was ended after it started
+  the command. The client is told that the command was most likely not
+  started and decides whether to start it again.
 - A finished process can for a moment still have a runner: one that is on its
   way out, or one that has yet to find the agent's verdict. Removal waits for
   the lock to be free and moves the directory away before it removes it

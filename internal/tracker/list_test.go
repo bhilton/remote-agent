@@ -17,7 +17,7 @@ import (
 // sort after everything the store holds, as the tracker's own would.
 // Process i of a call carries the label "i" with its index as the value. A
 // tracker settles such a process when it reads it: with no runner, it
-// finishes with the outcome start_failed.
+// finishes with the outcome interrupted.
 func recordsIn(t *testing.T, root string, n int) []string {
 	t.Helper()
 	store := process.NewStore(root)
