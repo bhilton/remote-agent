@@ -39,16 +39,17 @@ func single(query url.Values, name string) (value string, given bool, err error)
 	return "", false, invalidRequest("the query parameter %q is given more than once", name)
 }
 
-// integerParameter returns a whole number between 0 and max, or fallback
-// when the parameter is not given.
-func integerParameter(query url.Values, name string, fallback, max int64) (int64, error) {
+// integerParameter returns a whole number between min and max, or fallback
+// when the parameter is not given. A value that is given and is not such a
+// number, the empty one included, is refused: it never falls back.
+func integerParameter(query url.Values, name string, fallback, min, max int64) (int64, error) {
 	text, given, err := single(query, name)
 	if err != nil || !given {
 		return fallback, err
 	}
 	value, err := strconv.ParseInt(text, 10, 64)
-	if err != nil || value < 0 || value > max {
-		return 0, invalidRequest("%s: %q must be a whole number from 0 to %d", name, text, max)
+	if err != nil || value < min || value > max {
+		return 0, invalidRequest("%s: %q must be a whole number from %d to %d", name, text, min, max)
 	}
 	return value, nil
 }

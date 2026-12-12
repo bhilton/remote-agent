@@ -80,3 +80,59 @@ func TestValidIDRefusesWhatIsNotAnID(t *testing.T) {
 		}
 	}
 }
+
+// The time part of an ID can be read back, which is how a generator learns
+// where to continue.
+func TestDecodeIDTime(t *testing.T) {
+	for _, milliseconds := range []uint64{0, 1, 1469918176385, 1<<48 - 1} {
+		id := encodeID(milliseconds, [10]byte{255, 255, 255, 255, 255, 255, 255, 255, 255, 255})
+		if got := decodeIDTime(id); got != milliseconds {
+			t.Errorf("decodeIDTime(%s) = %d, want %d", id, got, milliseconds)
+		}
+	}
+}
+
+// A generator started after an ID that is ahead of the clock makes IDs that
+// sort after it. An agent that starts with its clock set back must not give
+// a new process an ID before the ones in its store (ADR 0039).
+func TestIDsStartedAfterAnIDAheadOfTheClock(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
+	var earlier IDs
+	// The random part of the newest ID is the largest there is, so only a
+	// later time part sorts after it.
+	newest := earlier.Next(now.Add(24 * time.Hour))[:idTimeLength] + "ZZZZZZZZZZZZZZZZ"
+
+	var ids IDs
+	ids.StartAfter(newest)
+	first, second := ids.Next(now), ids.Next(now)
+	if first <= newest || second <= first {
+		t.Errorf("after %s the generator made %s and then %s, want both after it and in order", newest, first, second)
+	}
+}
+
+// A generator started after an ID behind the clock goes by the clock: the
+// time part of an ID is the time of acceptance whenever the clock allows.
+func TestIDsStartedAfterAnIDBehindTheClock(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
+	var earlier IDs
+	older := earlier.Next(now.Add(-24 * time.Hour))
+
+	var ids IDs
+	ids.StartAfter(older)
+	if got, want := decodeIDTime(ids.Next(now)), uint64(now.UnixMilli()); got != want {
+		t.Errorf("the ID has the time %d, want the clock's, %d", got, want)
+	}
+}
+
+// Starting after an older ID never takes back what the generator has
+// already made.
+func TestIDsStartAfterDoesNotGoBack(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
+	var ids IDs
+	made := ids.Next(now)
+	var earlier IDs
+	ids.StartAfter(earlier.Next(now.Add(-time.Hour)))
+	if next := ids.Next(now.Add(-2 * time.Hour)); next <= made {
+		t.Errorf("the generator made %s after %s", next, made)
+	}
+}

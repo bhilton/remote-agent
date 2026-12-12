@@ -109,7 +109,7 @@ Agent description:
 | Request | Purpose |
 |---|---|
 | `POST /v1/processes` | Start a process |
-| `GET /v1/processes` | List processes, optionally filtered by state or label |
+| `GET /v1/processes` | List processes in pages, optionally filtered by state or label |
 | `GET /v1/processes/{id}` | One process record. With `wait=finished&timeout=60` the request stays open until the process finishes or the timeout passes. |
 | `POST /v1/processes/{id}/stop` | Interrupt: graceful request, then forced kill |
 | `DELETE /v1/processes/{id}` | Remove the record and captured output of a finished process |
@@ -144,7 +144,12 @@ Removing ([ADR 0030](adr/0030-removing-processes.md)):
   its age limit, 30 days unless the configuration says otherwise.
 
 Listing:
-- `GET /v1/processes` returns `{"processes": [...]}`, oldest first.
+- `GET /v1/processes` returns `{"processes": [...], "next": "..."}`, oldest
+  first, in pages ([ADR 0039](adr/0039-process-list-in-pages.md)). `limit`
+  is the most processes in one answer, 100 unless given and 1000 at most.
+  `next` is there when more may follow; sending it as `after` gets the
+  following page. A page can hold fewer processes than `limit` and still
+  have a `next`: only an answer without one ends the list.
 - `state=running` keeps the processes in that state. `label=name=value` keeps
   the processes that carry that label; given several times, a process must
   carry every one.

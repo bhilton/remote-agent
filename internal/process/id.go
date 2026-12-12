@@ -20,7 +20,9 @@ const (
 // IDs makes process IDs. An ID is a ULID: 48 bits of time in milliseconds
 // followed by 80 random bits, written as 26 characters. IDs made by one
 // generator sort in the order they were made, which is the order a list of
-// processes is returned in. The random part makes an ID unique across agent
+// processes is returned in. A generator that is started with StartAfter
+// also makes IDs that sort after a given one, which is how the order holds
+// across agent restarts. The random part makes an ID unique across agent
 // restarts and impossible to guess from another one.
 //
 // IDs is not safe for use by several goroutines.
@@ -44,6 +46,23 @@ func (g *IDs) Next(now time.Time) string {
 	// randomness to give.
 	_, _ = rand.Read(random[:])
 	return encodeID(milliseconds, random)
+}
+
+// StartAfter makes every later ID sort after id, which must have the form of
+// an ID. Next then moves the time part on for as long as the clock is not
+// past it, as it does when the clock steps back within one run. It never
+// takes the generator back.
+func (g *IDs) StartAfter(id string) {
+	g.lastMilliseconds = max(g.lastMilliseconds, decodeIDTime(id))
+}
+
+// decodeIDTime returns the time part of an ID, in milliseconds.
+func decodeIDTime(id string) uint64 {
+	var milliseconds uint64
+	for i := range idTimeLength {
+		milliseconds = milliseconds<<5 | uint64(strings.IndexByte(idAlphabet, id[i]))
+	}
+	return milliseconds
 }
 
 func encodeID(milliseconds uint64, random [10]byte) string {

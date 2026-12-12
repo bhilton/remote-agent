@@ -7,6 +7,10 @@
 // which runners this agent started and is therefore told about when they
 // end.
 //
+// The one thing a restart can lose is where the ID generator stands. A new
+// tracker starts it after the newest process directory, so it is behind the
+// old one when the newest processes were removed in between (ADR 0039).
+//
 // A process is only ever reported as not finished while its runner is alive.
 // The tracker waits for the runners it started itself. For every other
 // process it looks at the runner lock (ADR 0029) whenever it reads the
@@ -71,6 +75,10 @@ type Tracker struct {
 	mu          sync.Mutex
 	ids         process.IDs
 	byRequestID map[string]string
+
+	// listBound is the most records one call of List looks at. It is
+	// maxListedRecords, and lower only in tests.
+	listBound int
 }
 
 // New returns a tracker for the processes in the store. It reads the records
@@ -87,6 +95,10 @@ func New(opts Options) (*Tracker, error) {
 		maxAge:        opts.MaxAge,
 		changes:       newChanges(),
 		byRequestID:   map[string]string{},
+		listBound:     maxListedRecords,
+	}
+	if err := t.startIDsAfterStore(); err != nil {
+		return nil, err
 	}
 	known, err := t.store.All(t.reportUnreadable)
 	if err != nil {
@@ -99,6 +111,25 @@ func New(opts Options) (*Tracker, error) {
 		t.pickUp(p)
 	}
 	return t, nil
+}
+
+// startIDsAfterStore makes every ID this tracker gives sort after every
+// process directory in the store. The time part of an ID comes from the
+// clock, and an agent can start with its clock behind the newest ID there
+// (ADR 0039). A new process would otherwise sort before older ones: the list
+// would no longer be oldest first, and a client that goes on after the
+// newest ID it knows would never be shown it. Every name with the form of
+// an ID counts, also one whose records cannot be read, because the list
+// goes by the names.
+func (t *Tracker) startIDsAfterStore() error {
+	ids, err := t.store.IDs()
+	if err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		t.ids.StartAfter(ids[len(ids)-1])
+	}
+	return nil
 }
 
 func (t *Tracker) reportUnreadable(id string, err error) {
@@ -118,40 +149,4 @@ func (t *Tracker) current(id string) (*process.Process, error) {
 		return nil, err
 	}
 	return t.settled(p), nil
-}
-
-// Filter selects processes in a list. The zero Filter selects all of them.
-type Filter struct {
-	// State, when not empty, selects processes in that state.
-	State string
-	// Labels selects processes that carry every one of these labels with
-	// the given value.
-	Labels map[string]string
-}
-
-func (f Filter) matches(p *process.Process) bool {
-	if f.State != "" && p.State != f.State {
-		return false
-	}
-	for name, value := range f.Labels {
-		if got, ok := p.Labels[name]; !ok || got != value {
-			return false
-		}
-	}
-	return true
-}
-
-// List returns the processes that the filter selects, oldest first.
-func (t *Tracker) List(filter Filter) ([]*process.Process, error) {
-	all, err := t.store.All(t.reportUnreadable)
-	if err != nil {
-		return nil, err
-	}
-	selected := []*process.Process{}
-	for _, p := range all {
-		if p = t.settled(p); filter.matches(p) {
-			selected = append(selected, p)
-		}
-	}
-	return selected, nil
 }

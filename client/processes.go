@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -227,23 +228,87 @@ type ProcessFilter struct {
 	Labels map[string]string
 }
 
-// Processes lists the processes the agent has records of, oldest first
-// (GET /v1/processes).
-func (c *Client) Processes(ctx context.Context, filter ProcessFilter) ([]Process, error) {
+// MaxProcessPageLimit is the most processes the agent returns in one page,
+// in the version of the API this package is written for. Processes asks for
+// pages of this size, and an agent refuses a limit above its own largest.
+const MaxProcessPageLimit = 1000
+
+// ProcessPageOptions say which page of the list of processes to return.
+type ProcessPageOptions struct {
+	// Filter selects the processes. The zero value selects all.
+	Filter ProcessFilter
+	// Limit is the most processes the page may hold, from 1 to
+	// MaxProcessPageLimit. Zero leaves it to the agent, which returns 100.
+	Limit int
+	// After is a process ID: the page holds only processes accepted after
+	// that one. It is the Next of an earlier page, or the ID of any
+	// process, whether or not the agent still has its records. Empty
+	// starts with the oldest process.
+	After string
+}
+
+// ProcessPage is one page of the list of processes.
+type ProcessPage struct {
+	// Processes are the processes of this page, oldest first. A page can
+	// hold fewer than the limit, and none at all, without being the last:
+	// only an empty Next says that.
+	Processes []Process `json:"processes"`
+	// Next is the value to pass as After for the following page. It is
+	// empty when the list has ended.
+	Next string `json:"next"`
+}
+
+// ProcessPage returns one page of the processes the agent has records of,
+// oldest first (GET /v1/processes).
+//
+// The pages are not a picture of one moment. A process that is accepted
+// while the caller goes through them comes last and is returned; one that
+// is removed before the caller reaches it is not.
+func (c *Client) ProcessPage(ctx context.Context, opts ProcessPageOptions) (*ProcessPage, error) {
 	query := url.Values{}
-	if filter.State != "" {
-		query.Set("state", filter.State)
+	if opts.Filter.State != "" {
+		query.Set("state", opts.Filter.State)
 	}
-	for name, value := range filter.Labels {
+	for name, value := range opts.Filter.Labels {
 		query.Add("label", name+"="+value)
 	}
-	var list struct {
-		Processes []Process `json:"processes"`
+	if opts.Limit != 0 {
+		query.Set("limit", strconv.Itoa(opts.Limit))
 	}
-	if err := c.getJSON(ctx, "/v1/processes", query, &list); err != nil {
+	if opts.After != "" {
+		query.Set("after", opts.After)
+	}
+	var page ProcessPage
+	if err := c.getJSON(ctx, "/v1/processes", query, &page); err != nil {
 		return nil, err
 	}
-	return list.Processes, nil
+	return &page, nil
+}
+
+// Processes lists every process the agent has records of that the filter
+// selects, oldest first. It asks for one page after the other until the
+// list has ended, and holds all of them in memory: for a list that may be
+// long, go through the pages with ProcessPage instead.
+func (c *Client) Processes(ctx context.Context, filter ProcessFilter) ([]Process, error) {
+	all := []Process{}
+	opts := ProcessPageOptions{Filter: filter, Limit: MaxProcessPageLimit}
+	for {
+		page, err := c.ProcessPage(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Processes...)
+		if page.Next == "" {
+			return all, nil
+		}
+		// Positions are process IDs, and each page starts after the last.
+		// An agent that sends one which does not move on would keep this
+		// loop going for ever.
+		if page.Next <= opts.After {
+			return nil, fmt.Errorf("client: GET /v1/processes: the agent continued at %q after %q, which does not move on", page.Next, opts.After)
+		}
+		opts.After = page.Next
+	}
 }
 
 // Process returns the process with the given ID as it is now

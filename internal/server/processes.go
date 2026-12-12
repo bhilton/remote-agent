@@ -18,6 +18,13 @@ const (
 	// meant to be repeated; an answer at least once an hour also tells the
 	// client that the agent is still reachable (ADR 0016).
 	maxWaitSeconds = 3600
+	// defaultListLimit is how many processes a page of the list holds at
+	// most when the client names no limit, and maxListLimit the largest
+	// limit a client may name (ADR 0039). There is no value for "all": a
+	// client that does not follow the pages must not be handed everything
+	// the machine has run.
+	defaultListLimit = 100
+	maxListLimit     = 1000
 )
 
 // startProcess is POST /v1/processes. The status is 201 when the request
@@ -44,20 +51,31 @@ func (a *api) startProcess(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, processBodyOf(p))
 }
 
-// listProcesses is GET /v1/processes.
+// listProcesses is GET /v1/processes. It answers one page of the list
+// (ADR 0039).
 func (a *api) listProcesses(w http.ResponseWriter, r *http.Request) {
-	filter, err := filterOf(r)
+	query, err := queryOf(r, "state", "label", "limit", "after")
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	processes, err := a.processes.List(filter)
+	filter, err := filterOf(query)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	body := processListBody{Processes: make([]processBody, 0, len(processes))}
-	for _, p := range processes {
+	after, limit, err := positionOf(query)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	page, err := a.processes.List(filter, after, limit)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	body := processListBody{Processes: make([]processBody, 0, len(page.Processes)), Next: page.Next}
+	for _, p := range page.Processes {
 		body.Processes = append(body.Processes, processBodyOf(p))
 	}
 	writeJSON(w, http.StatusOK, body)
@@ -65,12 +83,9 @@ func (a *api) listProcesses(w http.ResponseWriter, r *http.Request) {
 
 // filterOf reads the filter of a list request: "state" once, and "label" as
 // "name=value" any number of times.
-func filterOf(r *http.Request) (tracker.Filter, error) {
-	query, err := queryOf(r, "state", "label")
-	if err != nil {
-		return tracker.Filter{}, err
-	}
+func filterOf(query url.Values) (tracker.Filter, error) {
 	filter := tracker.Filter{Labels: map[string]string{}}
+	var err error
 	if filter.State, _, err = single(query, "state"); err != nil {
 		return tracker.Filter{}, err
 	}
@@ -88,6 +103,25 @@ func filterOf(r *http.Request) (tracker.Filter, error) {
 		filter.Labels[name] = value
 	}
 	return filter, nil
+}
+
+// positionOf reads where a page of the list starts and how long it may be:
+// "after" and "limit", each at most once.
+func positionOf(query url.Values) (after string, limit int, err error) {
+	after, given, err := single(query, "after")
+	if err != nil {
+		return "", 0, err
+	}
+	// An ID that names no process is still a position, but anything that
+	// is not of the form of an ID is a mistake of the client.
+	if given && !process.ValidID(after) {
+		return "", 0, invalidRequest("after: %q is not a process ID", after)
+	}
+	n, err := integerParameter(query, "limit", defaultListLimit, 1, maxListLimit)
+	if err != nil {
+		return "", 0, err
+	}
+	return after, int(n), nil
 }
 
 // getProcess is GET /v1/processes/{id}. With wait=finished the request stays
@@ -130,7 +164,7 @@ func waitOf(query url.Values) (wait bool, timeout time.Duration, err error) {
 	if !wait && query.Has("timeout") {
 		return false, 0, invalidRequest("timeout: is only valid together with wait")
 	}
-	seconds, err := integerParameter(query, "timeout", defaultWaitSeconds, maxWaitSeconds)
+	seconds, err := integerParameter(query, "timeout", defaultWaitSeconds, 0, maxWaitSeconds)
 	if err != nil {
 		return false, 0, err
 	}

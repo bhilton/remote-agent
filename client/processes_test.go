@@ -175,6 +175,98 @@ func TestStartProcessReportsARefusal(t *testing.T) {
 	}
 }
 
+// serverOfPages starts a test server that answers GET /v1/processes with
+// the page it has for the "after" of the request, and reports each "after"
+// it was asked for.
+func serverOfPages(t *testing.T, pages map[string]string) (*Client, <-chan string) {
+	t.Helper()
+	asked := make(chan string, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		after := r.URL.Query().Get("after")
+		// Never wait for room: a client that asks without end must show as
+		// a failed test, not as a handler that blocks and a run that hangs.
+		select {
+		case asked <- after:
+		default:
+		}
+		_, _ = w.Write([]byte(pages[after]))
+	}))
+	t.Cleanup(server.Close)
+	c, err := New(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, asked
+}
+
+func processWithID(id string) string {
+	return `{"id":"` + id + `","state":"finished","accepted_at":"2026-12-07T10:15:00Z"}`
+}
+
+func TestProcessPage(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusOK, `{"processes":[`+finishedProcess+`],"next":"01ARYZ6S410000000000000000"}`)
+	page, err := c.ProcessPage(context.Background(), ProcessPageOptions{
+		Filter: ProcessFilter{State: StateFinished},
+		Limit:  5,
+		After:  "01ARYZ6S400000000000000000",
+	})
+	if err != nil || len(page.Processes) != 1 || page.Next != "01ARYZ6S410000000000000000" {
+		t.Fatalf("ProcessPage = %+v, %v", page, err)
+	}
+	if request := <-seen; request.query != "after=01ARYZ6S400000000000000000&limit=5&state=finished" {
+		t.Errorf("the query was %q", request.query)
+	}
+
+	// Without a limit and a position the client sends neither, and the
+	// agent applies its own.
+	c, seen = serverRecording(t, http.StatusOK, `{"processes":[]}`)
+	page, err = c.ProcessPage(context.Background(), ProcessPageOptions{})
+	if err != nil || len(page.Processes) != 0 || page.Next != "" {
+		t.Fatalf("ProcessPage = %+v, %v", page, err)
+	}
+	if request := <-seen; request.query != "" {
+		t.Errorf("empty options sent the query %q", request.query)
+	}
+}
+
+// Processes goes on for as long as a page names a next one, also past a
+// page that holds no process: only a page without "next" ends the list.
+func TestProcessesWalksEveryPage(t *testing.T) {
+	const first, second, third = "01ARYZ6S410000000000000001", "01ARYZ6S410000000000000002", "01ARYZ6S410000000000000003"
+	c, asked := serverOfPages(t, map[string]string{
+		"":     `{"processes":[` + processWithID(first) + `],"next":"` + first + `"}`,
+		first:  `{"processes":[],"next":"` + second + `"}`,
+		second: `{"processes":[` + processWithID(third) + `]}`,
+	})
+	list, err := c.Processes(context.Background(), ProcessFilter{})
+	if err != nil || len(list) != 2 || list[0].ID != first || list[1].ID != third {
+		t.Fatalf("Processes = %+v, %v, want the processes of the first and the last page", list, err)
+	}
+	for _, want := range []string{"", first, second} {
+		if got := <-asked; got != want {
+			t.Errorf("a request continued after %q, want %q", got, want)
+		}
+	}
+}
+
+// An agent that names a next page which is not further on would keep
+// Processes asking for ever. The client gives up instead.
+func TestProcessesRefusesAPositionThatDoesNotMoveOn(t *testing.T) {
+	const first = "01ARYZ6S410000000000000001"
+	stuck := `{"processes":[],"next":"` + first + `"}`
+	c, asked := serverOfPages(t, map[string]string{"": stuck, first: stuck})
+	// The deadline ends the call if the client does not give up by itself.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	list, err := c.Processes(ctx, ProcessFilter{})
+	if err == nil {
+		t.Fatalf("Processes = %+v, want an error", list)
+	}
+	if len(asked) != 2 {
+		t.Errorf("the client sent %d requests, want 2", len(asked))
+	}
+}
+
 func TestProcesses(t *testing.T) {
 	c, seen := serverRecording(t, http.StatusOK, `{"processes":[`+finishedProcess+`,`+finishedProcess+`]}`)
 	list, err := c.Processes(context.Background(), ProcessFilter{State: StateRunning, Labels: map[string]string{"task": "a=b&c"}})
@@ -186,16 +278,16 @@ func TestProcesses(t *testing.T) {
 		t.Errorf("the request was %+v", request)
 	}
 	// The label value is escaped, so that its "&" does not start another
-	// parameter.
-	if want := "label=task%3Da%3Db%26c&state=running"; request.query != want {
+	// parameter. Processes asks for the largest pages, to send few requests.
+	if want := "label=task%3Da%3Db%26c&limit=1000&state=running"; request.query != want {
 		t.Errorf("the query was %q, want %q", request.query, want)
 	}
 
 	c, seen = serverRecording(t, http.StatusOK, `{"processes":[]}`)
-	if list, err := c.Processes(context.Background(), ProcessFilter{}); err != nil || len(list) != 0 {
-		t.Errorf("Processes = %+v, %v", list, err)
+	if list, err := c.Processes(context.Background(), ProcessFilter{}); err != nil || list == nil || len(list) != 0 {
+		t.Errorf("Processes = %#v, %v, want an empty list that is not nil", list, err)
 	}
-	if request := <-seen; request.query != "" {
+	if request := <-seen; request.query != "limit=1000" {
 		t.Errorf("an empty filter sent the query %q", request.query)
 	}
 }

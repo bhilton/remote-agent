@@ -193,6 +193,9 @@ type outputBody struct {
 // processListBody is the body of GET /v1/processes.
 type processListBody struct {
 	Processes []processBody `json:"processes"`
+	// Next is left out of the last page rather than sent empty: its
+	// absence is what ends the list (ADR 0039).
+	Next string `json:"next,omitempty"`
 }
 
 func processBodyOf(p *process.Process) processBody {

@@ -138,9 +138,43 @@ paths:
       operationId: listProcesses
       summary: List processes
       description: >
-        Returns the processes the agent has records of, oldest first. The
-        records of a finished process stay until they are removed.
+        Returns the processes the agent has records of, oldest first, in
+        pages. The records of a finished process stay until they are removed.
+
+
+        An answer holds at most `limit` processes. It carries `next` when the
+        agent has records after the last one it looked at; a client sends
+        that value as `after` to get the following page. The list has ended
+        when an answer carries no `next`.
+
+
+        A page can be short. The agent looks at no more than 1,000 records
+        for one request, so with `state` or `label` a page can hold fewer
+        processes than `limit`, or none, and still carry `next`.
+
+
+        A list is not a picture of one moment. A process accepted while a
+        client goes through the pages comes last and is shown; one that is
+        removed before the client reaches it is not.
       parameters:
+        - name: limit
+          in: query
+          description: The most processes the answer may hold.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: after
+          in: query
+          description: >
+            Only processes whose ID sorts after this one, which are the
+            processes accepted after it. It is the `next` of an earlier
+            answer, or the ID of any process, whether or not the agent still
+            has its records.
+          schema:
+            type: string
+            example: 01M98HPQ42SGQHTF9182MKA04J
         - name: state
           in: query
           description: Only processes in this state.
@@ -1117,8 +1151,9 @@ components:
         id:
           type: string
           description: >
-            The ID the agent gave the process. IDs sort in the order the
-            processes were accepted.
+            The ID the agent gave the process. A new ID sorts after the ID
+            of every process the agent has records of at that moment, so IDs
+            sort in the order the processes were accepted.
           example: 01M98HPQ42SGQHTF9182MKA04J
         request_id:
           type: string
@@ -1264,8 +1299,19 @@ components:
       properties:
         processes:
           type: array
+          description: >
+            One page of processes, oldest first. It can be empty while `next`
+            is present.
           items:
             $ref: "#/components/schemas/Process"
+        next:
+          type: string
+          description: >
+            Present when the agent has records after the last one it looked
+            at for this request. Send it as `after` to get the following
+            page. It is the ID of a process, which the page does not hold
+            when a filter left that process out.
+          example: 01M98HPQ42SGQHTF9182MKA04J
     File:
       type: object
       description: What a path names.

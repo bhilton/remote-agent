@@ -17,7 +17,7 @@ func (a *api) getOutput(stream string) http.HandlerFunc {
 			a.fail(w, err)
 			return
 		}
-		offset, err := integerParameter(query, "offset", 0, math.MaxInt64)
+		offset, err := integerParameter(query, "offset", 0, 0, math.MaxInt64)
 		if err != nil {
 			a.fail(w, err)
 			return
