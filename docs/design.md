@@ -324,14 +324,14 @@ evidence for each.
   check, a clock set back or forward far enough refuses every client, and
   the agent cannot be reached until the clock is right again. Does the
   agent check the validity period of a client certificate, and what do
-  clients do about the agent's own? Needed by M4.
+  clients do about the agent's own? Needed by M5.
 - **Q74** Loading replaced certificate files
   ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)):
   what the agent does with a file it cannot load, which a file that is
   still being written is for a moment; how it treats a certificate and a
   key that are replaced one after the other and do not match in between;
   and how long the interval between two looks is, and whether it is a
-  setting. Needed by M4.
+  setting. Needed by M5.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter
@@ -429,12 +429,6 @@ evidence for each.
   change, or expand patterns less often than it reads files? To measure on
   Linux and Windows first: the cost of a look there, and when each system
   reports a write and a rename.
-- **Q64** `GET /v1/processes` returns every process and reads every record
-  for each request, and the age limit keeps 30 days of them
-  ([ADR 0027](adr/0027-start-requests.md),
-  [ADR 0030](adr/0030-removing-processes.md)). Does the list get a limit and
-  a way to continue before a controller depends on it? PERF-1 gives no
-  number to decide by.
 - **Q65** The follow cursor travels as a query parameter and grows with the
   number of files ([ADR 0033](adr/0033-following-files.md)). Should it also
   be accepted in a request body, and how many positions may one cursor hold?
@@ -637,11 +631,19 @@ evidence for each.
   group as far as the agent's account may set them, and loses its other
   hard links and its extended attributes.
   [ADR 0032](adr/0032-file-access.md)
-- **Q69** The order of the plan after M3: mutual TLS alone, then the
-  contracts that are cheap to change, a first controller, real machines with
-  the launcher, self-update, the startup notification, and release
-  readiness. Each is tested by the next before more is built on it.
+- **Q69** The order of the plan after M3: the contracts that are cheap to
+  change, then mutual TLS alone, a first controller, real machines with the
+  launcher, self-update, the startup notification, and release readiness.
+  Each is tested by the next before more is built on it.
   [plan.md](plan.md)
+- **Q64** The list of processes: answered in pages of at most `limit`
+  processes, 100 unless the request says otherwise and 1000 at most,
+  oldest first. `next` in an answer is the process ID to send as `after`
+  for the following page. The agent looks at no more than 1,000 records
+  for one request, so a page can be short without being the last. A new ID
+  sorts after every ID in the store, also after a restart with the clock
+  set back.
+  [ADR 0039](adr/0039-process-list-in-pages.md)
 - **Q70** HTTP/2: the agent speaks HTTP/1.1 only, under TLS as well. The
   limit on open connections and the stall guard stay as they are.
   [ADR 0037](adr/0037-http-1-1-only.md)

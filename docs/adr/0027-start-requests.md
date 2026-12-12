@@ -17,7 +17,8 @@ runner, not the agent, starts the command
 **Process IDs.** The agent names a process with a ULID: 26 characters that
 hold the time of acceptance and 80 random bits. IDs sort in the order the
 processes were accepted, which is the order of a list. The ID is also the name
-of the process directory.
+of the process directory. What the time part holds when the clock is behind
+the newest ID is in [ADR 0039](0039-process-list-in-pages.md).
 
 **Answering.** The agent answers a start request once the request is on disk
 and the runner is started. That is normally before the command runs, and the
@@ -54,8 +55,9 @@ case, as Windows itself does. A program that is found through an entry of
 that runs a script is found by the agent in its own `PATH`, because the agent
 chooses the shell, not the request.
 
-**Lists.** `GET /v1/processes` returns every process the agent has records of,
-oldest first, and can be narrowed by `state` and by `label=name=value`.
+**Lists.** `GET /v1/processes` returns the processes the agent has records
+of, oldest first, and can be narrowed by `state` and by `label=name=value`.
+It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
 
 ## Alternatives considered
 - **Requiring a `request_id`.** It would make every client safe, but it makes

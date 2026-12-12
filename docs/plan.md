@@ -5,10 +5,14 @@ through the single-host flow
 ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 with each milestone and is never written after the fact.
 
-Built: M0, M1, M2 and M3. Of M4, the two decisions that come first are
-made ([ADR 0037](adr/0037-http-1-1-only.md),
+Built: M0, M1, M2 and M3. Of M4, the list of processes in pages is built
+([ADR 0039](adr/0039-process-list-in-pages.md)); the follow cursor in a
+request body, the version in a runner's records with the fixtures, the
+error code for a full disk with the record of cut output, and the PERF-1
+targets are left. Of M5, the two decisions that
+come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
 [ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)), and
-nothing is built: mutual TLS itself and the suite under TLS are left. M5
+nothing is built: mutual TLS itself and the suite under TLS are left. M6
 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -16,6 +20,11 @@ before more is built on it: the API by a real controller, and what M1 to M3
 assume about processes, files and restarts by real machines. Self-update
 comes after both, because how the agent is started and restarted on a real
 machine decides how a handover has to work.
+
+The contracts of M4 come before mutual TLS because nothing in them depends
+on it, and no client holds them yet. Mutual TLS comes before the first
+controller, which is what tries certificates from a client's side, and
+before an agent is put on a network.
 
 ## M0. Skeleton and test harness
 - Go module and repository layout
@@ -60,7 +69,20 @@ machine decides how a handover has to work.
 - **Spike first:** renaming and removing a file on Windows while the agent
   holds it open ([ADR 0033](adr/0033-following-files.md)).
 
-## M4. Mutual TLS
+## M4. Contracts that are cheap to change now
+Each of these is part of what a client depends on, and none has a client
+yet.
+- `GET /v1/processes` with a limit and a way to continue (Q64).
+- The follow cursor in a request body, and a bound on the files it names
+  (Q65).
+- The version of the binary in a runner's records, and a state directory
+  and a cursor written by each released version kept as test fixtures
+  (Q67).
+- An error code for a full disk, and a record that shows when captured
+  output was cut (Q61).
+- Targets for PERF-1, from measurements on Linux and Windows.
+
+## M5. Mutual TLS
 Without it the agent cannot be put on a network (SEC-8).
 - Mutual TLS with two CAs, certificate reload, developer mode guard
   ([ADR 0008](adr/0008-mutual-tls.md)).
@@ -75,19 +97,7 @@ Without it the agent cannot be put on a network (SEC-8).
 - The acceptance suite runs under TLS as well as in developer mode. The
   simulated reboot needs developer mode, so which cases run in which mode is
   decided here.
-
-## M5. Contracts that are cheap to change now
-Each of these is part of what a client depends on, and none has a client
-yet.
-- `GET /v1/processes` with a limit and a way to continue (Q64).
-- The follow cursor in a request body, and a bound on the files it names
-  (Q65).
-- The version of the binary in a runner's records, and a state directory
-  and a cursor written by each released version kept as test fixtures
-  (Q67).
-- An error code for a full disk, and a record that shows when captured
-  output was cut (Q61).
-- Targets for PERF-1, from measurements on Linux and Windows.
+- The measurements of transfers behind the PERF-1 targets, again under TLS.
 
 ## M6. A first controller
 - A small real client of `/v1`, in the language of the first controller

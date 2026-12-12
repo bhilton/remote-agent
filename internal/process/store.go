@@ -92,27 +92,44 @@ func (s *Store) Load(id string) (*Process, error) {
 	return s.Dir(id).Load()
 }
 
-// All returns every process, oldest first. A process whose records cannot be
-// read is passed to unreadable and left out, so that one damaged directory
-// does not hide the others.
-func (s *Store) All(unreadable func(id string, err error)) ([]*Process, error) {
+// IDs returns the IDs of the process directories, oldest first. Every
+// directory whose name has the form of an ID is one, whether or not its
+// records can be read; a directory that was never completed is among them.
+// Only the names are read, which is far cheaper than the records.
+func (s *Store) IDs() ([]string, error) {
 	// ReadDir returns the names sorted, and IDs sort by the time they were
 	// made.
 	entries, err := os.ReadDir(s.root)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	processes := []*Process{}
+	// Nearly every entry is a process directory, so one allocation of that
+	// size holds them all; this runs for every list request.
+	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() || !ValidID(entry.Name()) {
-			continue
+		if entry.IsDir() && ValidID(entry.Name()) {
+			ids = append(ids, entry.Name())
 		}
-		process, err := s.Dir(entry.Name()).Load()
+	}
+	return ids, nil
+}
+
+// All returns every process, oldest first. A process whose records cannot be
+// read is passed to unreadable and left out, so that one damaged directory
+// does not hide the others.
+func (s *Store) All(unreadable func(id string, err error)) ([]*Process, error) {
+	ids, err := s.IDs()
+	if err != nil {
+		return nil, err
+	}
+	processes := []*Process{}
+	for _, id := range ids {
+		process, err := s.Dir(id).Load()
 		switch {
 		case errors.Is(err, ErrNotFound):
 			// A directory that was never completed.
 		case err != nil:
-			unreadable(entry.Name(), err)
+			unreadable(id, err)
 		default:
 			processes = append(processes, process)
 		}

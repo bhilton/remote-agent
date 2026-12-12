@@ -61,7 +61,7 @@ setting. Whether self-update needs more than that is part of Q34.
   system choose the port ([ADR 0022](0022-acceptance-harness.md)).
 - Without `--dev`, the agent refuses to start unless mutual TLS is completely
   configured. A missing or unreadable credential is an error. It never falls
-  back to serving without authentication. Until mutual TLS is built (M4), the
+  back to serving without authentication. Until mutual TLS is built (M5), the
   agent therefore starts only in developer mode.
 - With `--dev`, authentication and encryption are off, TLS settings are
   ignored with a warning, and `--config` is optional. A `listen` address that

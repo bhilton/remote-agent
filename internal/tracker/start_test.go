@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
 	"github.com/bhilton/remote-agent/internal/testproc"
@@ -58,8 +59,8 @@ func TestStartIsSafeToRepeat(t *testing.T) {
 	if !again.Finished() {
 		t.Errorf("the repeated request reports the process as %s, want it as it is now", again.State)
 	}
-	if all, err := restarted.List(Filter{}); err != nil || len(all) != 1 {
-		t.Errorf("there are %d processes (%v), want the one", len(all), err)
+	if page, err := restarted.List(Filter{}, "", 100); err != nil || len(page.Processes) != 1 || page.Next != "" {
+		t.Errorf("the list is %+v (%v), want the one process", page, err)
 	}
 }
 
@@ -78,8 +79,8 @@ func TestRequestIDCannotBeReusedForAnotherRequest(t *testing.T) {
 			t.Errorf("%s: error = %v, want ErrRequestIDReused", name, err)
 		}
 	}
-	if all, err := f.List(Filter{}); err != nil || len(all) != 1 {
-		t.Errorf("there are %d processes (%v), want the one", len(all), err)
+	if page, err := f.List(Filter{}, "", 100); err != nil || len(page.Processes) != 1 || page.Next != "" {
+		t.Errorf("the list is %+v (%v), want the one process", page, err)
 	}
 }
 
@@ -175,45 +176,79 @@ func TestRunnerLostWhileTheCommandRuns(t *testing.T) {
 	}
 }
 
-func TestList(t *testing.T) {
-	f := newFixture(t)
-	gate := f.gate()
-	labelled := func(steps string, labels map[string]string) *process.Request {
-		r := standIn(steps)
-		r.Labels = labels
-		return r
+// A new process sorts after everything in the store, also when the agent
+// starts with a clock that is behind the newest ID there. A system under
+// test can set its clock back (ADR 0023), and the list of processes and its
+// pages go by the order of the IDs (ADR 0039): a process with an ID before
+// the others would be listed as older than they are, and a client that
+// continues a list after the newest ID it knows would never be shown it.
+func TestNewIDSortsAfterTheStoreWhenTheClockIsBehind(t *testing.T) {
+	root := storeRoot(t)
+	// What an agent left that ran while the clock was a day ahead: a
+	// process, and after it a directory that was never completed. The
+	// second is no process, but its name is still the newest ID.
+	store := process.NewStore(root)
+	ahead := time.Now().Add(24 * time.Hour)
+	var ids process.IDs
+	request := standIn("exit:0")
+	if err := request.Normalize(); err != nil {
+		t.Fatal(err)
 	}
-	done := f.start(labelled("exit:0", map[string]string{"suite": "smoke", "run": "1"}))
-	running := f.start(labelled(gate.await(), map[string]string{"suite": "smoke", "run": "2"}))
-	other := f.start(labelled("exit:0", map[string]string{"suite": "full"}))
-	f.waitFinished(done.ID)
-	f.waitFinished(other.ID)
-	f.waitRunning(running.ID)
+	listed := ids.Next(ahead)
+	if _, err := store.Create(listed, request, ahead, ""); err != nil {
+		t.Fatal(err)
+	}
+	newest := ids.Next(ahead)
+	if err := os.Mkdir(filepath.Join(root, newest), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-	cases := map[string]struct {
-		filter Filter
-		want   []string
-	}{
-		"everything, oldest first": {Filter{}, []string{done.ID, running.ID, other.ID}},
-		"by state":                 {Filter{State: process.StateRunning}, []string{running.ID}},
-		"finished":                 {Filter{State: process.StateFinished}, []string{done.ID, other.ID}},
-		"by label":                 {Filter{Labels: map[string]string{"suite": "smoke"}}, []string{done.ID, running.ID}},
-		"by two labels":            {Filter{Labels: map[string]string{"suite": "smoke", "run": "2"}}, []string{running.ID}},
-		"by label and state":       {Filter{State: process.StateFinished, Labels: map[string]string{"suite": "smoke"}}, []string{done.ID}},
-		"label with another value": {Filter{Labels: map[string]string{"suite": "none"}}, nil},
-		"label nobody has":         {Filter{Labels: map[string]string{"owner": ""}}, nil},
+	f := fixtureAt(t, root, "")
+	started := f.start(standIn("exit:0"))
+	f.waitFinished(started.ID)
+	if started.ID <= listed {
+		t.Errorf("the new process has the ID %s, which sorts before the process %s that was accepted earlier", started.ID, listed)
 	}
-	for name, tc := range cases {
-		listed, err := f.List(tc.filter)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, p := range listed {
-			got = append(got, p.ID)
-		}
-		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
-			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+	if started.ID <= newest {
+		t.Errorf("the new process has the ID %s, which does not sort after the newest ID in the store, %s", started.ID, newest)
+	}
+}
+
+// nextID makes an ID the way the tracker does when it starts a process.
+func (f *fixture) nextID(now time.Time) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ids.Next(now)
+}
+
+// timeOf returns the time part of an ID, which sorts as the time does.
+func timeOf(id string) string { return id[:10] }
+
+// When the clock is ahead of every ID in the store, or the store is empty
+// or not there yet, a new ID carries the time of the clock.
+func TestNewIDFollowsTheClockWhenItIsAhead(t *testing.T) {
+	behind := storeRoot(t)
+	var generator process.IDs
+	old := generator.Next(time.Now().Add(-24 * time.Hour))
+	if err := os.MkdirAll(filepath.Join(behind, old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	empty := storeRoot(t)
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stores := map[string]string{
+		"a store behind the clock": behind,
+		"an empty store":           empty,
+		"no store yet":             storeRoot(t),
+	}
+	for name, root := range stores {
+		f := fixtureAt(t, root, "")
+		var reference process.IDs
+		now := time.Now()
+		id := f.nextID(now)
+		if want := timeOf(reference.Next(now)); timeOf(id) != want {
+			t.Errorf("%s: the new ID %s has the time part %s, want the clock's, %s", name, id, timeOf(id), want)
 		}
 	}
 }

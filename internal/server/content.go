@@ -34,7 +34,7 @@ func (a *api) getFileContent(w http.ResponseWriter, r *http.Request) {
 		a.failFile(w, err)
 		return
 	}
-	offset, err := integerParameter(query, "offset", 0, math.MaxInt64)
+	offset, err := integerParameter(query, "offset", 0, 0, math.MaxInt64)
 	if err != nil {
 		a.failFile(w, err)
 		return

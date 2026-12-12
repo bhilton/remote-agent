@@ -15,9 +15,11 @@ behind, the boot identity and boot mode, and removing processes on request
 and by age. M3 is file access and log following: reading with resume,
 writing, describing, listing, checksum, removal, a directory as one archive,
 and following several files through rotation with a cursor. Everything after
-M3 is design only. For M4, mutual TLS, the two decisions that come before
-the code are made (ADR 0037, ADR 0038) and nothing is built. The design is
-in `docs/design.md`, and decisions are recorded in `docs/adr/`.
+M3 is design only, except for the first item of M4: the list of processes
+is answered in pages (ADR 0039). For M5, mutual TLS, the two decisions that
+come before the code are made (ADR 0037, ADR 0038) and nothing is built.
+The design is in `docs/design.md`, and decisions are recorded in
+`docs/adr/`.
 
 ## Hard rules
 - **Keep the project vendor-neutral.** Do not put employer names, internal
@@ -150,6 +152,16 @@ in `docs/design.md`, and decisions are recorded in `docs/adr/`.
   client followed, cannot be noticed (F8 of the review). ADR 0033 lists
   this and the other things following cannot tell. Do not write "exactly
   once" about following without those limits.
+- A list of processes is answered in pages (ADR 0039). One request loads at
+  most 1,000 records, whatever the filter, so a page can be short and still
+  name a next one. Do not add a way to ask for every process in one answer,
+  and do not read on until a page is full: either brings back a request
+  whose cost grows with everything the machine has run.
+- A new process ID sorts after every ID among the process directories, also
+  when the agent starts with a clock that was set back: the ID generator
+  starts after the newest of them (ADR 0039). The order of a list and a
+  client's `after` both rest on this. Do not take the time part of an ID
+  for the time of acceptance; `accepted_at` holds that.
 - A runner holds an operating system lock on `runner.lock` for as long as it
   lives (ADR 0029). That lock is the only test of whether a runner is alive:
   do not add one that compares process IDs. The agent writes an outcome for a
