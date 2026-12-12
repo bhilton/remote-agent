@@ -103,8 +103,8 @@ func (r *Request) Normalize() error {
 		r.Capture.Stderr = CaptureFile
 	}
 	checks := []func() error{
-		r.checkRequestID, r.checkCommand, r.checkCwd, r.checkEnv, r.checkCapture, r.checkLabels,
-		r.checkTimes, r.checkLeftoverChildren,
+		r.checkRequestID, r.checkCommand, r.checkCwd, r.checkEnv, r.checkProgramLookup, r.checkCapture,
+		r.checkLabels, r.checkTimes, r.checkLeftoverChildren,
 	}
 	for _, check := range checks {
 		if err := check(); err != nil {

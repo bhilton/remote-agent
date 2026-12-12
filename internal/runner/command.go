@@ -17,13 +17,12 @@ import (
 // null device, because nothing can type to it (interactive input is a
 // non-goal).
 func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, error) {
-	env := commandEnvironment(request.Env)
-	cmd, err := command(dir, request, env)
+	cmd, err := command(dir, request)
 	if err != nil {
 		return nil, nil, err
 	}
 	cmd.Dir = request.Cwd
-	cmd.Env = env
+	cmd.Env = commandEnvironment(request.Env)
 	outputs, err := openOutputs(dir, request.Capture)
 	if err != nil {
 		return nil, nil, err
@@ -45,14 +44,19 @@ func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, e
 
 // command returns the command without its surroundings: a script goes to the
 // platform's shell and an argument list is run as it is, with no shell
-// (ADR 0017). env is the environment the command will run with, as
-// commandEnvironment builds it.
-func command(dir process.Dir, request *process.RequestRecord, env []string) (*exec.Cmd, error) {
+// (ADR 0017).
+//
+// A program named without a directory is found by exec.Command in the
+// runner's own PATH, which is the agent's. The agent refuses a request that
+// names its program that way and sets PATH (or PATHEXT on Windows) in env
+// (ADR 0027, "Finding the program"), so no request has a PATH of its own
+// that the search for its program passed over.
+func command(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, error) {
 	switch {
 	case request.ScriptFile != "":
 		return shellCommand(dir.ScriptFile(request.ScriptFile))
 	case len(request.Argv) > 0:
-		return programCommand(request.Argv, request.Env, env)
+		return exec.Command(request.Argv[0], request.Argv[1:]...), nil
 	}
 	return nil, errors.New("the request holds no command")
 }
@@ -62,8 +66,7 @@ func command(dir process.Dir, request *process.RequestRecord, env []string) (*ex
 // the runner's own environment, when the request sets no variables.
 //
 // os/exec keeps the last entry of each name (on Windows without regard to
-// case), so the request's variables replace the runner's. The program
-// lookup reads PATH from this same list by the same rule (lookupVariable).
+// case), so the request's variables replace the runner's.
 func commandEnvironment(variables map[string]string) []string {
 	if len(variables) == 0 {
 		return nil
@@ -74,7 +77,7 @@ func commandEnvironment(variables map[string]string) []string {
 // environment returns the variables as entries, sorted by name. The order
 // must not be that of the map: on Windows "PATH" and "Path" are one
 // variable, and the later entry is the one the command gets. Sorted, it is
-// the same entry every time, and the one the program lookup reads.
+// the same entry every time.
 func environment(variables map[string]string) []string {
 	names := slices.Sorted(maps.Keys(variables))
 	entries := make([]string, 0, len(names))

@@ -178,6 +178,9 @@ func TestInvalidStartRequests(t *testing.T) {
 		"grace past the limit":     {`{"argv":["prog"],"grace_seconds":86401}`, "grace_seconds"},
 		"unknown leftover policy":  {`{"argv":["prog"],"leftover_children":"orphan"}`, "leftover_children"},
 		"empty leftover policy":    {`{"argv":["prog"],"leftover_children":""}`, "leftover_children"},
+		// The agent would look the program up in its own PATH, not in the
+		// one the request sets (ADR 0027).
+		"program without a directory and PATH": {`{"argv":["a"],"env":{"PATH":"/x"}}`, "full path"},
 		// A field of a later milestone changes what the process does.
 		// Until it is built it is refused, not dropped.
 		"interpreter": {`{"script":"x","interpreter":"sh"}`, "interpreter"},

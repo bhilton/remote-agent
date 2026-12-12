@@ -47,13 +47,23 @@ runs in the agent's working directory. `env` is added to the agent's
 environment. The request body is limited to 16 MiB.
 
 **Finding the program.** A program that `argv` names without a directory is
-looked up in the `PATH` that the command will run with: the one that `env`
-sets, and the agent's when `env` sets none. On Windows the same holds for
-`PATHEXT`, and the names of both variables are matched without regard to
-case, as Windows itself does. A program that is found through an entry of
-`PATH` that is not an absolute path is not run; the start fails. The shell
-that runs a script is found by the agent in its own `PATH`, because the agent
-chooses the shell, not the request.
+found as the standard library finds it: in the agent's `PATH`, and on
+Windows with the agent's `PATHEXT`. The `PATH` that `env` sets is the one
+the command runs with, and is not where the agent looks. A request that
+names its program without a directory and whose `env` sets `PATH`, or
+`PATHEXT` on Windows, is therefore refused with status 400 and the code
+`invalid_request`, before it is recorded: nothing would tell the client
+which of the two `PATH`s decided what runs. The message says to give the
+program's full path or to use `script`. The names of the variables are
+compared as the operating system compares them: without regard to case on
+Windows, exactly elsewhere, where `Path` is another variable and is not
+refused. A program named with a directory is not searched for, whatever
+`env` sets. On Windows such a name may lack its extension, and the agent
+then adds one from its own `PATHEXT`, also when `env` sets `PATHEXT`. A
+script is not affected either: the shell looks its programs up in the
+environment of the command, so a `PATH` in `env` decides what a script
+finds. The shell itself is found by the agent in its own `PATH`, because the
+agent chooses the shell, not the request.
 
 **Lists.** `GET /v1/processes` returns the processes the agent has records
 of, oldest first, and can be narrowed by `state` and by `label=name=value`.
@@ -68,11 +78,23 @@ It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
   dropped it would run the process without a deadline and say nothing. The
   configuration file is different: there a file for a newer agent must still
   start an older one, and security settings fail closed.
-- **Looking the program up in the agent's `PATH`, whatever `env` says.** It
-  is what starting a program does when nobody decides otherwise. A client
-  that sets `PATH` to reach a tool it has just put on the machine expects the
-  command to find that tool, as it would after `PATH=... tool` in a shell.
-  It got `start_failed` instead and had to send the full path or a script.
+- **Looking the program up in the agent's `PATH`, whatever `env` says, and
+  running what is found.** It is what starting a program does when nobody
+  decides otherwise. A client that sets `PATH` to reach a tool it has just
+  put on the machine expects the command to find that tool, as it would
+  after `PATH=... tool` in a shell. It would get `start_failed` when the
+  tool is only in its own `PATH`, and when the agent's `PATH` has a program
+  of the same name, that one would run and nothing would say so.
+- **Looking the program up in the `PATH` of the request.** It is what the
+  shell does. The standard library looks only in the `PATH` of its own
+  process, and the runner cannot change its own environment for one lookup,
+  so the runner needs a lookup of its own for each operating system: the
+  entries of `PATH`, the extensions of `PATHEXT`, the test for an executable
+  file, each kept the same as the standard library's. That is about 300
+  lines, and no requirement asks for them. PROC-1 is met by a full path, and
+  a script gives the client the shell's lookup when it wants one. The
+  refusal costs a few lines and leaves no request that runs another program
+  than its sender meant.
 - **Answering only once the command runs.** The answer would carry the
   process ID of the command and a failed start at once. It also makes the
   start request wait on a second process, and a client still needs the wait
@@ -93,12 +115,12 @@ It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
   deadlines, which are built in M2, are refused until then.
 - The `request_id` is remembered for as long as the process record exists.
   After the record is removed, the same `request_id` starts a new process.
-- A request whose `env` sets a `PATH` must have the program's directory in
-  it. The agent's own `PATH` is not searched as well, so a request that
-  narrows `PATH` and names a program that is only in the agent's fails to
-  start.
-- The runner looks the program up itself when the request sets `PATH`. The
-  standard library looks only in the `PATH` of its own process.
+- A client that sets `PATH` to reach a program names that program with its
+  directory, or sends a script. A request that does neither is refused with
+  a message that says so, and starts nothing.
+- A program named without a directory, in a request that sets neither
+  variable, is found in the agent's `PATH`: what runs depends on the
+  environment the agent was started with.
 - A request record that was written while its runner was never started, which
   can only happen when the agent dies in between, stays `accepted`. Startup
   reconciliation in M2 gives it an outcome.

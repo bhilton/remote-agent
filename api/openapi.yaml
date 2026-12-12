@@ -86,6 +86,14 @@ paths:
         of this request. The process finishes with the outcome `start_failed`.
 
 
+        A request that is not valid is refused with status 400 and the code
+        `invalid_request`. It is not recorded and starts nothing, and its
+        `request_id` stays free. One such request names the program of
+        `argv` without a directory and sets PATH in `env`, or PATHEXT on
+        Windows: the agent would look for the program in its own PATH, not
+        in the one the request sets.
+
+
         With a `request_id` the request is safe to repeat. A request whose
         `request_id` was used before starts nothing and returns the process
         of the earlier request, with status 200. If its content differs from
@@ -1013,11 +1021,16 @@ components:
           description: >
             The program and its arguments. The program is run directly, with
             no shell, and every argument reaches it unchanged. A program
-            name without a directory is looked up in the PATH that the
-            command runs with: the one `env` sets, and the PATH of the agent
-            when `env` sets none. On Windows the same holds for PATHEXT. A
-            program that cannot be found is not an error of the request: the
-            process finishes with the outcome `start_failed`.
+            name without a directory is looked up in the PATH of the agent,
+            and on Windows with the PATHEXT of the agent, never in the PATH
+            that `env` sets. Such a name together with an `env` that sets
+            PATH, or PATHEXT on Windows, is refused with status 400 and the
+            code `invalid_request`: give the full path of the program, or
+            use `script`. A program named with a directory is not searched
+            for; on Windows, a name of that kind without an extension gets
+            one from the PATHEXT of the agent. A program that cannot be
+            found is not an error of the request: the process finishes with
+            the outcome `start_failed`.
           example: [/opt/tests/run, --suite, smoke]
         script:
           type: string
@@ -1044,9 +1057,14 @@ components:
           description: >
             Environment variables for the process. They are added to the
             environment of the agent and replace variables of the same name.
-            A PATH given here is also where a program that `argv` names
-            without a directory is looked up, in place of the PATH of the
-            agent.
+            A PATH given here is the PATH the process runs with, and where
+            the shell of a `script` finds programs. It is not where the
+            agent looks for the program of `argv`: a request that sets PATH,
+            or PATHEXT on Windows, and names that program without a
+            directory is refused with status 400 and the code
+            `invalid_request`. The two names are compared as the operating
+            system compares variable names: without regard to case on
+            Windows, exactly elsewhere.
         capture:
           $ref: "#/components/schemas/Capture"
         labels:

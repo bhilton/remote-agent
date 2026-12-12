@@ -193,10 +193,13 @@ Start request:
   working directory.
 - `env` is added to the agent's environment and replaces variables of the
   same name.
-- A program that `argv` names without a directory is looked up in the `PATH`
-  the command runs with: the one `env` sets, and the agent's when `env` sets
-  none (on Windows the same for `PATHEXT`). A request that sets `PATH` must
-  therefore have the program's directory in it
+- A program that `argv` names without a directory is looked up in the
+  agent's `PATH`, not in one that `env` sets. A request that names its
+  program that way and sets `PATH` in `env` (or `PATHEXT` on Windows) is
+  refused with `invalid_request` and starts nothing: the client gives the
+  program's full path or sends a `script`, whose shell looks programs up in
+  the `PATH` of the request. Variable names are compared as the operating
+  system compares them, so `Path` is refused on Windows only
   ([ADR 0027](adr/0027-start-requests.md)).
 - The exit code of a script is whatever the shell returns.
 - `timeout_seconds` is the deadline, counted from the start of the command.

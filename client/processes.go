@@ -96,7 +96,9 @@ type StartRequest struct {
 	// value, such as a UUID, for every process.
 	RequestID string `json:"request_id,omitempty"`
 	// Argv is the program and its arguments. It is run directly, with no
-	// shell.
+	// shell. A program named without a directory is looked up in the
+	// agent's PATH, so the agent refuses such a name in a request whose Env
+	// sets PATH (or PATHEXT on Windows): give the full path, or use Script.
 	Argv []string `json:"argv,omitempty"`
 	// Script is shell text of any length. The agent runs it with the
 	// platform's shell, cmd.exe on Windows and bash elsewhere, without
@@ -105,7 +107,9 @@ type StartRequest struct {
 	// Cwd is the working directory, as an absolute path on the agent's
 	// machine. Empty means the agent's own working directory.
 	Cwd string `json:"cwd,omitempty"`
-	// Env is added to the agent's environment for this process.
+	// Env is added to the agent's environment for this process. A PATH in
+	// it is what the process runs with and what the shell of a Script
+	// searches; it is not where the agent looks for the program of Argv.
 	Env map[string]string `json:"env,omitempty"`
 	// Capture says where stdout and stderr go. Nil records both in files.
 	Capture *Capture `json:"capture,omitempty"`
