@@ -68,14 +68,18 @@ Work on a branch, not on `main`.
 1. Read the code and the documents the slice touches before proposing
    anything: `docs/design.md`, the ADRs it names, `docs/plan.md`, and the
    rules in `CLAUDE.md` for the packages involved.
-2. Put each open decision to the owner, one per message, with the context, a
+2. Name the requirement IDs in `docs/design.md`, or the promised contract,
+   that the slice serves. A slice that serves none is not built: it is a
+   question for the owner first, whether a requirement changes (`CLAUDE.md`,
+   "How we work").
+3. Put each open decision to the owner, one per message, with the context, a
    recommendation and the reasons. Wait for the answer. Do not hand over a
    brief that rests on a decision the owner has not made.
-3. Write the decision into the repository yourself: the ADR, the matching
+4. Write the decision into the repository yourself: the ADR, the matching
    part of `docs/design.md`, `api/openapi.yaml`, and the signature of any new
    call in `client/`. These are the contract, and the contract is design
    work.
-4. Write the acceptance case that shows the slice is done, run it, and see it
+5. Write the acceptance case that shows the slice is done, run it, and see it
    fail for the reason you expect. A case that fails for another reason, or
    passes, means the design or the case is wrong. For a defect, this is the
    test that the existing tests lacked.
@@ -86,7 +90,8 @@ The implementer starts with no knowledge of this conversation. The brief is
 all it has, so it must stand alone. Write it in this form:
 
 ```
-Goal: one or two sentences, and the ADR or question it implements.
+Goal: one or two sentences, the requirement IDs it serves, and the ADR or
+  question it implements.
 Read first: the files and documents that hold the design.
 In scope: the files and packages to change.
 Do not touch: what stays as it is, and why (the contract files from step 1,

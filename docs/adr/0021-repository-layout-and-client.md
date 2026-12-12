@@ -31,6 +31,13 @@ docs/
 - The command-line tool is built on `client` at M10.
 - Neither `client` nor `/v1` carries a compatibility promise before the first
   release. The rule that `/v1` only grows (ADR 0012) binds from then on.
+- The same holds for what one version of the agent leaves for the next: the
+  records in the state location, the stored form of a start request, and
+  the follow cursor. Until an agent is put on a machine whose state has to
+  outlive that version, no other version can meet them, and they may change
+  freely. From that first deployed version on they change only by adding
+  fields (ADR 0009, ADR 0033), and fixtures written by each such version
+  are kept as tests.
 
 ## Alternatives considered
 - **The suite in a module of its own.** The compiler would then forbid imports

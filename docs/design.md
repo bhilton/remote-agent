@@ -56,6 +56,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   running must be stopped by default, so that a finished process leaves
   nothing behind. The client may ask per process to keep them
   ([ADR 0018](adr/0018-leftover-child-processes.md)).
+- **PROC-12** A client must be able to run a short command and get its
+  outcome and its captured output in one request. The command is tracked
+  like every other (PROC-2).
 
 ### 3.2 Connectivity and startup
 - **CONN-1** The agent is primarily passive: it listens, and remote systems
@@ -102,8 +105,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   ([ADR 0003](adr/0003-single-process-no-resume.md)).
 - **REL-3** The agent must work with whatever restarts it after a reboot: a
   service, a cron `@reboot` entry or a similar mechanism.
-- **REL-4** When only the agent restarts, a tracked process should keep
-  running and the restarted agent should pick it up again. An example is the
+- **REL-4** When only the agent restarts, a tracked process must keep
+  running and the restarted agent must pick it up again. An example is the
   operating system stopping and respawning the agent around hibernation
   ([ADR 0003](adr/0003-single-process-no-resume.md),
   [ADR 0009](adr/0009-per-process-runner.md)).
@@ -168,9 +171,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **SEC-5** Authentication uses mutual TLS
   ([ADR 0008](adr/0008-mutual-tls.md)).
 - **SEC-6** Certificates are renewed by replacing the files. The agent must
-  load the new ones without a restart. A client whose CA has been replaced
-  must lose the connections it has open
-  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)).
+  load the new ones without a restart. A replaced file applies to
+  connections that are opened from then on
+  ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)).
 - **SEC-7** Agent certificates and client certificates come from two different
   CAs, so an agent's certificate can never be used to control another agent.
 - **SEC-8** Outside developer mode, the agent must refuse to start unless
@@ -199,10 +202,11 @@ Settled so far:
 - Binaries, configuration and state are in three separate locations
   ([ADR 0010](adr/0010-storage-layout.md)).
 - Connections use mutual TLS ([ADR 0008](adr/0008-mutual-tls.md)).
-- The agent looks at its certificate files at a fixed interval and loads
-  them when their content has changed. A new client CA is checked against
-  every open connection, and a connection it does not cover is closed
-  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)).
+- The agent reads its certificate files in each handshake, so a replaced
+  file applies to every connection opened from then on. Open connections
+  stay as they are, and the agent offers no TLS session resumption. A
+  client is cut off by replacing the client CA and restarting the agent
+  ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)).
 - An idle connection is closed, and a transfer that stalls is ended. A
   request that waits and a quiet follow are neither. The number of open
   connections is limited, and further ones wait
@@ -236,6 +240,10 @@ Settled so far:
   on Windows with a console of its own and outside the agent's job object
   where that job permits it
   ([ADR 0025](adr/0025-detaching-the-runner.md)).
+- Under systemd, the unit file that the project ships carries
+  `KillMode=process`, so that a stop or restart of the unit signals the
+  agent only and leaves runners and their commands running
+  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
 - A script file is UTF-8, with line ends for the command interpreter on
   Windows, where the runner also switches its console to UTF-8
   ([ADR 0026](adr/0026-script-files.md)).
@@ -325,13 +333,13 @@ evidence for each.
   the agent cannot be reached until the clock is right again. Does the
   agent check the validity period of a client certificate, and what do
   clients do about the agent's own? Needed by M5.
-- **Q74** Loading replaced certificate files
-  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)):
+- **Q74** Reading replaced certificate files in a handshake
+  ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)):
   what the agent does with a file it cannot load, which a file that is
-  still being written is for a moment; how it treats a certificate and a
-  key that are replaced one after the other and do not match in between;
-  and how long the interval between two looks is, and whether it is a
-  setting. Needed by M5.
+  still being written is for a moment (refuse that handshake, or go on
+  with the last files that loaded); and how it treats a certificate and a
+  key that are replaced one after the other and do not match in between.
+  Needed by M5.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter
@@ -369,12 +377,13 @@ evidence for each.
   a fixed set of interpreters. Until this is settled a start request with
   `interpreter` is refused as an unknown field.
 
-- **Q72** Runner scopes beyond a system unit that runs the agent as root
-  ([ADR 0036](adr/0036-runner-scope-under-systemd.md)). Not measured: a
-  shutdown while runners are in scopes, and what a process is recorded as
-  then; a user unit; a desktop session (PROC-8, Q62); the agent as a
-  standard user under a unit, which needs lingering for that user; real
-  hardware. Needed by M7.
+- **Q72** Runners under the unit file with `KillMode=process`
+  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)), beyond a system
+  unit that runs the agent as root. Not measured: a shutdown while runners
+  are in the unit's control group, and what a process is recorded as then;
+  what an operator can do to tracked processes after the unit was stopped;
+  a user unit; a desktop session (PROC-8, Q62); the agent as a standard
+  user under a unit; real hardware. Needed by M7.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -397,7 +406,7 @@ evidence for each.
   - **Linux, tests need no desktop:** a systemd system unit runs the agent
     as root. This is the default, and the deployment that the
     [experiment](experiments/2026-12-systemd-unit.md) measured (Q66,
-    [ADR 0036](adr/0036-runner-scope-under-systemd.md)).
+    [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
   - **Linux, tests need the desktop:** the agent is started inside the
     desktop session, as the desktop user (PROC-8). This is the documented
     alternative. The agent then has the rights of that user only, and
@@ -409,6 +418,34 @@ evidence for each.
 
   M7 and M8 are designed against these three. Still open: a Linux machine
   whose tests need both the desktop and full permissions.
+- **Q75** Short commands. A controller also runs preparation steps that are
+  not tests, such as creating a symbolic link. Decided: every command takes
+  the same path, a process directory, a detached runner and a record
+  (PROC-2). Several steps in one script are one runner and one record
+  (PROC-10). For PROC-12 the start request takes two options, and the
+  agent gets no second kind of command and no further endpoint:
+  - It waits for the end, with a timeout, as the request that describes a
+    process does (PROC-9). The answer is the process as it is then. A
+    command that outlasts the timeout is answered as `running`, and the
+    client goes on with the ordinary requests.
+  - On request the answer holds the captured stdout and stderr, each up to
+    a limit, with a mark when there was more. The rest is read with the
+    ordinary output request from the offset where the answer stopped.
+    Captured output is bytes, so in a JSON answer it is base64.
+
+  A request whose answer was lost is repeated with its `request_id`: it
+  starts nothing and returns the same process. The record is removed with a
+  second request, never as part of the answer, because a client that lost
+  that answer could not learn whether the command ran. Not built. Still to
+  settle in its slice: the names of the options and fields, the limit, and
+  whether the request that describes a process takes the output option
+  too. Still owed: what a trivial command costs on Windows and Linux. On
+  macOS it is known to have finished about 30 ms after the request, against
+  2 ms for the command alone; the options save requests, not that time. A
+  start on Windows 10 that costs a large part of a second reopens the one
+  path.
+  [review-2026-12-simplicity.md](review-2026-12-simplicity.md), section 6,
+  holds the measurement and the reasons against a second kind of command.
 
 ### Log and file access
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
@@ -429,10 +466,6 @@ evidence for each.
   change, or expand patterns less often than it reads files? To measure on
   Linux and Windows first: the cost of a look there, and when each system
   reports a write and a rename.
-- **Q65** The follow cursor travels as a query parameter and grows with the
-  number of files ([ADR 0033](adr/0033-following-files.md)). Should it also
-  be accepted in a request body, and how many positions may one cursor hold?
-
 ### Update and compatibility
 - **Q34** Self-update details to validate in a prototype: the fixed entry
   path that hands over to the current version, and handing over the listening
@@ -472,8 +505,8 @@ evidence for each.
     unit starts (the fixed entry path of Q34). ADR 0013 rejected a switch
     by the service manager because none is guaranteed, so the agent would
     keep its own handover for that case and have two ways to update. It
-    also needs the scopes of
-    [ADR 0036](adr/0036-runner-scope-under-systemd.md), or every update
+    also needs the unit file of
+    [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md), or every update
     ends every tracked process.
 
   Whichever is chosen: systemd does start a second agent beside a running
@@ -488,7 +521,9 @@ evidence for each.
   of the binary a runner is, and a record in a format the agent does not
   know hides its process. What does an agent do with records of a newer
   format after a fallback, and how does it know which versions still have
-  runners?
+  runners? Until the first deployed version the formats may change freely
+  ([ADR 0021](adr/0021-repository-layout-and-client.md)); this is needed
+  by the step of M7 that freezes them.
 
 ### Testing and plan
 - **Q68** Stage 2 of the acceptance suite
@@ -515,7 +550,7 @@ evidence for each.
 - **Q6** Restart without a service: the host's startup mechanism does it.
   [ADR 0003](adr/0003-single-process-no-resume.md)
 - **Q7** Evidence: best-effort capture on local disk. [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)
-- **Q8** Processes surviving an agent restart: they should (REL-4).
+- **Q8** Processes surviving an agent restart: they must (REL-4).
   [ADR 0003](adr/0003-single-process-no-resume.md)
 - **Q9** Persistent volume: three separate locations. [ADR 0010](adr/0010-storage-layout.md)
 - **Q10** Windows desktop session: required (PROC-7), through an optional
@@ -608,29 +643,36 @@ evidence for each.
   rotated names delivers it. A rotation that copies the log and truncates
   it still delivers the content twice when a pattern matches the copy.
   [ADR 0033](adr/0033-following-files.md)
-- **Q57** Replacing certificates: the agent loads replaced files by itself
-  within a few seconds. A new client CA is checked against every open
-  connection, and a connection whose client certificate it does not cover
-  is closed. A new certificate and key for the agent affect new connections
-  only. What is still open is Q73 and Q74.
-  [ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)
+- **Q57** Replacing certificates: the agent reads the files in each
+  handshake, so a replaced file applies to connections opened from then on.
+  Open connections stay as they are. A client is cut off by replacing the
+  client CA and restarting the agent. What is still open is Q73 and Q74.
+  [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)
 - **Q58** The agent and its runners under a service manager. Under a
   systemd unit with default settings a restart of the unit, a stop, and a
   kill of the agent alone each end every runner and tracked command,
-  because systemd goes by the unit's control group. A runner that finds
-  itself inside a service therefore asks systemd for a scope of its own
-  before it starts the command; measured with a stand-in, runner and
-  command then survive all three. When the request is refused the command
-  runs all the same and the record says so. Stopping the agent's unit
-  leaves tracked processes running. What is still not measured is Q72.
-  [ADR 0036](adr/0036-runner-scope-under-systemd.md),
+  because systemd goes by the unit's control group. The unit file that the
+  project ships therefore carries `KillMode=process`; measured, runner and
+  command then survive all three. Under a unit without that line they do
+  not, and the agent does not warn of it. Stopping the agent's unit leaves
+  tracked processes running. What is still not measured is Q72.
+  [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md),
   [experiment](experiments/2026-12-systemd-unit.md)
 - **Q63** An upload to a symbolic link, and what a replaced file keeps: the
-  upload writes the file that the link leads to and the link stays; a link
-  that leads to nothing is refused. A replaced file keeps its owner and
-  group as far as the agent's account may set them, and loses its other
-  hard links and its extended attributes.
+  upload replaces the link with the uploaded file, and the file that the
+  link led to is not touched; a link that leads to a directory is refused.
+  A replaced file keeps its owner and group as far as the agent's account
+  may set them, and loses its other hard links and its extended
+  attributes. Replacing the link is not built yet: until the slice that
+  changes it, the agent writes the file that the link leads to.
   [ADR 0032](adr/0032-file-access.md)
+- **Q65** The follow cursor in a request body: not built. The cursor stays
+  a query parameter. One request follows at most 256 files, a cursor for
+  that many is a few kilobytes, the server accepts 1 MiB for a request line
+  with its headers, and nothing sits between a controller and the agent
+  that could set a lower limit. A cursor that names more files than one
+  request may follow is to be refused; that check is not built yet.
+  [ADR 0033](adr/0033-following-files.md)
 - **Q69** The order of the plan after M3: the contracts that are cheap to
   change, then mutual TLS alone, a first controller, real machines with the
   launcher, self-update, the startup notification, and release readiness.

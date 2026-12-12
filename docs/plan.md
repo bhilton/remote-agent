@@ -6,12 +6,11 @@ through the single-host flow
 with each milestone and is never written after the fact.
 
 Built: M0, M1, M2 and M3. Of M4, the list of processes in pages is built
-([ADR 0039](adr/0039-process-list-in-pages.md)); the follow cursor in a
-request body, the version in a runner's records with the fixtures, the
-error code for a full disk with the record of cut output, and the PERF-1
-targets are left. Of M5, the two decisions that
+([ADR 0039](adr/0039-process-list-in-pages.md)); the error code for a
+full disk with the record of cut output, the start request that waits and
+returns output, and the PERF-1 targets are left. Of M5, the two decisions that
 come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
-[ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)), and
+[ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)), and
 nothing is built: mutual TLS itself and the suite under TLS are left. M6
 onward is planned.
 
@@ -73,14 +72,14 @@ before an agent is put on a network.
 Each of these is part of what a client depends on, and none has a client
 yet.
 - `GET /v1/processes` with a limit and a way to continue (Q64).
-- The follow cursor in a request body, and a bound on the files it names
-  (Q65).
-- The version of the binary in a runner's records, and a state directory
-  and a cursor written by each released version kept as test fixtures
-  (Q67).
 - An error code for a full disk, and a record that shows when captured
   output was cut (Q61).
-- Targets for PERF-1, from measurements on Linux and Windows.
+- A start request that waits for the end and returns the captured output,
+  so that a short command takes one request (PROC-12, Q75). It is here so
+  that the first controller is written against it.
+- Targets for PERF-1, from measurements on Linux and Windows. One of the
+  measurements is a trivial command from the request to its known outcome
+  (Q75).
 
 ## M5. Mutual TLS
 Without it the agent cannot be put on a network (SEC-8).
@@ -88,9 +87,11 @@ Without it the agent cannot be put on a network (SEC-8).
   ([ADR 0008](adr/0008-mutual-tls.md)).
 - **Decide first:** what replacing a certificate does to connections that
   are open (Q57), and whether the agent offers HTTP/2 (Q70). Decided: a
-  replaced client CA closes the open connections it does not cover
-  ([ADR 0038](adr/0038-replaced-certificates-and-open-connections.md)), and
-  the agent speaks HTTP/1.1 only ([ADR 0037](adr/0037-http-1-1-only.md)).
+  replaced file applies to connections opened from then on, open
+  connections stay, and a client is cut off by replacing the client CA and
+  restarting the agent
+  ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)),
+  and the agent speaks HTTP/1.1 only ([ADR 0037](adr/0037-http-1-1-only.md)).
   Two questions that came up with them are settled when mutual TLS is
   designed: the validity period against a clock that a test sets (Q73),
   and a replaced file that cannot be loaded (Q74).
@@ -115,8 +116,9 @@ Without it the agent cannot be put on a network (SEC-8).
 - Real reboot, hang, hibernation, fast startup, logoff and a stop by the
   operating system (Q47, Q52, Q54).
 - How the agent is started on each system, and as which account: a systemd
-  unit on Linux with each runner in a scope of its own
-  ([ADR 0036](adr/0036-runner-scope-under-systemd.md), Q62, Q72; what a
+  unit on Linux, from a unit file that the project ships with
+  `KillMode=process` and that an acceptance case runs the agent under
+  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md), Q62, Q72; what a
   unit does to runners is measured in
   [experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md)),
   and
@@ -125,6 +127,13 @@ Without it the agent cannot be put on a network (SEC-8).
 - Linux session start, documented (PROC-8).
 - The process tree on Linux (Q51) and the script interpreter in a recovery
   environment (Q44).
+- **Before an agent is put on a machine whose state has to outlive that
+  version:** the formats of the records, of a stored start request and of
+  the follow cursor are frozen, the version of the binary goes into a
+  runner's records, and a state directory and a cursor written by that
+  version are kept as test fixtures (Q67,
+  [ADR 0021](adr/0021-repository-layout-and-client.md)). Until this step
+  the formats may change freely.
 
 ## M8. Self-update
 - **Prototype first:** the handover under a systemd unit and under the

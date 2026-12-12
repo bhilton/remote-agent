@@ -13,8 +13,8 @@ define what happens to tracked processes in each case.
 - The agent is a single long-running process. There is no supervisor daemon.
 - After a **system reboot**, a process that was recorded as running is
   reported as interrupted. The agent never resumes or re-runs work.
-- After an **agent-only restart**, tracked processes should still be running,
-  and the restarted agent should pick them up again (REL-4). The agent does
+- After an **agent-only restart**, tracked processes must still be running,
+  and the restarted agent must pick them up again (REL-4). The agent does
   not kill its child processes when it exits unexpectedly.
 - Starting the agent again is the job of the host's startup mechanism (a
   service, a cron `@reboot` entry or similar).
