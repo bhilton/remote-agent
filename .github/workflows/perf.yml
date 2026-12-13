@@ -1,0 +1,100 @@
+# Hosted numbers are provisional. An invalid measurement fails the job,
+# but the speed of the machine never determines success (ADR 0044).
+name: PERF-1 experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - experiments/perf/**
+      - acceptance/perf_test.go
+      - internal/process/perf_test.go
+      - internal/runner/perf_linux_test.go
+      - .github/workflows/perf.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build portable binaries
+        shell: bash
+        run: |
+          mkdir bundle results
+          ext=$(go env GOEXE)
+          git rev-parse HEAD > bundle/revision.txt
+          go build -o "bundle/remote-agent$ext" ./cmd/remote-agent
+          go build -o "bundle/testprog$ext" ./acceptance/testprog
+          go build -o "bundle/perf$ext" ./experiments/perf
+          go test -c -o "bundle/process-bench$ext" ./internal/process
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            go test -c -o bundle/runner-bench ./internal/runner
+          fi
+          # Preserve executable permissions when downloading the artifact.
+          tar -czf perf.tar.gz -C bundle .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: perf-bundle-${{ matrix.runner }}
+          path: perf.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+      - name: Measure on Linux
+        if: runner.os == 'Linux'
+        working-directory: bundle
+        shell: bash
+        run: |
+          source /etc/os-release
+          cpu=$(LC_ALL=C lscpu | awk -F ': *' '/Model name:/ {print $2}')
+          ./perf -machine hosted -revision "$GITHUB_SHA" -scratch "$RUNNER_TEMP" \
+            -os-build "$PRETTY_NAME $(uname -r)" -cpu "${cpu:-unknown}" \
+            -storage 'virtual disk' -filesystem "$(findmnt -n -o FSTYPE -T "$RUNNER_TEMP")" \
+            -report ../results/report.json
+          TMPDIR="$RUNNER_TEMP" ./process-bench -test.run '^$' -test.bench '^BenchmarkStoreIDs$' -test.benchtime 100x | tee ../results/process.txt
+          ./runner-bench -test.run '^$' -test.bench '^BenchmarkGroupMembers$' -test.benchtime 100x -test.v | tee ../results/runner.txt
+      - name: Measure on Windows
+        if: runner.os == 'Windows'
+        working-directory: bundle
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          $fs = (Get-Volume -DriveLetter ($env:RUNNER_TEMP[0])).FileSystem
+          $scan = 'unknown'
+          if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) {
+            $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+            if ($status) { $scan = "Defender real-time protection $($status.RealTimeProtectionEnabled)" }
+          }
+          ./perf.exe -machine hosted -revision $env:GITHUB_SHA -scratch $env:RUNNER_TEMP `
+            -os-build "$($os.Caption) $($os.Version)" -cpu $cpu -filesystem $fs `
+            -storage 'virtual disk' -scanning $scan -report ../results/report.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:TMP = $env:RUNNER_TEMP
+          ./process-bench.exe -test.run '^$' -test.bench '^BenchmarkStoreIDs$' -test.benchtime 100x | Tee-Object ../results/process.txt
+      - name: Keep measurements
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-results-${{ matrix.runner }}
+          path: results/
+          if-no-files-found: warn
+      - name: Check the command measurement
+        env:
+          PERF_EXPERIMENT: "1"
+        run: go test ./acceptance -run '^TestPerformanceExperiment$'

@@ -116,6 +116,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **PERF-1** The agent must be performant and lightweight so that it does not
   interfere with running tests. There are no hard targets for idle memory,
   CPU or binary size.
+  [ADR 0044](adr/0044-performance-measurements.md) defines the evidence
+  needed to set targets on representative machines.
 
 ### 3.7 Platforms and privileges
 - **PLAT-1** Must run on Windows and Linux. The baseline is Windows 10 on
