@@ -46,9 +46,16 @@ repeating a wait.
 **The agent does not offer TLS session resumption.** Every connection gets a
 full handshake against the files as they are at that moment.
 
+If any file cannot be loaded or the key and certificate do not match,
+the agent refuses that handshake (Q74). The next handshake reads all
+three files again, so correcting them restores service without a restart.
+
 In developer mode there are no certificates and none of this applies.
 
 ## Alternatives considered
+- Keeping the last usable files could continue to trust a CA that provisioning
+  removed. Retrying inside a handshake would add a delay without knowing
+  when the replacement will finish.
 - **Checking each open connection against a new client CA (ADR 0038).** See
   the context: it does not remove a hostile client, and for a removed
   controller a restart does the same. It needs a timer, a set of open
@@ -66,10 +73,9 @@ In developer mode there are no certificates and none of this applies.
   first thing to add if machines are moved between controllers without a
   restart.
 - **Offering session resumption.** The standard library checks a resumed
-  session against the client CA in force, but that check is recent, and a
-  verification hook that M5 may need for the validity period (Q73) is not
-  called for a resumed session. Connections are kept open, so handshakes
-  are rare and resumption would save little.
+  session against the client CA in force, but that check is recent.
+  Connections are kept open, so handshakes are rare and resumption would
+  save little.
 
 ## Consequences
 - **A client whose CA was taken out of the file keeps the connections it
@@ -88,9 +94,5 @@ In developer mode there are no certificates and none of this applies.
 - What is removed is a CA. A single client certificate cannot be removed
   while its CA stays in the file: there is no revocation list
   ([ADR 0008](0008-mutual-tls.md)).
-- What the agent does in a handshake when a file cannot be loaded, and how
-  it treats a certificate and a key that are replaced one after the other,
-  is open (Q74). Whether the check of a client certificate includes its
-  validity period is open (Q73).
 - Not measured: that a restart of the agent leaves runners alive when a
   Windows service manager restarts it (Q47).

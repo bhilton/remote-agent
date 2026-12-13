@@ -14,12 +14,12 @@ leftover child processes, settling what an earlier agent or boot left
 behind, the boot identity and boot mode, and removing processes on request
 and by age. M3 is file access and log following: reading with resume,
 writing, describing, listing, checksum, removal, a directory as one archive,
-and following several files through rotation with a cursor. Everything after
-M3 is design only, except for three parts of M4. The list of processes
+and following several files through rotation with a cursor. Three M4
+contracts are built. The list of processes
 is answered in pages (ADR 0039), a full disk has its own error code
 (ADR 0012), and start and lookup can wait and return output (ADR 0043).
-For M5, mutual TLS, the two decisions that come before the code are made
-(ADR 0037, ADR 0041) and nothing is built.
+M5 has mutual TLS, credential replacement and focused acceptance tests.
+Running the wider suite in both modes and TLS measurements remain open.
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
 
@@ -217,7 +217,7 @@ The design is in `docs/design.md`, and decisions are recorded in
   change freely (ADR 0021). From then on they are a contract between
   versions of the binary and change only by adding fields; `docs/plan.md`
   holds the step that freezes them, in M7.
-- `client/`: the public Go client. Standard library only; a test enforces it.
+- `client/`: the public Go client. Its only local import is `internal/tlsfiles`.
 - `acceptance/`: the black-box suite. It uses `client` and the documented
   files only and never imports `internal/`; a test enforces it. Each case
   calls `covers` with the requirement IDs or ADRs it checks. Every request
@@ -269,7 +269,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   v0: read its changelog before raising the version, and rely on
   `acceptance/openapi_check_test.go` to show whether the check still refuses
   each kind of wrong response.
-- `client` depends only on the standard library (ADR 0021).
+- `client` imports only the standard library and `internal/tlsfiles`, which
+  itself imports only the standard library (ADR 0021).
 - Check and test everything: `go vet ./...` and `go test ./...`. This includes
   the acceptance suite, which builds the agent and starts its own agents.
 - With the race detector: `go test -race ./...`. It needs cgo, which is on by
@@ -287,8 +288,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   is wanted needs an exception by name in the workflow.
 - Run an agent locally: `go run ./cmd/remote-agent serve --dev`. It serves on
   `127.0.0.1:8443` and keeps state in `remote-agent-dev` under the temporary
-  directory. Outside developer mode the agent refuses to start until mutual
-  TLS exists (SEC-8).
+  directory. Outside developer mode it requires a configuration file
+  and credentials for mutual TLS (SEC-8, `docs/configuration.md`).
 - Format with `gofmt`. Exported identifiers have doc comments.
 - Keep `go fix` without a suggestion: `go fix -newexpr=false -diff ./...`
   prints nothing when there is none, and without `-diff` it applies them. It

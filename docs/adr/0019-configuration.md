@@ -40,7 +40,13 @@ Settings in the first milestone:
 | `log` | The agent's own log ([ADR 0020](0020-agent-log.md)) | See that record |
 | `developer` | Settings that exist only in developer mode | None |
 
-Later milestones add settings together with the features that need them.
+Mutual TLS uses three required paths in the `tls` object. `certificate`
+names the agent certificate followed by any intermediates, `private_key`
+names the matching key and `client_ca` names the CAs trusted to issue
+client certificates. All three files use PEM. Both peers require a nonempty
+bundle of complete CA certificates. Accepting a valid subset would hide
+a partial replacement. Multiple client CAs allow
+provisioning to trust both issuers during a rotation.
 
 The binaries location is the directory of the running executable. It is not a
 setting. Whether self-update needs more than that is part of Q34.
@@ -61,8 +67,7 @@ setting. Whether self-update needs more than that is part of Q34.
   system choose the port ([ADR 0022](0022-acceptance-harness.md)).
 - Without `--dev`, the agent refuses to start unless mutual TLS is completely
   configured. A missing or unreadable credential is an error. It never falls
-  back to serving without authentication. Until mutual TLS is built (M5), the
-  agent therefore starts only in developer mode.
+  back to serving without authentication.
 - With `--dev`, authentication and encryption are off, TLS settings are
   ignored with a warning, and `--config` is optional. A `listen` address that
   is not a loopback address is refused unless `developer.allow_non_loopback`
@@ -71,6 +76,8 @@ setting. Whether self-update needs more than that is part of Q34.
   starting.
 
 ## Alternatives considered
+- Fixed credential filenames would tie provisioning to one directory layout
+  and naming convention.
 - **TOML or YAML.** Both allow comments, but each needs a third-party parser.
 - **Environment variables.** Every process the agent starts would inherit
   them, and the different startup mechanisms set them in different ways.

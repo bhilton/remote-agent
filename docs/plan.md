@@ -14,11 +14,11 @@ Start and lookup can wait and return captured output (PROC-12,
 [ADR 0043](adr/0043-wait-and-output-on-start.md)). The PERF-1
 [measurement experiment](experiments/2026-12-perf.md) is built with hosted baselines. Representative
 runs and targets are left ([ADR 0044](adr/0044-performance-measurements.md)).
-Of M5, the two decisions that
-come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
-[ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)), and
-nothing is built: mutual TLS itself and the suite under TLS are left. M6
-onward is planned.
+Of M5, the agent and Go client support mutual TLS with separate CAs.
+Focused acceptance cases cover authentication, HTTP/1.1, credential
+replacement and developer mode. Next, run the applicable acceptance
+cases in both modes, then measure TLS transfers and handshake costs
+including credential loading. M6 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
@@ -98,13 +98,13 @@ Without it the agent cannot be put on a network (SEC-8).
   restarting the agent
   ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)),
   and the agent speaks HTTP/1.1 only ([ADR 0037](adr/0037-http-1-1-only.md)).
-  Two questions that came up with them are settled when mutual TLS is
-  designed: the validity period against a clock that a test sets (Q73),
-  and a replaced file that cannot be loaded (Q74).
+  Each peer checks validity against its own clock (Q73). A credential
+  load failure ends that handshake (Q74).
 - The acceptance suite runs under TLS as well as in developer mode. The
   simulated reboot needs developer mode, so which cases run in which mode is
   decided here.
-- The measurements of transfers behind the PERF-1 targets, again under TLS.
+- Repeat the PERF-1 transfer measurements under TLS and measure the
+  cost of loading credentials and completing a handshake (ADR 0041).
 
 ## M6. A first controller
 - A small real client of `/v1`, in the language of the first controller

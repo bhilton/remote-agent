@@ -88,8 +88,8 @@ func TestOptionsAreNotReadFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// SEC-8: without --dev the agent refuses to start and says why.
-func TestServeRefusesWithoutDev(t *testing.T) {
+// SEC-8: outside developer mode the agent requires TLS credentials.
+func TestServeRefusesMissingTLSCredentials(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.json")
 	if err := os.WriteFile(path, []byte(`{"listen": "127.0.0.1:0", "state_dir": "state"}`), 0o600); err != nil {
 		t.Fatal(err)

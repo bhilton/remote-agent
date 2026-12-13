@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -64,6 +65,11 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	if !cfg.DeveloperMode {
+		if _, err := loadTLS(cfg.TLS); err != nil {
+			return err
+		}
+	}
 	layout := state.NewLayout(cfg.StateDir)
 	log, err := openLog(cfg, layout, opts.Stderr)
 	if err != nil {
@@ -103,6 +109,9 @@ func logStart(log *slog.Logger, cfg *config.Config, configPath string, unknown [
 	if cfg.DeveloperMode {
 		// Developer mode must be obvious when it is active (ADR 0002).
 		log.Warn("developer mode: authentication and encryption are off", "developer_mode", true)
+		if cfg.TLS != nil {
+			log.Warn("developer mode: tls settings ignored")
+		}
 	}
 	for _, name := range unknown {
 		log.Warn("unknown setting ignored", "setting", name)
@@ -133,6 +142,14 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+	}
+	if !cfg.DeveloperMode {
+		listener = tls.NewListener(listener, &tls.Config{
+			SessionTicketsDisabled: true,
+			GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+				return loadTLS(cfg.TLS)
+			},
+		})
 	}
 	description := server.AgentInfo{
 		Version:       buildinfo.Version,

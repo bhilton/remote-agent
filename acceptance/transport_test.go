@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"bytes"
+	"crypto/tls"
 	"io"
 	"net/http"
 	"testing"
@@ -32,13 +33,15 @@ type failureReporter interface {
 //
 // Each one keeps connections of its own, so that closing its idle
 // connections closes the ones to its agent and no others.
-func newCheckedTransport(t *testing.T) http.RoundTripper {
+func newCheckedTransport(t *testing.T, cfg *tls.Config) http.RoundTripper {
 	t.Helper()
 	api, err := loadAPIDocument()
 	if err != nil {
 		t.Fatalf("loading the API description: %v", err)
 	}
-	return &checkedTransport{report: t, api: api, next: http.DefaultTransport.(*http.Transport).Clone()}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = cfg
+	return &checkedTransport{report: t, api: api, next: transport}
 }
 
 // CloseIdleConnections passes the request on to the transport that holds

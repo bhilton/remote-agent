@@ -28,8 +28,7 @@ Exit codes:
 | 2 | The command line was wrong. |
 
 Outside developer mode the agent starts only when mutual TLS is completely
-configured (SEC-8). Mutual TLS arrives in a later milestone, so for now the
-agent starts only with `--dev`.
+configured (SEC-8). It checks the files before creating state or listening.
 
 The binary has a second command, which the agent runs itself:
 ```
@@ -52,6 +51,11 @@ here instead.
 {
   "listen": "127.0.0.1:8443",
   "state_dir": "state",
+  "tls": {
+    "certificate": "agent.crt",
+    "private_key": "agent.key",
+    "client_ca": "client-ca.crt"
+  },
   "log": {
     "level": "info"
   },
@@ -77,6 +81,9 @@ all of them. An environment that needs different settings gets its own file.
 |---|---|---|
 | `listen` | Address and port to serve on | `:8443`, every interface. In developer mode `127.0.0.1:8443`. |
 | `state_dir` | The state location: the agent's log, the records and captured output of processes, and its other files ([ADR 0010](adr/0010-storage-layout.md)) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
+| `tls.certificate` | PEM file with the agent certificate first, then any intermediate certificates | Required outside developer mode |
+| `tls.private_key` | PEM file with the matching unencrypted private key | Required outside developer mode |
+| `tls.client_ca` | PEM file with one or more trusted client CA certificates | Required outside developer mode |
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
 | `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
 | `connections.idle_timeout_seconds` | Time after which the agent closes a connection that has no request in progress. A whole number of seconds from 1 to 86400. | `120` |
@@ -159,10 +166,36 @@ whose runner is alive is kept whatever the value says.
   TLS setting leaves mutual TLS incomplete, and the agent refuses to start.
 - A UTF-8 byte order mark at the start of the file is accepted.
 
+## Mutual TLS
+
+Provision separate issuing CAs for agents and clients. Every authenticated
+client has full access. Install only client CAs in `tls.client_ca`. Give
+controllers the agent CA file separately. Both CA files must contain only
+complete PEM certificates for CAs, separated by optional whitespace. One
+malformed entry invalidates the file. Each peer checks the other chain
+against its own clock. Restore an incorrect clock independently if it
+prevents reconnection. The handshake has ten seconds, separate from the
+ten seconds for request headers.
+
+The Go client's `client.TLSConfig` loads its certificate, key and agent CA
+file once. Use a fresh configuration and transport after replacing them.
+It verifies the chain without checking the host name because an agent can
+change addresses. This authenticates membership in the fleet. Another
+agent with a certificate from the same CA could answer in its place.
+
+The agent reads all three files on every new connection. Replace each file
+atomically where possible. A missing or malformed file or a mismatched
+certificate and key prevents startup or fails that handshake. A new
+connection can succeed as soon as the files are usable together.
+To rotate client CAs, include both during the transition, then remove
+the old CA. Existing connections keep their access. **To cut off clients
+of a removed CA, restart the agent after replacing the file.**
+
 ## Developer mode
 `remote-agent serve --dev` runs with no setup. In developer mode:
 - authentication and encryption are off, and the agent says so in its log
   and in `GET /v1/agent`;
+- the agent warns about a `tls` object and ignores its paths without opening files. JSON types are still checked.
 - `--config` is optional, and `listen` and `state_dir` have the defaults
   shown above;
 - the agent refuses a `listen` address that is not a loopback address, unless

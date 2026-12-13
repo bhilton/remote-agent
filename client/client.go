@@ -1,6 +1,6 @@
 // Package client is the Go client for the remote-agent API under /v1.
 //
-// It depends only on the standard library. Neither this package nor /v1
+// It needs no external modules. Neither this package nor /v1
 // carries a compatibility promise before the first release.
 //
 //	c, err := client.New("http://127.0.0.1:8443")

@@ -23,7 +23,11 @@ const readHeaderTimeout = 10 * time.Second
 //
 // The caller sets BaseContext.
 func NewServer(handler http.Handler, log *slog.Logger, idleTimeout time.Duration) *http.Server {
+	// Both modes use the same protocol for long requests (ADR 0037).
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
 	return &http.Server{
+		Protocols:         protocols,
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,

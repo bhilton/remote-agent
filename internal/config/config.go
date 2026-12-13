@@ -31,13 +31,6 @@ const (
 	devStateDirName = "remote-agent-dev"
 )
 
-// ErrMutualTLSUnavailable is returned when the agent is started outside
-// developer mode. Mutual TLS is not implemented yet, and the agent never
-// serves without authentication unless developer mode says so (SEC-8).
-var ErrMutualTLSUnavailable = errors.New(
-	"mutual TLS is not configured: this version does not implement mutual TLS yet, " +
-		"so the agent starts only in developer mode (--dev)")
-
 // Options are the values that come from the command line.
 type Options struct {
 	// Path names the configuration file. It may be empty in developer mode.
@@ -54,6 +47,8 @@ type Config struct {
 	Listen string
 	// StateDir is the absolute path of the state location (ADR 0010).
 	StateDir string
+	// TLS names the credential files. In developer mode its presence only triggers a warning.
+	TLS *TLS
 	// Log holds the settings of the agent's own log (ADR 0020).
 	Log Log
 	// BootMode is the boot mode the file names, or empty when the agent is
@@ -68,6 +63,13 @@ type Config struct {
 	IdleTimeout time.Duration
 	// Developer holds the settings that exist only in developer mode.
 	Developer Developer
+}
+
+// TLS holds the absolute paths to the agent identity and trusted client CAs.
+type TLS struct {
+	Certificate string
+	PrivateKey  string
+	ClientCA    string
 }
 
 // Log holds the settings of the agent's own log.
@@ -139,7 +141,10 @@ func checkMode(settings *fileSettings, dev bool) error {
 	if settings.developer != nil {
 		return errors.New(`the "developer" settings are only allowed with --dev`)
 	}
-	return ErrMutualTLSUnavailable
+	if settings.tls == nil {
+		return errors.New("tls: mutual TLS is not configured")
+	}
+	return nil
 }
 
 // build applies defaults, resolves paths and validates every value.
@@ -155,6 +160,9 @@ func build(settings *fileSettings, baseDir string, dev bool) (*Config, error) {
 		}
 	}
 	var err error
+	if cfg.TLS, err = tlsSettingsOf(settings.tls, baseDir, dev); err != nil {
+		return nil, err
+	}
 	if cfg.Listen, err = listenAddress(settings.listen, dev, cfg.Developer.AllowNonLoopback); err != nil {
 		return nil, err
 	}
@@ -187,8 +195,41 @@ func stateDir(setting *string, baseDir string, dev bool) (string, error) {
 	if *setting == "" {
 		return "", errors.New("state_dir: must not be empty")
 	}
-	if filepath.IsAbs(*setting) {
-		return filepath.Clean(*setting), nil
+	return resolvePath(baseDir, *setting), nil
+}
+
+func tlsSettingsOf(settings *tlsFileSettings, baseDir string, dev bool) (*TLS, error) {
+	if settings == nil {
+		return nil, nil
 	}
-	return filepath.Join(baseDir, *setting), nil
+	if dev {
+		// Keep the object's presence for the warning without resolving its paths.
+		return &TLS{}, nil
+	}
+	var paths TLS
+	var err error
+	if paths.Certificate, err = credentialPath("tls.certificate", settings.certificate, baseDir); err != nil {
+		return nil, err
+	}
+	if paths.PrivateKey, err = credentialPath("tls.private_key", settings.privateKey, baseDir); err != nil {
+		return nil, err
+	}
+	if paths.ClientCA, err = credentialPath("tls.client_ca", settings.clientCA, baseDir); err != nil {
+		return nil, err
+	}
+	return &paths, nil
+}
+
+func credentialPath(name string, setting *string, baseDir string) (string, error) {
+	if setting == nil || *setting == "" {
+		return "", fmt.Errorf("%s: a nonempty path is required", name)
+	}
+	return resolvePath(baseDir, *setting), nil
+}
+
+func resolvePath(baseDir, path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(baseDir, path)
 }

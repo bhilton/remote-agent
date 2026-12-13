@@ -24,9 +24,8 @@ func assertRefused(t *testing.T, exitCode int, stderr, wantMessage, stateDir str
 	}
 }
 
-// Outside developer mode the agent needs mutual TLS, which does not exist
-// yet, so it refuses to start instead of serving without authentication.
-func TestRefusesToStartWithoutDeveloperMode(t *testing.T) {
+// Omitting credentials must never enable plain HTTP implicitly.
+func TestRefusesToStartWithoutTLSCredentials(t *testing.T) {
 	covers(t, "SEC-1", "SEC-8")
 	t.Parallel()
 	configPath, stateDir := writeConfig(t)

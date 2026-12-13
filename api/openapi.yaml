@@ -8,6 +8,16 @@ info:
     files and to follow its logs.
 
 
+    Outside developer mode all endpoints require mutual TLS. The agent
+    authenticates clients against the provisioned client CAs. Clients
+    verify the agent chain against separate agent CAs without matching
+    the host name. Each side checks validity against its own clock.
+    Authentication failures occur before the API can return an error.
+    Each connection uses a full handshake with the current credentials.
+    Replacing files leaves open connections unchanged. Developer mode
+    uses plain HTTP. Both modes speak HTTP/1.1 only.
+
+
     Conventions: control bodies are JSON in UTF-8, times are RFC 3339 in
     UTC, and every error response has the body described by the Error
     schema. The content of files and captured output is plain bytes. Within
@@ -42,11 +52,10 @@ info:
     The agent closes a connection on which no request has been in progress
     for some time, 120 seconds unless it is configured otherwise, and one
     that takes longer than ten seconds to send the headers of a request. It
-    sets no other time limit. A request may take as long as it takes, and
-    the agent does not end one that stands still: a request body that stops
-    arriving is waited for, and so is a client that stops reading a
-    response. A client sets its own time limits and closes the connection
-    when one passes.
+    allows a separate ten seconds for the TLS handshake. A request has no
+    overall deadline. The agent waits even if a request body stops arriving
+    or a client stops reading a response. A client sets its own time limits
+    and closes the connection when one passes.
 
 
     The file endpoints take any absolute path. The agent acts with the
