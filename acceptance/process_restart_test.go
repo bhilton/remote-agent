@@ -69,7 +69,7 @@ func TestRestartedAgentStopsAProcess(t *testing.T) {
 	agent.Kill()
 
 	restarted := startAgent(t, inConfigDir(configDir))
-	picked, err := restarted.Client.Process(context.Background(), started.ID)
+	picked, err := restarted.Client.Process(context.Background(), started.ID, client.ProcessOptions{})
 	if err != nil || picked.State != client.StateRunning {
 		t.Fatalf("the new agent reports %+v, %v; want the process running", picked, err)
 	}
@@ -138,7 +138,7 @@ func TestRunnerLostWhileTheAgentIsDown(t *testing.T) {
 
 	restarted := startAgent(t, inConfigDir(configDir))
 	// No waiting: the agent settles this before it serves.
-	found, err := restarted.Client.Process(context.Background(), started.ID)
+	found, err := restarted.Client.Process(context.Background(), started.ID, client.ProcessOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	awaitFile(t, done)
 
 	restarted := startAgent(t, inConfigDir(configDir), simulatedBoot("after-the-restart"))
-	found, err := restarted.Client.Process(context.Background(), started.ID)
+	found, err := restarted.Client.Process(context.Background(), started.ID, client.ProcessOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	if got := readOutput(t, restarted, started.ID, client.Stdout, client.OutputOptions{}); got != "before\n" {
 		t.Errorf("the output of the interrupted process is %q, want %q", got, "before\n")
 	}
-	kept, err := restarted.Client.Process(context.Background(), earlier.ID)
+	kept, err := restarted.Client.Process(context.Background(), earlier.ID, client.ProcessOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

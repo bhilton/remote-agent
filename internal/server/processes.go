@@ -30,7 +30,8 @@ const (
 // startProcess is POST /v1/processes. The status is 201 when the request
 // started a process and 200 when it repeated an earlier one.
 func (a *api) startProcess(w http.ResponseWriter, r *http.Request) {
-	if _, err := queryOf(r); err != nil {
+	opts, err := processOptionsOf(r)
+	if err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -44,11 +45,39 @@ func (a *api) startProcess(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
+	if opts.wait && !p.Finished() {
+		p, err = a.processes.Wait(r.Context(), p.ID, opts.timeout)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
 	}
-	writeJSON(w, status, processBodyOf(p))
+	a.writeProcess(w, createdOrOK(created), p, opts.includeOutput)
+}
+
+type processOptions struct {
+	wait          bool
+	timeout       time.Duration
+	includeOutput bool
+}
+
+// Validate the response options before a start can consume a request ID.
+func processOptionsOf(r *http.Request) (processOptions, error) {
+	query, err := queryOf(r, "wait", "timeout", "include_output")
+	if err != nil {
+		return processOptions{}, err
+	}
+	wait, timeout, err := waitOf(query)
+	if err != nil {
+		return processOptions{}, err
+	}
+	// booleanParameter treats an empty value as false. An explicit but
+	// malformed option must not allow a command to start.
+	if query.Has("include_output") && query.Get("include_output") == "" {
+		return processOptions{}, invalidRequest("include_output must be true or false")
+	}
+	include, err := booleanParameter(query, "include_output")
+	return processOptions{wait: wait, timeout: timeout, includeOutput: include}, err
 }
 
 // listProcesses is GET /v1/processes. It answers one page of the list
@@ -128,20 +157,15 @@ func positionOf(query url.Values) (after string, limit int, err error) {
 // open until the process has finished or the timeout has passed, and the
 // answer is the process as it is then (ADR 0016).
 func (a *api) getProcess(w http.ResponseWriter, r *http.Request) {
-	query, err := queryOf(r, "wait", "timeout")
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	wait, timeout, err := waitOf(query)
+	opts, err := processOptionsOf(r)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
 	id := r.PathValue("id")
 	var p *process.Process
-	if wait {
-		p, err = a.processes.Wait(r.Context(), id, timeout)
+	if opts.wait {
+		p, err = a.processes.Wait(r.Context(), id, opts.timeout)
 	} else {
 		p, err = a.processes.Get(id)
 	}
@@ -149,7 +173,7 @@ func (a *api) getProcess(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, processBodyOf(p))
+	a.writeProcess(w, http.StatusOK, p, opts.includeOutput)
 }
 
 // waitOf reads the wait parameters: whether to wait, and for how long.

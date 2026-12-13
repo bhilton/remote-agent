@@ -20,11 +20,15 @@ processes were accepted, which is the order of a list. The ID is also the name
 of the process directory. What the time part holds when the clock is behind
 the newest ID is in [ADR 0039](0039-process-list-in-pages.md).
 
-**Answering.** The agent answers a start request once the request is on disk
-and the runner is started. That is normally before the command runs, and the
+**Answering.** Without a wait the agent answers once the request is on
+disk and the runner is started. That is normally before the command runs, and the
 state in the answer is then `accepted`. A command that cannot be started is
 not an error of the request: the process finishes with the outcome
 `start_failed`. The same holds when the runner itself cannot be started.
+
+A client can ask to wait and include captured output (ADR 0043). These
+query options affect only the answer and are excluded from the comparison
+on a repeat.
 
 **Repeating.** A request may carry a `request_id` chosen by the client.
 - The first request with a `request_id` starts a process and is answered with

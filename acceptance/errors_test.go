@@ -150,7 +150,7 @@ func TestAgentsOwnFailureReturnsTheLoggedError(t *testing.T) {
 	}
 	writeLocal(t, processes, "in the way")
 
-	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{Argv: steps("exit:0")})
+	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{Argv: steps("exit:0")}, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusInternalServerError, "internal")
 	found := errorsInLog(t, agent)
 	if len(found) != 1 || !strings.Contains(fmt.Sprint(found[0]["error"]), processes) {

@@ -219,7 +219,7 @@ func TestInvalidStopRequestsAreRefused(t *testing.T) {
 			}
 		})
 	}
-	if _, err := agent.Client.Process(context.Background(), "01ARYZ6S410000000000000000"); err == nil {
+	if _, err := agent.Client.Process(context.Background(), "01ARYZ6S410000000000000000", client.ProcessOptions{}); err == nil {
 		t.Error("the process of the refused request exists")
 	}
 	// None of the refused requests stopped the process.

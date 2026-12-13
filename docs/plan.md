@@ -10,7 +10,8 @@ Built: M0, M1, M2 and M3. Of M4, the list of processes in pages
 ([ADR 0012](adr/0012-http-api.md)) are built. Q61 is settled. Tracked commands
 have no capture limit or truncation flag
 ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
-The start request that waits and returns output and the PERF-1 targets
+Start and lookup can wait and return captured output (PROC-12,
+[ADR 0043](adr/0043-wait-and-output-on-start.md)). The PERF-1 targets
 are left. Of M5, the two decisions that
 come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
 [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)), and

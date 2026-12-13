@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
@@ -151,4 +152,46 @@ func (o *Output) openAt(offset int64) (*os.File, error) {
 		return nil, fmt.Errorf("%s: %w", o.path, err)
 	}
 	return file, nil
+}
+
+// ReadPrefix returns up to limit bytes and the size of the captured stream
+// at the time of the read. A stream whose file has yet to appear is empty.
+// A process withdrawn before the open returns process.ErrNotFound.
+func ReadPrefix(output *process.Output, limit int64) ([]byte, int64, error) {
+	file, err := os.Open(output.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Withdrawal renames the process directory between lookup and open.
+		// Only a capture with no known bytes in a directory that still
+		// exists can be waiting for the runner to create it.
+		_, dirErr := os.Stat(filepath.Dir(output.Path))
+		if errors.Is(dirErr, fs.ErrNotExist) {
+			return nil, 0, process.ErrNotFound
+		}
+		if dirErr != nil {
+			return nil, 0, dirErr
+		}
+		if output.Size == 0 {
+			return []byte{}, 0, nil
+		}
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	defer file.Close()
+	// Process metadata treats stat failures as zero. For an explicit read
+	// check the open file and bound the read by that same snapshot, since a
+	// command may append more data while we read.
+	info, err := file.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("%s: not a regular file", output.Path)
+	}
+	size := info.Size()
+	data := make([]byte, min(size, limit))
+	if _, err := io.ReadFull(file, data); err != nil {
+		return nil, 0, fmt.Errorf("reading %s: %w", output.Path, err)
+	}
+	return data, size, nil
 }

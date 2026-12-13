@@ -79,10 +79,9 @@ paths:
       operationId: startProcess
       summary: Start a process
       description: >
-        Records the request and starts the process. The answer comes as soon
-        as the request is on disk and the runner that owns the process is
-        started, which is normally before the command itself runs: the state
-        is then `accepted`. A command that cannot be started is not an error
+        Records the request and starts the process. Without `wait` the agent
+        answers once the request is on disk and the runner has started.
+        The state is normally `accepted`. A command that cannot be started is not an error
         of this request. The process finishes with the outcome `start_failed`.
 
 
@@ -98,7 +97,12 @@ paths:
         `request_id` was used before starts nothing and returns the process
         of the earlier request, with status 200. If its content differs from
         the earlier request, the answer is status 409 with the code
-        `request_id_reused`.
+        `request_id_reused`. Query options affect only the response and may
+        change on a repeat. A repeat can wait for the original process.
+      parameters:
+        - $ref: "#/components/parameters/Wait"
+        - $ref: "#/components/parameters/WaitTimeout"
+        - $ref: "#/components/parameters/IncludeOutput"
       requestBody:
         required: true
         content:
@@ -124,6 +128,12 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+        "404":
+          description: A finished process was removed during the wait or output read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "409":
           $ref: "#/components/responses/Error"
         "413":
@@ -219,22 +229,9 @@ paths:
         be reached.
       parameters:
         - $ref: "#/components/parameters/ProcessID"
-        - name: wait
-          in: query
-          description: Hold the request open until the process has finished.
-          schema:
-            type: string
-            enum: [finished]
-        - name: timeout
-          in: query
-          description: >
-            How many seconds to wait at most. Only valid together with
-            `wait`.
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 3600
-            default: 60
+        - $ref: "#/components/parameters/Wait"
+        - $ref: "#/components/parameters/WaitTimeout"
+        - $ref: "#/components/parameters/IncludeOutput"
       responses:
         "200":
           description: The process.
@@ -890,6 +887,36 @@ paths:
           $ref: "#/components/responses/Error"
 components:
   parameters:
+    Wait:
+      name: wait
+      in: query
+      description: >
+        Wait after start or lookup until the process finishes or the timeout
+        expires. Return the current state even if still accepted or running.
+        Ending the wait never stops the process.
+      schema:
+        type: string
+        enum: [finished]
+    WaitTimeout:
+      name: timeout
+      in: query
+      description: Maximum seconds to wait. Only valid with `wait=finished`.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 3600
+        default: 60
+    IncludeOutput:
+      name: include_output
+      in: query
+      description: >
+        Include data and more for each separately captured stream after
+        any wait, even if the process is unfinished. A read error returns
+        500 and leaves the process tracked. If the process was removed
+        before the read, the response is 404 process_not_found.
+      schema:
+        type: boolean
+        default: false
     ProcessID:
       name: id
       in: path
@@ -1294,6 +1321,19 @@ components:
           format: int64
           minimum: 0
           description: The number of bytes captured so far.
+        data:
+          type: string
+          format: byte
+          maxLength: 87384
+          description: >
+            Only with include_output=true. The first 65536 bytes at most,
+            base64 encoded. Empty for a stream with no bytes yet.
+        more:
+          type: boolean
+          description: >
+            Present with data. True when size exceeds the decoded length.
+            Resume at that length with the stream's offset parameter.
+            False does not rule out later writes or lost capture.
     ProcessList:
       type: object
       required: [processes]

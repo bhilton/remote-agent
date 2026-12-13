@@ -15,10 +15,11 @@ behind, the boot identity and boot mode, and removing processes on request
 and by age. M3 is file access and log following: reading with resume,
 writing, describing, listing, checksum, removal, a directory as one archive,
 and following several files through rotation with a cursor. Everything after
-M3 is design only, except for two parts of M4. The list of processes
-is answered in pages (ADR 0039) and a full disk has its own error code
-(ADR 0012). For M5, mutual TLS, the two decisions that
-come before the code are made (ADR 0037, ADR 0041) and nothing is built.
+M3 is design only, except for three parts of M4. The list of processes
+is answered in pages (ADR 0039), a full disk has its own error code
+(ADR 0012), and start and lookup can wait and return output (ADR 0043).
+For M5, mutual TLS, the two decisions that come before the code are made
+(ADR 0037, ADR 0041) and nothing is built.
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/tracker"
 )
 
 // maxStartBody bounds a start request. A script is sent whole in the body
@@ -171,7 +172,9 @@ type stopBody struct {
 }
 
 type outputBody struct {
-	Size int64 `json:"size"`
+	Size int64  `json:"size"`
+	Data []byte `json:"data,omitzero"`
+	More *bool  `json:"more,omitempty"`
 }
 
 // processListBody is the body of GET /v1/processes.
@@ -236,4 +239,32 @@ func outputBodyOf(output *process.Output) *outputBody {
 		return nil
 	}
 	return &outputBody{Size: output.Size}
+}
+
+func (a *api) writeProcess(w http.ResponseWriter, status int, p *process.Process, includeOutput bool) {
+	body := processBodyOf(p)
+	if includeOutput {
+		if err := body.Stdout.include(p.Stdout); err != nil {
+			a.fail(w, err)
+			return
+		}
+		if err := body.Stderr.include(p.Stderr); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	writeJSON(w, status, body)
+}
+
+func (body *outputBody) include(output *process.Output) error {
+	if output == nil {
+		return nil
+	}
+	data, size, err := tracker.ReadPrefix(output, 64<<10)
+	if err != nil {
+		return err
+	}
+	more := size > int64(len(data))
+	body.Size, body.Data, body.More = size, data, &more
+	return nil
 }

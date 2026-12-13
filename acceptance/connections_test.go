@@ -156,7 +156,7 @@ func TestQuietRequestsOutlastTheIdleLimit(t *testing.T) {
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+gate.path, "line:done")})
 	waited := make(chan *client.Process, 1)
 	go func() {
-		p, err := agent.Client.WaitProcess(context.Background(), started.ID, 30*time.Second)
+		p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
 		if err != nil {
 			t.Errorf("the wait for the process was ended: %v", err)
 		}

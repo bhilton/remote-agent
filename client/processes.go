@@ -210,18 +210,56 @@ type Stop struct {
 type CapturedOutput struct {
 	// Size is the number of bytes captured so far.
 	Size int64 `json:"size"`
+	// Data holds the first 64 KiB at most. It is nil unless requested.
+	Data []byte `json:"data"`
+	// More reports whether the snapshot contained bytes beyond Data.
+	More bool `json:"more"`
 }
 
-// StartProcess starts a process (POST /v1/processes). It returns as soon as
-// the agent has recorded the request, which is normally before the command
-// runs. created is false when the request repeated an earlier one with the
-// same RequestID; the process is then the one that request started.
-//
-// A command that cannot be started is not an error here: the process
-// finishes with OutcomeStartFailed.
-func (c *Client) StartProcess(ctx context.Context, request StartRequest) (p *Process, created bool, err error) {
+// ProcessOptions controls the response to a start or lookup. Changing these
+// options on a repeat does not change the identity of the request.
+type ProcessOptions struct {
+	// Wait asks for the process when finished or the wait expires.
+	Wait bool
+	// WaitTimeout applies only with Wait. Zero uses the server default
+	// of one minute. Positive durations round up to seconds, at most one hour.
+	WaitTimeout time.Duration
+	// IncludeOutput asks for the first 64 KiB of each captured stream.
+	IncludeOutput bool
+}
+
+func (opts ProcessOptions) query() (url.Values, error) {
+	if opts.WaitTimeout != 0 && !opts.Wait {
+		return nil, fmt.Errorf("client: WaitTimeout requires Wait")
+	}
+	if opts.WaitTimeout < 0 || opts.WaitTimeout > time.Hour {
+		return nil, fmt.Errorf("client: WaitTimeout must be between zero and one hour")
+	}
+	q := url.Values{}
+	if opts.Wait {
+		q.Set("wait", "finished")
+	}
+	if opts.WaitTimeout > 0 {
+		seconds := (opts.WaitTimeout + time.Second - 1) / time.Second
+		q.Set("timeout", strconv.Itoa(int(seconds)))
+	}
+	if opts.IncludeOutput {
+		q.Set("include_output", "true")
+	}
+	return q, nil
+}
+
+// StartProcess starts a tracked command (POST /v1/processes). Without Wait
+// it normally returns before the command runs. A failed launch is reported
+// as OutcomeStartFailed. A repeat with the same RequestID and command returns
+// the original process with created false.
+func (c *Client) StartProcess(ctx context.Context, request StartRequest, opts ProcessOptions) (p *Process, created bool, err error) {
+	query, err := opts.query()
+	if err != nil {
+		return nil, false, err
+	}
 	var started Process
-	status, err := c.doJSON(ctx, http.MethodPost, "/v1/processes", nil, request, &started)
+	status, err := c.doJSON(ctx, http.MethodPost, "/v1/processes", query, request, &started)
 	if err != nil {
 		return nil, false, err
 	}
@@ -319,27 +357,13 @@ func (c *Client) Processes(ctx context.Context, filter ProcessFilter) ([]Process
 	}
 }
 
-// Process returns the process with the given ID as it is now
-// (GET /v1/processes/{id}).
-func (c *Client) Process(ctx context.Context, id string) (*Process, error) {
-	var p Process
-	if err := c.getJSON(ctx, "/v1/processes/"+url.PathEscape(id), nil, &p); err != nil {
+// Process describes a process (GET /v1/processes/{id}). If a wait expires
+// before completion, call Process again to continue waiting.
+func (c *Client) Process(ctx context.Context, id string, opts ProcessOptions) (*Process, error) {
+	query, err := opts.query()
+	if err != nil {
 		return nil, err
 	}
-	return &p, nil
-}
-
-// WaitProcess waits for the process to finish, for at most timeout, and
-// returns the process as it is then (GET /v1/processes/{id}?wait=finished).
-// The agent answers within one second of the process finishing.
-//
-// When the timeout passes first, the returned process is not finished, and
-// the caller calls WaitProcess again. The timeout is sent in whole seconds,
-// rounded up, and the agent accepts at most one hour. The HTTP client must
-// allow a request to take that long.
-func (c *Client) WaitProcess(ctx context.Context, id string, timeout time.Duration) (*Process, error) {
-	seconds := int64((timeout + time.Second - 1) / time.Second)
-	query := url.Values{"wait": {"finished"}, "timeout": {strconv.FormatInt(max(seconds, 0), 10)}}
 	var p Process
 	if err := c.getJSON(ctx, "/v1/processes/"+url.PathEscape(id), query, &p); err != nil {
 		return nil, err
@@ -349,7 +373,7 @@ func (c *Client) WaitProcess(ctx context.Context, id string, timeout time.Durati
 
 // StopProcess asks the agent to stop the process
 // (POST /v1/processes/{id}/stop) and returns the process as it is then. It
-// does not wait for the process to end: call WaitProcess for that.
+// does not wait for the process to end: call Process with Wait for that.
 //
 // The process is first asked to end, and what is still running after its
 // grace period is ended by force. It finishes with OutcomeStopped, unless
