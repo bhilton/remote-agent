@@ -11,8 +11,10 @@ Built: M0, M1, M2 and M3. Of M4, the list of processes in pages
 have no capture limit or truncation flag
 ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
 Start and lookup can wait and return captured output (PROC-12,
-[ADR 0043](adr/0043-wait-and-output-on-start.md)). The PERF-1 targets
-are left. Of M5, the two decisions that
+[ADR 0043](adr/0043-wait-and-output-on-start.md)). The PERF-1
+[measurement experiment](experiments/2026-12-perf.md) is built with hosted baselines. Representative
+runs and targets are left ([ADR 0044](adr/0044-performance-measurements.md)).
+Of M5, the two decisions that
 come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
 [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)), and
 nothing is built: mutual TLS itself and the suite under TLS are left. M6

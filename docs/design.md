@@ -116,6 +116,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **PERF-1** The agent must be performant and lightweight so that it does not
   interfere with running tests. There are no hard targets for idle memory,
   CPU or binary size.
+  [ADR 0044](adr/0044-performance-measurements.md) defines the evidence
+  needed to set targets on representative machines.
 
 ### 3.7 Platforms and privileges
 - **PLAT-1** Must run on Windows and Linux. The baseline is Windows 10 on
@@ -439,9 +441,9 @@ evidence for each.
   These query options can change on a retry with the same `request_id`.
   Removal stays separate so a lost answer can be recovered
   ([ADR 0043](adr/0043-wait-and-output-on-start.md)).
-  Still owed for PERF-1: what a trivial command costs on Windows and Linux. On
-  macOS it is known to have finished about 30 ms after the request, against
-  2 ms for the command alone; the options save requests, not that time. A
+  [Hosted measurements](experiments/2026-12-perf.md) cover Ubuntu and
+  Windows Server. PERF-1 still needs the same measurements on representative
+  machines. The hosted Windows image had real-time scanning disabled. A
   start on Windows 10 that costs a large part of a second reopens the one
   path.
   [review-2026-12-simplicity.md](review-2026-12-simplicity.md), section 6,
@@ -458,7 +460,8 @@ evidence for each.
 - **Q71** File notifications for names. Every look expands every pattern
   and examines every file that matches, four times a second; one follower
   of a pattern over a directory of 20,000 files was measured at a third of
-  a processor core, on macOS only.
+  a processor core on macOS. The [hosted experiment](experiments/2026-12-perf.md)
+  measured 2.8 to 3.3 percent of one core for one match among 20,000 entries.
   [ADR 0033](adr/0033-following-files.md) rules notifications out for
   content, partly because Windows reports a write to a file that a program
   keeps open only later, which was taken from documentation and not

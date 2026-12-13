@@ -1,0 +1,31 @@
+# 0044. Measure the cost of the agent on one machine
+
+- **Status:** accepted
+- **Date:** 2026-12-13
+
+## Context
+PERF-1 asks how much the agent interferes with tests. Storage, process
+creation and file scanning depend on the machine. A hosted Windows Server
+result cannot tell us what starting a command costs on Windows 10 (Q75).
+
+## Decision
+Use the [single-host experiment](../experiments/2026-12-perf.md) to
+measure the shipped build over loopback in developer mode. Measure both
+what a controller waits for and the resources used on the machine. Keep
+the same workloads for hosted and representative runs. Set targets only
+after reviewing results from representative Ubuntu 24.04 machines on
+x86-64 and ARM64 and Windows 10 on x86-64 with the owner.
+
+## Alternatives considered
+- Hosted thresholds would tie the contract to a particular set of virtual
+  machines. Their results are provisional baselines. macOS runs provide
+  development evidence only.
+- Timing a start without waiting would miss the cost of learning the
+  outcome. Timing only the complete request could blame a slow response
+  on process creation. Record both startup and end-to-end time (ADR 0043).
+
+## Consequences
+A slow result is evidence. Only an invalid run fails the experiment.
+M4 stays open pending representative measurements and targets. A start
+taking a large part of a second on Windows 10 calls for reconsidering Q75.
+Every command remains tracked (ADR 0009). Repeat transfers under TLS in M5.
