@@ -23,10 +23,17 @@ The agent serves a versioned HTTP API (paths under `/v1`).
   are delivered as a stream of small JSON events.
 - The agent speaks HTTP/1.1, in developer mode and under TLS
   ([ADR 0037](0037-http-1-1-only.md)).
+- For a request failure with no specific code, the agent logs the error
+  and returns its text in the message of a 500 `internal` response. The
+  text can include paths in the state location. Clients branch on the
+  code because the wording can vary by operating system.
 - The API is described in an OpenAPI document, which the acceptance suite
   tests against.
 
 ## Alternatives considered
+- **Give the reason only in the log.** Every client can already read the
+  log (CONN-4, FILE-1). Returning the error lets the caller diagnose a
+  failed start even when the disk is too full to write the log.
 - **gRPC.** Typed contract and generated clients, but file transfer, resume by
   offset and integrity checks would all have to be designed on top of message
   streams, while HTTP already defines them. It also adds a large dependency on

@@ -138,9 +138,7 @@ func TestNameTheFileSystemRefusesIsAnInvalidRequest(t *testing.T) {
 	}
 }
 
-// When the agent itself fails, the client is told that it did and no more:
-// the reason names the agent's own files and is in the agent's log.
-func TestAgentsOwnFailureDoesNotShowTheStateLocation(t *testing.T) {
+func TestAgentsOwnFailureReturnsTheLoggedError(t *testing.T) {
 	covers(t, "OPS-3", "ADR 0012")
 	t.Parallel()
 	agent := startAgent(t)
@@ -154,12 +152,12 @@ func TestAgentsOwnFailureDoesNotShowTheStateLocation(t *testing.T) {
 
 	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{Argv: steps("exit:0")})
 	requireErrorCode(t, err, http.StatusInternalServerError, "internal")
-	var response *client.Error
-	if errors.As(err, &response) && strings.Contains(response.Message, filepath.Base(agent.StateDir)) {
-		t.Errorf("the message %q shows the state location", response.Message)
-	}
 	found := errorsInLog(t, agent)
 	if len(found) != 1 || !strings.Contains(fmt.Sprint(found[0]["error"]), processes) {
-		t.Errorf("the agent's log holds the errors %v, want one that names %s", found, processes)
+		t.Fatalf("the agent's log holds the errors %v, want one that names %s", found, processes)
+	}
+	response, ok := errors.AsType[*client.Error](err)
+	if !ok || response.Message != found[0]["error"] {
+		t.Errorf("client error = %v, want logged reason %q", err, found[0]["error"])
 	}
 }

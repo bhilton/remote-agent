@@ -53,9 +53,7 @@ here instead.
   "listen": "127.0.0.1:8443",
   "state_dir": "state",
   "log": {
-    "level": "info",
-    "max_file_mb": 10,
-    "max_files": 10
+    "level": "info"
   },
   "processes": {
     "max_age_seconds": 2592000
@@ -80,8 +78,6 @@ all of them. An environment that needs different settings gets its own file.
 | `listen` | Address and port to serve on | `:8443`, every interface. In developer mode `127.0.0.1:8443`. |
 | `state_dir` | The state location: the agent's log, the records and captured output of processes, and its other files ([ADR 0010](adr/0010-storage-layout.md)) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
-| `log.max_file_mb` | Size in megabytes at which a new log file is started. A whole number, at least 1. | `10` |
-| `log.max_files` | Number of log files kept; the oldest are deleted, by the sequence number in their names. A whole number, at least 1. | `10` |
 | `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
 | `connections.idle_timeout_seconds` | Time after which the agent closes a connection that has no request in progress. A whole number of seconds from 1 to 86400. | `120` |
 | `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
@@ -111,8 +107,9 @@ where the file system has such permissions.
   variable. Choose a path without `%`
   ([ADR 0026](adr/0026-script-files.md)).
 
-**`log`** is described in [ADR 0020](adr/0020-agent-log.md). Disk use is
-bounded by `max_file_mb` times `max_files`.
+**`log`** controls the minimum level. The agent keeps ten files and starts
+a new one before a line would take a nonempty file over 10 MiB.
+Lines are never split. See [ADR 0020](adr/0020-agent-log.md).
 
 **`processes.max_age_seconds`** is the backstop for a client that does not
 remove its processes (OPS-6, [ADR 0030](adr/0030-removing-processes.md)).
@@ -220,13 +217,10 @@ Whatever started an agent on port 0 reads the port from this file. The file
 stays when the agent stops, and the next agent replaces it; the process ID
 and the start time tell a reader whether it describes a running agent.
 
-Log files are named `agent-<start time>-<sequence>.log`, for example
-`agent-20261207T101500Z-000001.log`. The sequence number does not begin
-again at an agent start: every new file gets one more than the highest in
-the directory. Sort the files by that number to read them in the order they
-were written. The start time comes from the clock of the machine, which can
-be wrong or set back, so it says when the agent believed it started and not
-where the file belongs in the order
+Log files are named `agent-<sequence>.log`, for example `agent-000001.log`.
+The number has at least six digits and continues across starts. Sort by
+number because the clock can move backwards and the number can grow
+beyond six digits
 ([ADR 0020](adr/0020-agent-log.md)). Each line is one JSON object with `time`
 (RFC 3339, UTC), `level` (`DEBUG`, `INFO`, `WARN` or `ERROR`) and `msg`:
 ```json

@@ -100,8 +100,7 @@ func TestInvalidConfigurationStopsTheStart(t *testing.T) {
 		"listen host name":    {withSetting("listen", "localhost:0"), "listen:"},
 		"empty state_dir":     {withSetting("state_dir", ""), "state_dir:"},
 		"unknown log level":   {withSetting("log", map[string]any{"level": "loud"}), "log.level:"},
-		"log size of zero":    {withSetting("log", map[string]any{"max_file_mb": 0}), "log.max_file_mb:"},
-		"wrong type":          {withSetting("log", map[string]any{"max_files": "ten"}), "log.max_files:"},
+		"wrong type":          {withSetting("log", map[string]any{"level": 1}), "log.level:"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

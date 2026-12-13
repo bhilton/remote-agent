@@ -25,9 +25,7 @@ type fileSettings struct {
 }
 
 type logFileSettings struct {
-	level     *string
-	maxFileMB *int
-	maxFiles  *int
+	level *string
 }
 
 type processesFileSettings struct {
@@ -78,9 +76,7 @@ func parseSettings(data []byte) (*fileSettings, error) {
 func parseLog(raw json.RawMessage, settings *fileSettings) error {
 	settings.log = &logFileSettings{}
 	return decodeObject(raw, "log", settings, map[string]fieldDecoder{
-		"level":       func(raw json.RawMessage) error { return decodeValue(raw, &settings.log.level, "a string") },
-		"max_file_mb": func(raw json.RawMessage) error { return decodeValue(raw, &settings.log.maxFileMB, "a whole number") },
-		"max_files":   func(raw json.RawMessage) error { return decodeValue(raw, &settings.log.maxFiles, "a whole number") },
+		"level": func(raw json.RawMessage) error { return decodeValue(raw, &settings.log.level, "a string") },
 	})
 }
 

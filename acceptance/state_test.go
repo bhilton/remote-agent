@@ -4,19 +4,16 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 )
-
-// logFileName is the documented form of a log file's name:
-// agent-<start time>-<sequence>.log, the sequence with at least six digits.
-var logFileName = regexp.MustCompile(`^agent-[0-9]{8}T[0-9]{6}Z-[0-9]{6,}\.log$`)
 
 // A serving agent says where in state/agent/listen.json: the address it is
 // bound to, its process ID and its start time.
@@ -111,8 +108,8 @@ func TestAgentLog(t *testing.T) {
 
 	logDir := filepath.Join(agent.StateDir, "agent", "log")
 	names := fileNames(t, logDir)
-	if len(names) != 1 || !logFileName.MatchString(names[0]) {
-		t.Fatalf("log directory holds %v, want one file named agent-<start time>-<sequence>.log", names)
+	if len(names) != 1 || names[0] != "agent-000001.log" {
+		t.Fatalf("log directory holds %v, want one file named agent-000001.log", names)
 	}
 	lines := readLogLines(t, filepath.Join(logDir, names[0]))
 	if len(lines) == 0 {
@@ -158,7 +155,7 @@ func TestEveryAgentStartHasItsOwnLogFile(t *testing.T) {
 	if names[0] != firstNames[0] {
 		t.Errorf("files are %v; want the first agent's file %s to sort first", names, firstNames[0])
 	}
-	if !strings.HasSuffix(names[0], "-000001.log") || !strings.HasSuffix(names[1], "-000002.log") {
+	if names[0] != "agent-000001.log" || names[1] != "agent-000002.log" {
 		t.Errorf("files are %v; want the sequence numbers 000001 and then 000002", names)
 	}
 	if second.Listen.PID == first.Listen.PID {
@@ -166,39 +163,29 @@ func TestEveryAgentStartHasItsOwnLogFile(t *testing.T) {
 	}
 }
 
-// The clock of a system under test can be set back, so the start time in a
-// file's name does not say how old the file is. The agent deletes the files
-// with the lowest sequence numbers, and gives its own file the next number.
-func TestOldLogFilesAreDeletedBySequenceAndNotByTheClock(t *testing.T) {
-	covers(t, "OPS-3", "ADR 0020", "ADR 0023")
+// At seven digits a new name sorts ahead of the older six-digit names.
+// Retention and allocation both have to use the number.
+func TestLogRetentionAcrossSixDigits(t *testing.T) {
+	covers(t, "OPS-3", "ADR 0020")
 	t.Parallel()
 	configDir := t.TempDir()
 	logDir := filepath.Join(configDir, "state", "agent", "log")
 	if err := os.MkdirAll(logDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	// The older file was written under a clock far ahead; the newer one
-	// after the clock was set back.
-	const older, newer = "agent-20990101T000000Z-000007.log", "agent-20200101T000000Z-000008.log"
-	for _, name := range []string{older, newer} {
+	var want []string
+	for n := 999991; n <= 1000000; n++ {
+		name := fmt.Sprintf("agent-%06d.log", n)
 		writeLocal(t, filepath.Join(logDir, name), "{}\n")
-	}
-	startAgent(t, inConfigDir(configDir), withSetting("log", map[string]any{"max_files": 2}))
-
-	var kept, own []string
-	for _, name := range fileNames(t, logDir) {
-		switch {
-		case name == older || name == newer:
-			kept = append(kept, name)
-		default:
-			own = append(own, name)
+		if n > 999991 {
+			want = append(want, name)
 		}
 	}
-	if len(kept) != 1 || kept[0] != newer {
-		t.Errorf("of the files from before, %v are left; want only %s", kept, newer)
-	}
-	if len(own) != 1 || !logFileName.MatchString(own[0]) || !strings.HasSuffix(own[0], "-000009.log") {
-		t.Errorf("the agent's own files are %v; want one with the sequence number 000009", own)
+	startAgent(t, inConfigDir(configDir))
+	want = append(want, "agent-1000001.log")
+	slices.Sort(want)
+	if got := fileNames(t, logDir); !slices.Equal(got, want) {
+		t.Errorf("log files = %v, want %v", got, want)
 	}
 }
 
@@ -210,7 +197,7 @@ func TestUnknownSettingIsLoggedAndIgnored(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t,
 		withSetting("from_a_newer_version", map[string]any{"enabled": true}),
-		withSetting("log", map[string]any{"level": "warn", "colour": "blue"}),
+		withSetting("log", map[string]any{"level": "warn", "max_file_mb": 1, "max_files": 2}),
 	)
 	logDir := filepath.Join(agent.StateDir, "agent", "log")
 	names := fileNames(t, logDir)
@@ -226,7 +213,7 @@ func TestUnknownSettingIsLoggedAndIgnored(t *testing.T) {
 			warned[setting] = true
 		}
 	}
-	for _, setting := range []string{"from_a_newer_version", "log.colour"} {
+	for _, setting := range []string{"from_a_newer_version", "log.max_file_mb", "log.max_files"} {
 		if !warned[setting] {
 			t.Errorf("no warning names the unknown setting %q", setting)
 		}

@@ -45,11 +45,9 @@
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
   | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own, such as a full disk. |
 
-- A failure of the agent's own is written to the agent's log, and the
-  message of the `internal` response says no more than that it happened: the
-  reason names files inside the state location, which are not part of this
-  API. For a file request the message is what the operating system said
-  about the path the request named.
+- For an `internal` request failure the agent logs the error and returns
+  its text in `message`. It can include paths inside the state location.
+  Clients should use `code` for decisions because error wording varies.
 - A request is checked strictly. A field in a JSON body or a query parameter
   that the endpoint does not know is refused with `invalid_request`, and so
   is a parameter given twice where one value is expected. An agent that dropped a field it does not know,

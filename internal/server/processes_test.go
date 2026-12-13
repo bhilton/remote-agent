@@ -510,8 +510,8 @@ func TestUnknownErrorsAreInternal(t *testing.T) {
 	if !strings.Contains(log.String(), "the disk is gone") {
 		t.Errorf("the log %q does not hold the error", log.String())
 	}
-	if strings.Contains(message, "the disk is gone") {
-		t.Errorf("the message %q repeats the error, which is for the log only", message)
+	if message != "the disk is gone" {
+		t.Errorf("the message %q does not match the error", message)
 	}
 }
 

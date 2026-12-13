@@ -50,10 +50,8 @@ func TestUploadThatIsCutShortIsNotTheAgentsFailure(t *testing.T) {
 	}
 }
 
-// What the agent says about a failure of its own does not show where its
-// files are: the message would otherwise carry paths inside the state
-// location to every client. The reason is in the agent's log.
-func TestAgentsOwnFailureDoesNotShowItsFiles(t *testing.T) {
+// A failure to record a process names the state path in both places.
+func TestAgentsOwnFailureNamesItsFiles(t *testing.T) {
 	api := newTestAPI(t)
 	// A file where the directory of the processes belongs: no process can be
 	// recorded, and the operating system's error names the path.
@@ -64,8 +62,8 @@ func TestAgentsOwnFailureDoesNotShowItsFiles(t *testing.T) {
 
 	response := api.do(http.MethodPost, "/v1/processes", `{"argv":["true"]}`)
 	message := requireError(t, "start", response, http.StatusInternalServerError, codeInternal)
-	if strings.Contains(message, filepath.Base(api.root)) || strings.Contains(response.Body.String(), filepath.Dir(api.root)) {
-		t.Errorf("the message %q shows the agent's files", message)
+	if !strings.Contains(message, api.root) {
+		t.Errorf("the message %q does not name %q", message, api.root)
 	}
 	if !strings.Contains(api.log.String(), filepath.Base(api.root)) || !strings.Contains(api.log.String(), `"level":"ERROR"`) {
 		t.Errorf("the log %q does not hold the failure with its path", api.log)

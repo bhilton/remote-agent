@@ -100,11 +100,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   `/v1` handlers), `agent` (wires them together), `buildinfo` (the version),
   `boot` (the boot identity and boot mode of each operating system,
   ADR 0023).
-- The agent's log files are ordered by the sequence number in their names,
-  which continues across agent starts (`internal/agentlog/fileset.go`,
-  ADR 0020). Do not order or prune them by the start time in the name or by
-  modification time: both come from the clock, which a system under test
-  can set back (ADR 0023).
+- Order and prune `agent-<sequence>.log` by numeric sequence across starts.
+  Text order fails beyond six digits and the machine clock can move
+  backwards (ADR 0020).
 - The process packages, from the disk upward: `process` (the records in a
   process directory, and reading a process from them), `runner` (the runner
   role: starts one command and records what happened), `detach` (starts a
@@ -136,11 +134,10 @@ The design is in `docs/design.md`, and decisions are recorded in
   deliberate step to keep it off. Developer mode and TLS then speak one
   version, and what the acceptance suite shows in one holds in the other.
   Do not offer HTTP/2 without a new decision.
-- An error that a handler does not know is the agent's own failure
-  (`fail` in `internal/server/respond.go`): its text goes to the agent's log
-  and never into the response, because it names files inside the state
-  location. An error that a client causes gets a code of its own or
-  `invalid_request`; do not let one fall through to `internal`.
+- Use `failFile` only for client file operations. A missing state file
+  can be an agent failure, while a missing client path is `file_not_found`.
+  For unclassified failures `fail` logs the error and returns its text with
+  `internal` (ADR 0012).
 - Open a file that a client names with `files.Open`, never with `os.Open`.
   On Windows `os.Open` keeps the owner of the file from renaming and
   removing it for as long as the agent has it open, which breaks log
