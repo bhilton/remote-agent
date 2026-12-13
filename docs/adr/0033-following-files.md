@@ -80,6 +80,13 @@ later read would take rewritten content for delivered content. A followed
 read of one file (`follow=true`) checks in the same way and ends when the
 file no longer continues what it sent.
 
+**Read errors.** The agent reports a read failure once and retries on the
+next pass from the last delivered offset. Keeping the handle and position
+lets a request recover without delivering bytes twice. If a file being
+drained after rotation or removal cannot be read, the agent gives it up
+and drops it from the cursor. Otherwise an unreadable file could occupy
+a slot indefinitely after its name has passed to another file.
+
 **The response is frames.** The content type is
 `application/vnd.remote-agent.follow`. A frame is one line of JSON. A frame
 with the event `data` is followed by exactly `len` raw bytes of the file.
@@ -89,10 +96,12 @@ and referred to by a number afterwards.
 
 **The cursor holds everything.** Frames come in groups, and each group ends
 with a `cursor` frame. The cursor describes every followed file: its path,
-its identity, the offset delivered so far, a checksum of its first bytes
-and a checksum of the last bytes delivered. It is compressed and encoded
-for a query parameter, and it carries a version. A client treats it as
-opaque.
+its identity, the offset delivered so far and a checksum of up to 256 bytes
+immediately before that offset. It is compressed and encoded for a query
+parameter, and it carries a version. A client treats it as opaque. The
+agent refuses a cursor with more than 256 positions before matching paths,
+or a position with a positive offset and no checksum (`400 invalid_cursor`).
+At offset zero there is nothing to check.
 
 A client acts on a group when its cursor has arrived and keeps that cursor.
 After a broken response it asks again with it, and the agent goes on after
@@ -101,21 +110,19 @@ agent keeps nothing.
 
 With a cursor, the agent finds each file again by its identity: under its
 old name, or under another name in the same directory, which covers a
-rotation while the client was away. The two checksums guard against an
-identity that the file system gave to a new file, and against a file that
-was written anew while the client was away. The first bytes alone would
-not: many logs begin with the same banner or header each time they are
-written. A file that cannot be found, or that no longer holds what the
-cursor counted as delivered, is reported `lost` with the offset that was
-delivered, so the client knows that bytes may be missing instead of
-receiving a silent gap.
+rotation while the client was away. Resume compares the same bytes as a
+live read. This can detect a reused identity or a rewrite even when the
+new log begins with the same header. A shorter file is reported
+`truncated` and delivery starts over at zero. If the file cannot be found
+or its checksum differs, the agent reports `lost` with the offset already
+delivered so the client knows that bytes may be missing.
 
 **What a client can rely on.** Following is made for files that are only
 appended to. For such a file, a client that keeps to the cursors receives
 every byte once and in order: through renames, through rotation by
 renaming, through a broken connection and through a restart of the agent.
 Where the agent can tell that this does not hold, it says so, with
-`truncated` or `lost`. What it cannot tell is listed under the
+`truncated`, `lost` or a read `error`. What it cannot tell is listed under the
 consequences. The one that a client has to act on is this: a file that held
 a followed name only between two looks, or only while the client was away,
 is not seen under that name. A client that must not miss such a file lets a
@@ -145,6 +152,9 @@ hold back the others, and the memory per request is bounded.
   the notification code on every system to save four `stat` calls a second
   per running process. The request to stop already arrives within a quarter
   of a second.
+- **Checking the start as well on resume.** This adds a read and more
+  cursor data for each file. It catches some earlier edits, but following
+  assumes append-only files and cannot detect arbitrary edits.
 - **Telling a rewritten file by its first bytes only**, compared at every
   look. One checksum would serve the cursor and the look. A log that begins
   with the same banner each time passes it after every rewrite, and so does
@@ -189,10 +199,8 @@ hold back the others, and the memory per request is bounded.
   second per running process and per followed file.
 - A file that was written anew is noticed unless it holds, at the place
   where delivery stood, the same bytes that were delivered last: up to 256
-  of them, and on a resume the first 256 of the file as well. A file that
-  is the same up to that place has only been appended to as far as any
-  reader can tell, and going on is right. A file of identical lines without
-  time stamps can differ earlier and still pass.
+  of them, also on resume. A file of identical lines without time stamps
+  can differ earlier and still pass.
 - A file whose earlier content changes is delivered again from its start
   each time the change reaches the last 256 delivered bytes. A program that
   rewrites the end of its file with every entry, as one that keeps a
@@ -222,9 +230,8 @@ hold back the others, and the memory per request is bounded.
   When the agent did not hold it yet, the content is gone and nothing
   reports it; with a cursor that knew the file, it is reported `lost`.
 - A file system that gives no stable identities, or that reuses one for a
-  new file with the same first bytes, can mislead a resume. The first is
-  not known for any supported file system; the second needs two files that
-  begin alike, and then delivers the new file from the old offset.
+  new file with the same bytes just before the offset, can mislead a
+  resume. In that case delivery continues at the old offset.
 - The cursor grows with the number of files, about 120 bytes per file
   before compression. With 256 files it is still a few kilobytes. It is
   sent as a query parameter, so a client or a proxy with a low limit on the

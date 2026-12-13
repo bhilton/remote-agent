@@ -194,6 +194,16 @@ func TestNoMoreFilesAreFollowedThanAllowed(t *testing.T) {
 	if found != MaxFiles || problems != 1 {
 		t.Errorf("%d files were found and %d problems reported, want %d and one", found, problems, MaxFiles)
 	}
+	positions, err := decodeCursor(f.Cursor())
+	if err != nil || len(positions) != MaxFiles {
+		t.Fatalf("cursor holds %d positions, want %d: %v", len(positions), MaxFiles, err)
+	}
+	// The extra position would disappear if filtering came first.
+	extra := positions[0]
+	extra.Path = d.path("other.txt")
+	if _, err := New([]string{d.path("*.log")}, encodeCursor(append(positions, extra))); !errors.Is(err, ErrCursor) {
+		t.Errorf("cursor with %d positions: got %v, want ErrCursor", MaxFiles+1, err)
+	}
 }
 
 func TestNewRefusesWhatItCannotFollow(t *testing.T) {
@@ -240,7 +250,7 @@ func TestAFileRewrittenPastTheOffsetIsDeliveredFromItsStart(t *testing.T) {
 // where delivery stands.
 func TestAFileRewrittenWithTheSameStartIsDeliveredFromItsStart(t *testing.T) {
 	d := newLogDir(t)
-	header := strings.Repeat("#", 2*prefixLength) + "\n"
+	header := strings.Repeat("#", 2*trailLength) + "\n"
 	d.write("app.log", header+"one\n")
 	f := d.follower("", "app.log")
 	d.expect(f, "found 1 app.log@0", fmt.Sprintf(`data 1 @0 "%d bytes"`, len(header)+4))
@@ -292,4 +302,81 @@ func TestTwoRotationsBetweenTwoLooksWithinAPattern(t *testing.T) {
 	d.expect(f, "renamed 1 app.log.2", "found 2 app.log@0", "found 3 app.log.1@0",
 		`data 1 @4 "late\n"`, `data 2 @0 "new\n"`, `data 3 @0 "middle\n"`)
 	d.expect(f)
+}
+
+// A write-only handle fails a read even as root. Restore the original
+// handle to simulate recovery on the next pass.
+func TestReadFailureRetriesFromDeliveredOffset(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one")
+	f := d.follower("", "app.log")
+	d.expect(f, "found 1 app.log@0", `data 1 @0 "one"`)
+	file := f.files[0]
+	original := file.file
+	defer original.Close()
+	broken, err := os.OpenFile(d.path("app.log"), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer broken.Close()
+	d.append("app.log", "two")
+	file.file = broken
+	d.expect(f, "error 1 app.log")
+	d.expect(f)
+	if len(f.files) != 1 || f.files[0].file != broken {
+		t.Fatal("the follower gave up its handle after a read failure")
+	}
+	file.file = original
+	d.expect(f, `data 1 @3 "two"`)
+	file.file = broken
+	d.expect(f, "error 1 app.log")
+	d.expect(f)
+}
+
+func TestFailedDrainDropsPosition(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one")
+	f := d.follower("", "app.log")
+	d.pass(f)
+	file := f.files[0]
+	file.ending = Removed
+	if err := file.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d.expect(f, "error 1 app.log")
+	positions, err := decodeCursor(f.Cursor())
+	if err != nil || len(positions) != 0 || len(f.files) != 0 {
+		t.Fatalf("after a failed drain: %d positions, %d open files, %v", len(positions), len(f.files), err)
+	}
+}
+
+// A repeated failure sends no second error, but dropping the file must
+// still reach the client before the next connection.
+func TestFailedDrainAfterReadFailureSendsCursor(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "one")
+	f := d.follower("", "app.log")
+	d.pass(f)
+	file := f.files[0]
+	if err := file.file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d.expect(f, "error 1 app.log")
+	d.expect(f)
+	file.ending = Rotated
+	var cursor string
+	_, _, err := f.Pass(func(event Event) error {
+		if event.Kind != Cursor {
+			t.Fatalf("got %s, want only a cursor", event.Kind)
+		}
+		cursor = event.Cursor
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	positions, err := decodeCursor(cursor)
+	if err != nil || len(positions) != 0 {
+		t.Fatalf("after a repeated failure: %d positions, %v", len(positions), err)
+	}
 }

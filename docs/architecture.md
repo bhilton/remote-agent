@@ -133,7 +133,9 @@ See [ADR 0033](adr/0033-following-files.md).
   picked up when they appear (LOG-4).
 - A file is tracked by its identity on disk, not its name, and the agent
   keeps it open. A rotated file is therefore read to its end, also when its
-  name already belongs to the new file.
+  name already belongs to the new file. A failed read is reported once and
+  retried on the next pass unless the file is ending after rotation or
+  removal, in which case the agent gives it up.
 - Every read of a followed file begins at the last bytes that were
   delivered and compares them with what the file holds there. A file that
   differs was emptied and written again, which its size need not show; the

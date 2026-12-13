@@ -114,7 +114,7 @@ func TestDeliveryTakesTheTrailOfAnOffset(t *testing.T) {
 	if err := delivery.takeTrail(); err != nil {
 		t.Fatal(err)
 	}
-	if !delivery.trailComplete() || string(delivery.kept) != long[10:] {
+	if string(delivery.kept) != long[10:] {
 		t.Fatalf("took %d bytes, want the %d before the offset", len(delivery.kept), trailLength)
 	}
 	buffer := make([]byte, chunkSize+trailLength)
@@ -126,7 +126,7 @@ func TestDeliveryTakesTheTrailOfAnOffset(t *testing.T) {
 	if err := short.takeTrail(); !errors.Is(err, errRewritten) {
 		t.Errorf("taking the trail past the end returned %v, want errRewritten", err)
 	}
-	if len(short.kept) != 0 || short.trailComplete() {
+	if len(short.kept) != 0 {
 		t.Errorf("a file shorter than the offset left %d bytes kept", len(short.kept))
 	}
 	// The file grows past the offset before it is read. Nothing was kept

@@ -14,7 +14,7 @@ func sortedKeys(paths map[string]files.Identity) []string {
 }
 
 // read delivers what the followed files hold past their offsets, and gives
-// up the files that have ended and are delivered to their end. It reports
+// up ending files after draining them or encountering a read error. It reports
 // whether it stopped because the pass has delivered as much as it may.
 func (f *Follower) read(send func(Event) error) (more bool, err error) {
 	budget := passBudget
@@ -60,12 +60,11 @@ func (f *Follower) giveUp(ended []*followed) {
 }
 
 // readFile delivers what one file holds past its offset, as far as the
-// budget goes. It reports whether the file is done with: it has ended and
-// is delivered to its end, or it cannot be read.
+// budget goes. Only ending files are given up, on EOF or a read failure.
 func (f *Follower) readFile(send func(Event) error, file *followed, budget *int) (done bool, err error) {
 	held, err := files.Inspect(file.file)
 	if err != nil {
-		return true, f.park(send, file, err)
+		return file.ending != "", file.reportFailure(send, err)
 	}
 	if held.Size < file.offset {
 		// Emptied in place, as a rotation that copies the log away does.
@@ -91,14 +90,15 @@ func (f *Follower) readFile(send func(Event) error, file *followed, budget *int)
 				return false, err
 			}
 		}
-		if errors.Is(readErr, io.EOF) {
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return file.ending != "", file.reportFailure(send, readErr)
+		}
+		file.problem = ""
+		if readErr != nil {
 			if file.ending == "" {
 				return false, nil
 			}
 			return true, send(Event{Kind: file.ending, File: file.number, Offset: file.offset})
-		}
-		if readErr != nil {
-			return true, f.park(send, file, readErr)
 		}
 	}
 	return false, nil
@@ -108,16 +108,17 @@ func (f *Follower) readFile(send func(Event) error, file *followed, budget *int)
 // before the offset is gone, and tells the client.
 func restart(send func(Event) error, file *followed) error {
 	file.reset()
-	file.prefix, file.prefixed = "", 0
 	return send(Event{Kind: Truncated, File: file.number})
 }
 
-// park stops following a file that cannot be read and reports the problem.
-//
-// The position of the file stays in the cursor and its identity stays
-// known. Without that the file would be found again as a new one in the
-// next pass and delivered from its start a second time.
-func (f *Follower) park(send func(Event) error, file *followed, cause error) error {
-	f.parked = append(f.parked, parkedFile{position: file.position(), id: file.id})
-	return send(Event{Kind: Problem, File: file.number, Path: file.path, Message: problemText(cause)})
+// reportFailure reports an ongoing failure once. Unless the file is
+// ending, the next pass retries with the same handle and offset.
+// Rediscovering the file by name would replay bytes already delivered.
+func (file *followed) reportFailure(send func(Event) error, cause error) error {
+	message := problemText(cause)
+	if file.problem == message {
+		return nil
+	}
+	file.problem = message
+	return send(Event{Kind: Problem, File: file.number, Path: file.path, Message: message})
 }

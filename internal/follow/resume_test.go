@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -134,7 +135,7 @@ func TestResumeAfterTruncation(t *testing.T) {
 	d.expect(f, "found 1 app.log@8", "truncated 1", `data 1 @0 "x\n"`)
 }
 
-// The checksum in a cursor covers the start of the file only, so a cursor
+// The checksum in a cursor covers up to the last 256 bytes delivered, so a cursor
 // stays small however much was delivered.
 func TestCursorStaysSmall(t *testing.T) {
 	d := newLogDir(t)
@@ -150,7 +151,7 @@ func TestCursorStaysSmall(t *testing.T) {
 // counted as delivered is not in it.
 func TestResumeAfterARewriteThatStartsAlike(t *testing.T) {
 	d := newLogDir(t)
-	header := strings.Repeat("#", 2*prefixLength) + "\n"
+	header := strings.Repeat("#", 2*trailLength) + "\n"
 	d.write("app.log", header+"one\n")
 	cursor := d.cursorAfter("app.log")
 	rewritten := header + "two\nthree\n"
@@ -213,31 +214,44 @@ func repack(t *testing.T, cursor string, change func(file map[string]any)) strin
 	return base64.RawURLEncoding.EncodeToString(out.Bytes())
 }
 
-// The cursor is a contract with every client that holds one. A cursor that
-// an agent made before the checksum of the last delivered bytes existed has
-// none, and is still good: the file is then told by its identity and its
-// start, as it was when the cursor was made. A field that this agent does
-// not know is ignored, so that an older agent can take a newer cursor after
-// a fallback.
-func TestResumeWithACursorOfAnotherAgentVersion(t *testing.T) {
+func TestCursorRequiresChecksumOnlyAfterDelivery(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "")
+	empty := d.cursorAfter("app.log")
+	d.append("app.log", "one")
+	d.expect(d.follower(empty, "app.log"), "found 1 app.log@0", `data 1 @0 "one"`)
+
+	cursor := d.cursorAfter("app.log")
+	missing := repack(t, cursor, func(file map[string]any) { delete(file, "t") })
+	if _, err := New([]string{d.path("app.log")}, missing); !errors.Is(err, ErrCursor) {
+		t.Errorf("missing checksum: got %v, want ErrCursor", err)
+	}
+}
+
+func TestResumeIgnoresUnknownFields(t *testing.T) {
 	d := newLogDir(t)
 	d.write("app.log", "one\n")
 	cursor := d.cursorAfter("app.log")
 	d.append("app.log", "two\n")
-
-	hadChecksum := false
-	older := repack(t, cursor, func(file map[string]any) {
-		_, hadChecksum = file["t"]
-		delete(file, "t")
-	})
-	if !hadChecksum {
-		t.Error(`the cursor has no checksum of the last delivered bytes under "t", so this test removes nothing`)
-	}
-	f := d.follower(older, "app.log")
-	d.expect(f, "found 1 app.log@4", `data 1 @4 "two\n"`)
-	f.Close()
-
 	newer := repack(t, cursor, func(file map[string]any) { file["zz"] = "a field of a later version" })
-	f = d.follower(newer, "app.log")
+	f := d.follower(newer, "app.log")
 	d.expect(f, "found 1 app.log@4", `data 1 @4 "two\n"`)
+}
+
+// The first file consumes the pass budget. A shorter second file has no
+// bytes to checksum at its old offset, even before its turn to read.
+func TestResumeTruncationBeforeTheReadBudgetReachesAFile(t *testing.T) {
+	d := newLogDir(t)
+	d.write("a.log", "")
+	d.write("b.log", "old")
+	cursor := d.cursorAfter("*.log")
+	d.append("a.log", strings.Repeat("x", passBudget))
+	d.write("b.log", "")
+	f := d.follower(cursor, "*.log")
+	_, more, err := f.Pass(func(Event) error { return nil })
+	if err != nil || !more {
+		t.Fatalf("first pass: more %v, error %v", more, err)
+	}
+	d.append("b.log", "new")
+	d.expect(d.follower(f.Cursor(), "*.log"), fmt.Sprintf("found 1 a.log@%d", passBudget), "found 2 b.log@0", `data 2 @0 "new"`)
 }

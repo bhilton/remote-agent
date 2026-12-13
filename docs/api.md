@@ -368,7 +368,8 @@ See [ADR 0033](adr/0033-following-files.md).
 `path` is given up to 64 times. Each is an absolute path whose elements may
 hold `*`, `?` and `[a-z]`; a wildcard never crosses a directory. Regular files
 that match are followed, at most 256 at a time, and files that appear later
-are picked up.
+are picked up. A cursor with more than 256 positions or a missing checksum
+at a positive offset is refused with `400 invalid_cursor`.
 
 The response has the content type `application/vnd.remote-agent.follow` and
 is a sequence of frames. A frame is one JSON line. A `data` frame is followed
@@ -394,7 +395,7 @@ overhead.
 | `truncated` | The file no longer holds what was delivered: it became shorter, or it was emptied and written anew. Its content is delivered again from offset zero. |
 | `removed` | The file was removed. It was delivered to its end, at `offset`. |
 | `lost` | The file that the cursor knew as `path` cannot be found, or no longer holds what the cursor counted as delivered. What it held past `offset` cannot be delivered. |
-| `error` | A file cannot be followed, and `message` says why. |
+| `error` | A problem is reported once. A failed read is retried on the next pass unless the file is ending after rotation or removal. In that case the agent gives it up. |
 | `cursor` | Ends a group of frames. |
 
 Later versions add events, and a client skips the ones it does not know.
@@ -408,8 +409,8 @@ after the agent was restarted. A client treats it as opaque.
 Following is made for files that are only appended to. For such a file a
 client that keeps to the cursors receives every byte once and in order,
 through renames, rotation by renaming and a broken connection. Where the
-agent can tell that this does not hold, it says so with `truncated` or
-`lost`.
+agent can tell that this does not hold, it says so with `truncated`, `lost`
+or a read `error`.
 
 A file that held a followed name only between two looks, or only while the
 client was away, is not seen under that name, and the agent cannot report
