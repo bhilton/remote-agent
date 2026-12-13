@@ -127,7 +127,7 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 		if len(f.files) >= MaxFiles {
 			return f.report(send, limitKey, fmt.Sprintf("%d files are followed, which is as many as one request may; the others that match are not followed", MaxFiles))
 		}
-		if err := f.start(send, path, 0, ""); err != nil {
+		if err := f.start(send, path); err != nil {
 			return err
 		}
 	}
@@ -135,10 +135,10 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 	return nil
 }
 
-// start opens the file at path and follows it from offset. A file that
+// start opens the file at path and follows it from its start. A file that
 // cannot be opened is reported as a problem and looked at again in the next
 // pass.
-func (f *Follower) start(send func(Event) error, path string, offset int64, ending string) error {
+func (f *Follower) start(send func(Event) error, path string) error {
 	file, err := files.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -152,7 +152,7 @@ func (f *Follower) start(send func(Event) error, path string, offset int64, endi
 		return nil
 	}
 	delete(f.problems, path)
-	return f.follow(send, &followed{path: path, id: held.Identity, delivery: newDelivery(file, offset), ending: ending})
+	return f.follow(send, &followed{path: path, id: held.Identity, delivery: newDelivery(file, 0)})
 }
 
 // follow adds an open file to the followed ones and announces it.
@@ -160,7 +160,16 @@ func (f *Follower) follow(send func(Event) error, file *followed) error {
 	f.number++
 	file.number = f.number
 	f.files = append(f.files, file)
-	return send(Event{Kind: Found, File: file.number, Path: file.path, Offset: file.offset})
+	if err := send(Event{Kind: Found, File: file.number, Path: file.path, Offset: file.offset}); err != nil {
+		return err
+	}
+	if file.rewritten {
+		// The file was shorter than the resumed offset. Reset it now:
+		// if the read budget runs out before its turn, the cursor would
+		// otherwise have a positive offset with no bytes to checksum.
+		return restart(send, file)
+	}
+	return nil
 }
 
 // problemText returns the reason of an error without the path, which the
@@ -177,9 +186,7 @@ func problemText(err error) string {
 func (f *Follower) resumeFile(send func(Event) error, p position, names map[string]files.Identity) error {
 	// The position was checked when the cursor was decoded.
 	id, _ := files.ParseIdentity(p.Identity)
-	if f.holds(id) || len(f.files) >= MaxFiles {
-		// No cursor of a Follower names a file twice or more files than
-		// one may follow.
+	if f.holds(id) {
 		return nil
 	}
 	if resumed := openIfSame(p.Path, id, p); resumed != nil {
@@ -208,9 +215,7 @@ func (f *Follower) resumeFile(send func(Event) error, p position, names map[stri
 
 // openIfSame opens the file at path when it is the file that the position
 // means, and returns its delivery from the position's offset on. Otherwise
-// it returns nil. The file is the one meant when it has the identity, starts
-// with the bytes the cursor has a checksum of, and holds before the offset
-// the bytes the cursor has a checksum of.
+// it returns nil. Both the identity and the last delivered bytes must match.
 func openIfSame(path string, id files.Identity, p position) *delivery {
 	if at, err := files.IdentityAt(path); err != nil || at != id {
 		return nil
@@ -220,49 +225,21 @@ func openIfSame(path string, id files.Identity, p position) *delivery {
 		return nil
 	}
 	held, err := files.Inspect(file)
-	if err != nil || held.Identity != id || !startsAs(file, held.Size, p) {
+	if err != nil || held.Identity != id {
 		_ = file.Close()
 		return nil
 	}
-	d, same := continues(file, p)
-	if !same {
+	d := newDelivery(file, p.Offset)
+	err = d.takeTrail()
+	if errors.Is(err, errRewritten) {
+		// A shorter file is followed again from its start after Truncated.
+		return d
+	}
+	if err != nil || (p.Offset > 0 && checksum(d.kept) != p.Tail) {
 		_ = file.Close()
 		return nil
 	}
 	return d
-}
-
-// startsAs reports whether the file starts with the bytes the position has
-// a checksum of.
-func startsAs(file *os.File, size int64, p position) bool {
-	if p.PrefixLength == 0 || size < p.PrefixLength {
-		// A file that is shorter than what was delivered was truncated.
-		// It is followed, and reading it reports the truncation.
-		return true
-	}
-	prefix, err := prefixOf(file, p.PrefixLength)
-	return err == nil && prefix == p.Prefix
-}
-
-// continues returns the delivery of the file from the position's offset
-// on, keeping the bytes before the offset as the file holds them now. It
-// reports false when those bytes are not the ones the position has a
-// checksum of, or cannot be read.
-func continues(file *os.File, p position) (*delivery, bool) {
-	d := newDelivery(file, p.Offset)
-	err := d.takeTrail()
-	if errors.Is(err, errRewritten) {
-		// Shorter than the offset: truncated. It is followed, and its
-		// first read reports the truncation, also when it has grown past
-		// the offset by then.
-		return d, true
-	}
-	if err != nil || (p.Tail != "" && checksum(d.kept) != p.Tail) {
-		return nil, false
-	}
-	// A cursor without the checksum comes from an agent that did not
-	// write one. The bytes the file holds now are the best there is.
-	return d, true
 }
 
 // findInDirectory looks through a directory for the file of a position and

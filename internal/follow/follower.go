@@ -31,10 +31,6 @@ type Follower struct {
 	resume []position
 	// files are the files that are followed, in the order they were found.
 	files []*followed
-	// parked are files that could not be read. They are not followed, but
-	// their positions stay in the cursor, so that a later request tries
-	// them again from where they stand.
-	parked []parkedFile
 	// number is the number of the file found last.
 	number int
 	// problems holds what was last reported about a path, so that the same
@@ -60,15 +56,8 @@ type followed struct {
 	// ending is Rotated or Removed once the file is to be read to its end
 	// and then given up, and empty before.
 	ending string
-	// prefix is the checksum of the first prefixed bytes, kept so that it
-	// is computed once and not for every cursor.
-	prefix   string
-	prefixed int64
-}
-
-type parkedFile struct {
-	position position
-	id       files.Identity
+	// problem is the last read failure, forgotten once reading succeeds.
+	problem string
 }
 
 // New returns a Follower for the patterns. A pattern is an absolute path in
@@ -126,11 +115,14 @@ func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error)
 	if err := f.look(send); err != nil {
 		return progress, false, err
 	}
+	beforeRead := len(f.files)
 	if more, err = f.read(send); err != nil {
 		return progress, false, err
 	}
-	if progress {
-		err = emit(Event{Kind: Cursor, Cursor: f.Cursor()})
+	// A failed drain can drop a file without a new event when its
+	// read error has already been reported. Send the new position set.
+	if progress || len(f.files) < beforeRead {
+		err = send(Event{Kind: Cursor, Cursor: f.Cursor()})
 	}
 	return progress, more, err
 }
@@ -138,15 +130,12 @@ func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error)
 // Cursor returns the text from which a later Follower goes on after
 // everything this one has emitted.
 func (f *Follower) Cursor() string {
-	positions := make([]position, 0, len(f.resume)+len(f.files)+len(f.parked))
+	positions := make([]position, 0, len(f.resume)+len(f.files))
 	// Before the first pass the Follower stands where its own cursor
 	// stood.
 	positions = append(positions, f.resume...)
 	for _, file := range f.files {
 		positions = append(positions, file.position())
-	}
-	for _, parked := range f.parked {
-		positions = append(positions, parked.position)
 	}
 	return encodeCursor(positions)
 }
@@ -154,24 +143,9 @@ func (f *Follower) Cursor() string {
 // position returns where delivery of the file stands, for a cursor.
 func (file *followed) position() position {
 	p := position{Path: file.path, Identity: file.id.String(), Offset: file.offset}
-	if file.trailComplete() {
+	if file.offset > 0 {
 		p.Tail = checksum(file.kept)
 	}
-	length := min(file.offset, prefixLength)
-	if length == 0 {
-		return p
-	}
-	if file.prefixed != length {
-		prefix, err := prefixOf(file.file, length)
-		if err != nil {
-			// Without a checksum of its start the file is told by its
-			// identity and its last delivered bytes when the cursor is
-			// used.
-			return p
-		}
-		file.prefix, file.prefixed = prefix, length
-	}
-	p.PrefixLength, p.Prefix = file.prefixed, file.prefix
 	return p
 }
 
@@ -212,11 +186,8 @@ func hasWildcard(pattern string) bool {
 	return strings.ContainsAny(pattern, wildcards)
 }
 
-// holds reports whether a followed or parked file has the identity.
+// holds reports whether a followed file has the identity.
 func (f *Follower) holds(id files.Identity) bool {
-	if slices.ContainsFunc(f.parked, func(parked parkedFile) bool { return parked.id == id }) {
-		return true
-	}
 	return slices.ContainsFunc(f.files, func(file *followed) bool { return file.id == id })
 }
 

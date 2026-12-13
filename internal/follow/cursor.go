@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/bhilton/remote-agent/internal/files"
 )
@@ -22,9 +21,6 @@ const (
 	// maxCursorBytes bounds what a cursor may unpack to, so that a client
 	// cannot make the agent unpack without end.
 	maxCursorBytes = 4 << 20
-	// prefixLength is how many bytes from the start of a file a cursor
-	// keeps a checksum of.
-	prefixLength = 256
 )
 
 // ErrCursor means a cursor is not one that a Follower made.
@@ -39,29 +35,8 @@ type position struct {
 	Identity string `json:"i"`
 	// Offset is the number of bytes delivered.
 	Offset int64 `json:"o"`
-	// PrefixLength and Prefix are a checksum of the first bytes of the
-	// file, as many as were delivered and at most prefixLength.
-	//
-	// The identity alone does not prove that a file found later is the one
-	// the cursor means: an operating system may give the inode number of a
-	// removed file to a new one, and a file can be emptied and written
-	// again. Going on at the offset in such a file would leave out its
-	// start without a word. A log is only ever appended to, so the same
-	// file still starts with the same bytes.
-	PrefixLength int64  `json:"n,omitempty"`
-	Prefix       string `json:"h,omitempty"`
-	// Tail is a checksum of the last bytes delivered before Offset, as
-	// many as were delivered and at most trailLength. It is empty when the
-	// Follower did not hold all of them.
-	//
-	// The start says little about the rest of a file: many logs begin with
-	// the same banner or header each time they are written, so a file that
-	// was emptied and written again can start as the old one did. A file
-	// that was only appended to still holds, just before the offset, the
-	// bytes that were delivered there.
-	//
-	// A cursor of an agent that did not write this field is still good:
-	// the file is then told by its identity and its start.
+	// Tail checks up to trailLength bytes just before Offset. A log
+	// rewritten with the same header may differ only near the end.
 	Tail string `json:"t,omitempty"`
 }
 
@@ -99,6 +74,9 @@ func decodeCursor(text string) ([]position, error) {
 	if content.Version != cursorVersion {
 		return nil, fmt.Errorf("%w: it has version %d, and this agent reads version %d", ErrCursor, content.Version, cursorVersion)
 	}
+	if len(content.Files) > MaxFiles {
+		return nil, fmt.Errorf("%w: more than %d file positions", ErrCursor, MaxFiles)
+	}
 	for _, p := range content.Files {
 		if err := p.check(); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrCursor, err)
@@ -114,19 +92,13 @@ func (p position) check() error {
 	if _, err := files.ParseIdentity(p.Identity); err != nil {
 		return err
 	}
-	if p.Offset < 0 || p.PrefixLength < 0 || p.PrefixLength > prefixLength || p.PrefixLength > p.Offset {
-		return fmt.Errorf("the offsets of %q are out of range", p.Path)
+	if p.Offset < 0 {
+		return fmt.Errorf("the offset of %q is negative", p.Path)
+	}
+	if p.Offset > 0 && p.Tail == "" {
+		return fmt.Errorf("the checksum of %q is missing", p.Path)
 	}
 	return nil
-}
-
-// prefixOf returns the checksum of the first length bytes of the file.
-func prefixOf(file *os.File, length int64) (string, error) {
-	start := make([]byte, length)
-	if _, err := file.ReadAt(start, 0); err != nil {
-		return "", err
-	}
-	return checksum(start), nil
 }
 
 // checksum returns the checksum of bytes that a cursor keeps.

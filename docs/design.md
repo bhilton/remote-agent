@@ -276,7 +276,10 @@ Settled so far:
 - Several files are followed in one request by looking at them at a fixed
   interval, without operating system file notifications. A file is known by
   its identity on disk, and the cursor that the client holds carries all the
-  state ([ADR 0033](adr/0033-following-files.md)).
+  state. Resume checks the last 256 delivered bytes or all of them if
+  fewer. A read failure is reported once and retried on the next pass
+  unless the file is ending after rotation or removal
+  ([ADR 0033](adr/0033-following-files.md)).
 
 Drafts for review, not yet decided:
 - [architecture.md](architecture.md): roles, process lifecycle, state on disk,
@@ -672,7 +675,7 @@ evidence for each.
   that many is a few kilobytes, the server accepts 1 MiB for a request line
   with its headers, and nothing sits between a controller and the agent
   that could set a lower limit. A cursor that names more files than one
-  request may follow is to be refused; that check is not built yet.
+  request may follow is refused with `400 invalid_cursor`.
   [ADR 0033](adr/0033-following-files.md)
 - **Q69** The order of the plan after M3: the contracts that are cheap to
   change, then mutual TLS alone, a first controller, real machines with the

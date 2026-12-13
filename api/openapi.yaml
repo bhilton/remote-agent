@@ -816,7 +816,9 @@ paths:
         file, a client that keeps to the cursors receives every byte once
         and in order, through renames, rotation by renaming and a broken
         connection. Where the agent can tell that this does not hold, it
-        says so with the event `truncated` or `lost`.
+        says so with `truncated`, `lost` or a read `error`. Resume checks the
+        last 256 delivered bytes (all if fewer). Earlier changes alone
+        go undetected.
 
 
         A file that held a followed name only between two looks, or only
@@ -858,8 +860,10 @@ paths:
           in: query
           description: >
             The last cursor of an earlier response. Without it every file is
-            delivered from its start. A cursor that the agent cannot read is
-            refused with status 400 and the code `invalid_cursor`.
+            delivered from its start. An unreadable cursor, one with more
+            than 256 file positions, or one missing the checksum at a
+            positive offset is refused with status 400 and the code
+            `invalid_cursor`. The limit applies before filtering by path.
           schema:
             type: string
         - name: once
@@ -1441,8 +1445,10 @@ components:
         `error`: the file at `path` matches but cannot be followed, and
         `message` says why. It is tried again; the same problem is reported
         once. Without a path, the request follows as many files as it may.
-        With `file`, a file that was followed could no longer be read; it is
-        tried again by a later request with the cursor.
+        With `file`, a read failed. The agent retries from the delivered
+        offset on the next pass. If the file is already ending after
+        rotation or removal, the agent gives it up and omits it from the
+        cursor. Its remaining bytes may be lost.
 
 
         `cursor`: ends a group of frames. `cursor` is what the client sends

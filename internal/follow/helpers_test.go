@@ -115,7 +115,7 @@ func (d *logDir) pass(f *Follower) []string {
 		case Renamed:
 			lines = append(lines, fmt.Sprintf("renamed %d %s", event.File, name))
 		case Problem:
-			lines = append(lines, "error "+name)
+			lines = append(lines, "error "+number(event.File)+name)
 		default:
 			lines = append(lines, fmt.Sprintf("%s %d", event.Kind, event.File))
 		}

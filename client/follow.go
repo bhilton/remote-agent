@@ -35,7 +35,8 @@ const (
 	// more, or no longer holds what the cursor counted as delivered, so what
 	// it held past Offset cannot be delivered.
 	FollowLost = "lost"
-	// FollowError: a file cannot be followed, and Message says why.
+	// FollowError: Message explains a problem. A failed read is retried
+	// on the next pass unless the file is ending after rotation or removal.
 	FollowError = "error"
 )
 

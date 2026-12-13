@@ -201,6 +201,32 @@ func TestFollowResumesFromACursor(t *testing.T) {
 	third.requireEvents("found 1 other.log 6", "found 2 app.log 6")
 }
 
+// Resume checks the last 256 delivered bytes. A change earlier in the
+// file alone is indistinguishable from an append at that boundary.
+func TestFollowResumesWhenOnlyTheFirstByteChanged(t *testing.T) {
+	covers(t, "LOG-3", "ADR 0033")
+	t.Parallel()
+	agent := startAgent(t)
+	path := filepath.Join(t.TempDir(), "app.log")
+	tail := strings.Repeat("x", 256)
+	writeLocal(t, path, "a"+tail)
+	opts := client.FollowOptions{Paths: []string{path}, Once: true}
+	first := follow(t, agent, opts)
+	first.untilData(1, "a"+tail)
+	first.close()
+
+	writeLocal(t, path, "b"+tail+"more")
+	opts.Cursor = first.cursor
+	second := follow(t, agent, opts)
+	if err := second.read(); err != nil {
+		t.Fatal(err)
+	}
+	second.requireEvents("found 1 app.log 257")
+	if got := second.data[1]; got != "more" {
+		t.Errorf("resumed with %q, want only the appended bytes", got)
+	}
+}
+
 // When a file that the cursor knew is gone, the agent says so and names
 // the offset, instead of leaving a gap that nobody notices.
 func TestFollowReportsAFileItLost(t *testing.T) {

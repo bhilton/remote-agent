@@ -112,11 +112,3 @@ func (d *delivery) reset() {
 	d.kept = d.kept[:0]
 	d.rewritten = false
 }
-
-// trailComplete reports whether the delivery keeps all the bytes before the
-// offset that a cursor has a checksum of: as many as were delivered and at
-// most trailLength. A delivery that started at an offset without taking
-// the bytes before it keeps fewer until it has delivered enough.
-func (d *delivery) trailComplete() bool {
-	return len(d.kept) > 0 && int64(len(d.kept)) == min(d.offset, trailLength)
-}
