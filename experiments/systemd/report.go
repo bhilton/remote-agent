@@ -12,9 +12,6 @@ import (
 type report struct {
 	Environment environment
 	Restart     []restartResult
-	Handover    []handoverResult
-	Rights      []rightsResult
-	SelfScope   selfScopeResults
 	// Invalid lists measurements that could not be taken as planned. A run
 	// with an entry here ends with a failure.
 	Invalid []string
@@ -48,33 +45,6 @@ type restartResult struct {
 	RunnerGroupAfter, CommandGroupAfter   string
 }
 
-// handoverResult is one row of the handover experiment.
-type handoverResult struct {
-	Variant string
-	// Successor says what became of the instance that took over.
-	Successor string
-	// StartedAfterwards is how many further instances systemd started
-	// once the old one had exited.
-	StartedAfterwards int
-	// Serving says which instance answers on the port in the end.
-	Serving string
-	// Unit is the state of the unit in the end, and MainProcess says what
-	// systemd takes for its main process.
-	Unit        string
-	MainProcess string
-	// AfterStop says what a stop of the unit at the end did to each
-	// instance that was still running.
-	AfterStop string
-	// Control groups of the old instance and of its successor.
-	OldGroup, SuccessorGroup string
-}
-
-// rightsResult is one row of the rights experiment.
-type rightsResult struct {
-	What   string
-	Result string
-}
-
 // write renders the report as Markdown.
 func (r *report) write(w io.Writer) {
 	fmt.Fprintln(w, "## Environment")
@@ -87,22 +57,6 @@ func (r *report) write(w io.Writer) {
 		fmt.Fprintln(w, "\nControl groups in experiment A:")
 		fmt.Fprintln(w)
 		table(w, restartGroupHeader, restartGroupRows(r.Restart))
-	}
-	if len(r.Handover) > 0 {
-		fmt.Fprintln(w, "\n## B. A main process that starts a successor and exits")
-		fmt.Fprintln(w)
-		table(w, handoverHeader, handoverRows(r.Handover))
-		fmt.Fprintln(w, "\nControl groups in experiment B:")
-		fmt.Fprintln(w)
-		table(w, handoverGroupHeader, handoverGroupRows(r.Handover))
-	}
-	if len(r.Rights) > 0 {
-		fmt.Fprintln(w, "\n## C. What a unit that runs as a standard user may ask for")
-		fmt.Fprintln(w)
-		table(w, []string{"What was tried", "Result"}, rightsRows(r.Rights))
-	}
-	if !r.SelfScope.empty() {
-		r.SelfScope.write(w)
 	}
 	if len(r.Invalid) > 0 {
 		fmt.Fprintln(w, "\n## Measurements that were not valid")
@@ -161,41 +115,6 @@ func restartGroupRows(results []restartResult) [][]string {
 			of(func(r restartResult) string { return r.CommandGroup }),
 			after(func(r restartResult) string { return r.RunnerGroupAfter }),
 		})
-	}
-	return rows
-}
-
-var handoverHeader = []string{
-	"Unit", "The successor", "Instances systemd started afterwards",
-	"The port is answered by", "Unit in the end", "Main process for systemd",
-	"`systemctl stop` in the end",
-}
-
-func handoverRows(results []handoverResult) [][]string {
-	rows := make([][]string, 0, len(results))
-	for _, r := range results {
-		rows = append(rows, []string{
-			r.Variant, r.Successor, fmt.Sprint(r.StartedAfterwards), r.Serving,
-			r.Unit, r.MainProcess, r.AfterStop,
-		})
-	}
-	return rows
-}
-
-var handoverGroupHeader = []string{"Unit", "Old instance", "Successor"}
-
-func handoverGroupRows(results []handoverResult) [][]string {
-	rows := make([][]string, 0, len(results))
-	for _, r := range results {
-		rows = append(rows, []string{r.Variant, code([]string{r.OldGroup}), code([]string{r.SuccessorGroup})})
-	}
-	return rows
-}
-
-func rightsRows(results []rightsResult) [][]string {
-	rows := make([][]string, 0, len(results))
-	for _, r := range results {
-		rows = append(rows, []string{r.What, r.Result})
 	}
 	return rows
 }

@@ -40,10 +40,6 @@ type unitState struct {
 	Result string
 	// MainPID is the process systemd takes for the service, or 0.
 	MainPID int
-	// Restarts is systemd's restart counter for the unit. It counts a
-	// restart that systemd scheduled and then refused, so it is not the
-	// number of times the command ran again.
-	Restarts int
 }
 
 // running reports whether the unit counts as started.

@@ -69,15 +69,12 @@ func (u unit) properties(names ...string) (map[string]string, error) {
 
 // state returns what systemd says about the unit now.
 func (u unit) state() (unitState, error) {
-	p, err := u.properties("ActiveState", "SubState", "Result", "MainPID", "NRestarts")
+	p, err := u.properties("ActiveState", "SubState", "Result", "MainPID")
 	if err != nil {
 		return unitState{}, err
 	}
 	state := unitState{Active: p["ActiveState"], Sub: p["SubState"], Result: p["Result"]}
-	// Both are numbers for a service; a unit of another kind leaves them
-	// out, and zero is then the right reading.
 	state.MainPID, _ = strconv.Atoi(p["MainPID"])
-	state.Restarts, _ = strconv.Atoi(p["NRestarts"])
 	return state, nil
 }
 
@@ -111,12 +108,6 @@ func (u unit) killMain() error {
 	return err
 }
 
-// listing returns the line that `systemctl list-units --all` shows for the
-// unit, or "" when it lists none: systemd has then forgotten the unit.
-func (u unit) listing() (string, error) {
-	return command("systemctl", "list-units", "--all", "--plain", "--no-legend", "--no-pager", string(u))
-}
-
 // journal returns what the journal holds for the unit since a moment, as
 // plain lines. It is kept beside the report to explain a result.
 func (u unit) journal(since time.Time) string {
@@ -131,44 +122,6 @@ func (u unit) journal(since time.Time) string {
 		return err.Error()
 	}
 	return output
-}
-
-// moveToScope asks systemd for a transient scope unit that takes over
-// processes that already run. It is the request "systemd-run --scope" makes
-// for itself before it starts a program, here made for another process: the
-// stand-in for an agent that moves each runner out of its own unit.
-//
-// busctl spells the request out. Its arguments are the unit name, what to
-// do when a unit of that name exists, a list of properties, each a name and
-// a typed value, and a list that is always empty.
-func moveToScope(scope unit, pids ...int) error {
-	args := []string{
-		"call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
-		"org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))",
-		string(scope), "fail",
-		"1", "PIDs", "au", strconv.Itoa(len(pids)),
-	}
-	for _, pid := range pids {
-		args = append(args, strconv.Itoa(pid))
-	}
-	args = append(args, "0")
-	if _, err := command("busctl", args...); err != nil {
-		return err
-	}
-	// The answer names a job; the processes are moved when it has run.
-	suffix := "/" + string(scope)
-	moved := waitFor(10*time.Second, func() bool {
-		for _, pid := range pids {
-			if !strings.HasSuffix(cgroupOf(pid), suffix) {
-				return false
-			}
-		}
-		return true
-	})
-	if !moved {
-		return fmt.Errorf("processes %v were not moved to %s", pids, scope)
-	}
-	return nil
 }
 
 // requireSystemd refuses to run where the measurements would mean nothing.

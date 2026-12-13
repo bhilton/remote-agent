@@ -1,12 +1,12 @@
 # The agent under a systemd unit
 
 - **Date:** 2026-12-08
-- **Measured:** the agent of commit `e229482` (M0 to M3), with the experiment
-  in `experiments/systemd`
-- **Status:** measurements. Nothing here is a decision. The decision about
-  runners that was taken from them is
-  [ADR 0036](../adr/0036-runner-scope-under-systemd.md); what they leave
-  open is listed under Q66 and Q72 in [design.md](../design.md).
+- **Measured:** the agent of commit `e229482` (M0 to M3).
+- **Complete source:** commit `6460490a2b36e9511e2f374718b57d0cb86dd415`
+  contains `experiments/systemd` and the workflow for all tables below.
+- **Status:** measurements. [ADR 0040](../adr/0040-unit-file-keeps-runners-alive.md)
+  records the decision about runners. Q66 and Q72 in [design.md](../design.md)
+  list what remains open.
 
 ## 1. Why
 
@@ -26,12 +26,9 @@ run the agent under one.
 
 ## 2. How
 
-`experiments/systemd` is a program that runs as root on a machine that can
-be thrown away. The workflow `.github/workflows/systemd-experiment.yml` runs
-it on a hosted CI machine, on demand and for a pull request that changes the
-experiment or `internal/detach`. It prints the tables below, and keeps the
-journal of every row as an artifact of the run. It fails only when a
-measurement could not be taken as planned, never for what a row shows.
+The program ran as root on a disposable hosted machine. The workflow
+kept the report and each row's journal as artifacts. A run failed only
+when a measurement could not be taken as planned.
 
 The tables are from runs of 2026-12-08. Every run of the program gave the
 same tables for experiments A to C. A run of an earlier version, on a
@@ -270,7 +267,7 @@ What each way of keeping a runner alive needs:
 
 Experiment A moved the runner into a scope from outside. Here a stand-in
 for the runner makes the request itself, which is what
-[ADR 0036](../adr/0036-runner-scope-under-systemd.md) decides for the
+[ADR 0036](../adr/0036-runner-scope-under-systemd.md) proposed for the
 runner. It is a Go program, built without cgo, that connects to systemd with
 `github.com/godbus/dbus/v5`, calls `StartTransientUnit` with its own process
 ID, and reads `/proc/self/cgroup` until that names the scope, for at most
@@ -369,8 +366,13 @@ What the rows show:
 
 ## 8. Running it again
 
-On demand: the workflow "systemd experiment". By hand, as root, on a
-machine that can be thrown away:
+The "systemd experiment" workflow runs the 18 rows of experiment A for
+default settings, `KillMode=process` and `KillMode=mixed`. It runs on demand
+and on pull requests that change the experiment, the workflow or
+`internal/detach`. It keeps the report and journal even when a row is invalid.
+
+To repeat those rows by hand, use a disposable Linux machine with systemd.
+The program installs a temporary unit under `/run/systemd/system` as root.
 
 ```
 go build -o remote-agent ./cmd/remote-agent
@@ -378,8 +380,6 @@ go build -o systemd-experiment ./experiments/systemd
 sudo ./systemd-experiment run -agent ./remote-agent -report report.md -logs logs
 ```
 
-It installs units under `/run/systemd/system`, creates the user
-`ra-experiment` and enables lingering for it, and removes all of that when
-it ends. `-only restart,handover,rights,selfscope` selects experiments.
-Three rows with default settings wait for the stop timeout of 90 seconds
-each; the hosted run took ten minutes.
+To repeat the scope rows of A or experiments B through D, build both
+programs at the complete source commit above and use the same command.
+That version also creates a user and enables lingering for it.

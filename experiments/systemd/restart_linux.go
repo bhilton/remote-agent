@@ -17,14 +17,7 @@ import (
 	"github.com/bhilton/remote-agent/client"
 )
 
-const (
-	// restartUnit is the unit that runs the real agent.
-	restartUnit = unit("remote-agent-experiment.service")
-	// runnerScope is the scope a runner and its command are moved to. A
-	// row has one tracked process and removes the scope when it ends, so
-	// one name serves every row.
-	runnerScope = unit("remote-agent-experiment-runner.scope")
-)
+const restartUnit = unit("remote-agent-experiment.service")
 
 // restartConfig is one kind of unit the restart experiment runs under.
 type restartConfig struct {
@@ -35,16 +28,12 @@ type restartConfig struct {
 	// KillMode is what systemd must report for the unit, so that a line
 	// in Settings that systemd did not take cannot pass for a result.
 	KillMode string
-	// Scope moves the runner and its command into a transient scope unit
-	// before the action.
-	Scope bool
 }
 
 var restartConfigs = []restartConfig{
 	{Name: "default settings", KillMode: "control-group"},
 	{Name: "`KillMode=process`", Settings: []string{"KillMode=process"}, KillMode: "process"},
 	{Name: "`KillMode=mixed`", Settings: []string{"KillMode=mixed"}, KillMode: "mixed"},
-	{Name: "default settings, runner moved to a scope", KillMode: "control-group", Scope: true},
 }
 
 // restartAction is something done to the unit while a process is tracked.
@@ -132,11 +121,7 @@ func (e *restartExperiment) run() ([]restartResult, []error) {
 func (e *restartExperiment) row(config restartConfig, action restartAction, tracked trackedCommand) (result restartResult, err error) {
 	began := time.Now()
 	stateDir := filepath.Join(e.dir, "state")
-	var cleanup []func()
 	defer func() {
-		for _, step := range cleanup {
-			step()
-		}
 		// Stopping comes after the processes are gone: a unit with a
 		// command that ignores the termination signal would otherwise take
 		// its whole stop timeout to stop.
@@ -157,7 +142,8 @@ func (e *restartExperiment) row(config restartConfig, action restartAction, trac
 	if err != nil {
 		return result, err
 	}
-	cleanup = append(cleanup, process.runner.kill, process.command.kill)
+	defer process.command.kill()
+	defer process.runner.kill()
 
 	result = restartResult{
 		Config: config.Name, Action: action.Name, Command: tracked.Name,
@@ -169,14 +155,6 @@ func (e *restartExperiment) row(config restartConfig, action restartAction, trac
 		return result, fmt.Errorf("agent in %q and runner in %q, expected both in the unit's control group",
 			result.AgentGroup, result.RunnerGroup)
 	}
-	if config.Scope {
-		if err := moveToScope(runnerScope, process.runner.PID, process.command.PID); err != nil {
-			return result, err
-		}
-		cleanup = append(cleanup, func() { _ = systemctl("stop", string(runnerScope)) })
-		result.RunnerGroup, result.CommandGroup = process.runner.group(), process.command.group()
-	}
-
 	started := time.Now()
 	if err := action.do(); err != nil {
 		return result, err
