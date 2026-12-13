@@ -33,7 +33,8 @@
 set -u
 
 readonly PROGRAM=wait-for-checks
-readonly EVENTS=com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1
+readonly SUITE=com.github.pull_request.check_suite.status.changed.v1
+readonly EVENTS=$SUITE,com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1
 
 # The exit status of `gh event listen` when its timeout is reached.
 readonly LISTEN_TIMED_OUT=8
@@ -70,6 +71,10 @@ usage() {
 die() {
   echo "$PROGRAM: $*" >&2
   exit 4
+}
+
+log() {
+  echo "$PROGRAM: $(date -u +%FT%TZ) $*" >&2
 }
 
 stop_listener() {
@@ -124,17 +129,22 @@ unfinished_runs() {
 
 # Succeeds when the checks of the head commit have all finished.
 finished() {
-  local runs
+  local total pending runs
+  total=$(count)
+  pending=$(count pending)
   # No check at all means the checks have not been created yet, which is the
   # state of a pull request for a moment after it is opened and after each
   # push. Taking it for "nothing is pending" would report success before
   # anything ran.
-  [ "$(count)" -gt 0 ] || return 1
-  [ "$(count pending)" -eq 0 ] || return 1
+  if [ "$total" -eq 0 ] || [ "$pending" -gt 0 ]; then
+    log "$1 checks=$total pending=$pending"
+    return 1
+  fi
   # A workflow run can be unfinished while every check it has created so far
   # is complete: a job that waits for another job gets its check only when
   # it starts. The run is asked only once the checks look finished.
   runs=$(unfinished_runs) || die "could not read the workflow runs of $pr_head"
+  log "$1 checks=$total pending=$pending unfinished_runs=$runs"
   [ "$runs" -eq 0 ]
 }
 
@@ -178,30 +188,34 @@ report_timed_out() {
 # until the head commit changes, which sets head_changed, or until the
 # listener stops by itself, which returns its exit status.
 listen() {
-  local line watched_head='' status
+  local line watched_head='' status phase
   head_changed=no
   gh event listen --resource "$url" --follow --timeout "$timeout" \
-    --event "$EVENTS" >"$workdir/lines" 2>&1 &
+    --event "$EVENTS" --jq .type >"$workdir/lines" 2>&1 &
   listener=$!
 
   # Every line leads to a read: an event, and also what the listener says
-  # when it attaches. Which line is which is not told apart, because the
-  # wording of a message is no contract and a read too many does no harm.
+  # when it attaches. The wording of a status message is no contract.
   while IFS= read -r line; do
-    case $line in
-      '{'*) ;;
-      *) echo "$PROGRAM: gh: $line" >&2 ;;
-    esac
-    read_state
-    [ "$pr_state" = OPEN ] || report_not_open
-    if [ -n "$watched_head" ] && [ "$pr_head" != "$watched_head" ]; then
-      echo "$PROGRAM: the head changed to ${pr_head:0:7}; starting over" >&2
-      head_changed=yes
-      stop_listener
-      return 0
-    fi
-    watched_head=$pr_head
-    if finished; then report_finished; fi
+    log "gh: $line"
+    for phase in immediate confirmation; do
+      # The suite event can precede the checks or runs becoming current.
+      # Confirm once, then wait for another event even if still pending.
+      if [ "$phase" = confirmation ]; then
+        [ "$line" = "$SUITE" ] || break
+        sleep 1
+      fi
+      read_state
+      [ "$pr_state" = OPEN ] || report_not_open
+      if [ -n "$watched_head" ] && [ "$pr_head" != "$watched_head" ]; then
+        echo "$PROGRAM: the head changed to ${pr_head:0:7}; starting over" >&2
+        head_changed=yes
+        stop_listener
+        return 0
+      fi
+      watched_head=$pr_head
+      if finished "$phase"; then report_finished; fi
+    done
   done <"$workdir/lines"
 
   wait "$listener"
@@ -258,5 +272,5 @@ done
 # The last event may have been lost, so the timeout is not the answer yet.
 read_state
 [ "$pr_state" = OPEN ] || report_not_open
-if finished; then report_finished; fi
+if finished timeout; then report_finished; fi
 report_timed_out
