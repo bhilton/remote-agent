@@ -59,7 +59,13 @@ changing it.
   after the listener reports that it is attached. Reading first would leave
   a gap in which the last check could finish unseen.
 - **It reads after every event.** Each check suite sends its own event, so
-  one event does not mean the checks are done.
+  one event does not mean the checks are done. A completion event can
+  arrive before the checks or workflow runs show completion. If the
+  immediate read still leaves the wait open, the script checks once more
+  after one second. It then waits for another event without polling.
+  Diagnostics on stderr show UTC times, event types and pending counts.
+  A confirmation can still find stale data. With no further events the
+  timeout read is the last opportunity to recover.
 - **No check is not the same as no pending check.** For a moment after a
   pull request is opened, and after each push, the head commit has no check
   at all. The script keeps waiting then. It also asks whether a workflow

@@ -52,6 +52,9 @@ jobs:
           go-version-file: go.mod
       - name: Vet
         run: go vet ./...
+      - name: Test the pull request check listener
+        if: matrix.runner == 'ubuntu-24.04'
+        run: bash .claude/skills/pr-checks/test-wait-for-checks.sh
       - name: Test
         run: go test ./...
       # The race detector needs cgo and a C compiler. It instruments the test
