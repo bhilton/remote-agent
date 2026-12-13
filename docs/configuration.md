@@ -235,10 +235,16 @@ agent and the runner are the only writers of the records, and the process
 itself writes the two output files
 ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
 
-- `stdout.log` and `stderr.log` hold exactly the bytes the process wrote, and
-  can be read on the machine while the process runs. Each exists only when
+- `stdout.log` and `stderr.log` hold the captured bytes and can be read
+  on the machine while the process runs. Each exists only when
   that stream is captured in a file of its own: with `"stderr": "stdout"`
   both streams are in `stdout.log`, and a discarded stream has no file.
+  The agent sets no size limit. Test authors should limit verbose output,
+  rotate their own logs or discard streams they do not need. Provision
+  `state_dir` for the output of running and retained processes. Age-based
+  cleanup cannot stop a running command from filling the volume. A full
+  volume can lose output without any indication in the process record
+  and can prevent the runner from recording the outcome.
 - The script file holds the text of the start request in UTF-8. On Windows
   its line ends are a carriage return and a line feed
   ([ADR 0026](adr/0026-script-files.md)).

@@ -195,8 +195,9 @@ Settled so far:
 - Each tracked process is started by its own small runner, which waits for it,
   enforces its deadline, carries out interrupts and writes the outcome to disk
   ([ADR 0009](adr/0009-per-process-runner.md)).
-- Child processes write stdout and stderr straight to files. The agent tails
-  those files exactly as it tails any other log file
+- Tracked commands write stdout and stderr straight to files. Capture is
+  best effort. The agent reports the size of each captured file and cannot
+  tell whether the command lost output
   ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
 - Process state lives in records on disk, not only in the agent's memory.
 - Binaries, configuration and state are in three separate locations
@@ -398,14 +399,6 @@ evidence for each.
   differently on each operating system
   ([ADR 0014](adr/0014-stopping-a-process.md)). Does the deadline count that
   time?
-- **Q61** Captured output has no size limit, and state is normally on the
-  operating system volume
-  ([ADR 0010](adr/0010-storage-layout.md)). A process that floods its output
-  can fill that volume and lose output without any sign in the record.
-  If a full disk prevents the agent from recording a start request, it
-  returns 500 `disk_full`. Only the child sees a failed write to its output
-  ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
-  Is a per-process limit needed? How does a record show that capture was cut?
 - **Q62** PROC-8 starts the agent inside the desktop session, so as the
   desktop user. PRIV-1 expects full permissions in the typical deployment,
   and running a process as another user is a non-goal. Which account runs
@@ -669,6 +662,11 @@ evidence for each.
   tracked processes running. What is still not measured is Q72.
   [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md),
   [experiment](experiments/2026-12-systemd-unit.md)
+- **Q61** A request handler that encounters a full disk returns 500
+  `disk_full` ([ADR 0012](adr/0012-http-api.md)). Tracked commands have
+  no capture limit. Test authors control output volume. Only the writer
+  sees a failed write, so the process record gives no truncation flag.
+  [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)
 - **Q63** An upload to a symbolic link, and what a replaced file keeps: the
   upload replaces the link with the uploaded file, and the file that the
   link led to is not touched; a link that leads to a directory is refused.
