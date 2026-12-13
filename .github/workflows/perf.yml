@@ -86,7 +86,14 @@ jobs:
             -storage 'virtual disk' -scanning $scan -report ../results/report.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:TMP = $env:RUNNER_TEMP
-          ./process-bench.exe -test.run '^$' -test.bench '^BenchmarkStoreIDs$' -test.benchtime 100x | Tee-Object ../results/process.txt
+          # PowerShell can split an unquoted dotted flag at the first dot.
+          ./process-bench.exe '-test.run=^$' '-test.bench=^BenchmarkStoreIDs$' '-test.benchtime=100x' | Tee-Object ../results/process.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($size in 1000, 5000, 40000) {
+            if (!(Select-String -Quiet -Path ../results/process.txt -Pattern "^BenchmarkStoreIDs/$size\b.*B/op")) {
+              throw "Missing allocation measurement for $size directories"
+            }
+          }
       - name: Keep measurements
         if: always()
         uses: actions/upload-artifact@v7
