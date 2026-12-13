@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -519,15 +520,35 @@ func TestUnknownErrorsAreInternal(t *testing.T) {
 // the path the client sent. The client is told what the operating system
 // said, and it is logged, because it may be a fault of the machine.
 func TestFileErrorsWithoutACodeKeepTheirMessage(t *testing.T) {
-	var log strings.Builder
-	recorder := httptest.NewRecorder()
-	full := &fs.PathError{Op: "write", Path: "/data/big.bin", Err: syscall.ENOSPC}
-	(&api{log: slog.New(slog.NewJSONHandler(&log, nil))}).failFile(recorder, full)
-	message := requireError(t, "full disk", recorder, http.StatusInternalServerError, codeInternal)
-	if message != full.Error() {
-		t.Errorf("the message is %q, want %q", message, full.Error())
-	}
-	if !strings.Contains(log.String(), `"level":"ERROR"`) || !strings.Contains(log.String(), "/data/big.bin") {
-		t.Errorf("the log %q does not hold the failure", log.String())
+	checkWriteFailure(t, syscall.EIO, codeInternal)
+	// Matching the operating system's wording alone would misclassify this.
+	checkWriteFailure(t, errors.New(syscall.ENOSPC.Error()), codeInternal)
+}
+
+func TestFullDisk(t *testing.T) {
+	checkWriteFailure(t, syscall.ENOSPC, "disk_full")
+}
+
+func checkWriteFailure(t *testing.T, cause error, code string) {
+	t.Helper()
+	for name, fail := range map[string]func(*api, http.ResponseWriter, error){
+		"state":  (*api).fail,
+		"upload": (*api).failFile,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var log strings.Builder
+			a := &api{log: slog.New(slog.NewJSONHandler(&log, nil))}
+			recorder := httptest.NewRecorder()
+			err := fmt.Errorf("%s: %w", name, &fs.PathError{Op: "write", Path: "/data/big.bin", Err: cause})
+			fail(a, recorder, err)
+			message := requireError(t, name, recorder, http.StatusInternalServerError, code)
+			if message != err.Error() {
+				t.Errorf("the message is %q, want %q", message, err.Error())
+			}
+			var entry struct{ Level, Error string }
+			if json.Unmarshal([]byte(log.String()), &entry) != nil || entry.Level != "ERROR" || entry.Error != err.Error() {
+				t.Errorf("the log %q does not hold the failure %q", log.String(), err)
+			}
+		})
 	}
 }

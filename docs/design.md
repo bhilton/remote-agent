@@ -214,7 +214,7 @@ Settled so far:
   ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md)).
 - The protocol is a versioned HTTP API with JSON bodies. Files and logs are
   plain byte streams addressed by offset. The agent logs request failures
-  classified as `internal` and returns the error text to the client
+  classified as `disk_full` or `internal` and returns the error text to the client
   ([ADR 0012](adr/0012-http-api.md)).
 - The agent speaks HTTP/1.1 only, under TLS as well, so developer mode and
   TLS speak one version and what the acceptance suite shows in one holds in
@@ -401,9 +401,11 @@ evidence for each.
 - **Q61** Captured output has no size limit, and state is normally on the
   operating system volume
   ([ADR 0010](adr/0010-storage-layout.md)). A process that floods its output
-  fills that volume; capture is then cut with nothing in the record to say
-  so, and new processes cannot be started. Is a limit per process needed,
-  and how does a record show that capture was cut?
+  can fill that volume and lose output without any sign in the record.
+  If a full disk prevents the agent from recording a start request, it
+  returns 500 `disk_full`. Only the child sees a failed write to its output
+  ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
+  Is a per-process limit needed? How does a record show that capture was cut?
 - **Q62** PROC-8 starts the agent inside the desktop session, so as the
   desktop user. PRIV-1 expects full permissions in the typical deployment,
   and running a process as another user is a non-goal. Which account runs

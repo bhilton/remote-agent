@@ -1496,8 +1496,11 @@ components:
                 `method_not_allowed`: the endpoint does not support the
                 method; the Allow header lists the ones it does.
                 `internal`: the request failed for a reason with no specific
-                code, such as a full disk. The agent logs the error and
-                returns its text in message, including any state paths.
+                code. The agent logs the error and returns its text in
+                message, including any state paths.
+                `disk_full`: the operating system reported a full disk
+                while the agent handled the request (HTTP 500). The agent
+                logs the error and returns its text as for `internal`.
                 `invalid_request`: the request is not one the agent
                 understands; the message says what is wrong. Also a path
                 with a name that the file system cannot hold, and an upload

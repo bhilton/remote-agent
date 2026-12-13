@@ -23,14 +23,20 @@ The agent serves a versioned HTTP API (paths under `/v1`).
   are delivered as a stream of small JSON events.
 - The agent speaks HTTP/1.1, in developer mode and under TLS
   ([ADR 0037](0037-http-1-1-only.md)).
-- For a request failure with no specific code, the agent logs the error
-  and returns its text in the message of a 500 `internal` response. The
+- When the operating system reports a full disk to a request handler,
+  the agent answers 500 `disk_full`. This covers both the agent's state
+  and files named by a client. A failure with no specific code is
+  500 `internal`. In both cases the agent logs the error and returns
+  its text in the message, even if the log cannot be written. The
   text can include paths in the state location. Clients branch on the
   code because the wording can vary by operating system.
 - The API is described in an OpenAPI document, which the acceptance suite
   tests against.
 
 ## Alternatives considered
+- **Use HTTP 507 for a full disk.** Clients already distinguish failures
+  by code. Keeping 500 preserves how clients handle a failed request
+  while letting a controller recognize when it needs to free space.
 - **Give the reason only in the log.** Every client can already read the
   log (CONN-4, FILE-1). Returning the error lets the caller diagnose a
   failed start even when the disk is too full to write the log.

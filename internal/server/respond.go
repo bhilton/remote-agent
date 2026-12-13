@@ -16,6 +16,7 @@ const (
 	codeNotFound          = "not_found"
 	codeMethodNotAllowed  = "method_not_allowed"
 	codeInternal          = "internal"
+	codeDiskFull          = "disk_full"
 	codeInvalidRequest    = "invalid_request"
 	codeRequestTooLarge   = "request_too_large"
 	codeRequestIDReused   = "request_id_reused"
@@ -85,8 +86,8 @@ func invalidRequest(format string, args ...any) *apiError {
 	return &apiError{status: http.StatusBadRequest, code: codeInvalidRequest, message: fmt.Sprintf(format, args...)}
 }
 
-// fail logs unclassified failures and gives the caller the same reason.
-// Every client can also read the log (ADR 0012).
+// fail returns the reason for a server error even when a full disk
+// keeps the log from recording it (ADR 0012).
 func (a *api) fail(w http.ResponseWriter, err error) {
 	var known *apiError
 	var invalid *process.InvalidError
@@ -106,6 +107,10 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 	default:
 		message := err.Error()
 		a.log.Error("request failed", "error", message)
-		writeError(w, http.StatusInternalServerError, codeInternal, message)
+		code := codeInternal
+		if diskFull(err) {
+			code = codeDiskFull
+		}
+		writeError(w, http.StatusInternalServerError, code, message)
 	}
 }

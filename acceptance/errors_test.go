@@ -161,3 +161,25 @@ func TestAgentsOwnFailureReturnsTheLoggedError(t *testing.T) {
 		t.Errorf("client error = %v, want logged reason %q", err, found[0]["error"])
 	}
 }
+
+// TestFullDiskUpload needs a writable directory on a disposable volume
+// with less than 64 KiB free. Never fill the host volume to provoke an error.
+func TestFullDiskUpload(t *testing.T) {
+	covers(t, "FILE-1", "ADR 0012")
+	root := os.Getenv("REMOTE_AGENT_FULL_DISK")
+	if root == "" {
+		t.Skip("set REMOTE_AGENT_FULL_DISK to a directory on a full test volume")
+	}
+	dir, err := os.MkdirTemp(root, "upload-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	agent := startAgent(t)
+	path := filepath.Join(dir, "report")
+	_, _, err = agent.Client.WriteFile(context.Background(), path, bytes.NewReader(make([]byte, 64<<10)), client.WriteFileOptions{})
+	requireErrorCode(t, err, http.StatusInternalServerError, "disk_full")
+	if left := namesIn(t, dir); len(left) != 0 {
+		t.Errorf("failed upload left files %v", left)
+	}
+}
