@@ -134,7 +134,9 @@ Fixed since the review: F1 to F7, F9, F10, and F12
 ([ADR 0034](adr/0034-requests-from-a-browser.md)). F4 is fixed by a
 refusal: a request that sets `PATH` and names its program without a
 directory is answered `invalid_request`, and the program is not looked up
-in the request's `PATH` ([ADR 0027](adr/0027-start-requests.md)). Of F11,
+in the request's `PATH` ([ADR 0027](adr/0027-start-requests.md)). For F9,
+an upload replaces a symbolic link and keeps the target's permission bits,
+owner and group as described in [ADR 0032](adr/0032-file-access.md). Of F11,
 the idle connection is fixed. The upload that stops arriving and the missing cap on
 connections were fixed and are open again by decision: no requirement is
 broken by either

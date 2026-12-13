@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -96,22 +95,17 @@ func TestUploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T) {
 		t.Fatalf("loading the API description: %v", err)
 	}
 	sender := &http.Client{Transport: &checkedTransport{report: t, api: api, next: cutShortTransport{missing: 97}}}
-	request, err := http.NewRequest(http.MethodPut, agent.BaseURL+"/v1/files/content?path="+url.QueryEscape(path), strings.NewReader("abc"))
+	uploader, err := client.New(agent.BaseURL, client.WithHTTPClient(sender))
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := sender.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	answer, _ := io.ReadAll(response.Body)
-	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(answer), `"code":"invalid_request"`) {
-		t.Errorf("got status %d with %s, want 400 with the code invalid_request", response.StatusCode, answer)
-	}
-	requireLocal(t, path, "before")
-	if got := namesIn(t, dir); len(got) != 1 {
-		t.Errorf("the directory holds %v, want only the file", got)
+	for _, target := range []string{path, filepath.Join(dir, "new.bin")} {
+		_, _, err := uploader.WriteFile(t.Context(), target, strings.NewReader("abc"), client.WriteFileOptions{})
+		requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
+		requireLocal(t, path, "before")
+		if got := namesIn(t, dir); len(got) != 1 || got[0] != "data.bin" {
+			t.Errorf("after the upload to %s the directory holds %q, want only data.bin", target, got)
+		}
 	}
 	if found := errorsInLog(t, agent); len(found) != 0 {
 		t.Errorf("the agent logged errors for a failure of the client: %v", found)

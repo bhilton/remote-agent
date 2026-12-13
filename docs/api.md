@@ -43,7 +43,6 @@
   | 413 | `request_too_large` | The request body is larger than the endpoint accepts. |
   | 415 | `unsupported_media_type` | The request has a JSON body that is not sent with `Content-Type: application/json`. |
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
-  | 422 | `checksum_mismatch` | The uploaded content does not have the checksum the request gave. Nothing was written. |
   | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own, such as a full disk. |
 
 - A failure of the agent's own is written to the agent's log, and the
@@ -292,23 +291,25 @@ See [ADR 0032](adr/0032-file-access.md).
 | Request | Purpose |
 |---|---|
 | `GET /v1/files/content?path=` | The bytes of a regular file from `offset` on. `follow=true` keeps the response open and sends bytes as they are appended. |
-| `PUT /v1/files/content?path=` | Create or replace a file with the request body. Optional `sha256=` and `mode=`. |
+| `PUT /v1/files/content?path=` | Create or replace a file with the request body. Optional `mode=`. |
 | `GET /v1/files/stat?path=` | Type, size, modification time and permission bits. Follows symbolic links. |
-| `GET /v1/files/list?path=&recursive=&glob=` | Directory listing |
+| `GET /v1/files/list?path=&recursive=` | Directory listing |
 | `GET /v1/files/checksum?path=` | SHA-256 of a file, computed on request |
 | `GET /v1/files/archive?path=` | A directory tree as one tar stream |
 | `POST /v1/files/mkdir?path=` | Create a directory, with every missing one above it |
 | `DELETE /v1/files?path=&recursive=` | Remove a file, an empty directory or, with `recursive=true`, a directory tree |
 
 Writing ([ADR 0032](adr/0032-file-access.md)):
-- An upload to a path that is a symbolic link replaces the file that the
-  link leads to, and the link stays. A link that leads to nothing is refused
-  with status 409 and the code `not_a_file`. To replace the link itself,
-  remove it first: `DELETE /v1/files` removes a link and not what it leads
-  to.
+- An upload to a path that is a symbolic link replaces the link with the
+  uploaded file, as a file that is moved to the path would. The file that
+  the link led to is not touched. A link that leads to nothing is replaced
+  by a new file, and a link that leads to a directory is refused with status
+  409 and the code `not_a_file`. To write the file that a link leads to,
+  name that file.
 - A file that replaces another keeps its permission bits, and its owner and
   group as far as the agent's account may set them. Other hard links of the
-  replaced file keep the old content.
+  replaced file keep the old content. For a symbolic link, the file that
+  the link led to is the replaced file in this respect.
 
 Reading:
 - A broken download is resumed by asking again with `offset` set to the
@@ -327,8 +328,6 @@ Writing:
 - The agent writes the body to a temporary file beside the target, flushes
   it and renames it. Something that reads the path finds the old file or the
   new one, never a part, and a failed upload leaves the path as it was.
-- With `sha256`, content with another checksum is refused with
-  `checksum_mismatch` and nothing is written.
 - A body that ends before all of it arrived, because the client stopped
   sending or the connection broke, is refused with `invalid_request`, and
   nothing is written.
@@ -336,7 +335,8 @@ Writing:
   it a replaced file keeps its bits and a new file gets `0644`. It has no
   effect on Windows.
 - The answer is status 201 for a new file and 200 for a replaced one, and
-  holds the description of the file with its `sha256`.
+  holds the description of the file with its `sha256`. To verify the
+  upload, compare that value with the checksum of the bytes sent.
 - The directory of the file must exist.
 
 Listing:
@@ -345,8 +345,7 @@ Listing:
 - A directory comes before what is in it, and the entries of one directory
   are in the order of their names.
 - Symbolic links are listed and not followed.
-- `glob` keeps the entries whose name matches. With `recursive`, every
-  directory is searched whether or not its own name matches.
+- A listing holds every entry. Clients filter the names.
 - A directory inside a recursive listing that cannot be read is listed with
   an `error`, and the listing goes on.
 

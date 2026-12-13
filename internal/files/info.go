@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 )
 
@@ -81,28 +80,11 @@ type ListOptions struct {
 	// Recursive also lists what is in the directories of the directory, at
 	// every depth.
 	Recursive bool
-	// Glob, when not empty, keeps the entries whose name matches the
-	// pattern. Directories are still searched when their name does not
-	// match.
-	Glob string
 }
 
 // Listing is an opened directory that is ready to be listed. Opening and
 // listing are two steps so that a caller can answer a directory that cannot
 // be listed with an error before it sends the first entry.
-// checkNamePattern refuses a pattern that cannot be used on names. A pattern
-// with a path separator is refused instead of matching nothing: the caller
-// meant a path, and an empty listing would look like an empty directory.
-func checkNamePattern(pattern string) error {
-	if _, err := filepath.Match(pattern, ""); err != nil {
-		return Invalid("the pattern %q is not valid", pattern)
-	}
-	if strings.ContainsRune(pattern, '/') || strings.ContainsRune(pattern, filepath.Separator) {
-		return Invalid("the pattern %q names a path; it is matched against the names of entries", pattern)
-	}
-	return nil
-}
-
 type Listing struct {
 	root    string
 	opts    ListOptions
@@ -110,12 +92,8 @@ type Listing struct {
 }
 
 // OpenListing reads the directory at path. The errors are those of the
-// operating system, ErrNotADirectory and an InvalidError for a pattern that
-// is not one.
+// operating system and ErrNotADirectory.
 func OpenListing(path string, opts ListOptions) (*Listing, error) {
-	if err := checkNamePattern(opts.Glob); err != nil {
-		return nil, err
-	}
 	entries, err := readDirectory(path)
 	if err != nil {
 		return nil, err
@@ -171,23 +149,12 @@ func (l *Listing) each(dir string, entries []fs.DirEntry, visit func(Info) error
 				described.Problem = err.Error()
 			}
 		}
-		if l.matches(entry.Name()) || described.Problem != "" {
-			if err := visit(described); err != nil {
-				return err
-			}
+		if err := visit(described); err != nil {
+			return err
 		}
 		if err := l.each(path, below, visit); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (l *Listing) matches(name string) bool {
-	if l.opts.Glob == "" {
-		return true
-	}
-	// The pattern was checked when the listing was opened.
-	matched, _ := filepath.Match(l.opts.Glob, name)
-	return matched
 }

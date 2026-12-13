@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"github.com/bhilton/remote-agent/internal/state"
 )
@@ -77,9 +76,6 @@ func Checksum(ctx context.Context, path string) (size int64, sum string, err err
 
 // WriteOptions say how an uploaded file is written.
 type WriteOptions struct {
-	// SHA256, when not empty, is the checksum the content must have, in
-	// hexadecimal. Content with another checksum is not written.
-	SHA256 string
 	// Mode, when not nil, is the permission bits of the file. Without it a
 	// file that is replaced keeps its bits and a new file gets 0644. It has
 	// no effect on Windows.
@@ -92,41 +88,36 @@ type Written struct {
 	Info Info
 	// SHA256 is the checksum of the content that was written.
 	SHA256 string
-	// Created is true when there was no file at the path before.
+	// Created is true if the path was missing or was a dangling link.
 	Created bool
 }
 
-// Write creates the file at path with the content, or replaces it.
+// Write creates the file at path with the content, or replaces what is
+// there.
 //
 // The content goes to a file of another name in the same directory, which
-// takes the name of the target only when all of it has arrived, has the
-// expected checksum and is flushed to disk. A reader of the path therefore
-// finds the old file or the new one, and an upload that fails leaves the
-// path as it was. The directory must exist.
+// takes the name of the target only when all of it has arrived and is
+// flushed to disk. A reader of the path therefore finds the old file or the
+// new one, and an upload that fails leaves the path as it was. The
+// directory must exist.
 //
-// When path is a symbolic link, the file it leads to is written, in its
-// own directory, and the link stays. A link that leads to nothing is
-// refused with ErrNotAFile. A file that is replaced keeps its permission
-// bits, and on Unix its owner and group as far as the agent's account may
-// set them.
+// When path is a symbolic link, the link is replaced by the new file and
+// the file it led to is not touched (ADR 0032). The new file takes from the
+// file the link led to what it takes from any file it replaces: its
+// permission bits, and on Unix its owner and group as far as the agent's
+// account may set them. A link that leads to nothing is replaced by a new
+// file; a link that leads to a directory is refused with ErrNotAFile.
 func Write(path string, content io.Reader, opts WriteOptions) (Written, error) {
-	target, err := landingPath(path)
+	replaced, err := existingFile(path)
 	if err != nil {
 		return Written{}, err
 	}
-	replaced, err := existingFile(target)
+	partial, sum, err := writePartial(path, content, modeFor(replaced, opts.Mode), replaced)
 	if err != nil {
 		return Written{}, err
 	}
-	partial, sum, err := writePartial(target, content, modeFor(replaced, opts.Mode), replaced)
-	if err != nil {
-		return Written{}, err
-	}
-	if opts.SHA256 != "" && !strings.EqualFold(opts.SHA256, sum) {
-		_ = os.Remove(partial)
-		return Written{}, fmt.Errorf("%w: it is %s", ErrChecksum, sum)
-	}
-	if err := state.RenameReplacing(partial, target); err != nil {
+	// A rename replaces a symbolic link itself and never follows it.
+	if err := state.RenameReplacing(partial, path); err != nil {
 		_ = os.Remove(partial)
 		return Written{}, err
 	}
@@ -137,36 +128,15 @@ func Write(path string, content io.Reader, opts WriteOptions) (Written, error) {
 	return Written{Info: info, SHA256: sum, Created: replaced == nil}, nil
 }
 
-// landingPath returns the path where an upload to path lands: path itself,
-// or the file that path leads to when it is a symbolic link. Renaming the
-// new file to the link would replace the link and leave the file it led to
-// with its old content.
-//
-// The link is read once, here. If it is pointed elsewhere before the
-// rename, the upload lands where the link led when it was read.
-func landingPath(path string) (string, error) {
-	link, err := os.Lstat(path)
-	if err != nil || link.Mode()&fs.ModeSymlink == 0 {
-		// A path that is not a link is used as it is, never passed through
-		// filepath.EvalSymlinks: on Windows that fails on some volume
-		// layouts, and an ordinary upload must not depend on it. An error
-		// of Lstat shows again, classified, when the path is looked at.
-		return path, nil
-	}
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		// Writing through would create a file at a path that the request
-		// does not hold.
-		return "", fmt.Errorf("%s is a symbolic link that leads to nothing: %w", path, ErrNotAFile)
-	} else if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(path)
-}
-
 // existingFile describes the file at path that an upload replaces, or
 // returns nil when nothing is there yet. What is there must be a regular
 // file.
 func existingFile(path string) (fs.FileInfo, error) {
+	// Stat follows a symbolic link on purpose, while the rename in Write
+	// does not: the upload replaces the link, and the file the link led to
+	// decides what the new file keeps, as for any replaced file (ADR 0032).
+	// A link to nothing is then nothing there, and a link to a directory is
+	// refused and stays. Lstat would make every link "not a file".
 	existing, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

@@ -20,9 +20,6 @@ var (
 	// ErrNotEmpty means a directory was to be removed alone and holds
 	// something.
 	ErrNotEmpty = errors.New("the directory is not empty")
-	// ErrChecksum means uploaded content does not have the checksum the
-	// client gave.
-	ErrChecksum = errors.New("the content does not have the expected checksum")
 )
 
 // InvalidError means the request itself is wrong, whatever is on disk.
@@ -66,8 +63,6 @@ const (
 	// KindInUse: another program has the file open in a way that forbids
 	// this. Only Windows has that.
 	KindInUse
-	// KindChecksum: uploaded content does not have the expected checksum.
-	KindChecksum
 )
 
 // KindOf returns the class of an error that a function of this package
@@ -77,8 +72,6 @@ func KindOf(err error) Kind {
 	switch {
 	case errors.As(err, &invalidRequest), nameRefused(err):
 		return KindInvalid
-	case errors.Is(err, ErrChecksum):
-		return KindChecksum
 	case errors.Is(err, ErrNotAFile), errors.Is(err, syscall.EISDIR):
 		return KindNotAFile
 	case errors.Is(err, ErrNotADirectory), fileOnTheWay(err):

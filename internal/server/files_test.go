@@ -125,31 +125,28 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 		status         int
 		code           string
 	}{
-		"no path":                  {http.MethodGet, "/v1/files/stat", 400, codeInvalidRequest},
-		"relative path":            {http.MethodGet, target("/v1/files/stat", "relative/file"), 400, codeInvalidRequest},
-		"path given twice":         {http.MethodGet, target("/v1/files/stat", file, "path", file), 400, codeInvalidRequest},
-		"unknown parameter":        {http.MethodGet, target("/v1/files/stat", file, "follow", "true"), 400, codeInvalidRequest},
-		"stat of nothing":          {http.MethodGet, target("/v1/files/stat", missing), 404, codeFileNotFound},
-		"content of nothing":       {http.MethodGet, target("/v1/files/content", missing), 404, codeFileNotFound},
-		"content of a directory":   {http.MethodGet, target("/v1/files/content", dir), 409, codeNotAFile},
-		"checksum of a directory":  {http.MethodGet, target("/v1/files/checksum", dir), 409, codeNotAFile},
-		"list of a file":           {http.MethodGet, target("/v1/files/list", file), 409, codeNotADirectory},
-		"list of nothing":          {http.MethodGet, target("/v1/files/list", missing), 404, codeFileNotFound},
-		"list with broken pattern": {http.MethodGet, target("/v1/files/list", dir, "glob", "[a"), 400, codeInvalidRequest},
-		"archive of a file":        {http.MethodGet, target("/v1/files/archive", file), 409, codeNotADirectory},
-		"mkdir over a file":        {http.MethodPost, target("/v1/files/mkdir", file), 409, codeNotADirectory},
-		"delete of nothing":        {http.MethodDelete, target("/v1/files", missing), 404, codeFileNotFound},
-		"delete of a full folder":  {http.MethodDelete, target("/v1/files", full), 409, codeDirectoryNotEmpty},
-		"upload over a directory":  {http.MethodPut, target("/v1/files/content", dir), 409, codeNotAFile},
-		"upload into nothing":      {http.MethodPut, target("/v1/files/content", filepath.Join(missing, "file")), 404, codeFileNotFound},
-		"upload, short checksum":   {http.MethodPut, target("/v1/files/content", file, "sha256", "abc"), 400, codeInvalidRequest},
-		"upload, mode not octal":   {http.MethodPut, target("/v1/files/content", file, "mode", "888"), 400, codeInvalidRequest},
-		"upload, mode with more":   {http.MethodPut, target("/v1/files/content", file, "mode", "4755"), 400, codeInvalidRequest},
-		"upload, wrong checksum":   {http.MethodPut, target("/v1/files/content", file, "sha256", strings.Repeat("0", 64)), 422, codeChecksumMismatch},
-		"follow without a path":    {http.MethodGet, "/v1/follow", 400, codeInvalidRequest},
-		"follow a relative path":   {http.MethodGet, target("/v1/follow", "app.log"), 400, codeInvalidRequest},
-		"follow, broken cursor":    {http.MethodGet, target("/v1/follow", file, "cursor", "!"), 400, codeInvalidCursor},
-		"follow, cursor twice":     {http.MethodGet, target("/v1/follow", file, "cursor", "a", "cursor", "b"), 400, codeInvalidRequest},
+		"no path":                 {http.MethodGet, "/v1/files/stat", 400, codeInvalidRequest},
+		"relative path":           {http.MethodGet, target("/v1/files/stat", "relative/file"), 400, codeInvalidRequest},
+		"path given twice":        {http.MethodGet, target("/v1/files/stat", file, "path", file), 400, codeInvalidRequest},
+		"unknown parameter":       {http.MethodGet, target("/v1/files/stat", file, "follow", "true"), 400, codeInvalidRequest},
+		"stat of nothing":         {http.MethodGet, target("/v1/files/stat", missing), 404, codeFileNotFound},
+		"content of nothing":      {http.MethodGet, target("/v1/files/content", missing), 404, codeFileNotFound},
+		"content of a directory":  {http.MethodGet, target("/v1/files/content", dir), 409, codeNotAFile},
+		"checksum of a directory": {http.MethodGet, target("/v1/files/checksum", dir), 409, codeNotAFile},
+		"list of a file":          {http.MethodGet, target("/v1/files/list", file), 409, codeNotADirectory},
+		"list of nothing":         {http.MethodGet, target("/v1/files/list", missing), 404, codeFileNotFound},
+		"archive of a file":       {http.MethodGet, target("/v1/files/archive", file), 409, codeNotADirectory},
+		"mkdir over a file":       {http.MethodPost, target("/v1/files/mkdir", file), 409, codeNotADirectory},
+		"delete of nothing":       {http.MethodDelete, target("/v1/files", missing), 404, codeFileNotFound},
+		"delete of a full folder": {http.MethodDelete, target("/v1/files", full), 409, codeDirectoryNotEmpty},
+		"upload over a directory": {http.MethodPut, target("/v1/files/content", dir), 409, codeNotAFile},
+		"upload into nothing":     {http.MethodPut, target("/v1/files/content", filepath.Join(missing, "file")), 404, codeFileNotFound},
+		"upload, mode not octal":  {http.MethodPut, target("/v1/files/content", file, "mode", "888"), 400, codeInvalidRequest},
+		"upload, mode with more":  {http.MethodPut, target("/v1/files/content", file, "mode", "4755"), 400, codeInvalidRequest},
+		"follow without a path":   {http.MethodGet, "/v1/follow", 400, codeInvalidRequest},
+		"follow a relative path":  {http.MethodGet, target("/v1/follow", "app.log"), 400, codeInvalidRequest},
+		"follow, broken cursor":   {http.MethodGet, target("/v1/follow", file, "cursor", "!"), 400, codeInvalidCursor},
+		"follow, cursor twice":    {http.MethodGet, target("/v1/follow", file, "cursor", "a", "cursor", "b"), 400, codeInvalidRequest},
 	}
 	for name, tc := range cases {
 		body := ""
@@ -168,7 +165,7 @@ func TestUploadStatAndChecksum(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "note.txt")
 	const sumOfHello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 
-	response := api.do(http.MethodPut, target("/v1/files/content", path, "sha256", sumOfHello), "hello")
+	response := api.do(http.MethodPut, target("/v1/files/content", path), "hello")
 	var written writtenBody
 	if err := json.Unmarshal(response.Body.Bytes(), &written); err != nil || response.Code != http.StatusCreated {
 		t.Fatalf("the first upload: status %d, body %s (%v)", response.Code, response.Body, err)
@@ -223,7 +220,11 @@ func TestMakeListAndDelete(t *testing.T) {
 	if want := "directory /b|directory /b/c|file /b/c/file.txt"; strings.Join(got, "|") != want {
 		t.Errorf("list: %q, want %q", strings.Join(got, "|"), want)
 	}
-	response = api.do(http.MethodGet, target("/v1/files/list", deep, "glob", "*.log"), "")
+	empty := filepath.Join(root, "b", "empty")
+	if response := api.do(http.MethodPost, target("/v1/files/mkdir", empty), ""); response.Code != http.StatusCreated {
+		t.Fatalf("mkdir: status %d, body %s", response.Code, response.Body)
+	}
+	response = api.do(http.MethodGet, target("/v1/files/list", empty), "")
 	if strings.TrimSpace(response.Body.String()) != `{"entries":[]}` {
 		t.Errorf("a list with nothing in it: %s, want an empty list", response.Body)
 	}

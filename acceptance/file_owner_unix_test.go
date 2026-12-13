@@ -72,3 +72,29 @@ func TestUploadKeepsTheGroupOfAReplacedFile(t *testing.T) {
 		t.Errorf("the replaced file has the group %d, want the %d of the file it replaced", got, group)
 	}
 }
+
+// An upload to a symbolic link keeps the group of the file that the link
+// led to, as it keeps its permission bits: that file is the one the upload
+// replaces. The file itself keeps its group and its content.
+func TestUploadToALinkKeepsTheGroupOfTheFileItLedTo(t *testing.T) {
+	covers(t, "FILE-1", "ADR 0032")
+	t.Parallel()
+	agent := startAgent(t)
+	_, etc, target, link := linkedFile(t)
+	group := otherGroup(t, etc)
+	if err := os.Chown(target, -1, group); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, created := upload(t, agent, link, "new", client.WriteFileOptions{}); created {
+		t.Error("the agent says the file is new, although the link led to a file")
+	}
+	requireFileOfItsOwn(t, link, "new")
+	if got := groupOf(t, link); got != group {
+		t.Errorf("the new file has the group %d, want the %d of the file that the link led to", got, group)
+	}
+	requireLocal(t, target, "old")
+	if got := groupOf(t, target); got != group {
+		t.Errorf("the file that the link led to has the group %d after the upload, want the %d it had", got, group)
+	}
+}

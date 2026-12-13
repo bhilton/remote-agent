@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -36,7 +37,7 @@ func names(t *testing.T, dir string) []string {
 func TestWriteCreatesAndReplaces(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.txt")
-	written, err := Write(path, strings.NewReader("first"), WriteOptions{SHA256: strings.ToUpper(sumOf("first"))})
+	written, err := Write(path, strings.NewReader("first"), WriteOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,24 +53,6 @@ func TestWriteCreatesAndReplaces(t *testing.T) {
 	}
 	if content, err := os.ReadFile(path); err != nil || string(content) != "second!" {
 		t.Errorf("the file holds %q (%v), want the second content", content, err)
-	}
-	if got := names(t, dir); !slices.Equal(got, []string{"config.txt"}) {
-		t.Errorf("the directory holds %v, want only the file", got)
-	}
-}
-
-// An upload that arrives damaged must change nothing: the old file stays,
-// and no partial file is left next to it.
-func TestWriteWithWrongChecksumChangesNothing(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.txt")
-	writeFile(t, path, "old")
-	_, err := Write(path, strings.NewReader("new"), WriteOptions{SHA256: sumOf("something else")})
-	if KindOf(err) != KindChecksum {
-		t.Fatalf("got %v, want a checksum error", err)
-	}
-	if content, _ := os.ReadFile(path); string(content) != "old" {
-		t.Errorf("the file holds %q, want the old content", content)
 	}
 	if got := names(t, dir); !slices.Equal(got, []string{"config.txt"}) {
 		t.Errorf("the directory holds %v, want only the file", got)
@@ -98,6 +81,21 @@ func TestWriteThatBreaksOffLeavesNothing(t *testing.T) {
 	}
 	if got := names(t, dir); len(got) != 0 {
 		t.Errorf("the directory holds %v, want nothing", got)
+	}
+}
+
+// An upload that breaks off must change nothing: the old file stays, and no
+// partial file is left next to it.
+func TestWriteThatBreaksOffKeepsTheReplacedFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.txt")
+	writeFile(t, path, "old")
+	if _, err := Write(path, &failingReader{}, WriteOptions{}); err == nil {
+		t.Fatal("the write succeeded, want the error of the reader")
+	}
+	requireContent(t, path, "old")
+	if got := names(t, dir); !slices.Equal(got, []string{"config.txt"}) {
+		t.Errorf("the directory holds %v, want only the file", got)
 	}
 }
 
@@ -262,8 +260,6 @@ func TestListing(t *testing.T) {
 			"directory empty 0", "directory logs 0", "file logs/app.log 4", "directory logs/old 0",
 			"file logs/old/app.log.1 9", "file logs/old/notes.txt 0", "file readme.txt 7",
 		}},
-		"recursive with a pattern": {ListOptions{Recursive: true, Glob: "*.txt"}, []string{"file logs/old/notes.txt 0", "file readme.txt 7"}},
-		"pattern on one level":     {ListOptions{Glob: "l*"}, []string{"directory logs 0"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -282,22 +278,20 @@ func TestListingRefusesWhatCannotBeListed(t *testing.T) {
 	if _, err := OpenListing(filepath.Join(root, "missing"), ListOptions{}); KindOf(err) != KindNotFound {
 		t.Errorf("listing a missing directory: got %v, want a not-found error", err)
 	}
-	if _, err := OpenListing(root, ListOptions{Glob: "[a"}); KindOf(err) != KindInvalid {
-		t.Errorf("listing with a broken pattern: got %v, want an invalid request", err)
-	}
-	// A pattern with a separator can match no name. An empty listing would
-	// look like an empty directory.
-	if _, err := OpenListing(root, ListOptions{Glob: "logs/*.log"}); KindOf(err) != KindInvalid {
-		t.Errorf("a pattern that names a path: %v, want it refused as invalid", err)
-	}
 }
 
 // symlink makes a symbolic link, or skips the test where the account may
 // not make one, which is the default on Windows.
 func symlink(t *testing.T, target, link string) {
 	t.Helper()
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symbolic links cannot be made here: %v", err)
+	// Windows reports a missing link privilege separately from access denied.
+	const privilegeNotHeld = syscall.Errno(1314) // ERROR_PRIVILEGE_NOT_HELD
+	err := os.Symlink(target, link)
+	if runtime.GOOS == "windows" && (errors.Is(err, privilegeNotHeld) || errors.Is(err, fs.ErrPermission) || errors.Is(err, errors.ErrUnsupported)) {
+		t.Skipf("cannot create symbolic links on Windows: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -325,7 +319,7 @@ func TestListingReportsADirectoryItCannotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
-	listing, err := OpenListing(root, ListOptions{Recursive: true, Glob: "*.log"})
+	listing, err := OpenListing(root, ListOptions{Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,8 +334,8 @@ func TestListingReportsADirectoryItCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(paths, []string{"app.log", "old"}) || !slices.Equal(problems, []string{"old"}) {
-		t.Errorf("listed %q with problems at %q, want app.log and the closed directory with its problem", paths, problems)
+	if want := []string{"empty", "logs", "app.log", "old", "readme.txt"}; !slices.Equal(paths, want) || !slices.Equal(problems, []string{"old"}) {
+		t.Errorf("listed %q with problems at %q, want %q with a problem at the closed directory alone", paths, problems, want)
 	}
 }
 

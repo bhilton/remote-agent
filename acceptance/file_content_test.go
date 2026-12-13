@@ -49,9 +49,9 @@ func TestFileIsWrittenReadAndRemoved(t *testing.T) {
 		t.Errorf("the checksum is %+v (%v), want that of the content", sum, err)
 	}
 
-	// Replacing: with the checksum a careful client sends. Tools print
-	// checksums in either case.
-	written, created = upload(t, agent, path, "second", client.WriteFileOptions{SHA256: strings.ToUpper(sumOf("second"))})
+	// Replacing. The answer holds the checksum of what was written, which
+	// is what a careful client compares with its own.
+	written, created = upload(t, agent, path, "second", client.WriteFileOptions{})
 	if created || written.Size != 6 || written.SHA256 != sumOf("second") {
 		t.Fatalf("the second upload answered %+v (created: %v), want a replaced file of 6 bytes", written, created)
 	}
@@ -146,28 +146,6 @@ func TestDownloadIsResumed(t *testing.T) {
 	}
 }
 
-// An upload whose checksum is wrong changes nothing: the file that was
-// there stays, and no part of the upload is left beside it.
-func TestUploadWithAWrongChecksumLeavesNothing(t *testing.T) {
-	covers(t, "FILE-1", "ADR 0032")
-	t.Parallel()
-	agent := startAgent(t)
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-	writeLocal(t, path, "old")
-
-	_, _, err := agent.Client.WriteFile(context.Background(), path, strings.NewReader("new content"), client.WriteFileOptions{SHA256: sumOf("other content")})
-	requireErrorCode(t, err, http.StatusUnprocessableEntity, "checksum_mismatch")
-	requireLocal(t, path, "old")
-
-	fresh := filepath.Join(dir, "fresh.json")
-	_, _, err = agent.Client.WriteFile(context.Background(), fresh, strings.NewReader("new content"), client.WriteFileOptions{SHA256: sumOf("other content")})
-	requireErrorCode(t, err, http.StatusUnprocessableEntity, "checksum_mismatch")
-	if names := namesIn(t, dir); len(names) != 1 || names[0] != "config.json" {
-		t.Errorf("after two refused uploads the directory holds %q, want only the file that was there", names)
-	}
-}
-
 // The permission bits of an uploaded file: as asked, kept when a file is
 // replaced, and 0644 for a new file otherwise.
 func TestUploadSetsThePermissionBits(t *testing.T) {
@@ -256,18 +234,19 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 
 	at := "?path=" + url.QueryEscape(file)
 	refused := map[string]struct{ method, path string }{
-		"no path":                 {http.MethodGet, "/v1/files/stat"},
-		"the path twice":          {http.MethodGet, "/v1/files/stat" + at + "&path=" + url.QueryEscape(file)},
-		"an unknown parameter":    {http.MethodGet, "/v1/files/stat" + at + "&follow_links=false"},
-		"an offset below zero":    {http.MethodGet, "/v1/files/content" + at + "&offset=-1"},
-		"an offset that is text":  {http.MethodGet, "/v1/files/content" + at + "&offset=end"},
-		"follow that is no flag":  {http.MethodGet, "/v1/files/content" + at + "&follow=maybe"},
-		"a pattern with a slash":  {http.MethodGet, "/v1/files/list?path=" + url.QueryEscape(dir) + "&glob=" + url.QueryEscape("a/b")},
-		"a pattern left open":     {http.MethodGet, "/v1/files/list?path=" + url.QueryEscape(dir) + "&glob=" + url.QueryEscape("[a")},
-		"a checksum too short":    {http.MethodPut, "/v1/files/content" + at + "&sha256=abc"},
-		"a mode that is no octal": {http.MethodPut, "/v1/files/content" + at + "&mode=rwx"},
-		"a mode with more bits":   {http.MethodPut, "/v1/files/content" + at + "&mode=4755"},
-		"mkdir with a body":       {http.MethodPost, "/v1/files/mkdir?path=" + url.QueryEscape(filepath.Join(dir, "new"))},
+		"no path":                {http.MethodGet, "/v1/files/stat"},
+		"the path twice":         {http.MethodGet, "/v1/files/stat" + at + "&path=" + url.QueryEscape(file)},
+		"an unknown parameter":   {http.MethodGet, "/v1/files/stat" + at + "&follow_links=false"},
+		"an offset below zero":   {http.MethodGet, "/v1/files/content" + at + "&offset=-1"},
+		"an offset that is text": {http.MethodGet, "/v1/files/content" + at + "&offset=end"},
+		"follow that is no flag": {http.MethodGet, "/v1/files/content" + at + "&follow=maybe"},
+		// Use a matching checksum and pattern so that only the parameter
+		// names can account for the refusal.
+		"a checksum for an upload": {http.MethodPut, "/v1/files/content" + at + "&sha256=" + sumOf("x")},
+		"a pattern for a listing":  {http.MethodGet, "/v1/files/list?path=" + url.QueryEscape(dir) + "&glob=" + url.QueryEscape("*.txt")},
+		"a mode that is no octal":  {http.MethodPut, "/v1/files/content" + at + "&mode=rwx"},
+		"a mode with more bits":    {http.MethodPut, "/v1/files/content" + at + "&mode=4755"},
+		"mkdir with a body":        {http.MethodPost, "/v1/files/mkdir?path=" + url.QueryEscape(filepath.Join(dir, "new"))},
 	}
 	for name, request := range refused {
 		body := ""

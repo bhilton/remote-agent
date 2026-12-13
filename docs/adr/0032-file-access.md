@@ -53,12 +53,11 @@ the end is status 416 with the code `offset_out_of_range` and
 request body. The agent writes the body to a temporary file in the same
 directory, named `.<name>.upload-<random>`, flushes it to disk and renames
 it to the path. A reader finds the old file or the new one, never a part,
-and an upload that fails leaves the path as it was. The optional `sha256`
-makes the agent refuse content with another checksum (status 422, code
-`checksum_mismatch`) before the rename. The optional `mode` sets the
-permission bits; without it a replaced file keeps its bits and a new file
-gets 0644. The answer is 201 for a new file and 200 for a replaced one, and
-holds the checksum of what was written. The directory must exist;
+and an upload that fails leaves the path as it was. The optional `mode`
+sets the permission bits; without it a replaced file keeps its bits and a
+new file gets 0644. The answer is 201 for a new file and 200 for a replaced
+one, and holds the SHA-256 checksum of what was written. A client can
+compare it with the checksum of the content it sent. The directory must exist;
 `POST /v1/files/mkdir` creates a directory with every missing one above it.
 
 An upload to a path that is a symbolic link replaces the link with the
@@ -66,11 +65,9 @@ uploaded file, as a file that is moved to the path would. The file that the
 link led to is not touched. What the link led to decides what the new file
 keeps, as for any replaced file: its permission bits, and its owner and
 group as described below. A link that leads to nothing is replaced by a new
-file. A link that leads to a directory is refused like a directory, with
-status 409 and the code `not_a_file`.
-
-Not built yet: until the slice that changes it, the agent writes the file
-that the link leads to, and refuses a link that leads to nothing.
+file, and the answer is 201 as for any new file. A link that leads to a
+directory is refused like a directory, with status 409 and the code
+`not_a_file`.
 
 A file that replaces another keeps the owner and the group of the file it
 replaces, on systems that have them, as far as the agent's account may set
@@ -84,12 +81,13 @@ that directory.
 
 **Describing and listing.** `GET /v1/files/stat` describes what a path names
 and follows symbolic links. `GET /v1/files/list` lists a directory, with
-`recursive` at every depth and with `glob` only the entries whose name
-matches. A listing reports symbolic links and does not follow them, so it
-ends on a tree with a link to itself. A directory comes before what is in
-it, and the entries of one directory are in the order of their names. A
-directory that cannot be read inside a recursive listing is reported with an
-`error` instead of failing the whole listing.
+`recursive` at every depth. A listing holds every entry; a client that
+wants some of them picks them by name itself. A listing reports symbolic
+links and does not follow them, so it ends on a tree with a link to itself.
+A directory comes before what is in it, and the entries of one directory are
+in the order of their names. A directory that cannot be read inside a
+recursive listing is reported with an `error` instead of failing the whole
+listing.
 
 **Checksum.** `GET /v1/files/checksum` returns the SHA-256 checksum of a
 file. The agent computes it on request and stores nothing.
@@ -136,6 +134,13 @@ file can still rename and remove it while the agent delivers it.
   multipart body, and sniffs content types. The agent needs one range and
   its own errors.
 - **Uploading in parts with resume.** Uploads are small (FILE-2).
+- **A checksum in the upload request, which the agent compares before the
+  rename.** Content that was damaged on the way would never land. No
+  requirement asks for it. The client can detect a mismatch in the upload
+  response and send the file again.
+- **A name pattern on a listing.** The agent would send fewer entries. No
+  requirement asks for it. Clients can filter the names using their own
+  pattern syntax.
 - **Writing the file that a symbolic link leads to.** It matches what a
   read of the path does, and a path that is a link by the layout of the
   system keeps that layout. But a client that uploads to a path expects the
@@ -178,6 +183,11 @@ file can still rename and remove it while the agent delivers it.
   where the account may write the file but not create one.
 - A temporary upload file is left behind when the agent is killed during an
   upload. Its name starts with a dot and tells what it is.
+- Content that was damaged on the way replaces the file before anyone
+  notices. The client that compares the checksum in the answer notices then,
+  and uploads again.
+- A listing of a large tree is as large as the tree, whatever part of it the
+  client wants.
 - After an upload to a symbolic link, the file that the link led to still
   has its old content, and whoever reads it by its own path reads that. The
   answer does not say that a link was replaced.

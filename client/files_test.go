@@ -16,7 +16,7 @@ const writtenFile = `{"path":"/srv/a.bin","type":"file","size":3,"modified_at":"
 func TestWriteFile(t *testing.T) {
 	for status, wantCreated := range map[int]bool{http.StatusCreated: true, http.StatusOK: false} {
 		c, seen := serverRecording(t, status, writtenFile)
-		written, created, err := c.WriteFile(context.Background(), "/srv/a b.bin", strings.NewReader("abc"), WriteFileOptions{SHA256: "ab12", Mode: 0o640})
+		written, created, err := c.WriteFile(context.Background(), "/srv/a b.bin", strings.NewReader("abc"), WriteFileOptions{Mode: 0o640})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -28,7 +28,7 @@ func TestWriteFile(t *testing.T) {
 		if request.method != http.MethodPut || request.path != "/v1/files/content" || request.body != "abc" || request.contentType != "application/octet-stream" {
 			t.Errorf("the request was %+v", request)
 		}
-		if query.Get("path") != "/srv/a b.bin" || query.Get("sha256") != "ab12" || query.Get("mode") != "0640" || len(query) != 3 {
+		if query.Get("path") != "/srv/a b.bin" || query.Get("mode") != "0640" || len(query) != 2 {
 			t.Errorf("the query was %q", request.query)
 		}
 	}
@@ -85,11 +85,11 @@ func TestReadFileReturnsTheAgentsError(t *testing.T) {
 func TestListFiles(t *testing.T) {
 	c, seen := serverRecording(t, http.StatusOK, `{"entries":[{"path":"/d/a","type":"file","size":2,"modified_at":"2026-12-07T10:15:00Z"},
 		{"path":"/d/b","type":"directory","size":0,"modified_at":"2026-12-07T10:15:00Z","error":"denied"}]}`)
-	entries, err := c.ListFiles(context.Background(), "/d", ListFilesOptions{Recursive: true, Glob: "*.log"})
+	entries, err := c.ListFiles(context.Background(), "/d", ListFilesOptions{Recursive: true})
 	if err != nil || len(entries) != 2 || entries[0].Size != 2 || entries[1].Type != FileTypeDirectory || entries[1].Error != "denied" {
 		t.Errorf("got %+v (%v)", entries, err)
 	}
-	if request := <-seen; request.query != "glob=%2A.log&path=%2Fd&recursive=true" {
+	if request := <-seen; request.query != "path=%2Fd&recursive=true" {
 		t.Errorf("the query was %q", request.query)
 	}
 }
