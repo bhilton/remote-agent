@@ -40,14 +40,17 @@ The design is in `docs/design.md`, and decisions are recorded in
   `docs/review-2026-12-simplicity.md`, section 2: several mechanisms were
   built as answers to review findings that broke no requirement, and were
   later judged to be excess.
-- A slice of work that changes code follows `.agents/skills/slice/SKILL.md`
-  (`$slice`). The session designs and writes the contract, and the
-  `slice-implementer` agent (`.codex/agents/slice-implementer.toml`) works
-  from a brief. The session checks the result, simplifies the change,
-  requests an independent review and opens the pull request. Review comes
-  last so it covers the final code.
+- A slice that changes code follows the slice skill. The session designs
+  and writes the contract, and the `slice-implementer` agent works from a
+  brief. The session checks the result, simplifies the change, requests an
+  independent review and opens the pull request. Review comes last so it
+  covers the final code.
+  - Codex uses `$slice` and `$pr-checks` under `.agents/skills/` and
+    `.codex/agents/slice-implementer.toml`.
+  - Claude uses `/slice` and `/pr-checks` under `.claude/skills/` and
+    `.claude/agents/slice-implementer.md`, with `/simplify` and `/code-review`.
 - A session that opens a pull request, or pushes to one, waits for its
-  checks itself with `.agents/skills/pr-checks/SKILL.md` (`$pr-checks`): a
+  checks itself with the pr-checks skill. The skill uses a
   script that runs in the background, listens for events instead of polling,
   and ends when no check is pending. The session then reports the result
   and, when every check passed, asks the owner whether to merge. Nothing is
