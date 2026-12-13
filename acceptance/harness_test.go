@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net"
@@ -69,6 +70,12 @@ type ListenFile struct {
 // stopped when the case ends.
 func startAgent(t *testing.T, opts ...setupOption) *Agent {
 	t.Helper()
+	return startWithCredentials(t, nil, opts...)
+}
+
+// startWithCredentials uses developer mode only when the case supplies no TLS client.
+func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *Agent {
+	t.Helper()
 	configPath, stateDir := writeConfig(t, opts...)
 	a := &Agent{
 		ConfigPath: configPath,
@@ -77,7 +84,13 @@ func startAgent(t *testing.T, opts ...setupOption) *Agent {
 		stderr:     &lockedBuffer{},
 		exited:     make(chan struct{}),
 	}
-	a.cmd = exec.Command(agentBinary, "serve", "--config", configPath, "--dev")
+	args := []string{"serve", "--config", configPath}
+	scheme := "https://"
+	if cfg == nil {
+		args = append(args, "--dev")
+		scheme = "http://"
+	}
+	a.cmd = exec.Command(agentBinary, args...)
 	a.cmd.Stderr = a.stderr
 	if err := a.cmd.Start(); err != nil {
 		t.Fatalf("starting the agent: %v", err)
@@ -89,8 +102,8 @@ func startAgent(t *testing.T, opts ...setupOption) *Agent {
 	t.Cleanup(a.Stop)
 
 	a.Listen = a.waitForListenFile()
-	a.BaseURL = "http://" + reachableAddress(t, a.Listen.Address)
-	a.HTTP = &http.Client{Transport: newCheckedTransport(t), Timeout: time.Minute}
+	a.BaseURL = scheme + reachableAddress(t, a.Listen.Address)
+	a.HTTP = &http.Client{Transport: newCheckedTransport(t, cfg), Timeout: time.Minute}
 	c, err := client.New(a.BaseURL, client.WithHTTPClient(a.HTTP))
 	if err != nil {
 		t.Fatal(err)

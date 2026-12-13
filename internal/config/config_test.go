@@ -113,7 +113,7 @@ func TestLoadReportsUnknownSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Listen", "connections.max_connections", "developer.clock", "log.colour", "processes.limit", "tls"}
+	want := []string{"Listen", "connections.max_connections", "developer.clock", "log.colour", "processes.limit", "tls.cert"}
 	if !reflect.DeepEqual(unknown, want) {
 		t.Errorf("unknown = %v, want %v", unknown, want)
 	}
@@ -219,13 +219,12 @@ func TestDeveloperModeLoopbackRule(t *testing.T) {
 	}
 }
 
-// SEC-8: outside developer mode the agent never starts without mutual TLS,
-// which does not exist yet.
-func TestLoadRefusesWithoutDeveloperMode(t *testing.T) {
+// SEC-8: outside developer mode the agent never starts without mutual TLS.
+func TestLoadRefusesMissingTLS(t *testing.T) {
 	path := writeConfig(t, `{"listen": "127.0.0.1:0", "state_dir": "state"}`)
 	_, _, err := Load(Options{Path: path})
-	if !errors.Is(err, ErrMutualTLSUnavailable) {
-		t.Errorf("error = %v, want ErrMutualTLSUnavailable", err)
+	if err == nil || !strings.Contains(err.Error(), "mutual TLS is not configured") {
+		t.Errorf("error = %v, want missing TLS error", err)
 	}
 }
 
@@ -247,4 +246,54 @@ func TestLoadRequiresConfigWithoutDeveloperMode(t *testing.T) {
 // quote returns s as a JSON string. Windows paths contain backslashes.
 func quote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+func TestTLSPaths(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "key")
+	path := writeConfig(t, `{"state_dir":"state","tls":{"certificate":"cert","private_key":`+quote(key)+`,"client_ca":"ca","Client_CA":"other"}}`)
+	cfg, unknown, err := Load(Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if cfg.Listen != ":8443" || cfg.TLS.Certificate != filepath.Join(dir, "cert") || cfg.TLS.PrivateKey != key || cfg.TLS.ClientCA != filepath.Join(dir, "ca") {
+		t.Fatalf("unexpected settings: %+v", cfg)
+	}
+	if !reflect.DeepEqual(unknown, []string{"tls.Client_CA"}) {
+		t.Fatalf("unknown = %v", unknown)
+	}
+}
+
+func TestTLSSettings(t *testing.T) {
+	for _, dev := range []bool{true, false} {
+		for _, value := range []string{"null", "false"} {
+			path := writeConfig(t, `{"tls":`+value+`}`)
+			if _, _, err := Load(Options{Path: path, Dev: dev}); err == nil || !strings.Contains(err.Error(), "tls: must be an object") {
+				t.Errorf("tls=%s dev=%t: %v", value, dev, err)
+			}
+		}
+	}
+	for _, name := range []string{"certificate", "private_key", "client_ca"} {
+		for _, value := range []string{"null", "false", "", `""`} {
+			fields := []string{}
+			for _, field := range []string{"certificate", "private_key", "client_ca"} {
+				if name != field {
+					fields = append(fields, quote(field)+`:"path"`)
+				} else if value != "" {
+					fields = append(fields, quote(field)+":"+value)
+				}
+			}
+			path := writeConfig(t, `{"state_dir":"state","tls":{`+strings.Join(fields, ",")+`}}`)
+			for _, dev := range []bool{false, true} {
+				_, _, err := Load(Options{Path: path, Dev: dev})
+				if dev && (value == "" || value == `""`) {
+					if err != nil {
+						t.Error(err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), "tls."+name+":") {
+					t.Errorf("%s=%q dev=%t: %v", name, value, dev, err)
+				}
+			}
+		}
+	}
 }

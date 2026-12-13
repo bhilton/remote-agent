@@ -26,8 +26,8 @@ not recalled.
   `acceptance/dependencies_test.go`. A test fails when a shipped package
   links a module that is not listed, so a new dependency is always a visible
   change.
-- `client` keeps depending only on the standard library (ADR 0021), so that a
-  program that imports it takes on nothing else.
+- `client` and its shared credential reader use no external modules. ADR 0021
+  limits the client's imports to the standard library and `internal/tlsfiles`.
 - A library that only the acceptance suite uses is not linked into the agent
   (ADR 0022). The same test enforces that.
 - A library that is still at version 0 is pinned, and its changelog is read

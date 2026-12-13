@@ -25,7 +25,11 @@ docs/
 ```
 
 - `client` is public from the first milestone and grows with the API. It
-  depends only on the standard library.
+  imports only the standard library and this module's `internal/tlsfiles`.
+  That package imports only the standard library. Both peers must reject
+  the same malformed credentials. Sharing the parser prevents their rules
+  from drifting without adding an external dependency. The import test
+  checks both packages, including test files.
 - The acceptance suite calls the agent through `client`. It never imports
   `internal/`, and a test in the suite enforces that.
 - The command-line tool is built on `client` at M10.

@@ -205,9 +205,17 @@ Settled so far:
 - Process state lives in records on disk, not only in the agent's memory.
 - Binaries, configuration and state are in three separate locations
   ([ADR 0010](adr/0010-storage-layout.md)).
-- Connections use mutual TLS ([ADR 0008](adr/0008-mutual-tls.md)).
+- Connections use mutual TLS. Each peer checks the other chain's validity
+  period against its own clock. The Go client loads credentials with
+  `client.TLSConfig` ([ADR 0008](adr/0008-mutual-tls.md)).
+  Both peers reject a malformed CA bundle in full. They share
+  `internal/tlsfiles`, the only package outside the standard library the
+  client imports ([ADR 0021](adr/0021-repository-layout-and-client.md)).
+  The agent takes three PEM paths from `tls.certificate`, `tls.private_key`
+  and `tls.client_ca` ([ADR 0019](adr/0019-configuration.md)).
 - The agent reads its certificate files in each handshake, so a replaced
-  file applies to every connection opened from then on. Open connections
+  file applies to every connection opened from then on. A load failure or
+  mismatched key ends that handshake without a retry. Open connections
   stay as they are, and the agent offers no TLS session resumption. A
   client is cut off by replacing the client CA and restarting the agent
   ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)).
@@ -313,7 +321,7 @@ It covers:
 - killing and restarting the agent while a process runs (REL-4);
 - reboot handling, by restarting the agent with a different boot identity
   (a setting available only in developer mode);
-- mutual TLS, with a throwaway certificate authority created by the suite;
+- mutual TLS, with separate throwaway agent and client CAs;
 - self-update and fallback, using two test builds, one of them broken on
   purpose;
 - the startup notification, received by a small listener inside the suite.
@@ -337,22 +345,6 @@ evidence for each.
   service's certificate. ADR 0008 lists the files provisioning places on the
   SUT, and none of them covers this. The system's trust store may be missing
   in a recovery environment (PLAT-4). Needed by M9.
-
-- **Q73** The validity period of a certificate and the clock of the system
-  under test. A TLS handshake compares a certificate's validity period with
-  the clock, and a test can set that clock to anything
-  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). With the usual
-  check, a clock set back or forward far enough refuses every client, and
-  the agent cannot be reached until the clock is right again. Does the
-  agent check the validity period of a client certificate, and what do
-  clients do about the agent's own? Needed by M5.
-- **Q74** Reading replaced certificate files in a handshake
-  ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)):
-  what the agent does with a file it cannot load, which a file that is
-  still being written is for a moment (refuse that handshake, or go on
-  with the last files that loaded); and how it treats a certificate and a
-  key that are replaced one after the other and do not match in between.
-  Needed by M5.
 
 ### Process execution
 - **Q50** A stop request and a script on Windows. The command interpreter
@@ -545,6 +537,12 @@ evidence for each.
   ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 
 ### Resolved
+- **Q73** Each peer checks certificate validity against its own clock.
+  A wrong clock can prevent reconnection until corrected.
+  [ADR 0008](adr/0008-mutual-tls.md)
+- **Q74** If the agent cannot load its credentials together, it refuses
+  that handshake. The next handshake reads the files again.
+  [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)
 - **Q1** Connection direction: the agent listens. [ADR 0001](adr/0001-agent-listens-for-inbound-connections.md)
 - **Q2** Several clients: allowed, all with full access. [ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)
 - **Q3** Authentication mechanism: mutual TLS. [ADR 0008](adr/0008-mutual-tls.md)
@@ -598,8 +596,8 @@ evidence for each.
   [ADR 0019](adr/0019-configuration.md)
 - **Q38** The agent's own log: JSON lines in files under the state location,
   rotated by starting new files (OPS-3). [ADR 0020](adr/0020-agent-log.md)
-- **Q39** Starting without developer mode before mutual TLS exists: the agent
-  refuses to start (SEC-8). [ADR 0019](adr/0019-configuration.md)
+- **Q39** Outside developer mode, starting without complete TLS credentials
+  is refused (SEC-8). [ADR 0019](adr/0019-configuration.md)
 - **Q40** Repository layout and module path: one module with a public client
   package. [ADR 0021](adr/0021-repository-layout-and-client.md)
 - **Q41** Acceptance harness: a Go test package that starts its own agents;
@@ -649,7 +647,7 @@ evidence for each.
 - **Q57** Replacing certificates: the agent reads the files in each
   handshake, so a replaced file applies to connections opened from then on.
   Open connections stay as they are. A client is cut off by replacing the
-  client CA and restarting the agent. What is still open is Q73 and Q74.
+  client CA and restarting the agent.
   [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)
 - **Q58** The agent and its runners under a service manager. Under a
   systemd unit with default settings a restart of the unit, a stop, and a

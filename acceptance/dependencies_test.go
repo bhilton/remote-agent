@@ -25,7 +25,7 @@ var linkedModules = map[string][]string{
 		// on Windows.
 		"golang.org/x/sys",
 	},
-	// The client depends only on the standard library (ADR 0021).
+	// The client and its shared credential reader use no external modules (ADR 0021).
 	modulePath + "/client": {},
 }
 

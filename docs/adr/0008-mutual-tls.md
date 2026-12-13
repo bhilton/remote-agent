@@ -20,7 +20,23 @@ Agent certificates and client certificates are issued by two different CAs.
 An agent accepts only certificates from the client CA. The agent presents its
 own certificate when it sends the startup notification.
 
+Each peer checks the validity period of the other peer’s certificate chain
+at the handshake using its own clock (Q73). A test that changes the SUT
+clock must have a way to restore it even if the controller cannot reconnect.
+
+The Go helper `client.TLSConfig(certificate, privateKey, agentCA string)
+(*tls.Config, error)` loads the client certificate chain, matching key and
+agent CA certificates from PEM files. It verifies the agent chain against
+those CAs without checking the host name. Callers install the result on
+their own transport and keep control of timeouts and connection reuse.
+
 ## Alternatives considered
+- Ignoring expiry on the SUT would allow an expired client credential to
+  retain full access while its CA remains trusted. A fixed tolerance cannot
+  accommodate arbitrary clock changes.
+- Leaving verification to each caller would duplicate the chain checks.
+  A separate TLS option on the client would have to decide how to combine
+  its settings with a caller's HTTP transport.
 - **A shared token over TLS.** Simpler to provision, but a workload that reads
   the token from one SUT could then control every agent that shares it.
 

@@ -14,6 +14,7 @@ import (
 type fileSettings struct {
 	listen      *string
 	stateDir    *string
+	tls         *tlsFileSettings
 	log         *logFileSettings
 	bootMode    *string
 	processes   *processesFileSettings
@@ -22,6 +23,10 @@ type fileSettings struct {
 	// unknown lists the settings the agent does not know, as dotted paths
 	// such as "log.colour".
 	unknown []string
+}
+
+type tlsFileSettings struct {
+	certificate, privateKey, clientCA *string
 }
 
 type logFileSettings struct {
@@ -60,6 +65,7 @@ func parseSettings(data []byte) (*fileSettings, error) {
 	err := decodeObject(data, "", settings, map[string]fieldDecoder{
 		"listen":      func(raw json.RawMessage) error { return decodeValue(raw, &settings.listen, "a string") },
 		"state_dir":   func(raw json.RawMessage) error { return decodeValue(raw, &settings.stateDir, "a string") },
+		"tls":         func(raw json.RawMessage) error { return parseTLS(raw, settings) },
 		"log":         func(raw json.RawMessage) error { return parseLog(raw, settings) },
 		"boot_mode":   func(raw json.RawMessage) error { return decodeValue(raw, &settings.bootMode, "a string") },
 		"processes":   func(raw json.RawMessage) error { return parseProcesses(raw, settings) },
@@ -71,6 +77,15 @@ func parseSettings(data []byte) (*fileSettings, error) {
 	}
 	sort.Strings(settings.unknown)
 	return settings, nil
+}
+
+func parseTLS(raw json.RawMessage, settings *fileSettings) error {
+	settings.tls = &tlsFileSettings{}
+	return decodeObject(raw, "tls", settings, map[string]fieldDecoder{
+		"certificate": func(raw json.RawMessage) error { return decodeValue(raw, &settings.tls.certificate, "a string") },
+		"private_key": func(raw json.RawMessage) error { return decodeValue(raw, &settings.tls.privateKey, "a string") },
+		"client_ca":   func(raw json.RawMessage) error { return decodeValue(raw, &settings.tls.clientCA, "a string") },
+	})
 }
 
 func parseLog(raw json.RawMessage, settings *fileSettings) error {
