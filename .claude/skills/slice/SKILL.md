@@ -192,3 +192,38 @@ time.
    of the change, fix it, push and start the wait again. When every check
    passed and nothing is left unverified, ask the owner whether to merge. Do
    not merge without that answer, and do not enable auto-merge.
+6. On the owner's yes, finish the slice in this order. A slice that stops at
+   the merge leaves a local `main` without the change, and a worktree and a
+   branch that nobody removes; the next session then starts from a stale
+   checkout and the owner cleans up by hand.
+   1. Merge by squashing and delete the branch on GitHub:
+      `gh pr merge <number> --squash --delete-branch`. Then confirm with
+      `gh pr view <number> --json state,mergeCommit` that the state is
+      `MERGED`. In a worktree `gh` can report that it could not switch to
+      `main` or delete the local branch. The merge has happened all the
+      same, and the next two items do what `gh` could not.
+   2. Bring `main` up to date in the main checkout, which is the first
+      entry of `git worktree list`:
+      `git -C <main checkout> pull --ff-only origin main`. Do it only when
+      that checkout is on `main` and `git -C <main checkout> status` shows
+      no changes; otherwise leave it and tell the owner. A session that
+      works in a worktree runs this one command in the main checkout too.
+      It never switches the branch of the main checkout and never commits
+      there: other sessions share it.
+   3. Remove what the slice made for itself: its worktree, if it has one,
+      and its local branch. First check that `git status --porcelain` in
+      the worktree prints nothing, and that the head of the branch is the
+      head of the merged pull request
+      (`gh pr view <number> --json headRefOid`). Then, from the main
+      checkout, `git worktree remove <path>` (after `git worktree unlock
+      <path>` if this session locked it) and `git branch -D <branch>`. It
+      has to be `-D`: after a squash the branch is not merged as git sees
+      it, and the check of the head is what makes the removal safe. If
+      either check fails, remove nothing and say why. Leave the worktrees
+      and branches of other sessions alone.
+   4. Tell the owner what is true now: the merge commit, where the local
+      `main` is, and what was removed. Name anything that could not be
+      done, with the command that does it.
+
+   Removing the worktree comes last, because the session's working
+   directory goes with it.
