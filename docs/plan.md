@@ -7,9 +7,11 @@ with each milestone and is never written after the fact.
 
 Built: M0, M1, M2 and M3. Of M4, the list of processes in pages
 ([ADR 0039](adr/0039-process-list-in-pages.md)) and the `disk_full` error
-([ADR 0012](adr/0012-http-api.md)) are built. The record of cut output
-(Q61), the start request that waits and returns output, and the PERF-1
-targets are left. Of M5, the two decisions that
+([ADR 0012](adr/0012-http-api.md)) are built. Q61 is settled. Tracked commands
+have no capture limit or truncation flag
+([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
+The start request that waits and returns output and the PERF-1 targets
+are left. Of M5, the two decisions that
 come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
 [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)), and
 nothing is built: mutual TLS itself and the suite under TLS are left. M6
@@ -73,8 +75,8 @@ before an agent is put on a network.
 Each of these is part of what a client depends on, and none has a client
 yet.
 - `GET /v1/processes` with a limit and a way to continue (Q64).
-- An error code for a full disk, and a record that shows when captured
-  output was cut (Q61).
+- An error code for a full disk and the limits of what a process record
+  can say about captured output (Q61).
 - A start request that waits for the end and returns the captured output,
   so that a short command takes one request (PROC-12, Q75). It is here so
   that the first controller is written against it.

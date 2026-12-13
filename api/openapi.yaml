@@ -355,7 +355,7 @@ paths:
       operationId: getProcessStdout
       summary: Read or follow the captured stdout of a process
       description: >
-        Returns the bytes the process has written to stdout, from `offset`
+        Returns the bytes captured from stdout, from `offset`
         on. With stderr captured as `stdout`, these are the bytes of both
         streams in the order they were written. The content is never
         re-encoded.
@@ -363,10 +363,11 @@ paths:
 
         With `follow=true` the response stays open and carries bytes as the
         process writes them. It ends normally only when the process has
-        finished and every byte was sent. A response that breaks off before
-        that ends abnormally, so a client can tell the two apart; it resumes
-        by asking again with `offset` set to the number of bytes it has
-        received so far.
+        finished and the agent has sent all bytes from `offset` through
+        the end of the file it sees at that point. This does not establish
+        that every write succeeded. An earlier interruption ends the
+        response abnormally. The client resumes at the original `offset`
+        plus the number of bytes received.
       parameters:
         - $ref: "#/components/parameters/ProcessID"
         - $ref: "#/components/parameters/Offset"
@@ -1283,7 +1284,9 @@ components:
       type: object
       description: >
         One captured stream. It is present when the stream is captured in a
-        file of its own.
+        file of its own. The agent sets no capture limit. Only the writer
+        sees a failed write, so even a successful exit can leave incomplete
+        output with no indication in the record.
       required: [size]
       properties:
         size:

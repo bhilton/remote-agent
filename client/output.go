@@ -23,20 +23,22 @@ type OutputOptions struct {
 	// Offset is the number of bytes to leave out at the start.
 	Offset int64
 	// Follow keeps the read open: bytes arrive as the process writes them,
-	// and the read ends when the process has finished and everything was
-	// delivered.
+	// and the read ends after the process finishes and the captured bytes
+	// have been delivered.
 	Follow bool
 }
 
 // ProcessOutput reads the captured output of a process
 // (GET /v1/processes/{id}/stdout or stderr). The caller closes the returned
-// reader. The bytes are exactly what the process wrote.
+// reader. The file holds the captured bytes. Only the writer sees a failed
+// write, so a successful read cannot establish that capture was complete.
 //
 // Without Follow the reader delivers what was captured when the request
 // arrived. With Follow it ends with io.EOF only when the process has
-// finished and every byte was delivered; if the connection breaks before
-// that, Read returns another error. To resume, call ProcessOutput again with
-// Offset set to the number of bytes read so far.
+// finished and the agent has delivered the bytes from Offset through the
+// end of the file it sees at that point. If the connection breaks early,
+// Read returns another error. To resume, add the number of bytes read to
+// Offset and call ProcessOutput again.
 func (c *Client) ProcessOutput(ctx context.Context, id string, stream Stream, opts OutputOptions) (io.ReadCloser, error) {
 	query := url.Values{}
 	if opts.Offset != 0 {
