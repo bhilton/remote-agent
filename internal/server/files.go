@@ -78,23 +78,8 @@ func (a *api) failFile(w http.ResponseWriter, err error) {
 	case files.KindInUse:
 		writeError(w, http.StatusConflict, codeFileInUse, err.Error())
 	default:
-		a.failFileOther(w, err)
+		a.fail(w, err)
 	}
-}
-
-// failFileOther answers a file request that failed for a reason with no
-// code of its own, such as a full disk or a device that reports an error.
-//
-// The message is the operating system's, unlike the one for a failure of
-// the agent's own (internalMessage). It names the path the client sent and
-// nothing of the agent's, and a client that fills a disk has to be able to
-// see that it did.
-func (a *api) failFileOther(w http.ResponseWriter, err error) {
-	if answerKnown(w, err) {
-		return
-	}
-	a.log.Error("file request failed", "error", err.Error())
-	writeError(w, http.StatusInternalServerError, codeInternal, err.Error())
 }
 
 // pathOf returns the path that a request names in its "path" parameter.

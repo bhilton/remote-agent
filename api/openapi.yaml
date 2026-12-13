@@ -1495,10 +1495,9 @@ components:
                 `not_found`: no endpoint has this path.
                 `method_not_allowed`: the endpoint does not support the
                 method; the Allow header lists the ones it does.
-                `internal`: the agent failed to carry out the request, and
-                the reason is in its log; or the operating system refused a
-                file operation for a reason that has no code of its own,
-                such as a full disk, and the message is what it said.
+                `internal`: the request failed for a reason with no specific
+                code, such as a full disk. The agent logs the error and
+                returns its text in message, including any state paths.
                 `invalid_request`: the request is not one the agent
                 understands; the message says what is wrong. Also a path
                 with a name that the file system cannot hold, and an upload

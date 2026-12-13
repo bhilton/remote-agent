@@ -1,7 +1,6 @@
 package agentlog
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,16 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 const (
-	// A log file is named agent-<start time>-<sequence>.log.
-	filePrefix = "agent-"
-	fileSuffix = ".log"
-	// startTimeLayout has no characters that a file name cannot hold on
-	// Windows.
-	startTimeLayout = "20060102T150405Z"
+	maxFileBytes = 10 << 20
+	maxFiles     = 10
+
 	// Other accounts on the machine may collect the log, so the group can
 	// read it. The agent does not depend on these permissions (ADR 0010).
 	dirMode  = 0o750
@@ -30,11 +25,7 @@ const (
 // fileSet is the io.Writer behind the logger. It writes to one file at a time
 // and starts the next one when the size limit is reached.
 type fileSet struct {
-	dir          string
-	start        string
-	maxFileBytes int64
-	maxFiles     int
-
+	dir      string
 	mu       sync.Mutex
 	file     *os.File
 	size     int64
@@ -42,16 +33,11 @@ type fileSet struct {
 }
 
 // openFileSet creates dir if needed and starts the first file.
-func openFileSet(dir string, start time.Time, maxFileBytes int64, maxFiles int) (*fileSet, error) {
+func openFileSet(dir string) (*fileSet, error) {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return nil, err
 	}
-	s := &fileSet{
-		dir:          dir,
-		start:        start.UTC().Format(startTimeLayout),
-		maxFileBytes: maxFileBytes,
-		maxFiles:     maxFiles,
-	}
+	s := &fileSet{dir: dir}
 	if err := s.startNextFile(); err != nil {
 		return nil, err
 	}
@@ -66,7 +52,7 @@ func (s *fileSet) Write(line []byte) (int, error) {
 	if s.file == nil {
 		return 0, os.ErrClosed
 	}
-	if s.size > 0 && s.size+int64(len(line)) > s.maxFileBytes {
+	if s.size > 0 && s.size+int64(len(line)) > maxFileBytes {
 		// If the next file cannot be started, for example because the disk
 		// is full, the line still goes to the current file. Losing log
 		// lines is worse than a file over its limit, and the next write
@@ -114,7 +100,7 @@ func (s *fileSet) startNextFile() error {
 func (s *fileSet) createNext() (*os.File, int, error) {
 	highest := s.sequence
 	if files := s.logFiles(); len(files) > 0 {
-		highest = max(highest, files[len(files)-1].sequence)
+		highest = max(highest, files[len(files)-1])
 	}
 	return s.createAfter(highest)
 }
@@ -123,13 +109,11 @@ func (s *fileSet) createNext() (*os.File, int, error) {
 // name is free.
 //
 // The file is created exclusively because a log file has exactly one writer.
-// A name can already be taken when a second agent with the same state
-// location started within the same second and found the same highest
-// number, as can happen during an update (ADR 0013). That agent keeps its
-// file and this one takes the next number.
+// During an update two agents can choose the same number (ADR 0013).
+// The second writer takes the next free name.
 func (s *fileSet) createAfter(sequence int) (*os.File, int, error) {
 	for sequence++; ; sequence++ {
-		name := fmt.Sprintf("%s%s-%06d%s", filePrefix, s.start, sequence, fileSuffix)
+		name := fileName(sequence)
 		file, err := os.OpenFile(filepath.Join(s.dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_APPEND, fileMode)
 		if err == nil {
 			return file, sequence, nil
@@ -149,69 +133,41 @@ func (s *fileSet) prune() {
 	// The current file counts toward the limit and is never a candidate.
 	// It has the highest number when it is created, but a second agent in
 	// the same directory can pass it.
-	current := filepath.Base(s.file.Name())
-	others := slices.DeleteFunc(s.logFiles(), func(file logFile) bool { return file.name == current })
-	excess := len(others) + 1 - s.maxFiles
-	for i := 0; i < excess && i < len(others); i++ {
-		_ = os.Remove(filepath.Join(s.dir, others[i].name))
+	others := slices.DeleteFunc(s.logFiles(), func(n int) bool { return n == s.sequence })
+	for i := 0; i < len(others)+1-maxFiles; i++ {
+		_ = os.Remove(filepath.Join(s.dir, fileName(others[i])))
 	}
 }
 
-// logFile is a log file in the directory, from this agent start or another.
-type logFile struct {
-	name     string
-	sequence int
-}
-
-// logFiles returns the log files in the directory, oldest first.
+// logFiles returns the log sequence numbers in the directory, oldest first.
 //
-// The order is that of the sequence numbers and never that of the start
-// times in the names, nor of modification times. Those come from the clock,
-// and the clock of a system under test can be set back (ADR 0023). By name,
-// a run that started after that deleted the files it had just written and
-// kept the ones from before for good, and at every later start the log of
-// the run before was deleted while a file named under the later clock
-// stayed.
-//
-// Two files can have the same number: agents that ran at the same time can
-// each take it, and a version of the agent that began every start at 1
-// wrote nothing else. Such files are ordered by name, which is the best
-// that is known about them.
-func (s *fileSet) logFiles() []logFile {
+// Compare numbers because text order breaks at seven digits and the
+// machine clock can move backwards (ADR 0023).
+func (s *fileSet) logFiles() []int {
 	// ReadDir, not filepath.Glob: Glob would read special characters in the
 	// directory's own path as part of the pattern.
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil
 	}
-	var files []logFile
+	var files []int
 	for _, entry := range entries {
 		if sequence, ok := sequenceOf(entry.Name()); ok {
-			files = append(files, logFile{name: entry.Name(), sequence: sequence})
+			files = append(files, sequence)
 		}
 	}
-	slices.SortFunc(files, func(a, b logFile) int {
-		return cmp.Or(cmp.Compare(a.sequence, b.sequence), cmp.Compare(a.name, b.name))
-	})
+	slices.Sort(files)
 	return files
 }
 
-// sequenceOf returns the sequence number in the name of a log file. It
-// reports false for a name that is not a log file's: the agent deletes only
-// files whose place in the order it knows.
+func fileName(sequence int) string {
+	return fmt.Sprintf("agent-%06d.log", sequence)
+}
+
+// Only count names the agent itself produces. Accepting extra prefixes,
+// signs or padding would make unrelated files eligible for deletion.
 func sequenceOf(name string) (int, bool) {
-	middle, found := strings.CutPrefix(name, filePrefix)
-	if !found {
-		return 0, false
-	}
-	if middle, found = strings.CutSuffix(middle, fileSuffix); !found {
-		return 0, false
-	}
-	digits := middle[strings.LastIndexByte(middle, '-')+1:]
-	// Atoi alone would accept a sign.
-	if digits == "" || strings.Trim(digits, "0123456789") != "" {
-		return 0, false
-	}
+	digits := strings.TrimSuffix(strings.TrimPrefix(name, "agent-"), ".log")
 	sequence, err := strconv.Atoi(digits)
-	return sequence, err == nil
+	return sequence, err == nil && sequence > 0 && name == fileName(sequence)
 }

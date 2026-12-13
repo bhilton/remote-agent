@@ -65,7 +65,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	layout := state.NewLayout(cfg.StateDir)
-	log, err := openLog(cfg, layout, started, opts.Stderr)
+	log, err := openLog(cfg, layout, opts.Stderr)
 	if err != nil {
 		return err
 	}
@@ -80,14 +80,8 @@ func Run(ctx context.Context, opts Options) error {
 	return nil
 }
 
-func openLog(cfg *config.Config, layout state.Layout, started time.Time, stderr io.Writer) (*agentlog.Log, error) {
-	opts := agentlog.Options{
-		Dir:          layout.LogDir(),
-		Start:        started,
-		Level:        cfg.Log.Level,
-		MaxFileBytes: int64(cfg.Log.MaxFileMB) << 20,
-		MaxFiles:     cfg.Log.MaxFiles,
-	}
+func openLog(cfg *config.Config, layout state.Layout, stderr io.Writer) (*agentlog.Log, error) {
+	opts := agentlog.Options{Dir: layout.LogDir(), Level: cfg.Log.Level}
 	if cfg.DeveloperMode {
 		opts.Stderr = stderr
 	}

@@ -213,7 +213,8 @@ Settled so far:
   does not limit how many connections are open
   ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md)).
 - The protocol is a versioned HTTP API with JSON bodies. Files and logs are
-  plain byte streams addressed by offset
+  plain byte streams addressed by offset. The agent logs request failures
+  classified as `internal` and returns the error text to the client
   ([ADR 0012](adr/0012-http-api.md)).
 - The agent speaks HTTP/1.1 only, under TLS as well, so developer mode and
   TLS speak one version and what the acceptance suite shows in one holds in
@@ -224,7 +225,8 @@ Settled so far:
 - Settings come from one JSON file named on the command line. Developer mode
   is a command-line option ([ADR 0019](adr/0019-configuration.md)). The
   settings are explained in [configuration.md](configuration.md).
-- The agent logs JSON lines to files in the state location
+- The agent logs JSON lines to `agent-<sequence>.log` in the state location.
+  It keeps ten files and rotates at 10 MiB
   ([ADR 0020](adr/0020-agent-log.md)).
 - The agent refuses a request that a browser sends for a web page: any
   request with an `Origin` header, a JSON body that is not declared as JSON,

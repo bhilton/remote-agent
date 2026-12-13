@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -80,35 +79,16 @@ var logLevels = map[string]slog.Level{
 	"error": slog.LevelError,
 }
 
-// maxLogFileMB keeps the size limit in bytes within an int64.
-const maxLogFileMB = math.MaxInt64 >> 20
-
 // logSettingsOf returns the validated log settings.
 func logSettingsOf(settings *logFileSettings) (Log, error) {
-	log := Log{Level: slog.LevelInfo, MaxFileMB: DefaultLogMaxFileMB, MaxFiles: DefaultLogMaxFiles}
-	if settings == nil {
-		return log, nil
+	if settings == nil || settings.level == nil {
+		return Log{Level: slog.LevelInfo}, nil
 	}
-	if settings.level != nil {
-		level, ok := logLevels[*settings.level]
-		if !ok {
-			return Log{}, fmt.Errorf(`log.level: %q must be one of "debug", "info", "warn" or "error"`, *settings.level)
-		}
-		log.Level = level
+	level, ok := logLevels[*settings.level]
+	if !ok {
+		return Log{}, fmt.Errorf(`log.level: %q must be one of "debug", "info", "warn" or "error"`, *settings.level)
 	}
-	if settings.maxFileMB != nil {
-		if *settings.maxFileMB < 1 || int64(*settings.maxFileMB) > maxLogFileMB {
-			return Log{}, fmt.Errorf("log.max_file_mb: must be from 1 to %d", int64(maxLogFileMB))
-		}
-		log.MaxFileMB = *settings.maxFileMB
-	}
-	if settings.maxFiles != nil {
-		if *settings.maxFiles < 1 {
-			return Log{}, errors.New("log.max_files: must be at least 1")
-		}
-		log.MaxFiles = *settings.maxFiles
-	}
-	return log, nil
+	return Log{Level: level}, nil
 }
 
 // bootModes are the values of boot_mode (ADR 0023).

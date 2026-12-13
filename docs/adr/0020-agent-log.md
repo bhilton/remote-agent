@@ -21,27 +21,19 @@ it can be set back between two agent starts or while an agent runs.
   Other attributes use the same names as the API where they mean the same
   thing, for example `process_id`.
 - **Files.** Written to `state/agent/log/`, named
-  `agent-<start time>-<sequence>.log`. The start time is the agent's start
-  in UTC, written without separators that a Windows file name cannot hold:
-  `agent-20261207T101500Z-000001.log`.
+  `agent-<sequence>.log`, for example `agent-000001.log`.
 - **Sequence.** The sequence number is one more than the highest in the
   directory, whichever agent start wrote that file. It is `000001` only in a
   directory with no log files, and it has at least six digits. If a name is
-  already taken, which can happen when two agents start in the same second,
-  the agent takes the next number.
-- **Order.** The order of the files is the order of their sequence numbers.
-  It does not come from the clock. Names sort in the same order as text for
-  as long as the clock was never set back and the sequence has six digits.
-  Two agents that run at the same time can give two files the same number;
-  those are ordered by name.
-- **Rotation.** A new file is started at every agent start and whenever the
-  current file reaches the size limit. A file is never renamed, and never
-  written by a second agent. When there are more files than the limit, the
-  oldest are deleted: the ones with the lowest sequence numbers, and never
-  the file being written. A file in the directory that is not named like a
-  log file is neither counted nor deleted.
-- **Settings.** `log.level` (`debug`, `info`, `warn` or `error`; default
-  `info`), `log.max_file_mb` (default 10) and `log.max_files` (default 10).
+  already taken, as can happen when two agents rotate at once, the agent
+  takes the next number.
+- **Rotation.** Start a file at every agent start and before a line would
+  take a nonempty file over 10 MiB. Keep a longer line whole. Never rename
+  a file or share it between writers. Keep ten files, including the current
+  one. Delete the lowest sequence numbers first, skipping the current file.
+  Ignore files outside the naming pattern.
+- **Settings.** `log.level` selects the minimum level (`debug`, `info`,
+  `warn` or `error`) and defaults to `info`.
 - **Durability.** Each line is written as soon as it is produced. It is not
   forced to disk (ADR 0004).
 - **stderr.** In developer mode every line also goes to stderr. An error that
@@ -58,12 +50,11 @@ it can be set back between two agent starts or while an agent runs.
 - **One file, rotated by renaming it.** The rename fails on Windows while a
   client is following the file, and two agents would share the file during an
   update.
-- **Deleting the oldest files by the start time in the name, or by
-  modification time.** Both come from the clock. After the clock is set
-  back, a running agent's own files have the earliest names: it deleted
-  what it had just written and kept older files for good, and at every
-  later start the log of the run before was deleted while a file named
-  under the later clock stayed.
+- **Time in file names or ordering by modification time.** The clock can
+  move backwards. Each line already records its time, and only the numeric
+  sequence gives a reliable order across starts.
+- **Configurable rotation limits.** OPS-3 needs structured logs. Fixed
+  limits keep disk use predictable without extra settings to validate.
 - **A sequence that begins at `000001` at every start.** It orders the
   files of one start only, so the order across starts would again have to
   come from the clock.
@@ -80,8 +71,8 @@ it can be set back between two agent starts or while an agent runs.
   pattern (LOG-4).
 - The location, the file naming and the three fixed fields are part of the
   documented contract. Individual messages are not.
-- Disk use is bounded by `log.max_file_mb` times `log.max_files`, 100 MB by
-  default.
+- The usual disk budget is 100 MiB. A long line or a failed rotation can
+  take a file over its limit.
 - An old file that cannot be deleted because a reader has it open is tried
   again at the next rotation.
 - A reader that wants the files in the order they were written sorts them

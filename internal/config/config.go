@@ -20,10 +20,6 @@ import (
 const (
 	// DefaultPort is the port the agent serves on.
 	DefaultPort = "8443"
-	// DefaultLogMaxFileMB is the size at which a new log file is started.
-	DefaultLogMaxFileMB = 10
-	// DefaultLogMaxFiles is the number of log files that are kept.
-	DefaultLogMaxFiles = 10
 	// DefaultProcessMaxAgeSeconds is how long the records of a finished
 	// process are kept: thirty days.
 	DefaultProcessMaxAgeSeconds = 30 * 24 * 3600
@@ -78,10 +74,6 @@ type Config struct {
 type Log struct {
 	// Level is the lowest level that is written.
 	Level slog.Level
-	// MaxFileMB is the size, in megabytes, at which a new file is started.
-	MaxFileMB int
-	// MaxFiles is the number of log files that are kept.
-	MaxFiles int
 }
 
 // Developer holds the settings that exist only in developer mode.

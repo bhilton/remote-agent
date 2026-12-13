@@ -4,17 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"time"
 )
-
-var testStart = time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
 
 // logFiles returns the names in dir, sorted.
 func logFiles(t *testing.T, dir string) []string {
@@ -43,7 +38,7 @@ func openLog(t *testing.T, opts Options) *Log {
 func TestLinesHaveTheDocumentedFields(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "agent", "log")
 	var stderr bytes.Buffer
-	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 10, Stderr: &stderr})
+	log := openLog(t, Options{Dir: dir, Stderr: &stderr})
 
 	// A zone other than UTC proves that the time is converted.
 	previous := time.Local
@@ -53,7 +48,7 @@ func TestLinesHaveTheDocumentedFields(t *testing.T) {
 	log.Logger.Debug("below the level")
 	log.Logger.Info("agent starting", "process_id", "p1")
 
-	data, err := os.ReadFile(filepath.Join(dir, "agent-20261207T101500Z-000001.log"))
+	data, err := os.ReadFile(filepath.Join(dir, "agent-000001.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,50 +72,29 @@ func TestLinesHaveTheDocumentedFields(t *testing.T) {
 	}
 }
 
-func TestStartsNewFileAtSizeLimitWithoutSplittingLines(t *testing.T) {
+// A line that fits exactly stays in the file. Even an oversized line
+// gets a file of its own, so the reader never has to join fragments.
+func TestRotationKeepsLinesWhole(t *testing.T) {
 	dir := t.TempDir()
-	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 300, MaxFiles: 100})
-	for i := range 10 {
-		log.Logger.Info(strings.Repeat("x", 100), "n", i)
-	}
-	names := logFiles(t, dir)
-	if len(names) < 3 {
-		t.Fatalf("got files %v, want several", names)
-	}
-	total := 0
-	for i, name := range names {
-		want := fmt.Sprintf("agent-20261207T101500Z-%06d.log", i+1)
-		if name != want {
-			t.Errorf("file %d is %q, want %q", i, name, want)
+	log := openLog(t, Options{Dir: dir})
+	const limit = 10 << 20
+	line := bytes.Repeat([]byte("x"), limit+1)
+	for _, n := range []int{1, limit - 1, 1, limit + 1, 1} {
+		line[n-1] = '\n'
+		if _, err := log.files.Write(line[:n]); err != nil {
+			t.Fatal(err)
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		line[n-1] = 'x'
+	}
+	for i, want := range []int64{limit, 1, limit + 1, 1} {
+		name := fmt.Sprintf("agent-%06d.log", i+1)
+		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(data) > 300 {
-			t.Errorf("%s has %d bytes, over the limit of 300", name, len(data))
+		if info.Size() != want {
+			t.Errorf("%s has %d bytes, want %d", name, info.Size(), want)
 		}
-		for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
-			if !json.Valid([]byte(line)) {
-				t.Errorf("%s holds a partial line: %q", name, line)
-			}
-			total++
-		}
-	}
-	if total != 10 {
-		t.Errorf("found %d lines across the files, want 10", total)
-	}
-}
-
-// A line longer than the limit still has to be written somewhere. It gets a
-// file of its own instead of being dropped or split.
-func TestLineLongerThanLimitIsKept(t *testing.T) {
-	dir := t.TempDir()
-	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 50, MaxFiles: 100})
-	log.Logger.Info(strings.Repeat("x", 200))
-	log.Logger.Info(strings.Repeat("y", 200))
-	if names := logFiles(t, dir); len(names) != 2 {
-		t.Errorf("got files %v, want one per line", names)
 	}
 }
 
@@ -134,93 +108,51 @@ func writeFiles(t *testing.T, dir string, names ...string) {
 	}
 }
 
-// The oldest files are the ones with the lowest sequence numbers, whatever
-// their start times say. A file that is not named like a log file is not
-// the agent's to count or to delete.
-func TestDeletesOldestFilesBeyondLimit(t *testing.T) {
+// A second agent can pass the current writer during an update. Prune
+// the oldest other log, leaving unrelated files and the writer alone.
+func TestPruneKeepsCurrentAndUnrelatedFiles(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir,
-		"agent-20250103T000000Z-000001.log",
-		"agent-20250101T000000Z-000002.log",
-		"agent-20250102T000000Z-000003.log",
-		"agent-notes.log",
-		"notes.txt",
-	)
-	openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 2})
-	want := []string{
-		"agent-20250102T000000Z-000003.log",
-		"agent-20261207T101500Z-000004.log",
-		"agent-notes.log",
-		"notes.txt",
+	log := openLog(t, Options{Dir: dir})
+	for n := 2; n <= 11; n++ {
+		writeFiles(t, dir, fmt.Sprintf("agent-%06d.log", n))
 	}
-	if got := logFiles(t, dir); !reflect.DeepEqual(got, want) {
-		t.Errorf("files = %v, want %v", got, want)
-	}
-}
-
-// Files with the same number are ordered by name. Agents that ran at the
-// same time can share a number, and a version that began every start at 1
-// wrote only such files.
-func TestFilesWithTheSameNumberGoByName(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir,
-		"agent-20250101T000000Z-000001.log",
-		"agent-20250102T000000Z-000001.log",
-		"agent-20250103T000000Z-000001.log",
-	)
-	openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 2})
-	want := []string{
-		"agent-20250103T000000Z-000001.log",
-		"agent-20261207T101500Z-000002.log",
-	}
-	if got := logFiles(t, dir); !reflect.DeepEqual(got, want) {
-		t.Errorf("files = %v, want %v", got, want)
-	}
-}
-
-// A second agent in the same directory, as during an update, can take a
-// higher number than the file this agent is writing. That file is then the
-// oldest, and it must survive pruning all the same.
-func TestNeverDeletesTheFileItIsWriting(t *testing.T) {
-	dir := t.TempDir()
-	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 1})
-	writeFiles(t, dir, "agent-20261207T101501Z-000002.log")
+	writeFiles(t, dir, "agent-notes-000001.log")
 	log.files.prune()
-	log.Logger.Info("still here")
-	want := []string{"agent-20261207T101500Z-000001.log"}
-	if got := logFiles(t, dir); !reflect.DeepEqual(got, want) {
-		t.Errorf("files = %v, want %v", got, want)
+	names := logFiles(t, dir)
+	if len(names) != 11 || names[0] != "agent-000001.log" || names[1] != "agent-000003.log" || names[10] != "agent-notes-000001.log" {
+		t.Errorf("after pruning got %v, want only agent-000002.log removed", names)
 	}
 }
 
-// Two agents that start in the same second and find the same highest number
-// want the same name. The one that comes second takes the next number.
+// When two agents choose the same number, the second takes the next one.
 func TestTakesTheNextNumberWhenTheNameIsTaken(t *testing.T) {
 	dir := t.TempDir()
-	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 10})
-	writeFiles(t, dir, "agent-20261207T101500Z-000002.log")
+	log := openLog(t, Options{Dir: dir})
+	writeFiles(t, dir, "agent-000002.log")
 	file, sequence, err := log.files.createAfter(1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	if want := "agent-20261207T101500Z-000003.log"; sequence != 3 || filepath.Base(file.Name()) != want {
+	if want := "agent-000003.log"; sequence != 3 || filepath.Base(file.Name()) != want {
 		t.Errorf("created %s with number %d, want %s", filepath.Base(file.Name()), sequence, want)
 	}
 }
 
 func TestSequenceOf(t *testing.T) {
 	for name, want := range map[string]int{
-		"agent-20261207T101500Z-000001.log":               1,
-		"agent-20261207T101500Z-1000000.log":              1000000,
-		"agent-20261207T101500Z-12.log":                   12,
-		"agent-20261207T101500Z-.log":                     -1,
-		"agent-20261207T101500Z-+00001.log":               -1,
-		"agent-20261207T101500Z-000001.txt":               -1,
-		"agent-notes.log":                                 -1,
-		"agent-.log":                                      -1,
-		"other-20261207T101500Z-000001.log":               -1,
-		"agent-20261207T101500Z-99999999999999999999.log": -1,
+		"agent-000001.log":                  1,
+		"agent-1000000.log":                 1000000,
+		"agent-12.log":                      -1,
+		"agent-0000001.log":                 -1,
+		"agent-000000.log":                  -1,
+		"agent-20261207T101500Z-000001.log": -1,
+		"agent-.log":                        -1,
+		"agent-+00001.log":                  -1,
+		"agent-000001.txt":                  -1,
+		"agent-notes.log":                   -1,
+		"other-20261207T101500Z-000001.log": -1,
+		"agent-99999999999999999999.log":    -1,
 	} {
 		sequence, ok := sequenceOf(name)
 		if want < 0 && ok || want >= 0 && (!ok || sequence != want) {
@@ -229,88 +161,17 @@ func TestSequenceOf(t *testing.T) {
 	}
 }
 
-// messages returns the "msg" of every line in the log files of dir, in the
-// order of the file names.
-func messages(t *testing.T, dir string) []string {
-	t.Helper()
-	var found []string
-	for _, name := range logFiles(t, dir) {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for text := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
-			var line struct {
-				Msg string `json:"msg"`
-			}
-			if err := json.Unmarshal([]byte(text), &line); err != nil {
-				t.Fatalf("%s holds %q, which is not a log line: %v", name, text, err)
-			}
-			found = append(found, line.Msg)
-		}
-	}
-	return found
-}
-
-// oneLinePerFile is a size limit that every line of these tests exceeds, so
-// that each line starts a file of its own.
-const oneLinePerFile = 10
-
-// After the clock went back, the files of the run that is writing have
-// earlier names than files left from before. The run must keep its own
-// newest files and delete the old ones, not the other way round: by name it
-// once deleted what it had just written and kept the old files for good.
-func TestKeepsItsNewestFilesWhenClockWentBack(t *testing.T) {
+// Two agents can share a state location for a moment during an update.
+func TestConcurrentWritersHaveSeparateLogs(t *testing.T) {
 	dir := t.TempDir()
-	before := openLog(t, Options{Dir: dir, Start: testStart.AddDate(1, 0, 0), Level: slog.LevelInfo, MaxFileBytes: oneLinePerFile, MaxFiles: 3})
-	before.Logger.Info("old 1")
-	before.Logger.Info("old 2")
-	_ = before.Close()
-
-	log := openLog(t, Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: oneLinePerFile, MaxFiles: 3})
-	for i := 1; i <= 12; i++ {
-		log.Logger.Info(fmt.Sprintf("new %d", i))
-	}
-	got := messages(t, dir)
-	sort.Strings(got)
-	if want := []string{"new 10", "new 11", "new 12"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the files hold %v, want %v", got, want)
-	}
-}
-
-// The same across agent starts. A file written under a later clock must not
-// outlive the files of the runs that came after it: the log of the run
-// before this one is the one most worth keeping.
-func TestFilesFromALaterClockDoNotOutliveLaterRuns(t *testing.T) {
-	dir := t.TempDir()
-	run := func(start time.Time, message string) {
-		t.Helper()
-		log := openLog(t, Options{Dir: dir, Start: start, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 2})
-		log.Logger.Info(message)
-		_ = log.Close()
-	}
-	run(testStart.AddDate(1, 0, 0), "first, under a clock a year ahead")
-	run(testStart, "second")
-	run(testStart.Add(time.Hour), "third")
-	got := messages(t, dir)
-	sort.Strings(got)
-	if want := []string{"second", "third"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the files hold %v, want %v", got, want)
-	}
-}
-
-// Two agents can share a state location for a moment during an update. Each
-// keeps its own file even when both started in the same second.
-func TestSecondLogWithSameStartTimeTakesNextName(t *testing.T) {
-	dir := t.TempDir()
-	opts := Options{Dir: dir, Start: testStart, Level: slog.LevelInfo, MaxFileBytes: 1 << 20, MaxFiles: 10}
+	opts := Options{Dir: dir}
 	first := openLog(t, opts)
 	second := openLog(t, opts)
 	first.Logger.Info("first")
 	second.Logger.Info("second")
 	for name, want := range map[string]string{
-		"agent-20261207T101500Z-000001.log": "first",
-		"agent-20261207T101500Z-000002.log": "second",
+		"agent-000001.log": "first",
+		"agent-000002.log": "second",
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

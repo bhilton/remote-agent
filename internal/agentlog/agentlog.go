@@ -12,23 +12,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"time"
 )
 
 // Options configure Open.
 type Options struct {
 	// Dir is the directory the files are written to. It is created if needed.
 	Dir string
-	// Start is the agent's start time. It is part of every file name, and
-	// nothing depends on it being right.
-	Start time.Time
 	// Level is the lowest level that is written.
 	Level slog.Level
-	// MaxFileBytes is the size at which a new file is started.
-	MaxFileBytes int64
-	// MaxFiles is the number of log files kept in Dir. The ones with the
-	// lowest sequence numbers are deleted.
-	MaxFiles int
 	// Stderr, when not nil, receives a copy of every line. It is set in
 	// developer mode.
 	Stderr io.Writer
@@ -44,7 +35,7 @@ type Log struct {
 // Open starts a new log file in opts.Dir and returns a logger that writes to
 // it.
 func Open(opts Options) (*Log, error) {
-	files, err := openFileSet(opts.Dir, opts.Start, opts.MaxFileBytes, opts.MaxFiles)
+	files, err := openFileSet(opts.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("agent log: %w", err)
 	}
