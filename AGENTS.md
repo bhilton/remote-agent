@@ -48,7 +48,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   independent review and opens the pull request. Review comes last so it
   covers the final code.
   - Codex uses `$slice` and `$pr-checks` under `.agents/skills/` and
-    `.codex/agents/slice-implementer.toml`.
+    `.codex/agents/slice-implementer.toml`. Run the global `$simplify` skill
+    after implementation checks and before independent review (slice step 5).
   - Claude uses `/slice` and `/pr-checks` under `.claude/skills/` and
     `.claude/agents/slice-implementer.md`, with `/simplify` and `/code-review`.
 - A session that opens a pull request, or pushes to one, waits for its

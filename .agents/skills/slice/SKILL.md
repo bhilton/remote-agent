@@ -130,13 +130,16 @@ Send what is wrong back to the same agent. Fix a few lines yourself.
 
 ## 5. Simplify
 
-Use the `simplify` skill if available. Otherwise inspect the diff for
-duplicate work, unnecessary complexity, misplaced logic and avoidable
-cost. Reuse existing helpers where they fit. Apply only changes that
-preserve the contract and its tests.
+After step 4 passes, run the global `$simplify` skill once on the whole
+slice, including new files, tests and any fixes from step 4. Follow its
+instructions for independent passes. If the skill is missing, check reuse,
+simplicity, efficiency and abstraction boundaries yourself. In either
+case, keep only changes that preserve the contract and its tests.
 
-It comes before the review because it edits code. A review is a statement
-about the code it read. Anything changed afterwards has not been reviewed.
+Do this before the independent correctness review so that review covers
+the code that will ship. The cleanup passes do not replace step 6.
+If a pass finds a correctness problem, handle it under step 4 and add a
+regression test. Report what was simplified or why no cleanup was needed.
 
 Much of the complexity in this codebase is there on purpose, and `AGENTS.md`
 records where: the comparison joined to the read in `follow`, the lock as the
