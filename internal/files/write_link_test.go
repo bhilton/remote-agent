@@ -1,6 +1,7 @@
 package files
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -39,6 +40,16 @@ func requireLink(t *testing.T, path string) {
 	}
 }
 
+// requireRegular fails the test unless path is a regular file of its own,
+// not a link to one.
+func requireRegular(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("%s is not a regular file of its own (%v, %v)", path, info, err)
+	}
+}
+
 // requireContent fails the test unless the file at path holds content.
 func requireContent(t *testing.T, path, content string) {
 	t.Helper()
@@ -48,10 +59,10 @@ func requireContent(t *testing.T, path, content string) {
 	}
 }
 
-// An upload to a link writes the file the link leads to, in that file's
-// own directory, and leaves the link a link. Renaming over the link would
-// replace it and leave the file with its old content.
-func TestWriteThroughASymbolicLink(t *testing.T) {
+// An upload to a link replaces the link with the new file, and the file
+// the link led to keeps its content (ADR 0032). The new file takes the
+// permission bits of the file the link led to, as of any file it replaces.
+func TestWriteReplacesASymbolicLink(t *testing.T) {
 	for _, shape := range []struct {
 		name string
 		// links makes the link at link, which leads to target, possibly
@@ -83,21 +94,25 @@ func TestWriteThroughASymbolicLink(t *testing.T) {
 				t.Errorf("Write reports %+v, want a replaced file described by the path given", written)
 			}
 			if runtime.GOOS != "windows" && written.Info.Mode != "0600" {
-				t.Errorf("the file has the mode %s, want the 0600 of the file it replaced", written.Info.Mode)
+				t.Errorf("the file has the mode %s, want the 0600 of the file the link led to", written.Info.Mode)
 			}
-			requireLink(t, link)
-			requireContent(t, target, "new content")
+			requireRegular(t, link)
+			requireContent(t, link, "new content")
+			requireContent(t, target, "old")
+			if middle := filepath.Join(etc, "middle"); slices.Contains(before, "middle") {
+				requireLink(t, middle)
+			}
 			if got := names(t, store); !slices.Equal(got, []string{"app.conf"}) {
-				t.Errorf("the directory of the file holds %v, want the file alone", got)
+				t.Errorf("the directory of the old file holds %v, want the file alone", got)
 			}
 			if got := names(t, etc); !slices.Equal(got, before) {
-				t.Errorf("the directory of the link holds %v, want %v", got, before)
+				t.Errorf("the directory of the path holds %v, want %v", got, before)
 			}
 		})
 	}
 }
 
-func TestWriteThroughASymbolicLinkSetsTheModeOfTheFile(t *testing.T) {
+func TestWriteOverASymbolicLinkSetsTheModeOfTheNewFileOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no permission bits")
 	}
@@ -108,51 +123,78 @@ func TestWriteThroughASymbolicLinkSetsTheModeOfTheFile(t *testing.T) {
 	if _, err := Write(link, strings.NewReader("#!/bin/sh\n"), WriteOptions{Mode: &executable}); err != nil {
 		t.Fatal(err)
 	}
+	requireRegular(t, link)
+	if info, err := os.Lstat(link); err != nil || info.Mode().Perm() != executable {
+		t.Errorf("the path holds %v (%v), want the mode %v", info, err, executable)
+	}
 	info, err := os.Stat(target)
-	if err != nil || info.Mode().Perm() != executable {
-		t.Errorf("the file has the mode %v (%v), want %v", info.Mode().Perm(), err, executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("the file the link led to has the mode %v, want its own 0600", info.Mode().Perm())
 	}
 }
 
-// Writing through a link that leads to nothing would create a file at a
-// path that the request does not hold.
-func TestWriteRefusesALinkThatLeadsNowhere(t *testing.T) {
+// A link that leads to nothing is nothing to replace: the upload makes a
+// new file at the path, and nothing where the link led.
+func TestWriteOverALinkThatLeadsNowhereCreatesAFile(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "app.conf")
 	symlink(t, "missing.conf", link)
-	_, err := Write(link, strings.NewReader("content"), WriteOptions{})
-	if KindOf(err) != KindNotAFile {
-		t.Errorf("got %v, want ErrNotAFile", err)
+	written, err := Write(link, strings.NewReader("content"), WriteOptions{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	requireLink(t, link)
+	if !written.Created || written.Info.Path != link || written.Info.Type != TypeFile {
+		t.Errorf("Write reports %+v, want a created file described by the path given", written)
+	}
+	if runtime.GOOS != "windows" && written.Info.Mode != "0644" {
+		t.Errorf("the file has the mode %s, want the default 0644", written.Info.Mode)
+	}
+	requireRegular(t, link)
+	requireContent(t, link, "content")
+	if _, err := os.Lstat(filepath.Join(dir, "missing.conf")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("something was made where the link led (%v)", err)
+	}
 	if got := names(t, dir); !slices.Equal(got, []string{"app.conf"}) {
-		t.Errorf("the directory holds %v, want the link alone", got)
+		t.Errorf("the directory holds %v, want the new file alone", got)
 	}
 }
 
 func TestWriteRefusesALinkToADirectory(t *testing.T) {
 	dir := t.TempDir()
+	target := t.TempDir()
 	link := filepath.Join(dir, "link")
-	symlink(t, t.TempDir(), link)
+	symlink(t, target, link)
 	if _, err := Write(link, strings.NewReader("content"), WriteOptions{}); KindOf(err) != KindNotAFile {
 		t.Errorf("got %v, want ErrNotAFile", err)
 	}
 	requireLink(t, link)
+	if got := names(t, target); len(got) != 0 {
+		t.Errorf("the directory the link leads to holds %v, want nothing", got)
+	}
+	if got := names(t, dir); !slices.Equal(got, []string{"link"}) {
+		t.Errorf("the directory of the link holds %v, want the link alone", got)
+	}
 }
 
-// A failed upload through a link leaves the file as it was, and the
-// temporary file, which is in the directory of the file, is gone.
-func TestWriteThroughALinkThatFailsChangesNothing(t *testing.T) {
+// A failed upload to a link leaves the link a link and the file it led to
+// as it was, and the temporary file, which is in the directory of the
+// path, is gone.
+func TestWriteOverALinkThatFailsChangesNothing(t *testing.T) {
 	store, etc, target := linkedFile(t, "old")
 	link := filepath.Join(etc, "app.conf")
 	symlink(t, target, link)
-	_, err := Write(link, strings.NewReader("new"), WriteOptions{SHA256: sumOf("something else")})
-	if KindOf(err) != KindChecksum {
-		t.Fatalf("got %v, want a checksum error", err)
+	if _, err := Write(link, &failingReader{}, WriteOptions{}); err == nil {
+		t.Fatal("the write succeeded, want the error of the reader")
 	}
 	requireLink(t, link)
 	requireContent(t, target, "old")
+	if got := names(t, etc); !slices.Equal(got, []string{"app.conf"}) {
+		t.Errorf("the directory of the path holds %v, want the link alone", got)
+	}
 	if got := names(t, store); !slices.Equal(got, []string{"app.conf"}) {
-		t.Errorf("the directory of the file holds %v, want the file alone", got)
+		t.Errorf("the directory of the old file holds %v, want the file alone", got)
 	}
 }

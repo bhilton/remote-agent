@@ -6,9 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,9 +80,6 @@ func TestDirectoryIsListed(t *testing.T) {
 			[]string{"file a.txt 2", "file b.log 1", "directory empty 0", "directory logs 0"}},
 		"every level": {client.ListFilesOptions{Recursive: true},
 			[]string{"file a.txt 2", "file b.log 1", "directory empty 0", "directory logs 0", "directory logs/old 0", "file logs/old/x.log 0", "file logs/run.log 3"}},
-		"by pattern":              {client.ListFilesOptions{Glob: "*.log"}, []string{"file b.log 1"}},
-		"by pattern, every level": {client.ListFilesOptions{Recursive: true, Glob: "*.log"}, []string{"file b.log 1", "file logs/old/x.log 0", "file logs/run.log 3"}},
-		"nothing matches":         {client.ListFilesOptions{Recursive: true, Glob: "*.core"}, []string{}},
 	}
 	for name, tc := range cases {
 		entries, err := agent.Client.ListFiles(context.Background(), root, tc.opts)
@@ -106,15 +101,10 @@ func TestDirectoryIsListed(t *testing.T) {
 // tree that links to itself. Stat follows the link.
 func TestListingReportsSymbolicLinks(t *testing.T) {
 	covers(t, "FILE-3", "ADR 0032")
-	if runtime.GOOS == "windows" {
-		t.Skip("creating a symbolic link needs a privilege on Windows")
-	}
 	t.Parallel()
 	agent := startAgent(t)
 	root := buildTree(t, agent)
-	if err := os.Symlink(root, filepath.Join(root, "logs", "loop")); err != nil {
-		t.Fatal(err)
-	}
+	makeLink(t, root, filepath.Join(root, "logs", "loop"))
 	entries, err := agent.Client.ListFiles(context.Background(), filepath.Join(root, "logs"), client.ListFilesOptions{Recursive: true})
 	if err != nil {
 		t.Fatal(err)

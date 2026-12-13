@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/files"
@@ -78,8 +77,6 @@ func (a *api) failFile(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, codeDirectoryNotEmpty, err.Error())
 	case files.KindInUse:
 		writeError(w, http.StatusConflict, codeFileInUse, err.Error())
-	case files.KindChecksum:
-		writeError(w, http.StatusUnprocessableEntity, codeChecksumMismatch, err.Error())
 	default:
 		a.failFileOther(w, err)
 	}
@@ -200,7 +197,7 @@ func (a *api) deleteFile(w http.ResponseWriter, r *http.Request) {
 // putFileContent is PUT /v1/files/content. The body is the content. The
 // status is 201 when the file is new and 200 when it replaced one.
 func (a *api) putFileContent(w http.ResponseWriter, r *http.Request) {
-	query, path, err := fileRequest(r, "sha256", "mode")
+	query, path, err := fileRequest(r, "mode")
 	if err != nil {
 		a.failFile(w, err)
 		return
@@ -249,14 +246,6 @@ func (b *receivedBody) Read(buffer []byte) (int, error) {
 // writeOptionsOf reads the optional parameters of an upload.
 func writeOptionsOf(query url.Values) (files.WriteOptions, error) {
 	var opts files.WriteOptions
-	sum, _, err := single(query, "sha256")
-	if err != nil {
-		return opts, err
-	}
-	if sum != "" && (len(sum) != 64 || strings.Trim(strings.ToLower(sum), "0123456789abcdef") != "") {
-		return opts, invalidRequest("sha256: %q must be 64 hexadecimal digits", sum)
-	}
-	opts.SHA256 = sum
 	mode, given, err := single(query, "mode")
 	if err != nil || !given {
 		return opts, err
@@ -273,7 +262,7 @@ func writeOptionsOf(query url.Values) (files.WriteOptions, error) {
 // listFiles is GET /v1/files/list. The entries are written as they are
 // found, so a large tree is never held in memory.
 func (a *api) listFiles(w http.ResponseWriter, r *http.Request) {
-	query, path, err := fileRequest(r, "recursive", "glob")
+	query, path, err := fileRequest(r, "recursive")
 	if err != nil {
 		a.failFile(w, err)
 		return
@@ -283,12 +272,7 @@ func (a *api) listFiles(w http.ResponseWriter, r *http.Request) {
 		a.failFile(w, err)
 		return
 	}
-	glob, _, err := single(query, "glob")
-	if err != nil {
-		a.failFile(w, err)
-		return
-	}
-	listing, err := files.OpenListing(path, files.ListOptions{Recursive: recursive, Glob: glob})
+	listing, err := files.OpenListing(path, files.ListOptions{Recursive: recursive})
 	if err != nil {
 		a.failFile(w, err)
 		return

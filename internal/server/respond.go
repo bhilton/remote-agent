@@ -29,7 +29,6 @@ const (
 	codeNotADirectory     = "not_a_directory"
 	codeDirectoryNotEmpty = "directory_not_empty"
 	codeFileInUse         = "file_in_use"
-	codeChecksumMismatch  = "checksum_mismatch"
 	codeInvalidCursor     = "invalid_cursor"
 
 	codeOriginNotAllowed     = "origin_not_allowed"

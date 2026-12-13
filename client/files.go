@@ -83,10 +83,6 @@ func (c *Client) ReadFile(ctx context.Context, path string, opts ReadFileOptions
 
 // WriteFileOptions says how an uploaded file is written.
 type WriteFileOptions struct {
-	// SHA256, when not empty, is the checksum the content must have, as 64
-	// hexadecimal digits. The agent does not write content with another
-	// checksum and answers with the code "checksum_mismatch".
-	SHA256 string
 	// Mode, when not zero, is the permission bits of the file, at most
 	// 0777. Without it a file that is replaced keeps its bits and a new
 	// file gets 0644. It has no effect when the agent runs on Windows.
@@ -96,7 +92,8 @@ type WriteFileOptions struct {
 // WrittenFile describes a file after an upload.
 type WrittenFile struct {
 	FileInfo
-	// SHA256 is the checksum of the content as the agent wrote it.
+	// SHA256 is the checksum of the bytes written, as 64 hexadecimal digits.
+	// Compare it with the checksum of the bytes sent to verify the upload.
 	SHA256 string `json:"sha256"`
 }
 
@@ -108,15 +105,14 @@ type WrittenFile struct {
 // of the file must exist. The call is safe to repeat when content can be
 // read again from its start.
 //
-// When path is a symbolic link, the file that the link leads to is replaced
-// and the link stays; a link that leads to nothing is refused with the code
-// "not_a_file". A file that replaces another keeps its permission bits, and
-// its owner and group as far as the agent's account may set them.
+// An upload replaces a symbolic link and leaves its target unchanged.
+// If the link led to a regular file, created is false. As for any replaced
+// file, the upload inherits its permission bits unless Mode is given, and
+// on Unix its owner and group where permitted. A dangling link becomes a
+// new file and created is true. A link to a directory is refused with
+// the code "not_a_file".
 func (c *Client) WriteFile(ctx context.Context, path string, content io.Reader, opts WriteFileOptions) (written *WrittenFile, created bool, err error) {
 	query := filePath(path)
-	if opts.SHA256 != "" {
-		query.Set("sha256", opts.SHA256)
-	}
 	if opts.Mode != 0 {
 		query.Set("mode", fmt.Sprintf("%04o", opts.Mode.Perm()))
 	}
@@ -149,9 +145,6 @@ func (c *Client) StatFile(ctx context.Context, path string) (*FileInfo, error) {
 type ListFilesOptions struct {
 	// Recursive also lists what is in the directories, at every depth.
 	Recursive bool
-	// Glob, when not empty, keeps the entries whose name matches the
-	// pattern, such as "*.log".
-	Glob string
 }
 
 // ListFiles lists a directory (GET /v1/files/list): a directory before what
@@ -164,9 +157,6 @@ func (c *Client) ListFiles(ctx context.Context, path string, opts ListFilesOptio
 	query := filePath(path)
 	if opts.Recursive {
 		query.Set("recursive", "true")
-	}
-	if opts.Glob != "" {
-		query.Set("glob", opts.Glob)
 	}
 	body, err := c.stream(ctx, "/v1/files/list", query, nil, "application/json")
 	if err != nil {

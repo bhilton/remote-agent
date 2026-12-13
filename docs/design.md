@@ -665,8 +665,7 @@ evidence for each.
   link led to is not touched; a link that leads to a directory is refused.
   A replaced file keeps its owner and group as far as the agent's account
   may set them, and loses its other hard links and its extended
-  attributes. Replacing the link is not built yet: until the slice that
-  changes it, the agent writes the file that the link leads to.
+  attributes.
   [ADR 0032](adr/0032-file-access.md)
 - **Q65** The follow cursor in a request body: not built. The cursor stays
   a query parameter. One request follows at most 256 files, a cursor for

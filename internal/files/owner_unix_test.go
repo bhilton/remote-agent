@@ -44,32 +44,76 @@ func otherGroup(t *testing.T, dir string) int {
 	return 0
 }
 
-// A replaced file keeps its group. Only the group is tested: an account
-// that is not the administrator cannot give a file to another owner, and
-// so cannot make a file whose kept owner would show. Keeping the owner,
-// and leaving what may not be set, need the administrator to test.
+// ownerOf returns the owner of the file at path.
+func ownerOf(t *testing.T, path string) int {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int(info.Sys().(*syscall.Stat_t).Uid)
+}
+
+// An account in several groups can test group preservation without
+// needing permission to change the owner.
 func TestWriteKeepsTheGroupOfAReplacedFile(t *testing.T) {
-	for _, through := range []string{"the path", "a link"} {
-		t.Run(through, func(t *testing.T) {
-			dir := t.TempDir()
-			group := otherGroup(t, dir)
-			target := filepath.Join(dir, "shared.conf")
-			writeFile(t, target, "old")
-			if err := os.Chown(target, -1, group); err != nil {
-				t.Fatal(err)
-			}
-			path := target
-			if through == "a link" {
-				path = filepath.Join(dir, "link.conf")
-				symlink(t, "shared.conf", path)
-			}
-			if _, err := Write(path, strings.NewReader("new"), WriteOptions{}); err != nil {
-				t.Fatal(err)
-			}
-			requireContent(t, target, "new")
-			if got := groupOf(t, target); got != group {
-				t.Errorf("the replaced file has the group %d, want the %d of the file it replaced", got, group)
-			}
-		})
+	dir := t.TempDir()
+	group := otherGroup(t, dir)
+	path := filepath.Join(dir, "shared.conf")
+	writeFile(t, path, "old")
+	if err := os.Chown(path, -1, group); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(path, strings.NewReader("new"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	requireContent(t, path, "new")
+	if got := groupOf(t, path); got != group {
+		t.Errorf("the replaced file has the group %d, want the %d of the file it replaced", got, group)
+	}
+}
+
+// An upload to a link gives the new file the group of the file the link
+// led to, as for any replaced file (ADR 0032), and leaves that file alone.
+func TestWriteOverALinkKeepsTheGroupOfTheFileItLedTo(t *testing.T) {
+	_, etc, target := linkedFile(t, "old")
+	group := otherGroup(t, etc)
+	if err := os.Chown(target, -1, group); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(etc, "app.conf")
+	symlink(t, target, link)
+	if _, err := Write(link, strings.NewReader("new"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	requireRegular(t, link)
+	requireContent(t, target, "old")
+	if got := groupOf(t, link); got != group {
+		t.Errorf("the new file has the group %d, want the %d of the file the link led to", got, group)
+	}
+}
+
+// An upload to a link gives the new file the owner of the file the link
+// led to. Only the administrator may give a file another owner, so only it
+// can make a file whose kept owner would show.
+func TestWriteOverALinkKeepsTheOwnerOfTheFileItLedTo(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only the administrator may give a file another owner")
+	}
+	_, etc, target := linkedFile(t, "old")
+	// Any owner other than the administrator shows that it was kept; 65534
+	// is "nobody" on the systems that have one, and an owner need not exist.
+	const owner = 65534
+	if err := os.Chown(target, owner, -1); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(etc, "app.conf")
+	symlink(t, target, link)
+	if _, err := Write(link, strings.NewReader("new"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	requireRegular(t, link)
+	if got := ownerOf(t, link); got != owner {
+		t.Errorf("the new file has the owner %d, want the %d of the file the link led to", got, owner)
 	}
 }

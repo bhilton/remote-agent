@@ -499,10 +499,14 @@ paths:
       description: >
         The request body is the content of the file. It is written to a file
         of another name in the same directory, `.<name>.upload-<random>`,
-        which takes the name of the target only once all of it has arrived,
-        has the expected checksum and is flushed to disk. A reader of the
-        path finds the old file or the new one, never a part, and an upload
-        that fails leaves the path as it was. The request is safe to repeat.
+        which takes the name of the target only once all of it has arrived
+        and is flushed to disk. A reader of the path finds the old file or
+        the new one, never a part, and an upload that fails leaves the path
+        as it was. The request is safe to repeat.
+
+
+        To verify an upload, compare the SHA-256 checksum in the response
+        with the checksum of the bytes sent.
 
 
         The directory of the file must exist. The body has no size limit.
@@ -510,10 +514,11 @@ paths:
         other name behind.
 
 
-        When the path is a symbolic link, the file that the link leads to is
-        replaced, in its own directory, and the link stays. A link that
-        leads to nothing is refused with status 409 and the code
-        `not_a_file`. To replace the link itself, remove it first.
+        An upload to a symbolic link replaces the link with a regular file.
+        If the link led to a file, that file stays unchanged. The response
+        is 200 and the new file inherits its permissions and ownership as
+        described below. A dangling link becomes a new file (201). A link
+        to a directory is refused with status 409 and the code `not_a_file`.
 
 
         A file that replaces another keeps the permission bits, the owner
@@ -530,15 +535,6 @@ paths:
         and the code `invalid_request`. Nothing is written.
       parameters:
         - $ref: "#/components/parameters/FilePath"
-        - name: sha256
-          in: query
-          description: >
-            The SHA-256 checksum the content must have, as 64 hexadecimal
-            digits. Content with another checksum is not written, and the
-            answer is status 422 with the code `checksum_mismatch`.
-          schema:
-            type: string
-            pattern: "^[0-9a-fA-F]{64}$"
         - name: mode
           in: query
           description: >
@@ -559,13 +555,17 @@ paths:
               format: binary
       responses:
         "201":
-          description: The file is new.
+          description: >
+            The file is new. Nothing was at the path, or a symbolic link
+            that led to nothing.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/WrittenFile"
         "200":
-          description: The file replaced one that was there.
+          description: >
+            The file replaced one that was there, or a symbolic link that
+            led to one.
           content:
             application/json:
               schema:
@@ -577,8 +577,6 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "409":
-          $ref: "#/components/responses/Error"
-        "422":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -615,7 +613,8 @@ paths:
       description: >
         Returns what the directory holds: a directory before what is in it,
         and the entries of one directory in the order of their names.
-        Symbolic links are listed as links and not followed.
+        Symbolic links are listed as links and not followed. Clients filter
+        the returned names.
 
 
         The entries are sent as they are found. A response that breaks off
@@ -628,17 +627,6 @@ paths:
           schema:
             type: boolean
             default: false
-        - name: glob
-          in: query
-          description: >
-            Only entries whose name matches this pattern. `*` stands for any
-            run of characters, `?` for one character and `[a-z]` for one of
-            a set. With `recursive`, directories are searched whether or not
-            their own name matches. A pattern that holds a path separator is
-            refused, because it can match no name.
-          schema:
-            type: string
-            example: "*.log"
       responses:
         "200":
           description: The entries.
@@ -1533,8 +1521,6 @@ components:
                 to be removed alone.
                 `file_in_use`: another program has the file open in a way
                 that does not allow this. Only Windows has that.
-                `checksum_mismatch`: the uploaded content does not have the
-                checksum the request gave.
                 `invalid_cursor`: the cursor is not one that this agent can
                 read.
                 `origin_not_allowed`: the request has an Origin header, so
