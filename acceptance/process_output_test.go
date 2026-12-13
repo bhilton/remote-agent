@@ -68,7 +68,7 @@ func TestOutputIsFollowed(t *testing.T) {
 	}
 	defer reader.Close()
 	requireNext(t, reader, "first\n")
-	if p, err := agent.Client.Process(context.Background(), started.ID); err != nil || p.State != client.StateRunning {
+	if p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{}); err != nil || p.State != client.StateRunning {
 		t.Fatalf("after the first line arrived the process is %+v (%v), want it still running", p, err)
 	}
 

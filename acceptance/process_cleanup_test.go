@@ -14,7 +14,7 @@ import (
 // ID.
 func requireUnknown(t *testing.T, agent *Agent, id string) {
 	t.Helper()
-	_, err := agent.Client.Process(context.Background(), id)
+	_, err := agent.Client.Process(context.Background(), id, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
 }
 
@@ -107,7 +107,7 @@ func TestFinishedProcessesPastTheAgeLimitAreRemoved(t *testing.T) {
 
 	deadline := time.Now().Add(processTimeout)
 	for {
-		_, err := agent.Client.Process(ctx, started.ID)
+		_, err := agent.Client.Process(ctx, started.ID, client.ProcessOptions{})
 		if err != nil {
 			requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
 			break
@@ -124,7 +124,7 @@ func TestFinishedProcessesPastTheAgeLimitAreRemoved(t *testing.T) {
 		t.Error("the directory of the removed process is still there")
 	}
 	// Older than the limit, but not finished.
-	if p, err := agent.Client.Process(ctx, running.ID); err != nil || p.State != client.StateRunning {
+	if p, err := agent.Client.Process(ctx, running.ID, client.ProcessOptions{}); err != nil || p.State != client.StateRunning {
 		t.Errorf("the process that has not finished: %+v, %v; want it running", p, err)
 	}
 	hold.open()
@@ -142,7 +142,7 @@ func TestAgeLimitIsAppliedWhenTheAgentStarts(t *testing.T) {
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
 	waitFinished(t, agent, started.ID)
 	time.Sleep(1500 * time.Millisecond)
-	if _, err := agent.Client.Process(context.Background(), started.ID); err != nil {
+	if _, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{}); err != nil {
 		t.Fatalf("with no age limit, the process is gone after 1.5 seconds: %v", err)
 	}
 	agent.Stop()

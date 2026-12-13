@@ -290,7 +290,7 @@ type trackedProcess struct {
 func startTracked(c *client.Client, tracked trackedCommand) (trackedProcess, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	started, _, err := c.StartProcess(ctx, tracked.Request)
+	started, _, err := c.StartProcess(ctx, tracked.Request, client.ProcessOptions{})
 	if err != nil {
 		return trackedProcess{}, err
 	}
@@ -319,7 +319,7 @@ func startTracked(c *client.Client, tracked trackedCommand) (trackedProcess, err
 // it running and it has become the sleep that the row is about. Before
 // that the script is still a shell that has not yet set the signal aside.
 func runningCommand(ctx context.Context, c *client.Client, id string, tracked trackedCommand) (identity, error) {
-	p, err := c.Process(ctx, id)
+	p, err := c.Process(ctx, id, client.ProcessOptions{})
 	if err != nil {
 		return identity{}, err
 	}
@@ -344,7 +344,7 @@ func runningCommand(ctx context.Context, c *client.Client, id string, tracked tr
 func reportedBy(c *client.Client, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	p, err := c.Process(ctx, id)
+	p, err := c.Process(ctx, id, client.ProcessOptions{})
 	if err != nil {
 		return "", err
 	}

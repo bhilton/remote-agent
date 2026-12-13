@@ -3,6 +3,8 @@ package tracker
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"testing"
 	"time"
 
@@ -117,5 +119,34 @@ func TestFollowThatIsCutShortReturnsAnError(t *testing.T) {
 		}
 	case <-time.After(testTimeout):
 		t.Fatal("the followed read did not end with its context")
+	}
+}
+
+func TestReadPrefixAfterWithdrawal(t *testing.T) {
+	const id = "01ARYZ6S410000000000000000"
+	store := process.NewStore(t.TempDir())
+	dir := store.Dir(id)
+	if err := os.Mkdir(string(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output := &process.Output{Path: dir.StdoutFile()}
+	if data, size, err := ReadPrefix(output, 10); err != nil || size != 0 || data == nil || len(data) != 0 {
+		t.Fatalf("before creation: got %v, %d, %v, want an empty stream", data, size, err)
+	}
+	// Withdraw after lookup but before opening the capture, with no runner
+	// needed to control when those two operations happen.
+	if _, err := store.Withdraw(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadPrefix(output, 10); !errors.Is(err, process.ErrNotFound) {
+		t.Errorf("after withdrawal: got %v, want process.ErrNotFound", err)
+	}
+}
+
+func TestReadPrefixAfterCaptureDisappears(t *testing.T) {
+	dir := process.Dir(t.TempDir())
+	output := &process.Output{Path: dir.StdoutFile(), Size: 1}
+	if _, _, err := ReadPrefix(output, 10); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing nonempty stream: got %v, want fs.ErrNotExist", err)
 	}
 }

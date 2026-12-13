@@ -76,7 +76,7 @@ func TestProcessesAreListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen, err := other.Process(context.Background(), second.ID)
+	seen, err := other.Process(context.Background(), second.ID, client.ProcessOptions{})
 	if err != nil || seen.State != client.StateRunning || seen.Labels["part"] != "2" {
 		t.Errorf("another client sees %+v (%v), want the running process", seen, err)
 	}
@@ -264,9 +264,9 @@ func TestUnknownProcess(t *testing.T) {
 	}
 	for name, id := range ids {
 		t.Run(name, func(t *testing.T) {
-			_, err := agent.Client.Process(context.Background(), id)
+			_, err := agent.Client.Process(context.Background(), id, client.ProcessOptions{})
 			requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
-			_, err = agent.Client.WaitProcess(context.Background(), id, 0)
+			_, err = agent.Client.Process(context.Background(), id, client.ProcessOptions{Wait: true})
 			requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
 			_, err = agent.Client.ProcessOutput(context.Background(), id, client.Stdout, client.OutputOptions{})
 			requireErrorCode(t, err, http.StatusNotFound, "process_not_found")

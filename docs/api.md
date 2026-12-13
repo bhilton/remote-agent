@@ -101,9 +101,9 @@ Agent description:
 ## Processes
 | Request | Purpose |
 |---|---|
-| `POST /v1/processes` | Start a process |
+| `POST /v1/processes` | Start a process, optionally wait and include output |
 | `GET /v1/processes` | List processes in pages, optionally filtered by state or label |
-| `GET /v1/processes/{id}` | One process record. With `wait=finished&timeout=60` the request stays open until the process finishes or the timeout passes. |
+| `GET /v1/processes/{id}` | Describe a process, optionally wait and include output. |
 | `POST /v1/processes/{id}/stop` | Interrupt: graceful request, then forced kill |
 | `DELETE /v1/processes/{id}` | Remove the record and captured output of a finished process |
 | `GET /v1/processes/{id}/stdout` | Captured stdout as bytes, from `offset` on. `follow=true` keeps the response open. |
@@ -147,13 +147,21 @@ Listing:
   the processes that carry that label; given several times, a process must
   carry every one.
 
-Waiting for completion
-([ADR 0016](adr/0016-waiting-for-completion.md)):
+Start and lookup share two independent response options
+([ADR 0043](adr/0043-wait-and-output-on-start.md)). For example,
+`POST /v1/processes?wait=finished&timeout=30&include_output=true` waits up
+to 30 seconds and returns the process with its output so far. A retry
+with the same body and `request_id` can change either option.
+
+- With `include_output=true`, each separately captured stream includes
+  `data`, the first 64 KiB at most as base64, and `more`. If `more` is
+  true, read the rest at the offset given by the decoded byte count.
+  Later writes can add bytes even when `more` is false.
 - `GET /v1/processes/{id}?wait=finished&timeout=60` answers as soon as the
   process finishes, and within one second of it.
 - `timeout` is in whole seconds, 60 when it is left out and at most 3600.
-- If the timeout passes first, the answer is the current record with
-  `"state": "running"`. The client asks again.
+- If the timeout passes first, the process can still be `accepted` or
+  `running`. The client asks again.
 - The answer is always the current state read from disk, so a client that
   reconnects after any failure cannot miss the completion.
 - A wait that does not answer by its timeout means the agent is unreachable.
@@ -176,7 +184,7 @@ Start request:
   already started, with status 200 where the first answer had 201. The same
   `request_id` with different content is refused with `request_id_reused`
   ([ADR 0027](adr/0027-start-requests.md)).
-- The answer comes once the request is recorded and the runner is started,
+- Without `wait` the answer comes once the request is recorded and the runner starts,
   normally with `"state": "accepted"`. A command that cannot be started is
   not an error of the request: the process finishes with the outcome
   `start_failed` and a `detail` that says why.

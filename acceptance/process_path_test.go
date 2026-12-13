@@ -83,7 +83,7 @@ func TestProgramWithoutDirectoryIsRefusedWhenEnvSetsPath(t *testing.T) {
 // as invalid and says what the client can do instead.
 func requireLookupRefused(t *testing.T, agent *Agent, request client.StartRequest) {
 	t.Helper()
-	_, _, err := agent.Client.StartProcess(context.Background(), request)
+	_, _, err := agent.Client.StartProcess(context.Background(), request, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
 	for _, advice := range []string{"full path", "script"} {
 		if !strings.Contains(err.Error(), advice) {

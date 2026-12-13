@@ -53,7 +53,7 @@ func TestStartProcess(t *testing.T) {
 			TimeoutSeconds:   90,
 			GraceSeconds:     Seconds(0),
 			LeftoverChildren: LeftoverKeep,
-		})
+		}, ProcessOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +102,7 @@ func TestStartProcess(t *testing.T) {
 // that does not know the fields is not sent them.
 func TestStartProcessLeavesOutWhatIsNotSet(t *testing.T) {
 	c, seen := serverRecording(t, http.StatusCreated, finishedProcess)
-	if _, _, err := c.StartProcess(context.Background(), StartRequest{Argv: []string{"prog"}}); err != nil {
+	if _, _, err := c.StartProcess(context.Background(), StartRequest{Argv: []string{"prog"}}, ProcessOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if request := <-seen; request.body != `{"argv":["prog"]}` {
@@ -143,7 +143,7 @@ func TestStopProcess(t *testing.T) {
 
 func TestProcessReportsWhyItWasInterrupted(t *testing.T) {
 	c, _ := serverRecording(t, http.StatusOK, `{"id":"X","state":"finished","outcome":"interrupted","interrupt_reason":"reboot"}`)
-	p, err := c.Process(context.Background(), "X")
+	p, err := c.Process(context.Background(), "X", ProcessOptions{})
 	if err != nil || p.Outcome != OutcomeInterrupted || p.InterruptReason != InterruptReboot || p.Stop != nil {
 		t.Errorf("Process = %+v, %v", p, err)
 	}
@@ -168,7 +168,7 @@ func TestDeleteProcess(t *testing.T) {
 
 func TestStartProcessReportsARefusal(t *testing.T) {
 	c, _ := serverRecording(t, http.StatusConflict, `{"error":{"code":"request_id_reused","message":"used before"}}`)
-	_, _, err := c.StartProcess(context.Background(), StartRequest{RequestID: "r-1", Script: "echo"})
+	_, _, err := c.StartProcess(context.Background(), StartRequest{RequestID: "r-1", Script: "echo"}, ProcessOptions{})
 	var refused *Error
 	if !errors.As(err, &refused) || refused.Code != "request_id_reused" || refused.StatusCode != http.StatusConflict {
 		t.Errorf("error = %v, want the agent's request_id_reused", err)
@@ -292,9 +292,9 @@ func TestProcesses(t *testing.T) {
 	}
 }
 
-func TestProcessAndWaitProcess(t *testing.T) {
+func TestProcessOptions(t *testing.T) {
 	c, seen := serverRecording(t, http.StatusOK, finishedProcess)
-	if p, err := c.Process(context.Background(), "01ARYZ6S410000000000000000"); err != nil || p.RequestID != "r-1" {
+	if p, err := c.Process(context.Background(), "01ARYZ6S410000000000000000", ProcessOptions{}); err != nil || p.RequestID != "r-1" {
 		t.Fatalf("Process = %+v, %v", p, err)
 	}
 	if request := <-seen; request.path != "/v1/processes/01ARYZ6S410000000000000000" || request.query != "" {
@@ -304,14 +304,13 @@ func TestProcessAndWaitProcess(t *testing.T) {
 	// The agent takes whole seconds. A timeout is rounded up, so that the
 	// agent never answers before the caller's own timeout.
 	for timeout, want := range map[time.Duration]string{
-		0:                       "timeout=0&wait=finished",
+		0:                       "wait=finished",
 		time.Millisecond:        "timeout=1&wait=finished",
 		time.Second:             "timeout=1&wait=finished",
 		1500 * time.Millisecond: "timeout=2&wait=finished",
 		time.Hour:               "timeout=3600&wait=finished",
-		-time.Second:            "timeout=0&wait=finished",
 	} {
-		if _, err := c.WaitProcess(context.Background(), "01ARYZ6S410000000000000000", timeout); err != nil {
+		if _, err := c.Process(context.Background(), "01ARYZ6S410000000000000000", ProcessOptions{Wait: true, WaitTimeout: timeout}); err != nil {
 			t.Fatal(err)
 		}
 		if request := <-seen; request.query != want || request.path != "/v1/processes/01ARYZ6S410000000000000000" {
@@ -324,7 +323,7 @@ func TestProcessAndWaitProcess(t *testing.T) {
 // another endpoint.
 func TestProcessIDIsEscaped(t *testing.T) {
 	c, seen := serverRecording(t, http.StatusNotFound, `{"error":{"code":"process_not_found","message":"no such process"}}`)
-	_, err := c.Process(context.Background(), "a/b?c")
+	_, err := c.Process(context.Background(), "a/b?c", ProcessOptions{})
 	var refused *Error
 	if !errors.As(err, &refused) || refused.Code != "process_not_found" {
 		t.Errorf("error = %v, want the agent's process_not_found", err)
@@ -397,5 +396,38 @@ func TestFollowedOutputThatBreaksOffIsAnError(t *testing.T) {
 	}
 	if string(data) != "the first part" {
 		t.Errorf("read %q before the break, want the first part", data)
+	}
+}
+
+func TestStartProcessOptions(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusCreated, finishedProcess)
+	for opts, want := range map[ProcessOptions]string{
+		{}:                    "",
+		{IncludeOutput: true}: "include_output=true",
+		{Wait: true}:          "wait=finished",
+		{Wait: true, WaitTimeout: time.Second + 1, IncludeOutput: true}: "include_output=true&timeout=2&wait=finished",
+	} {
+		if _, _, err := c.StartProcess(t.Context(), StartRequest{Script: "echo"}, opts); err != nil {
+			t.Fatal(err)
+		}
+		if got := (<-seen).query; got != want {
+			t.Errorf("%+v sent %q, want %q", opts, got, want)
+		}
+	}
+}
+
+func TestInvalidOptionsDoNotStartProcess(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusCreated, finishedProcess)
+	for _, opts := range []ProcessOptions{
+		{WaitTimeout: time.Second},
+		{Wait: true, WaitTimeout: -time.Nanosecond},
+		{Wait: true, WaitTimeout: time.Hour + 1},
+	} {
+		if _, _, err := c.StartProcess(t.Context(), StartRequest{Script: "echo"}, opts); err == nil {
+			t.Errorf("accepted %+v", opts)
+		}
+	}
+	if len(seen) != 0 {
+		t.Errorf("sent %d invalid start requests", len(seen))
 	}
 }

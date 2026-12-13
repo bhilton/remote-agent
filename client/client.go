@@ -9,12 +9,13 @@
 //
 // Starting a process and waiting for it:
 //
+//	opts := client.ProcessOptions{Wait: true, IncludeOutput: true}
 //	p, _, err := c.StartProcess(ctx, client.StartRequest{
 //		RequestID: requestID, // makes the call safe to repeat
 //		Argv:      []string{"/opt/tests/run", "--suite", "smoke"},
-//	})
+//	}, opts)
 //	for err == nil && p.State != client.StateFinished {
-//		p, err = c.WaitProcess(ctx, p.ID, time.Minute)
+//		p, err = c.Process(ctx, p.ID, opts)
 //	}
 //
 // Files are named by absolute paths on the agent's machine. Following the

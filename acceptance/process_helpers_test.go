@@ -31,7 +31,7 @@ func steps(list ...string) []string {
 // startProcess starts a process and fails the case when the agent refuses.
 func startProcess(t *testing.T, agent *Agent, request client.StartRequest) *client.Process {
 	t.Helper()
-	p, created, err := agent.Client.StartProcess(context.Background(), request)
+	p, created, err := agent.Client.StartProcess(context.Background(), request, client.ProcessOptions{})
 	if err != nil {
 		t.Fatalf("starting a process: %v", err)
 	}
@@ -48,7 +48,7 @@ func waitFinished(t *testing.T, agent *Agent, id string) *client.Process {
 	ctx, cancel := context.WithTimeout(context.Background(), processTimeout)
 	defer cancel()
 	for {
-		p, err := agent.Client.WaitProcess(ctx, id, 10*time.Second)
+		p, err := agent.Client.Process(ctx, id, client.ProcessOptions{Wait: true, WaitTimeout: 10 * time.Second})
 		if err != nil {
 			t.Fatalf("waiting for process %s: %v", id, err)
 		}
@@ -63,7 +63,7 @@ func waitRunning(t *testing.T, agent *Agent, id string) *client.Process {
 	t.Helper()
 	deadline := time.Now().Add(processTimeout)
 	for {
-		p, err := agent.Client.Process(context.Background(), id)
+		p, err := agent.Client.Process(context.Background(), id, client.ProcessOptions{})
 		if err != nil {
 			t.Fatalf("reading process %s: %v", id, err)
 		}

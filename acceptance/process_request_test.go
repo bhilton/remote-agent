@@ -55,7 +55,7 @@ func TestStartIsSafeToRepeat(t *testing.T) {
 // unless the agent answers with the process of the earlier request.
 func requireRepeat(t *testing.T, agent *Agent, request client.StartRequest, id string) {
 	t.Helper()
-	p, created, err := agent.Client.StartProcess(context.Background(), request)
+	p, created, err := agent.Client.StartProcess(context.Background(), request, client.ProcessOptions{})
 	if err != nil {
 		t.Errorf("repeating the start: %v", err)
 		return
@@ -73,7 +73,7 @@ func TestRequestIDCannotBeReusedForAnotherRequest(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t)
 	first := startProcess(t, agent, client.StartRequest{RequestID: "one", Argv: steps("exit:0")})
-	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{RequestID: "one", Argv: steps("exit:1")})
+	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{RequestID: "one", Argv: steps("exit:1")}, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
 	requireExited(t, waitFinished(t, agent, first.ID), 0)
 

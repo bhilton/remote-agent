@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -550,5 +551,52 @@ func checkWriteFailure(t *testing.T, cause error, code string) {
 				t.Errorf("the log %q does not hold the failure %q", log.String(), err)
 			}
 		})
+	}
+}
+
+func TestInvalidProcessOptionsBeforeStart(t *testing.T) {
+	api := newTestAPI(t)
+	const body = `{"request_id":"test","argv":["prog"]}`
+	for _, query := range []string{"wait=started", "timeout=0", "wait=finished&timeout=3601", "include_output=yes", "include_output=", "include_output=true&include_output=false"} {
+		requireError(t, query, api.do(http.MethodPost, "/v1/processes?"+query, body), http.StatusBadRequest, codeInvalidRequest)
+	}
+	// A rejected request must leave its request ID free.
+	api.start(body)
+}
+
+func TestInlineOutputFields(t *testing.T) {
+	api := newTestAPI(t)
+	p := api.start(`{"argv":["prog"]}`)
+	for _, query := range []string{"", "?include_output=false", "?wait=finished&timeout=0&include_output=true"} {
+		response := api.do(http.MethodGet, "/v1/processes/"+p.ID+query, "")
+		var got struct{ Stdout, Stderr map[string]any }
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, stream := range []map[string]any{got.Stdout, got.Stderr} {
+			want := map[string]any{"size": float64(0)}
+			if strings.Contains(query, "include_output=true") {
+				want["data"] = ""
+				want["more"] = false
+			}
+			if !maps.Equal(stream, want) {
+				t.Errorf("%s: got %v, want %v", query, stream, want)
+			}
+		}
+	}
+}
+
+func TestInlineOutputFailureKeepsProcess(t *testing.T) {
+	api := newTestAPI(t)
+	const body = `{"request_id":"read","argv":["prog"]}`
+	p := api.start(body)
+	if err := os.Mkdir(process.Dir(filepath.Join(api.root, p.ID)).StderrFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	requireError(t, "lookup", api.do(http.MethodGet, "/v1/processes/"+p.ID+"?include_output=true", ""), http.StatusInternalServerError, codeInternal)
+	requireError(t, "repeat", api.do(http.MethodPost, "/v1/processes?include_output=true", body), http.StatusInternalServerError, codeInternal)
+	again := api.do(http.MethodPost, "/v1/processes", body)
+	if again.Code != http.StatusOK || decodeProcess(t, again).ID != p.ID {
+		t.Errorf("retry returned %d %s", again.Code, again.Body)
 	}
 }

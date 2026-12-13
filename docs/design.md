@@ -58,7 +58,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   ([ADR 0018](adr/0018-leftover-child-processes.md)).
 - **PROC-12** A client must be able to run a short command and get its
   outcome and its captured output in one request. The command is tracked
-  like every other (PROC-2).
+  like every other (PROC-2). Start and lookup share the response options in
+  [ADR 0043](adr/0043-wait-and-output-on-start.md).
 
 ### 3.2 Connectivity and startup
 - **CONN-1** The agent is primarily passive: it listens, and remote systems
@@ -428,22 +429,17 @@ evidence for each.
   (PROC-2). Several steps in one script are one runner and one record
   (PROC-10). For PROC-12 the start request takes two options, and the
   agent gets no second kind of command and no further endpoint:
-  - It waits for the end, with a timeout, as the request that describes a
-    process does (PROC-9). The answer is the process as it is then. A
-    command that outlasts the timeout is answered as `running`, and the
-    client goes on with the ordinary requests.
-  - On request the answer holds the captured stdout and stderr, each up to
-    a limit, with a mark when there was more. The rest is read with the
-    ordinary output request from the offset where the answer stopped.
-    Captured output is bytes, so in a JSON answer it is base64.
+  - Start and lookup both accept `wait=finished` with the ordinary
+    `timeout` (PROC-9). Expiry returns the current process.
+  - Independently, `include_output=true` returns the first 64 KiB per
+    captured stream as base64 `data`, even while running. When `more` is
+    true, resume at the decoded length. Only the response is bounded.
+    Capture is unlimited and best effort (ADR 0005).
 
-  A request whose answer was lost is repeated with its `request_id`: it
-  starts nothing and returns the same process. The record is removed with a
-  second request, never as part of the answer, because a client that lost
-  that answer could not learn whether the command ran. Not built. Still to
-  settle in its slice: the names of the options and fields, the limit, and
-  whether the request that describes a process takes the output option
-  too. Still owed: what a trivial command costs on Windows and Linux. On
+  These query options can change on a retry with the same `request_id`.
+  Removal stays separate so a lost answer can be recovered
+  ([ADR 0043](adr/0043-wait-and-output-on-start.md)).
+  Still owed for PERF-1: what a trivial command costs on Windows and Linux. On
   macOS it is known to have finished about 30 ms after the request, against
   2 ms for the command alone; the options save requests, not that time. A
   start on Windows 10 that costs a large part of a second reopens the one

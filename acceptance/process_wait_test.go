@@ -26,7 +26,7 @@ func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 	answered := make(chan answer, 1)
 	asked := time.Now()
 	go func() {
-		p, err := agent.Client.WaitProcess(context.Background(), started.ID, 30*time.Second)
+		p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
 		answered <- answer{p, err, time.Now()}
 	}()
 	// The request must be waiting at the agent when the process ends.
@@ -61,7 +61,7 @@ func TestWaitAnswersAtItsTimeout(t *testing.T) {
 	waitRunning(t, agent, started.ID)
 
 	asked := time.Now()
-	p, err := agent.Client.WaitProcess(context.Background(), started.ID, time.Second)
+	p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{Wait: true, WaitTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestWaitAnswersAtItsTimeout(t *testing.T) {
 	hold.open()
 	requireExited(t, waitFinished(t, agent, started.ID), 0)
 	asked = time.Now()
-	p, err = agent.Client.WaitProcess(context.Background(), started.ID, 30*time.Second)
+	p, err = agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
