@@ -247,7 +247,9 @@ Settled so far:
 - Under systemd, the unit file that the project ships carries
   `KillMode=process`, so that a stop or restart of the unit signals the
   agent only and leaves runners and their commands running
-  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
+  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)). The
+  [restart experiment](experiments/2026-12-systemd-unit.md) measures REL-4
+  under systemd until the acceptance case runs against that file.
 - A script file is UTF-8, with line ends for the command interpreter on
   Windows, where the runner also switches its console to UTF-8
   ([ADR 0026](adr/0026-script-files.md)).

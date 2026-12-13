@@ -124,6 +124,8 @@ Without it the agent cannot be put on a network (SEC-8).
   and
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+  Once the acceptance case runs against the shipped unit file, remove the
+  restart experiment, its dependency check and its workflow (S23).
 - Linux session start, documented (PROC-8).
 - The process tree on Linux (Q51) and the script interpreter in a recovery
   environment (Q44).

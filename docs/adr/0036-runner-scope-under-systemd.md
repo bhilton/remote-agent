@@ -3,6 +3,10 @@
 - **Status:** superseded by [0040](0040-unit-file-keeps-runners-alive.md)
 - **Date:** 2026-12-08
 
+The scope design never shipped. The [measurement record](../experiments/2026-12-systemd-unit.md)
+identifies the commit containing the complete scope experiments and their
+D-Bus dependency.
+
 ## Context
 A tracked process should keep running when only the agent restarts (REL-4),
 and a service is the first way the agent is started (REL-3). The working

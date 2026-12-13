@@ -58,7 +58,7 @@ func TestUnitStateAsTheReportShowsIt(t *testing.T) {
 
 func TestReportHasOneRowForEachMeasurement(t *testing.T) {
 	r := report{
-		Environment: environment{Facts: [][2]string{{"systemd", "systemd 255"}}},
+		Environment: environment{Facts: [][2]string{{"systemd", "systemd 255"}, {"example", "a | b"}}},
 		Restart: []restartResult{
 			{
 				Config: "default settings", Action: "`systemctl restart`", Command: "ends on `SIGTERM`",
@@ -77,11 +77,6 @@ func TestReportHasOneRowForEachMeasurement(t *testing.T) {
 				RunnerGroupAfter: "/system.slice/a.service", CommandGroupAfter: "/system.slice/a.service",
 			},
 		},
-		Handover: []handoverResult{{
-			Variant: "`Type=simple`", Successor: "killed", StartedAfterwards: 1, Serving: "nobody",
-			Unit: "inactive, dead", MainProcess: "none", AfterStop: "nothing was running", OldGroup: "/system.slice/b.service", SuccessorGroup: "/system.slice/b.service",
-		}},
-		Rights:  []rightsResult{{What: "a scope", Result: "refused: a | b"}},
 		Invalid: []string{"restart: something: not running"},
 	}
 	var text strings.Builder
@@ -94,9 +89,8 @@ func TestReportHasOneRowForEachMeasurement(t *testing.T) {
 		// One row for each kind of unit, however many rows it had.
 		"| default settings | `/system.slice/a.service` | `/system.slice/a.service` | `/system.slice/a.service` | none survived |",
 		"| `KillMode=process` | `/system.slice/a.service` | `/system.slice/a.service` | `/system.slice/a.service` | `/system.slice/a.service` |",
-		"| `Type=simple` | killed | 1 | nobody | inactive, dead | none | nothing was running |",
 		// A bar in a cell would start a new cell.
-		`| a scope | refused: a \| b |`,
+		`| example | a \| b |`,
 		"- restart: something: not running",
 	} {
 		if !strings.Contains(text.String(), line+"\n") {

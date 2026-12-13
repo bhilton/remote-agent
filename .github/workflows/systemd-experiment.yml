@@ -11,14 +11,6 @@ name: systemd experiment
 
 on:
   workflow_dispatch:
-    inputs:
-      only:
-        description: >-
-          Experiments to run, separated by commas (restart, handover,
-          rights, selfscope). Empty runs all of them.
-        type: string
-        required: false
-        default: ""
   pull_request:
     paths:
       - experiments/systemd/**
@@ -41,8 +33,7 @@ jobs:
     name: Measure on Ubuntu 24.04
     # A hosted machine is a virtual machine with systemd as process 1 and
     # root through sudo, and it is thrown away afterwards. The experiment
-    # installs units and creates a user, so it must not run anywhere that
-    # is kept.
+    # installs a temporary system unit.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -57,19 +48,12 @@ jobs:
           go build -o "$RUNNER_TEMP/experiment/systemd-experiment" ./experiments/systemd
       # The report goes to the summary of the run even when a measurement
       # was not valid, since the valid rows still count.
-      # A pull request has no inputs, so it runs every experiment. The input
-      # reaches the shell through the environment, never as text in the
-      # script.
       - name: Measure
-        env:
-          ONLY: ${{ inputs.only }}
         run: |
           cd "$RUNNER_TEMP/experiment"
-          only=()
-          if [ -n "$ONLY" ]; then only=(-only "$ONLY"); fi
           status=0
           sudo ./systemd-experiment run -agent ./remote-agent \
-            -report report.md -logs logs "${only[@]}" || status=$?
+            -report report.md -logs logs || status=$?
           if [ -f report.md ]; then cat report.md >> "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
       # The journal of every row, which says why systemd did what the
