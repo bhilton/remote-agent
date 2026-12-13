@@ -43,9 +43,10 @@
   | 413 | `request_too_large` | The request body is larger than the endpoint accepts. |
   | 415 | `unsupported_media_type` | The request has a JSON body that is not sent with `Content-Type: application/json`. |
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
-  | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own, such as a full disk. |
+  | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own. |
+  | 500 | `disk_full` | The operating system reported a full disk while the agent handled the request. |
 
-- For an `internal` request failure the agent logs the error and returns
+- For `disk_full` and `internal` the agent logs the error and returns
   its text in `message`. It can include paths inside the state location.
   Clients should use `code` for decisions because error wording varies.
 - A request is checked strictly. A field in a JSON body or a query parameter

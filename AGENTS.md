@@ -15,8 +15,9 @@ behind, the boot identity and boot mode, and removing processes on request
 and by age. M3 is file access and log following: reading with resume,
 writing, describing, listing, checksum, removal, a directory as one archive,
 and following several files through rotation with a cursor. Everything after
-M3 is design only, except for the first item of M4: the list of processes
-is answered in pages (ADR 0039). For M5, mutual TLS, the two decisions that
+M3 is design only, except for two parts of M4. The list of processes
+is answered in pages (ADR 0039) and a full disk has its own error code
+(ADR 0012). For M5, mutual TLS, the two decisions that
 come before the code are made (ADR 0037, ADR 0041) and nothing is built.
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
@@ -137,8 +138,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   Do not offer HTTP/2 without a new decision.
 - Use `failFile` only for client file operations. A missing state file
   can be an agent failure, while a missing client path is `file_not_found`.
-  For unclassified failures `fail` logs the error and returns its text with
-  `internal` (ADR 0012).
+  `fail` returns `disk_full` for a full disk and `internal` for other
+  unclassified failures. It logs and returns the error text for both (ADR 0012).
 - Open a file that a client names with `files.Open`, never with `os.Open`.
   On Windows `os.Open` keeps the owner of the file from renaming and
   removing it for as long as the agent has it open, which breaks log

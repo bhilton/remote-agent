@@ -5,10 +5,11 @@ through the single-host flow
 ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 with each milestone and is never written after the fact.
 
-Built: M0, M1, M2 and M3. Of M4, the list of processes in pages is built
-([ADR 0039](adr/0039-process-list-in-pages.md)); the error code for a
-full disk with the record of cut output, the start request that waits and
-returns output, and the PERF-1 targets are left. Of M5, the two decisions that
+Built: M0, M1, M2 and M3. Of M4, the list of processes in pages
+([ADR 0039](adr/0039-process-list-in-pages.md)) and the `disk_full` error
+([ADR 0012](adr/0012-http-api.md)) are built. The record of cut output
+(Q61), the start request that waits and returns output, and the PERF-1
+targets are left. Of M5, the two decisions that
 come first are made ([ADR 0037](adr/0037-http-1-1-only.md),
 [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)), and
 nothing is built: mutual TLS itself and the suite under TLS are left. M6
