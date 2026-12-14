@@ -114,7 +114,9 @@ def _process(
     pool: HTTPSConnectionPool, path: str, body: bytes | None = None
 ) -> dict[str, object]:
     with _request(pool, path + WAIT, body) as response:
-        process = response.json()
+        # Reading through http.client directly collapses invalid chunk lengths
+        # and truncated chunks into the same IncompleteRead exception.
+        process = json.loads(b"".join(response.stream()).decode("utf-8"))
     if not isinstance(process, dict):
         raise ValueError("expected a process object")
     return process
@@ -135,7 +137,11 @@ def _start(
     except (ProtocolError, ReadTimeoutError) as exc:
         # urllib3 wraps both broken connections and invalid HTTP in ProtocolError.
         # RemoteDisconnected is a ConnectionResetError as well as a BadStatusLine.
-        if isinstance(exc, ProtocolError):
+        # At EOF between chunks urllib3 reports only this message, with no
+        # underlying exception. Other bare protocol errors may be malformed HTTP.
+        if isinstance(exc, ProtocolError) and exc.args != (
+            "Response ended prematurely",
+        ):
             cause = exc.args[-1] if exc.args else None
             if isinstance(cause, InvalidChunkLength) or not isinstance(
                 cause,

@@ -1,6 +1,7 @@
 """Exercise failure paths that need a scripted peer or local credentials."""
 
 import datetime as dt
+import http.client
 import io
 import json
 from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
@@ -66,6 +67,32 @@ def _run(tmp_path: Path) -> int:
             "two words",
         ]
     )
+
+
+@pytest.mark.parametrize(
+    ("chunks", "status", "attempts"),
+    [(b"GARBAGE\r\n", 2, 1), (b"5\r\n{", 0, 2), (b"1\r\n{\r\n", 0, 2)],
+)
+def test_chunked_start(
+    pool: MagicMock, tmp_path: Path, chunks: bytes, status: int, attempts: int
+) -> None:
+    """Only a lost response warrants repeating a start, including between chunks."""
+    sock = MagicMock()
+    sock.makefile.return_value = io.BytesIO(
+        b"HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n" + chunks
+    )
+    raw = http.client.HTTPResponse(sock, method="POST")
+    raw.begin()
+    response = HTTPResponse(
+        body=raw,
+        headers=dict(raw.getheaders()),
+        status=raw.status,
+        original_response=raw,
+        preload_content=False,
+    )
+    pool.urlopen.side_effect = [response, _process()]
+    assert _run(tmp_path) == status
+    assert pool.urlopen.call_count == attempts
 
 
 @pytest.mark.parametrize(
