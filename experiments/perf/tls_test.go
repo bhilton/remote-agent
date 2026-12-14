@@ -147,4 +147,9 @@ func TestTLSConnections(t *testing.T) {
 	if n := len(e.Samples["tls_credentials_ms"]); n != observations {
 		t.Fatalf("%d credential samples", n)
 	}
+	for i, sample := range e.Samples["tls_credentials_ms"] {
+		if sample <= 0 {
+			t.Errorf("credential sample %d: %g ms", i, sample)
+		}
+	}
 }

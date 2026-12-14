@@ -20,7 +20,7 @@ type tlsDetails struct {
 type requestTrace struct {
 	connections, starts, completions int
 	reused                           bool
-	start                            time.Time
+	start                            tlsInstant
 	handshake                        time.Duration
 	state                            tls.ConnectionState
 	err                              error
@@ -29,9 +29,9 @@ type requestTrace struct {
 func (r *requestTrace) context(ctx context.Context) context.Context {
 	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotConn:           func(c httptrace.GotConnInfo) { r.connections++; r.reused = c.Reused },
-		TLSHandshakeStart: func() { r.starts++; r.start = time.Now() },
+		TLSHandshakeStart: func() { r.starts++; r.start = tlsNow() },
 		TLSHandshakeDone: func(state tls.ConnectionState, err error) {
-			r.handshake = time.Since(r.start)
+			r.handshake = r.start.elapsed()
 			r.completions++
 			r.state, r.err = state, err
 		},

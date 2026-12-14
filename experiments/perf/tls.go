@@ -98,9 +98,9 @@ func (e *experiment) measureTLS(ctx context.Context, a agent) error {
 func freshRequest(ctx context.Context, c *client.Client, ready *client.AgentInfo, want tlsDetails) (time.Duration, time.Duration, error) {
 	var trace requestTrace
 	ctx = trace.context(ctx)
-	start := time.Now()
+	start := tlsNow()
 	got, err := c.Agent(ctx)
-	elapsed := time.Since(start)
+	elapsed := start.elapsed()
 	if err != nil {
 		return 0, 0, err
 	}
@@ -120,14 +120,17 @@ func (e *experiment) measureCredentials(dir string) error {
 	paths := agentFiles(dir)
 	cert, key, ca := paths["certificate"], paths["private_key"], paths["client_ca"]
 	for i := -warmups; i < observations; i++ {
-		start := time.Now()
+		start := tlsNow()
 		if _, err := tlsfiles.KeyPair(cert, key); err != nil {
 			return err
 		}
 		_, err := tlsfiles.CAs(ca)
-		elapsed := time.Since(start)
+		elapsed := start.elapsed()
 		if err != nil {
 			return err
+		}
+		if elapsed <= 0 {
+			return errors.New("nonpositive credential load time")
 		}
 		if i >= 0 {
 			e.Samples["tls_credentials_ms"] = append(e.Samples["tls_credentials_ms"], ms(elapsed))
