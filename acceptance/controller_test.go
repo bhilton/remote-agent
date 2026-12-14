@@ -93,16 +93,19 @@ func TestController(t *testing.T) {
 		})
 	}
 	// An exit status alone could also mean that uv failed to run the controller.
-	refused := func(t *testing.T, dir, reason string) {
+	refused := func(t *testing.T, dir string, reasons ...string) {
 		t.Helper()
 		mark := filepath.Join(t.TempDir(), "ran")
 		_, msg := run(t, dir, steps("mark:"+mark), 2)
-		if !strings.Contains(strings.ToLower(msg), reason) {
-			t.Errorf("want diagnostic containing %q, got %q", reason, msg)
-		}
 		if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("expected no command marker: %v", err)
 		}
+		for _, reason := range reasons {
+			if strings.Contains(strings.ToLower(msg), reason) {
+				return
+			}
+		}
+		t.Errorf("want one of %q in diagnostic, got %q", reasons, msg)
 	}
 	t.Run("existing", func(t *testing.T) { refused(t, t.TempDir(), "exist") })
 	for _, tc := range []struct {
@@ -139,8 +142,11 @@ func TestController(t *testing.T) {
 		other := issue(t, s.agentCA, "other", x509.ExtKeyUsageClientAuth, 0)
 		putPEM(t, s.dir, "client.crt", other.PEM)
 		putPEM(t, s.dir, "client.key", other.KeyPEM)
-		t.Cleanup(func() { s.config(t) })
-		refused(t, filepath.Join(t.TempDir(), "results"), "tls")
+		// Windows can deliver the server's reset before the TLS alert.
+		// Check that the same agent accepts a valid client immediately afterwards.
+		refused(t, filepath.Join(t.TempDir(), "results"), "tls", "connectionreseterror")
+		s.config(t)
+		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
 	})
 	t.Run("expired-agent", func(t *testing.T) {
 		// A valid certificate is needed for the harness readiness check.
