@@ -305,6 +305,12 @@ Drafts for review, not yet decided:
   startup, stopping, log following and self-update.
 - [api.md](api.md): the `/v1` API surface and the startup notification.
 
+The [first controller](adr/0045-first-controller.md) exercises tracked
+commands over mutual TLS from Python independently of the Go client
+(SEC-1, SEC-5, SEC-7, PROC-1, PROC-2, PROC-3, PROC-9, PROC-12).
+It consumes the published HTTP contract. Record any gap under Open
+questions before building on the affected operation.
+
 ## 5. Testing strategy
 The acceptance suite is written in Go and tests the agent only through its
 public contract: the

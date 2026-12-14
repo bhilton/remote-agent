@@ -34,6 +34,8 @@ jobs:
   test:
     name: Test on ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     strategy:
       # One failing system must not hide whether the others pass.
       fail-fast: false
@@ -41,10 +43,13 @@ jobs:
         include:
           - name: Ubuntu 24.04 x86-64
             runner: ubuntu-24.04
+            python: "3.14"
           - name: Ubuntu 24.04 ARM64
             runner: ubuntu-24.04-arm
+            python: "3.15"
           - name: Windows
             runner: windows-latest
+            python: "3.15"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -64,6 +69,20 @@ jobs:
         run: go test -race ./...
         env:
           CGO_ENABLED: "1"
+      # setup-uv does not publish a floating v10 tag.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Check the Python controller
+        shell: bash
+        working-directory: examples/controller
+        run: |
+          uv run --locked ruff format --check .
+          uv run --locked ruff check .
+          uv run --locked mypy .
+          uv run --locked pytest
+      - name: Exercise the controller against the agent
+        run: go test -count=1 -run '^TestController$' ./acceptance
+        env:
+          CONTROLLER_INTEGRATION: "1"
       # The boot identity must not change when the clock is set (ADR 0023).
       # The test that shows it sets the clock of the machine, so it runs
       # alone, after everything else, and only where it is asked for.

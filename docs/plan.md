@@ -22,7 +22,10 @@ both modes ([ADR 0022](adr/0022-acceptance-harness.md)).
 The PERF-1 experiment compares
 transfers in both modes and measures fresh TLS requests, handshakes
 and agent credential loading. All three hosted runs passed.
-M6 onward is planned.
+M6.1 runs an argument-list command from the standalone Python controller
+over mutual TLS, waits and collects captured output (ADR 0045). M6.2
+live output and logs, M6.3 file transfers, M6.4 agent restart recovery
+and M6.5 evaluation of the API and Q35 remain open. M7 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
