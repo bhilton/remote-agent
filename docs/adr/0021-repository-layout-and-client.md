@@ -20,6 +20,7 @@ cmd/remote-agent-launcher/   Windows launcher, added in M7
 client/                      public Go client for /v1
 internal/                    everything else, one package per concern
 acceptance/                  the acceptance suite
+examples/controller/         standalone Python controller (ADR 0045)
 api/openapi.yaml             the API description (ADR 0012)
 docs/
 ```

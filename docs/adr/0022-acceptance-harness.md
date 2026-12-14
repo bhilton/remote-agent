@@ -44,6 +44,14 @@ suite together with the unit tests.
   third-party library to do so. That library is used by the suite only.
 - Each case names the requirement IDs it covers.
 
+**External controller exercise (ADR 0045).** A separate invocation of
+the Go harness starts an agent with temporary credentials and runs the
+Python controller as a subprocess. Go checks its results and retains
+OpenAPI validation for Go exchanges. Python makes its own HTTPS requests
+outside that transport so the exercise exposes independent interpretations
+of the contract. Hosted Linux and Windows jobs require this exercise with
+Go test caching disabled. Ordinary Go tests still require only Go.
+
 **Which cases run in both modes (QA-1).** When adding a case, ask what
 could change when the same HTTP/1.1 request travels over mutual TLS
 ([ADR 0037](0037-http-1-1-only.md)).

@@ -20,7 +20,8 @@ is answered in pages (ADR 0039), a full disk has its own error code
 (ADR 0012), and start and lookup can wait and return output (ADR 0043).
 M5 has mutual TLS, credential replacement and representative acceptance
 cases in both modes. Hosted PERF-1 results cover transfers in both modes,
-fresh TLS requests, handshakes and agent credential loading. M4 remains
+fresh TLS requests, handshakes and agent credential loading. M6.1 runs a
+tracked command from Python and retrieves its output (ADR 0045). M4 remains
 open for representative measurements and targets (ADR 0044).
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
@@ -231,6 +232,12 @@ The design is in `docs/design.md`, and decisions are recorded in
   The suite builds `acceptance/testprog` next to the agent. Cases run it
   as a tracked process so they need no shell or system tool to behave
   the same on every operating system.
+- `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
+  contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
+  mypy and pytest. From that directory run `make all` or the portable
+  commands in its README. The integration exercise requires
+  `CONTROLLER_INTEGRATION=1` and `go test -count=1` because Go's test
+  cache does not track the Python sources. CI runs it on Linux and Windows.
 - `experiments/systemd/`: repeat the restart measurements when runner
   startup changes and update only the matching rows in the experiment
   document. The workflow `.github/workflows/systemd-experiment.yml` runs

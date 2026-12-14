@@ -1,0 +1,152 @@
+package acceptance
+
+import (
+	"bytes"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestController exercises the standalone Python consumer of the HTTPS API.
+func TestController(t *testing.T) {
+	covers(t, "SEC-1", "SEC-5", "SEC-7", "PROC-1", "PROC-2", "PROC-3", "PROC-9", "PROC-12", "ADR 0045")
+	if os.Getenv("CONTROLLER_INTEGRATION") != "1" {
+		t.Skip("run with the Python controller exercise")
+	}
+	s := provision(t)
+	a := startWithCredentials(t, s.config(t), s.settings()...)
+	run := func(t *testing.T, results string, argv []string, status int) ([]byte, string) {
+		t.Helper()
+		args := []string{
+			"run", "--locked", "controller.py",
+			"--agent", a.BaseURL,
+			"--ca", filepath.Join(s.dir, "agent-ca.crt"),
+			"--cert", filepath.Join(s.dir, "client.crt"),
+			"--key", filepath.Join(s.dir, "client.key"),
+			"--results", results, "--",
+		}
+		cmd := exec.CommandContext(t.Context(), "uv", append(args, argv...)...)
+		cmd.Dir = filepath.Join("..", "examples", "controller")
+		var diagnostics bytes.Buffer
+		cmd.Stderr = &diagnostics
+		out, err := cmd.Output()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != status {
+			t.Fatalf("controller: %v, want exit %d, stdout %s, stderr %s", err, status, out, &diagnostics)
+		}
+		return out, diagnostics.String()
+	}
+	binary := make([]byte, 257*256)
+	argv := steps("err:separate")
+	for i := range binary {
+		binary[i] = byte(i)
+	}
+	for range 257 {
+		argv = append(argv, "bytes:")
+	}
+	for _, tc := range []struct {
+		name           string
+		args           []string
+		status         int
+		outcome        string
+		code           int
+		stdout, stderr []byte
+	}{
+		{"binary", argv, 0, "exited", 0, binary, []byte("separate")},
+		{"nonzero", steps("out:before", "err:problem", "exit:7"), 1, "exited", 7, []byte("before"), []byte("problem")},
+		{"missing", []string{filepath.Join(t.TempDir(), "missing")}, 1, "start_failed", 0, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "results")
+			out, _ := run(t, dir, tc.args, tc.status)
+			var summary struct {
+				ID        string
+				RequestID string `json:"request_id"`
+				Outcome   string
+				ExitCode  *int `json:"exit_code"`
+				Detail    string
+			}
+			if err := json.Unmarshal(out, &summary); err != nil {
+				t.Fatal(err)
+			}
+			if summary.ID == "" || summary.RequestID == "" || summary.Outcome != tc.outcome {
+				t.Fatalf("unexpected result %s", out)
+			}
+			if tc.outcome == "exited" {
+				if summary.ExitCode == nil || *summary.ExitCode != tc.code {
+					t.Fatalf("want code %d, got %s", tc.code, out)
+				}
+			} else if summary.Detail == "" || summary.ExitCode != nil {
+				t.Fatalf("missing failure details or spurious exit code: %s", out)
+			}
+			for name, want := range map[string][]byte{"stdout": tc.stdout, "stderr": tc.stderr} {
+				got, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || !bytes.Equal(got, want) {
+					t.Errorf("%s: received %d bytes, want %d matching bytes: %v", name, len(got), len(want), err)
+				}
+			}
+		})
+	}
+	// An exit status alone could also mean that uv failed to run the controller.
+	refused := func(t *testing.T, dir, reason string) {
+		t.Helper()
+		mark := filepath.Join(t.TempDir(), "ran")
+		_, msg := run(t, dir, steps("mark:"+mark), 2)
+		if !strings.Contains(strings.ToLower(msg), reason) {
+			t.Errorf("want diagnostic containing %q, got %q", reason, msg)
+		}
+		if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected no command marker: %v", err)
+		}
+	}
+	t.Run("existing", func(t *testing.T) { refused(t, t.TempDir(), "exist") })
+	for _, tc := range []struct {
+		name   string
+		ca     []byte
+		reason string
+	}{
+		{"untrusted-agent", s.clientCA.PEM, "tls"},
+		{"malformed", truncatedBundle(s.agentCA), "ca bundle"},
+		{"garbage", bytes.Join([][]byte{s.agentCA.PEM, []byte("junk")}, nil), "ca bundle"},
+		{"non-ca", bytes.Join([][]byte{s.agentCA.PEM, s.agent.PEM}, nil), "ca bundle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			putPEM(t, s.dir, "agent-ca.crt", tc.ca)
+			t.Cleanup(func() { putPEM(t, s.dir, "agent-ca.crt", s.agentCA.PEM) })
+			refused(t, filepath.Join(t.TempDir(), "results"), tc.reason)
+		})
+	}
+	t.Run("issuing-ca", func(t *testing.T) {
+		// The supplied issuing CA can itself have an issuer outside the trust bundle.
+		issuer := issue(t, s.agentCA, "issuing CA", x509.ExtKeyUsageAny, 0)
+		leaf := issue(t, issuer, "agent", x509.ExtKeyUsageServerAuth, 0)
+		putPEM(t, s.dir, "agent-ca.crt", issuer.PEM)
+		putPEM(t, s.dir, "agent.crt", leaf.PEM)
+		putPEM(t, s.dir, "agent.key", leaf.KeyPEM)
+		t.Cleanup(func() {
+			putPEM(t, s.dir, "agent-ca.crt", s.agentCA.PEM)
+			putPEM(t, s.dir, "agent.crt", s.agent.PEM)
+			putPEM(t, s.dir, "agent.key", s.agent.KeyPEM)
+		})
+		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
+	})
+	t.Run("untrusted-client", func(t *testing.T) {
+		other := issue(t, s.agentCA, "other", x509.ExtKeyUsageClientAuth, 0)
+		putPEM(t, s.dir, "client.crt", other.PEM)
+		putPEM(t, s.dir, "client.key", other.KeyPEM)
+		t.Cleanup(func() { s.config(t) })
+		refused(t, filepath.Join(t.TempDir(), "results"), "tls")
+	})
+	t.Run("expired-agent", func(t *testing.T) {
+		// A valid certificate is needed for the harness readiness check.
+		expired := issue(t, s.agentCA, "expired", x509.ExtKeyUsageServerAuth, -2*time.Hour)
+		putPEM(t, s.dir, "agent.crt", expired.PEM)
+		putPEM(t, s.dir, "agent.key", expired.KeyPEM)
+		refused(t, filepath.Join(t.TempDir(), "results"), "tls")
+	})
+}
