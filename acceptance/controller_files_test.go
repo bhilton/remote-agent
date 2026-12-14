@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func controllerFiles(t *testing.T, a *Agent, controller func(*testing.T, ...string) *exec.Cmd) {
+func controllerFiles(t *testing.T, a *Agent, controller func(*testing.T, ...string) *exec.Cmd, restart func()) {
 	covers(t, "FILE-1", "FILE-2", "ADR 0032", "ADR 0045")
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source")
@@ -66,6 +66,8 @@ func controllerFiles(t *testing.T, a *Agent, controller func(*testing.T, ...stri
 	const prefix = 65539
 	writeLocal(t, resumed+".part", string(data[:prefix]))
 	writeLocal(t, resumed+".part.json", string(meta))
+	a.Kill()
+	restart()
 	check("download", "sha256", prefix, "--resume", "--download", remote, resumed)
 	requireLocal(t, resumed, string(data))
 	for _, suffix := range []string{".part", ".part.json"} {
@@ -78,13 +80,14 @@ func controllerFiles(t *testing.T, a *Agent, controller func(*testing.T, ...stri
 	// --resume omits the original verification flag.
 	bad := filepath.Join(dir, "corrupt")
 	writeLocal(t, bad+".part.json", string(meta))
-	data[0] ^= 1
-	writeLocal(t, bad+".part", string(data))
+	corrupt := bytes.Clone(data)
+	corrupt[0] ^= 1
+	writeLocal(t, bad+".part", string(corrupt))
 	cmd := controller(t, "--resume", "--download", remote, bad)
 	if out, err := cmd.Output(); err == nil || cmd.ProcessState.ExitCode() != 2 || len(out) != 0 {
 		t.Fatalf("expected verification failure, got %q, %v", out, err)
 	}
-	requireLocal(t, bad+".part", string(data))
+	requireLocal(t, bad+".part", string(corrupt))
 	if _, err := os.Lstat(bad); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("published corrupt file: %v", err)
 	}
@@ -93,4 +96,8 @@ func controllerFiles(t *testing.T, a *Agent, controller func(*testing.T, ...stri
 	if err != nil || json.Unmarshal(b, &state) != nil || !state.Mismatch {
 		t.Fatalf("missing mismatch marker: %s, %v", b, err)
 	}
+
+	// Repeating a committed upload must also work on the new agent.
+	check("upload", "sha256", 0, "--upload", source, remote)
+	requireLocal(t, remote, string(data))
 }

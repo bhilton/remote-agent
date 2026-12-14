@@ -131,6 +131,8 @@ def peer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Peer:
         ("read-timeout", "60"),
         ("connect-timeout", "nan"),
         ("recovery-timeout", "-1"),
+        ("submission-recovery-timeout", "0"),
+        ("submission-recovery-timeout", "inf"),
         ("log-drain-timeout", "0"),
         ("read-timeout", "inf"),
     ],
@@ -589,3 +591,44 @@ def test_nonzero_discovery(peer: _Peer, prefix: bytes) -> None:
     peer.replies["follow"] = [_quiet(Event(), Event()), _stream(body, "follow")]
     assert peer.run("--log", "/x") == 2
     assert not (peer.root / "logs/000001").exists()
+
+
+def test_late_submission(peer: _Peer, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An outstanding live start can resolve identity after its retry deadline."""
+    clock = 0
+    monkeypatch.setattr("processes.monotonic", lambda: clock)
+
+    def send(method: str, url: str, **opts: object) -> object:
+        nonlocal clock
+        reply = peer.request(method, url, **opts)
+        if method == "POST":
+            if peer.posts == 1:
+                raise ConnectionRefusedError("down")
+            clock = 2
+        return reply
+
+    connection = MagicMock()
+    connection.__enter__.return_value.urlopen.side_effect = send
+    monkeypatch.setattr(controller, "_connect", lambda *args: connection)
+    assert peer.run("--submission-recovery-timeout", "2") == 1
+    assert peer.posts == 2
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_interrupt_collection(
+    peer: _Peer, finished: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only report the outcome when it was known before cancellation."""
+    if not finished:
+        peer.start = _record("running")
+        peer.replies["p"] = [KeyboardInterrupt()]
+    peer.replies["stdout"] = [KeyboardInterrupt()]
+    assert peer.run() == 130
+    output = capsys.readouterr().out
+    if finished:
+        summary = json.loads(output)
+        assert summary["exit_code"] == 7
+        assert not summary["stdout_complete"]
+        assert isinstance(summary["stderr_complete"], bool)
+    else:
+        assert not output

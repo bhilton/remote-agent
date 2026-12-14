@@ -13,13 +13,14 @@ import (
 
 // Hold the command open until all three streams are visible on disk.
 // Reading everything only after exit would otherwise pass the same checks.
-func controllerLive(t *testing.T, command func(*testing.T, string, []string, ...string) *exec.Cmd) {
+func controllerLive(t *testing.T, command func(*testing.T, string, []string, ...string) *exec.Cmd, kill, restart func()) {
 	covers(t, "PROC-3", "PROC-4", "PROC-9", "LOG-1", "LOG-2", "LOG-3", "LOG-4", "ADR 0045", "ADR 0046")
 	root := t.TempDir()
 	results, log := filepath.Join(root, "results"), filepath.Join(root, "app.log")
 	gate := newGate(t)
+	marked := filepath.Join(root, "written")
 	cmd := command(t, results, steps("out:early", "err:diagnostic", "hold:"+log, "put:first", "release:", "await:"+gate.path,
-		"move:"+log+">"+log+".1", "hold:"+log, "put:second", "release:", "bytes:", "err:final", "exit:7"),
+		"move:"+log+">"+log+".1", "hold:"+log, "put:second", "release:", "bytes:", "err:final", "mark:"+marked, "exit:7"),
 		"--log", log+"*", "--heartbeat-seconds", "1", "--stream-timeout", "5", "--recovery-timeout", "10")
 	var out, diagnostics bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &diagnostics
@@ -42,14 +43,22 @@ func controllerLive(t *testing.T, command func(*testing.T, string, []string, ...
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	// Let a full five-second inactivity timeout pass. A follower that
-	// misses quiet heartbeats could recover and still return every byte.
-	select {
-	case err := <-done:
-		t.Fatalf("controller ended during silence: %v, %s", err, &diagnostics)
-	case <-time.After(6 * time.Second):
+	if kill != nil {
+		covers(t, "REL-4")
+		kill()
+		gate.open()
+		awaitFile(t, marked)
+		restart()
+	} else {
+		// Let a full five-second inactivity timeout pass. A follower that
+		// misses quiet heartbeats could recover and still return every byte.
+		select {
+		case err := <-done:
+			t.Fatalf("controller ended during silence: %v, %s", err, &diagnostics)
+		case <-time.After(6 * time.Second):
+		}
+		gate.open()
 	}
-	gate.open()
 	select {
 	case err := <-done:
 		if cmd.ProcessState.ExitCode() != 1 {
@@ -58,7 +67,7 @@ func controllerLive(t *testing.T, command func(*testing.T, string, []string, ...
 	case <-deadline:
 		t.Fatal("controller did not finish")
 	}
-	if strings.Contains(diagnostics.String(), "connection lost") {
+	if kill == nil && strings.Contains(diagnostics.String(), "connection lost") {
 		t.Fatalf("healthy quiet stream reconnected: %s", &diagnostics)
 	}
 	var result struct {
@@ -78,7 +87,7 @@ func controllerLive(t *testing.T, command func(*testing.T, string, []string, ...
 	if read("stdout") != string(want) || read("stderr") != "diagnosticfinal" {
 		t.Error("incorrect final captured bytes")
 	}
-	if read("logs/000001") != "first" || read("logs/000002") != "second" {
+	if read("logs/000001") != "first" || read("logs/000002") != "second" || exists(filepath.Join(results, "logs", "000003")) {
 		t.Error("missing or duplicated log bytes after rotation")
 	}
 	journal := bytes.TrimSpace([]byte(read("logs/events.jsonl")))

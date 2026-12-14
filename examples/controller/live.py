@@ -1,7 +1,6 @@
 """Monitor one command and collect its streams independently."""
 
 import argparse
-import errno
 import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -16,7 +15,7 @@ from urllib3.response import BaseHTTPResponse
 
 import frames
 import processes
-from recovery import Backoff, transient
+from recovery import Backoff, storage_failed, transient
 
 
 def _check_stream(response: BaseHTTPResponse, media: str) -> None:
@@ -92,6 +91,7 @@ class _Attempt:
                         request_id,
                         args.command,
                         live=True,
+                        timeout=args.submission_recovery_timeout,
                         cancelled=self.stopped,
                     )
                 )
@@ -146,7 +146,11 @@ class _StorageFailure(Exception):
 
 class _Collection:
     def __init__(
-        self, pool: HTTPSConnectionPool, args: argparse.Namespace, request_id: str
+        self,
+        pool: HTTPSConnectionPool,
+        args: argparse.Namespace,
+        request_id: str,
+        summary: dict[str, object],
     ):
         self.pool = pool
         self.args = args
@@ -157,10 +161,9 @@ class _Collection:
         self.logs = frames.Logs(args.results / "logs")
         self.offsets = {"stdout": 0, "stderr": 0}
         self.drain = inf
-        self.summary: dict[str, object] = {}
-        self.complete = {"stdout": False, "stderr": False}
+        self.summary = summary
         if args.log:
-            self.complete["logs"] = False
+            self.summary["logs_complete"] = False
 
     def _report(self, name: str, message: object) -> None:
         ids = f"request_id={self.request_id}"
@@ -208,10 +211,7 @@ class _Collection:
             name == "logs" and not self.pid and "start" not in self.jobs
         ):
             raise ValueError(f"{name} failed") from error
-        if isinstance(error, OSError) and (
-            error.errno in (errno.ENOSPC, errno.EROFS, getattr(errno, "EDQUOT", -1))
-            or not self.args.results.is_dir()
-        ):
+        if storage_failed(self.args.results, error):
             raise _StorageFailure from error
 
     def _stop(self, name: str) -> None:
@@ -223,7 +223,7 @@ class _Collection:
         first = not self.pid
         self.pid = processes.identity(record, self.request_id, self.pid)
         if record["state"] == "finished":
-            self.summary = processes.summary(record)
+            self.summary.update(processes.summary(record))
             if "logs" in self.jobs:
                 self.drain = monotonic() + self.args.log_drain_timeout
                 job = self.jobs["logs"]
@@ -263,7 +263,7 @@ class _Collection:
             if job.ceiling:
                 self._report(name, "connection recovered")
             del self.jobs[name]
-            self.complete[name] = name != "logs" or self.logs.complete
+            self.summary[name + "_complete"] = name != "logs" or self.logs.complete
             return
         if isinstance(message, dict):
             del self.jobs[name]
@@ -308,7 +308,7 @@ class _Collection:
             wake = min(wake, self.drain)
         return wake
 
-    def run(self) -> dict[str, object]:
+    def run(self) -> None:
         try:
             if self.args.log:
                 self.logs.directory.mkdir()
@@ -336,18 +336,18 @@ class _Collection:
                 self._report("process", "monitoring interrupted")
             raise
         except _StorageFailure as exc:
-            if not self.summary:
+            if "outcome" not in self.summary:
                 raise ValueError("results storage unavailable") from exc
         finally:
             for name in list(self.jobs):
                 self._stop(name)
-        return self.summary | {
-            f"{name}_complete": flag for name, flag in self.complete.items()
-        }
 
 
 def collect(
-    pool: HTTPSConnectionPool, args: argparse.Namespace, request_id: str
-) -> dict[str, object]:
-    """Follow a tracked process and report independent completion flags."""
-    return _Collection(pool, args, request_id).run()
+    pool: HTTPSConnectionPool,
+    args: argparse.Namespace,
+    request_id: str,
+    summary: dict[str, object],
+) -> None:
+    """Record the outcome and confirmed completions as they become known."""
+    _Collection(pool, args, request_id, summary).run()

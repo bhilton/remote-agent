@@ -24,6 +24,12 @@ For a finished command, standard output contains one JSON object with
 `request_id`, `id` (agent process ID), `outcome`, and, when reported,
 `exit_code`, `detail` and `interrupt_reason`. Read the remote exit code
 from JSON because a local exit status cannot represent every Windows code.
+Both modes include `stdout_complete` and `stderr_complete` whenever the
+outcome is known. These describe retrieval of available bytes. A false
+flag means status 2 unless cancelled. Default mode saves both inline prefixes, then reads
+the rest sequentially. A failed stream leaves the other eligible for
+collection while storage works. Unlimited retries can delay that second
+stream.
 
 | Local exit | Meaning |
 | --- | --- |
@@ -33,11 +39,29 @@ from JSON because a local exit status cannot represent every Windows code.
 | 130 | Ctrl+C ended the local operation. |
 
 A wait can repeat indefinitely. Ctrl+C and communication failures leave
-the remote command alone. Diagnostics on standard error include known
-request and process IDs. If the start response is lost, the controller
-repeats that start once with the same request ID. This avoids a duplicate
-only while the agent retains the record. Running the controller again
-creates a fresh request.
+the remote command alone. Ctrl+C exits with status 130 and prints a
+summary only if the outcome is already known. Unconfirmed streams are
+marked incomplete. Diagnostics on standard error include known
+request and process IDs. After a transient submission failure,
+the controller retries with the same request ID and body for up to
+300 seconds by default. Set `--submission-recovery-timeout` to a positive,
+finite number of seconds. The interval starts at the first failure and
+limits when retries begin. An outstanding reply can still identify the
+process after expiry. If recovery expires, the command may have started.
+
+Keep the address assigned to the same target and retain process records
+through recovery. Cleanup, state loss or target replacement can allow a
+retry to run the command again. Running the controller again creates a
+fresh request. Once the process ID is known, the controller only reads
+that process. A restart of the agent interrupts connections while a
+surviving runner continues. After a reboot, an `interrupted` outcome
+is final. The controller never reruns that process.
+
+In both modes `--recovery-timeout` bounds each continuous read outage
+independently. Zero (the default) allows unlimited recovery. After a
+transient disconnect the controller checks the process without waiting
+before resuming long waits. Default output reads resume at the number
+of bytes saved.
 
 ## Live output and logs
 
@@ -64,10 +88,9 @@ the segment. A resume or truncation starts another, created when the
 first bytes are committed. Quiet discoveries leave only journal entries.
 Do not concatenate segments based solely on matching names and offsets.
 
-Live summaries add `stdout_complete`, `stderr_complete` and, when logs
-were requested, `logs_complete`. False means the controller exits with
-status 2 even if the remote command succeeded. Read the remote outcome
-from the summary when available. A log truncation, loss or read error
+When logs were requested the summary also includes `logs_complete`.
+False means status 2 unless cancelled, even if the command succeeded. Read the remote outcome from the summary when available.
+A log truncation, loss or read error
 can indicate missing data, so it sets `logs_complete` to false even if
 later reads succeed. A failed stream leaves other streams running while
 process monitoring and results storage remain usable.
@@ -84,13 +107,14 @@ to tolerate a slower agent.
 | `--stream-timeout` | 15 | Reconnect after this much inactivity. Must exceed the heartbeat interval. |
 | `--connect-timeout` | 15 | Limit connection establishment. |
 | `--read-timeout` | 90 | Limit ordinary read inactivity. Must exceed the 60-second process wait. |
-| `--recovery-timeout` | 0 | Bound each continuous outage independently. Zero allows unlimited recovery. |
+| `--submission-recovery-timeout` | 300 | Bound the time to start submission retries in either command mode. |
+| `--recovery-timeout` | 0 | Bound each continuous read outage independently. Zero allows unlimited recovery. |
 | `--log-drain-timeout` | 30 | Limit final log collection after learning the process finished, even while data arrives. |
 
-Live reads retry transient network failures immediately, then with randomized
-delays up to 30 seconds. Output resumes after the last complete frame kept.
-Logs resume from the last committed cursor. Progress resets that operation's
-recovery timer. A rejected HTTP request, TLS alert or malformed response ends
+Commands retry transient network failures immediately, then with
+randomized delays up to 30 seconds. Live output resumes after the last
+complete frame kept. Logs resume from the last committed cursor.
+Progress resets that operation's recovery timer. A rejected HTTP request, TLS alert or malformed response ends
 the affected operation. For unattended runs consider a finite recovery
 timeout long enough to receive a heartbeat. A peer can reset the connection
 without sending a TLS alert, which looks like a transient outage.

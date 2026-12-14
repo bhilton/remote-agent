@@ -319,6 +319,11 @@ separately from the remote outcome.
 Standalone transfers stream one regular file at a time (FILE-1, FILE-2).
 Uploads verify SHA-256. Downloads resume by offset with saved source
 metadata and optional SHA-256 verification (ADR 0045).
+Both command modes recover across agent restarts (REL-4). Retry a
+transiently failed submission with the same request ID within a finite
+budget. Once identified, recover the process by ID and captured output
+by offset. Report both streams’ completeness with the known outcome.
+An interrupted outcome is final (REL-2, ADR 0029).
 It consumes the published HTTP contract. Record any gap under Open
 questions before building on the affected operation.
 
@@ -466,6 +471,11 @@ evidence for each.
   path.
   [review-2026-12-simplicity.md](review-2026-12-simplicity.md), section 6,
   holds the measurement and the reasons against a second kind of command.
+
+- **Q81** Does a controller need a read-only lookup by request ID after
+  an uncertain submission? Repeating POST can create work if the record
+  has gone. Scanning process pages costs more and absence cannot prove
+  the command never ran. Evaluate in M6.5 (ADRs 0027, 0030, 0045).
 
 ### Log and file access
 
