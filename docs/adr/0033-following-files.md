@@ -129,8 +129,10 @@ is not seen under that name. A client that must not miss such a file lets a
 pattern match the names that rotation gives, `app.log*` and not `app.log`.
 The agent then finds the file under its new name and delivers it whole.
 
-**Quiet and ending.** At least every 15 seconds a cursor frame is sent, so a
-client can tell quiet files from an agent it no longer reaches. A follow
+**Quiet and ending.** While quiet, the agent repeats the cursor on the first
+poll after the requested interval (15 seconds by default). This lets a
+client detect a stalled stream. Scheduling and I/O can delay a poll
+([ADR 0046](0046-live-stream-heartbeats.md)). A follow
 response never ends normally. With `once=true` it delivers what is there and
 ends normally, with a cursor; a client can so collect logs at intervals of
 its own choosing, and the same holds for what it receives.

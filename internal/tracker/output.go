@@ -85,10 +85,11 @@ func (o *Output) Copy(w io.Writer, offset, length int64) error {
 }
 
 // Follow writes the stream to w from offset on and keeps writing as bytes
-// are appended. It calls flush whenever it has written something. It returns
+// are appended. It calls flush after writing and idle, when supplied,
+// after an empty poll while the process still runs. It returns
 // nil once the process has finished and everything was written, and an error
 // when it had to stop before that, for example because ctx is done.
-func (o *Output) Follow(ctx context.Context, w io.Writer, offset int64, flush func()) error {
+func (o *Output) Follow(ctx context.Context, w io.Writer, offset int64, flush func(), idle func() error) error {
 	var file *os.File
 	defer func() {
 		if file != nil {
@@ -116,8 +117,9 @@ func (o *Output) Follow(ctx context.Context, w io.Writer, offset int64, flush fu
 				return err
 			}
 		}
+		var written int64
 		if file != nil {
-			written, err := io.Copy(w, file)
+			written, err = io.Copy(w, file)
 			if err != nil {
 				return err
 			}
@@ -127,6 +129,11 @@ func (o *Output) Follow(ctx context.Context, w io.Writer, offset int64, flush fu
 		}
 		if finished {
 			return nil
+		}
+		if written == 0 && idle != nil {
+			if err := idle(); err != nil {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():

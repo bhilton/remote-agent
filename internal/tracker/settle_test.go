@@ -184,7 +184,7 @@ func TestRunnerOfAnEarlierAgentIsLostLater(t *testing.T) {
 		f, loseRunner := lost(t)
 		var received lockedBuffer
 		done := make(chan error, 1)
-		go func() { done <- f.output(leftID, Stdout).Follow(context.Background(), &received, 0, func() {}) }()
+		go func() { done <- f.output(leftID, Stdout).Follow(context.Background(), &received, 0, func() {}, nil) }()
 		waitFor(t, "the first bytes", func() bool { return received.String() == "so far" })
 		loseRunner()
 		select {

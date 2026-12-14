@@ -13,8 +13,6 @@ const (
 	// followInterval is the pause between two looks at followed files
 	// while they are quiet (ADR 0033).
 	followInterval = 250 * time.Millisecond
-	// followKeepAlive is the longest time a follow response stays silent.
-	followKeepAlive = 15 * time.Second
 	// followContentType is the media type of a follow response: JSON lines
 	// with raw bytes in between.
 	followContentType = "application/vnd.remote-agent.follow"
@@ -64,7 +62,7 @@ func writeFrame(w *bufio.Writer, event follow.Event) error {
 // (ADR 0033). With once=true the response ends when everything that is
 // there was sent. Otherwise it never ends by itself.
 func (a *api) followFiles(w http.ResponseWriter, r *http.Request) {
-	query, err := queryOf(r, "path", "cursor", "once")
+	query, err := queryOf(r, "path", "cursor", "once", "heartbeat_seconds")
 	if err != nil {
 		a.failFile(w, err)
 		return
@@ -75,6 +73,11 @@ func (a *api) followFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	once, err := booleanParameter(query, "once")
+	if err != nil {
+		a.failFile(w, err)
+		return
+	}
+	interval, err := heartbeatInterval(query, !once, 15)
 	if err != nil {
 		a.failFile(w, err)
 		return
@@ -101,7 +104,7 @@ func (a *api) followFiles(w http.ResponseWriter, r *http.Request) {
 	if err := flush(); err != nil {
 		panic(http.ErrAbortHandler)
 	}
-	opts := follow.RunOptions{Interval: followInterval, KeepAlive: followKeepAlive, Once: once}
+	opts := follow.RunOptions{Interval: followInterval, KeepAlive: interval, Once: once}
 	err = follower.Run(r.Context(), opts, func(event follow.Event) error { return writeFrame(buffered, event) }, flush)
 	if err != nil {
 		// A follow that was not asked to end has no good end. Cutting the

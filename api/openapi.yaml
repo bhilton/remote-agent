@@ -373,11 +373,15 @@ paths:
         the end of the file it sees at that point. This does not establish
         that every write succeeded. An earlier interruption ends the
         response abnormally. The client resumes at the original `offset`
-        plus the number of bytes received.
+        plus the number of bytes received for raw output. With
+        `heartbeat_seconds`, count only payload bytes from complete data
+        frames. The response then uses application/vnd.remote-agent.output
+        and ends normally only between frames.
       parameters:
         - $ref: "#/components/parameters/ProcessID"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Follow"
+        - $ref: "#/components/parameters/HeartbeatSeconds"
       responses:
         "200":
           $ref: "#/components/responses/Output"
@@ -403,6 +407,7 @@ paths:
         - $ref: "#/components/parameters/ProcessID"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/Follow"
+        - $ref: "#/components/parameters/HeartbeatSeconds"
       responses:
         "200":
           $ref: "#/components/responses/Output"
@@ -835,9 +840,9 @@ paths:
         `app.log*` in place of `app.log`.
 
 
-        At least every 15 seconds a frame arrives, a repeated cursor if
-        nothing else, so that a client can tell quiet files from an agent it
-        no longer reaches.
+        While quiet the agent repeats the cursor after the requested
+        heartbeat interval, 15 seconds by default. This lets a client
+        detect a stalled stream.
 
 
         Without `once` the response never ends normally. It ends abnormally
@@ -873,6 +878,7 @@ paths:
             `invalid_cursor`. The limit applies before filtering by path.
           schema:
             type: string
+        - $ref: "#/components/parameters/HeartbeatSeconds"
         - name: once
           in: query
           description: >
@@ -964,13 +970,36 @@ components:
       schema:
         type: boolean
         default: false
+    HeartbeatSeconds:
+      name: heartbeat_seconds
+      in: query
+      description: >
+        Target quiet interval in whole seconds. Each delivery restarts it.
+        The agent checks on its next poll. Scheduling, I/O and network
+        delays can postpone arrival. Clients choose their own read timeout.
+        On process output this selects framed output and requires follow=true.
+        On /v1/follow it selects the cursor interval and requires once absent
+        or false. Invalid values and combinations return 400 invalid_request.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 300
   responses:
     Output:
       description: >
         The captured bytes. Without `follow` the response has a
         Content-Length and holds what was captured when the request arrived.
+        Only heartbeat_seconds selects framed output. Otherwise the response
+        is application/octet-stream. Each frame begins with one OutputEvent
+        JSON line terminated by LF, immediately followed by len raw bytes
+        if present. Discard a partial frame on interruption and resume at
+        the first undelivered output byte.
       content:
         application/octet-stream:
+          schema:
+            type: string
+            format: binary
+        application/vnd.remote-agent.output:
           schema:
             type: string
             format: binary
@@ -1454,6 +1483,28 @@ components:
       type: string
       pattern: "^[0-9a-f]{64}$"
       description: A SHA-256 checksum as 64 hexadecimal digits.
+    OutputEvent:
+      type: object
+      description: >
+        A data frame requires offset and len. Its offset must equal the
+        requested offset plus all preceding data lengths. A heartbeat
+        carries only event. Ignore unfamiliar fields and skip unknown events
+        including any declared payload within the same length limit.
+        Only data advances the offset. Reject invalid frames.
+      required: [event]
+      properties:
+        event:
+          type: string
+          minLength: 1
+          description: The agent sends data or heartbeat.
+        offset:
+          type: integer
+          format: int64
+          minimum: 0
+        len:
+          type: integer
+          minimum: 1
+          maximum: 65536
     FollowEvent:
       type: object
       description: >

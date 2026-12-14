@@ -15,8 +15,9 @@ system file notifications are planned with log following in M3.
 
 ## Decision
 **Reading.** `GET /v1/processes/{id}/stdout` and `.../stderr` return the bytes
-from the query parameter `offset` on, as `application/octet-stream` with
-status 200. Without `follow` the response has a Content-Length and holds what
+from the query parameter `offset` on, with status 200. The default media
+type is `application/octet-stream`. Without `follow` the response has a
+Content-Length and holds what
 was captured when the request arrived.
 
 **Following.** With `follow=true` the response stays open and carries bytes as
@@ -25,6 +26,12 @@ every byte up to then was sent. In every other case, such as the agent
 stopping, the agent cuts the connection, so the response ends abnormally and
 the client can tell. The client resumes by asking again with `offset` set to
 the number of bytes it has.
+
+**Framed following.** With `follow=true` a client can request
+[heartbeats](0046-live-stream-heartbeats.md) with `heartbeat_seconds`.
+The response then uses `application/vnd.remote-agent.output`. Resume counts
+only payload bytes from complete data frames. Without the parameter the
+response remains raw.
 
 **Errors.** An offset past the end of the output is refused with status 416
 and the code `offset_out_of_range`. A stream that is not captured in a file of
@@ -49,8 +56,8 @@ and at most 3600.
   `Content-Range` header cannot say that. Read and follow would then work
   differently, and the standard library's handling of ranges answers errors
   in its own format, not the API's.
-- **Framed or encoded output**, such as server-sent events. Output is
-  arbitrary bytes; framing costs size and gives a plain read nothing.
+- **Requiring framed or encoded output for every read.** Output is
+  arbitrary bytes. Framing adds overhead without helping a plain read.
 - **Ending a followed read with a trailer or a final marker.** A marker can be
   confused with output. HTTP already tells a complete response from a broken
   one.

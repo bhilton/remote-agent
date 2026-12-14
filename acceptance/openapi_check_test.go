@@ -258,6 +258,7 @@ func TestCheckOfStreams(t *testing.T) {
 		contentType string
 	}{
 		{onePath + "/stdout", 200, byteStream},
+		{onePath + "/stderr?follow=true&heartbeat_seconds=1", 200, outputStream},
 		{onePath + "/stderr?follow=true&offset=5", 200, byteStream},
 		{"/v1/files/content" + onFile, 200, byteStream},
 		{"/v1/files/content" + onFile, 206, byteStream},
@@ -275,6 +276,9 @@ func TestCheckOfStreams(t *testing.T) {
 		contentType  string
 		want         string
 	}{
+		"unsolicited frames":             {http.MethodGet, onePath + "/stdout?follow=true", 200, outputStream, "requested output mode"},
+		"framing missing":                {http.MethodGet, onePath + "/stderr?follow=true&heartbeat_seconds=1", 200, byteStream, "requested output mode"},
+		"frames without follow":          {http.MethodGet, onePath + "/stdout?heartbeat_seconds=1", 200, outputStream, "requested output mode"},
 		"where the document has JSON":    {http.MethodGet, "/v1/agent", 200, byteStream, `describes no application/octet-stream`},
 		"with an undocumented status":    {http.MethodGet, onePath + "/stdout", 206, byteStream, `status is not supported`},
 		"as an error":                    {http.MethodGet, onePath + "/stdout", 404, byteStream, `describes no application/octet-stream`},
@@ -320,7 +324,7 @@ func TestCheckOfFollowFrames(t *testing.T) {
 		`{"event":"cursor","cursor":"eJyrVg"}`:                          0,
 	}
 	for line, want := range documented {
-		following, err := api.checkFrame([]byte(line))
+		following, err := api.checkFrame(followStream, []byte(line), 0)
 		if err != nil || following != want {
 			t.Errorf("%s: %d bytes announced (%v), want %d and no error", line, following, err, want)
 		}
@@ -339,13 +343,35 @@ func TestCheckOfFollowFrames(t *testing.T) {
 		`[{"event":"cursor","cursor":"x"}]`:                 `value must be an object`,
 	}
 	for line, want := range refused {
-		_, err := api.checkFrame([]byte(line))
+		_, err := api.checkFrame(followStream, []byte(line), 0)
 		if err == nil {
 			t.Errorf("%s: the check accepted a frame that does not match the document", line)
 			continue
 		}
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: refused for another reason than %q: %v", line, want, err)
+		}
+	}
+}
+
+func TestCheckOfOutputFrames(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022", "ADR 0046")
+	api, err := loadAPIDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]int{`{"event":"data","offset":0,"len":65536}`: 65536, `{"event":"heartbeat"}`: 0} {
+		if n, err := api.checkFrame(outputStream, []byte(line), 0); err != nil || n != want {
+			t.Errorf("%s: got %d (%v), want %d", line, n, err, want)
+		}
+	}
+	for _, line := range []string{
+		`{"event":"data","len":1}`, `{"event":"data","offset":1,"len":1}`, `{"event":"data","offset":0}`,
+		`{"event":"data","offset":0,"len":65537}`, `{"event":"data","offset":0,"len":1,"file":1}`,
+		`{"event":"heartbeat","offset":0}`, `{"event":"heartbeat","extra":1}`, `{"event":"cursor"}`,
+	} {
+		if _, err := api.checkFrame(outputStream, []byte(line), 0); err == nil {
+			t.Errorf("accepted %s", line)
 		}
 	}
 }

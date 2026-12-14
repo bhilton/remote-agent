@@ -172,13 +172,13 @@ func TestTransportReportsByteStreamsTheDocumentDoesNotDescribe(t *testing.T) {
 	}
 }
 
-// followThroughTransport reads a follow response with the given body through
+// framesThroughTransport reads a framed response with the given body through
 // a checkedTransport, a few bytes at a time, and returns what the caller
 // received and what the transport reported.
-func followThroughTransport(t *testing.T, body string) (received string, failures []string) {
+func framesThroughTransport(t *testing.T, path, media, body string) (received string, failures []string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", followStream)
+		w.Header().Set("Content-Type", media)
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(server.Close)
@@ -188,7 +188,7 @@ func followThroughTransport(t *testing.T, body string) (received string, failure
 	}
 	reporter := &recordingReporter{}
 	client := &http.Client{Transport: &checkedTransport{report: reporter, api: api, next: http.DefaultTransport}}
-	response, err := client.Get(server.URL + "/v1/follow?path=%2Fvar%2Flog%2Fa.log")
+	response, err := client.Get(server.URL + path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ const followFrames = `{"event":"found","file":1,"path":"/var/log/a.log","offset"
 // must pass over exactly as many as the data frame announces.
 func TestTransportChecksFollowFramesAndPassesOverData(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022", "ADR 0033")
-	received, failures := followThroughTransport(t, followFrames)
+	received, failures := framesThroughTransport(t, "/v1/follow?path=%2Fvar%2Flog%2Fa.log", followStream, followFrames)
 	if received != followFrames || len(failures) != 0 {
 		t.Errorf("received %q with failures %q, want the body and no failure", received, failures)
 	}
@@ -225,11 +225,29 @@ func TestTransportChecksFollowFramesAndPassesOverData(t *testing.T) {
 func TestTransportReportsFollowFramesThatBreakTheDocument(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022", "ADR 0033")
 	wrong := strings.Replace(followFrames, `"path"`, `"name"`, 1)
-	received, failures := followThroughTransport(t, wrong)
+	received, failures := framesThroughTransport(t, "/v1/follow?path=%2Fvar%2Flog%2Fa.log", followStream, wrong)
 	if received != wrong {
 		t.Errorf("the caller received %q, want the body unchanged", received)
 	}
 	if len(failures) != 1 || !strings.Contains(failures[0], `property "name" is unsupported`) {
 		t.Errorf("failures = %q, want one about the undocumented property", failures)
+	}
+}
+
+func TestTransportChecksOutputFrames(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022", "ADR 0046")
+	path := onePath + "/stderr?offset=7&follow=true&heartbeat_seconds=5"
+	prefix := `{"event":"data","offset":7,"len":2}` + "\n\x00\n" + `{"event":"heartbeat"}` + "\n"
+	for suffix, want := range map[string]string{
+		`{"event":"data","offset":9,"len":1}` + "\nx":          "",
+		`{"event":"data","offset":7,"len":1}` + "\nx":          "expected data at offset 9",
+		`{"event":"data","offset":9,"len":1,"file":1}` + "\nx": `property "file" is unsupported`,
+		`{"event":"data","offset":9,"len":1}` + "\n":           "inside a frame",
+		`{"event":"heartbeat"}`:                                "inside a frame",
+	} {
+		received, failures := framesThroughTransport(t, path, outputStream, prefix+suffix)
+		if received != prefix+suffix || (want == "" && len(failures) != 0) || (want != "" && (len(failures) != 1 || !strings.Contains(failures[0], want))) {
+			t.Errorf("received %q with failures %q, want %q", received, failures, want)
+		}
 	}
 }
