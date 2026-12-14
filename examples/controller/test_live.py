@@ -257,7 +257,7 @@ def test_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     assert job.retry == 2
     for ceiling in (1, 2, 4, 8, 16, 30, 30):
         jitter = MagicMock(return_value=ceiling)
-        monkeypatch.setattr("live.random.uniform", jitter)
+        monkeypatch.setattr("recovery.random.uniform", jitter)
         job.lost(100, 3)
         jitter.assert_called_once_with(ceiling / 2, ceiling)
         assert job.retry == 3 + ceiling

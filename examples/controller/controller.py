@@ -1,4 +1,4 @@
-"""Run a command through the remote agent's authenticated HTTP API."""
+"""Run a command or transfer one file through the agent HTTP API."""
 
 import argparse
 import base64
@@ -21,6 +21,7 @@ from urllib3.exceptions import (
 
 import live
 import processes
+import transfers
 
 CERTIFICATE = re.compile(
     rb"-----BEGIN CERTIFICATE-----\s+[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----"
@@ -127,21 +128,31 @@ def _output(
                 raise ValueError(f"{name} shorter than snapshot")
 
 
-def main(argv: list[str]) -> int:
-    """Return a local status and print the remote outcome as JSON."""
+def _parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent", required=True)
-    for name in ("ca", "cert", "key", "results"):
+    for name in ("ca", "cert", "key"):
         parser.add_argument("--" + name, type=Path, required=True)
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--results", type=Path)
+    actions.add_argument(
+        "--upload", action="extend", nargs=2, metavar=("LOCAL", "REMOTE")
+    )
+    actions.add_argument(
+        "--download", action="extend", nargs=2, metavar=("REMOTE", "LOCAL")
+    )
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--verify-sha256", action="store_true")
+    parser.add_argument("--checksum-timeout", type=float, default=argparse.SUPPRESS)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--log", action="append", default=[])
-    parser.add_argument("--heartbeat-seconds", type=int, default=5)
-    parser.add_argument("--stream-timeout", type=float, default=15)
+    parser.add_argument("--heartbeat-seconds", type=int, default=argparse.SUPPRESS)
+    parser.add_argument("--stream-timeout", type=float, default=argparse.SUPPRESS)
     parser.add_argument("--connect-timeout", type=float, default=15)
     parser.add_argument("--read-timeout", type=float, default=90)
-    parser.add_argument("--log-drain-timeout", type=float, default=30)
+    parser.add_argument("--log-drain-timeout", type=float, default=argparse.SUPPRESS)
     parser.add_argument("--recovery-timeout", type=float, default=0)
-    parser.add_argument("command", nargs="+")
+    parser.add_argument("command", nargs="*")
     args = parser.parse_args(argv)
     for name, value in vars(args).items():
         if name.endswith("_timeout") and (
@@ -150,14 +161,49 @@ def main(argv: list[str]) -> int:
             or (not value and name != "recovery_timeout")
         ):
             parser.error(f"invalid --{name.replace('_', '-')}")
+    if not args.download and (
+        args.resume or args.verify_sha256 or hasattr(args, "checksum_timeout")
+    ):
+        parser.error("resume and verification options require --download")
+    if not args.results:
+        # A mutually exclusive group still permits repeating the same option.
+        if len(args.upload or args.download) != 2:
+            parser.error("only one transfer per invocation is supported")
+        if (
+            args.command
+            or args.live
+            or args.log
+            or any(
+                hasattr(args, k)
+                for k in ("heartbeat_seconds", "stream_timeout", "log_drain_timeout")
+            )
+        ):
+            parser.error("commands and live options cannot accompany transfers")
+        args.checksum_timeout = getattr(args, "checksum_timeout", 300)
+        return args
+    if not args.command:
+        parser.error("--results requires a command")
+    args.heartbeat_seconds = getattr(args, "heartbeat_seconds", 5)
+    args.stream_timeout = getattr(args, "stream_timeout", 15)
+    args.log_drain_timeout = getattr(args, "log_drain_timeout", 30)
     if not 1 <= args.heartbeat_seconds <= 300:
         parser.error("--heartbeat-seconds must be between 1 and 300")
     if args.stream_timeout <= args.heartbeat_seconds:
         parser.error("--stream-timeout must exceed --heartbeat-seconds")
     if args.read_timeout <= 60:
         parser.error("--read-timeout must exceed 60")
+    return args
+
+
+def main(argv: list[str]) -> int:
+    """Return a local status and print the command or transfer result as JSON."""
+    args = _parse(argv)
     request_id = str(uuid.uuid4())
     diagnostic = f"request_id={request_id}"
+    if args.upload:
+        diagnostic = "upload"
+    elif args.download:
+        diagnostic = f"download (partial path {args.download[1]}.part)"
     try:
         with _connect(
             args.agent,
@@ -167,6 +213,9 @@ def main(argv: list[str]) -> int:
             args.connect_timeout,
             args.read_timeout,
         ) as pool:
+            if not args.results:
+                print(json.dumps(transfers.transfer(pool, args)))
+                return 0
             args.results.mkdir()
             if args.live or args.log:
                 summary = live.collect(pool, args, request_id)

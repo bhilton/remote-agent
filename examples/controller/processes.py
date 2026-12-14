@@ -1,17 +1,17 @@
 """Submit a tracked process and validate its identity and result."""
 
 import json
-from http.client import IncompleteRead
 from threading import Event
 
 from urllib3 import HTTPSConnectionPool
 from urllib3.exceptions import (
     HTTPError,
-    InvalidChunkLength,
     ProtocolError,
     ReadTimeoutError,
 )
 from urllib3.response import BaseHTTPResponse
+
+from recovery import lost_response
 
 WAIT = "?wait=finished&timeout=60"
 WAIT_WITH_OUTPUT = WAIT + "&include_output=true"
@@ -54,23 +54,6 @@ def process(
     if not isinstance(process, dict):
         raise ValueError("expected a process object")
     return process
-
-
-def lost_response(error: BaseException) -> bool:
-    """Identify a premature disconnect without treating invalid HTTP as retryable."""
-    if isinstance(error, ProtocolError):
-        # At EOF between chunks urllib3 reports only this message. Other
-        # bare protocol errors may be malformed HTTP.
-        if error.args == ("Response ended prematurely",):
-            return True
-        if not error.args or not isinstance(error.args[-1], BaseException):
-            return False
-        error = error.args[-1]
-    # InvalidChunkLength is also an IncompleteRead.
-    return not isinstance(error, InvalidChunkLength) and isinstance(
-        error,
-        (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, IncompleteRead),
-    )
 
 
 def start(

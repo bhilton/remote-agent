@@ -316,6 +316,9 @@ commands over mutual TLS from Python independently of the Go client
 Live mode follows captured bytes by offset and application logs by
 committed cursor (PROC-4, LOG-1 to LOG-4). It reports collection failures
 separately from the remote outcome.
+Standalone transfers stream one regular file at a time (FILE-1, FILE-2).
+Uploads verify SHA-256. Downloads resume by offset with saved source
+metadata and optional SHA-256 verification (ADR 0045).
 It consumes the published HTTP contract. Record any gap under Open
 questions before building on the affected operation.
 
@@ -465,6 +468,17 @@ evidence for each.
   holds the measurement and the reasons against a second kind of command.
 
 ### Log and file access
+
+- **Q79** Does a controller need a stable source identifier across requests?
+  A reassigned address or a replacement with the same path, size and
+  modification time can pass the default resume checks. Boot identity
+  changes on reboot. Evaluate in M6.5 (ADRs 0008, 0023, 0032, 0045).
+- **Q80** Do downloads need a checksum during delivery or progress during
+  checksum calculation? A separate checksum reads the full file again
+  without sending progress. An intermediary can close the idle connection
+  even with a long controller timeout. Consider resumed reads and the
+  cost on simulated targets in M6.5 (ADRs 0032, 0045, 0046).
+
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
   only. Still to confirm on Windows 10 itself: whether a file that is
   removed while the agent holds it open keeps its name until the agent
