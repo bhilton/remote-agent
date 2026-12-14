@@ -13,8 +13,8 @@ Run `examples/controller/controller.py` independently against an HTTPS
 agent. Only the harness knows how to start the agent or provision tests.
 Use Python 3.14 or later and a locked, non-package uv project. Synchronous
 urllib3 provides connection reuse, streaming and separate connect and read
-timeouts. One command needs no concurrent requests. Disable automatic
-retries and redirects so only the operation can decide what is safe.
+timeouts. Disable automatic retries and redirects so only the operation
+can decide what is safe.
 
 Use cryptography to parse every certificate in the supplied agent CA
 bundle. Require complete PEM blocks separated only by whitespace, each
@@ -25,24 +25,164 @@ and urllib3 (ADR 0008). Present the supplied client chain and unencrypted
 key. A bad credential fails without prompting.
 
 For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, submit an argument list
-with a fresh request ID and separate capture. Ask for completion and inline
-output on start and on subsequent lookups (ADR 0043). Wait 60 seconds at a
-time until finished. Use a 15 second connect timeout and 90 seconds between
-response reads so an ordinary wait can finish. There is no overall command
+with a fresh request ID and separate capture. In the default mode, ask for
+completion and inline output on start and on subsequent lookups (ADR 0043).
+Wait 60 seconds at a time until finished. There is no overall command
 deadline. Repeat an uncertain start once with the identical body if the
 response is lost. Both 201 and 200 are successes. This relies on the agent
 retaining the record (ADR 0027). Never repeat a TLS rejection, HTTP error,
-invalid response, failed lookup or output read.
+invalid response, or a failed lookup or output read in the default mode.
 
 Reserve a new local results directory before submitting anything. An
-existing directory may contain evidence from another run. Write the final
-decoded prefixes to separate binary files and stream any remainder from
-each decoded length. Retain partial files and report incomplete retrieval.
+existing directory may contain evidence from another run. In default mode,
+write the final decoded prefixes to separate binary files and stream any
+remainder from each decoded length. Retain partial files and report incomplete retrieval.
 Cancellation closes local connections and leaves the remote process alone.
 The [command interface](../../examples/controller/README.md) separates
 controller failures from remote outcomes and retains full Windows exit codes.
 
+### Live following and timing
+
+Use `--live` to start without waiting and follow stdout and stderr in
+parallel with the process wait. Each `--log` adds a remote path pattern
+and implies live mode. Use worker threads with synchronous urllib3 so a
+quiet stream cannot block the other streams or the process wait.
+
+When logs are requested, reserve the results directory and open the log
+stream before submitting the command. Require HTTP 200 and the follow
+media type. Retry transient connection failures under the live recovery
+policy. A rejected request prevents submission. Start reading in a worker
+as soon as the headers confirm acceptance, then submit without waiting
+for a cursor or for existing logs to finish downloading. This reduces
+the chance of missing early rotations. The headers do not guarantee that
+the first poll has run. Start following stdout and stderr once the agent
+returns a process ID.
+
+All intervals are in seconds. Slower simulated targets can need more
+time to connect, deliver data or finish collecting logs independently.
+
+| Option | Default | Meaning |
+|---|---:|---|
+| `--heartbeat-seconds` | 5 | Requested quiet interval for live streams (1 to 300, ADR 0046) |
+| `--stream-timeout` | 15 | Inactivity before reconnecting a live stream |
+| `--connect-timeout` | 15 | Connection establishment timeout |
+| `--read-timeout` | 90 | Inactivity timeout for ordinary requests |
+| `--log-drain-timeout` | 30 | Overall deadline for final log collection |
+| `--recovery-timeout` | 0 | Limit on a continuous outage during live recovery. Zero allows unlimited retries. |
+
+Require the stream timeout to exceed the heartbeat interval and the
+ordinary read timeout to exceed the 60-second process wait. Both need
+room for scheduling and network delays.
+
+### Live recovery
+
+Retry transient network failures during live following with increasing
+delays. A long outage need not end monitoring of a command that can run
+for days. Measure recovery time from the first failure and reset it on
+successful recovery. Report loss and recovery on standard error. Keep
+Ctrl+C effective during retries. A recovery attempt cannot extend the
+final log collection deadline.
+
+For live reads and process lookups, retry connection refusal, reset or
+abort, connect and read timeouts, temporary DNS failures, unreachable
+networks or hosts, and premature transport disconnects. Resume output
+at the end of the last complete frame kept and logs at the last committed
+cursor. A normally terminated HTTP response ending inside a frame is
+malformed. Fail on TLS verification errors, malformed HTTP or application
+responses, any HTTP error status (including unknown processes, invalid
+cursors and rejected offsets), and local filesystem failures. These
+retries do not apply to command submission, which can start a process.
+
+Track each live stream and the process wait independently. Retry once
+immediately. For subsequent retries choose a random delay between half
+and all of a ceiling that starts at one second, doubles on each failure
+and stops at 30 seconds. This spreads attempts when many controllers
+lose connectivity together.
+
+Reset the backoff and outage timer on a complete output data frame or
+heartbeat, a committed log batch (including a repeated cursor), or a
+valid process lookup for the affected operation. A connection that
+opens and drops before delivering progress still counts as an outage.
+After a failed process wait, request the process without waiting and
+verify its identity and state before resuming long waits. Otherwise a
+healthy 60-second wait could exhaust a shorter recovery budget. Allow
+time for a heartbeat when setting a finite stream recovery budget.
+
+Use a monotonic clock for recovery and final collection deadlines.
+An outstanding network call can outlive a deadline. Ignore late results
+so they cannot change evidence after collection ends.
+
+### Application log segments (Q77)
+
+Collect matching logs from the beginning, including existing content.
+Apply a group only after its cursor arrives (ADR 0033). Each `found`,
+including one after resume, starts a new segment. A `truncated` event
+starts another at zero. A `renamed` event keeps the segment.
+
+Record lifecycle events in `logs/events.jsonl` with the response sequence
+and response-local file number where available. Create a numbered binary
+file under `logs/` only on the first committed data for a segment. Journal
+its local filename, response sequence, file number, current remote path
+and starting byte offset. Reconnecting to quiet logs then leaves a record
+of discovery without creating empty files.
+
+### Final log collection (Q78)
+
+When the controller learns the process has finished, start a configurable
+deadline of 30 seconds by default. Stop continuous log following, discard
+any uncommitted group and request `once=true` from the last committed
+cursor. Without a cursor, start from the beginning. Keep committing
+complete groups until the response ends or the deadline expires.
+
+Other writers can keep the request busy indefinitely, so incoming data
+and retries do not extend the deadline. On expiry retain committed evidence
+and report incomplete log collection. This deadline applies only to
+application logs. It does not limit command execution or the retrieval
+of captured stdout and stderr.
+
+### Collection failures
+
+After submission, a permanent failure of stdout, stderr or application
+log following ends only that collection. Report it immediately on standard
+error, retain partial evidence and continue the other streams and process
+wait. Return status 2 even if the command succeeds. Preserve the remote
+outcome when known.
+
+If process monitoring fails permanently, the controller can no longer
+determine when to finish log collection. End all local operations in that
+case or if the results storage becomes unusable, and return status 2.
+Ctrl+C ends all local operations with status 130. None of these failures
+or cancellations stops the remote command.
+
+### Reporting collection completeness
+
+Live mode writes captured bytes as they arrive to `stdout` and `stderr`
+in the results directory. Require the framed output media type and
+complete frames (ADR 0046). Include `stdout_complete` and `stderr_complete`
+in the finished command's JSON summary. Each flag reports whether all
+available captured bytes for that stream were retrieved. It cannot prove
+that the command wrote every intended byte. Any false flag makes the
+controller exit with status 2. Keep the default mode summary unchanged.
+
+When logs were requested, include `logs_complete` in the finished
+command's JSON summary. A committed `truncated`, `lost` or `error` event
+signals possible loss. Journal the event and keep collecting available
+evidence. Any such event, permanent log stream failure or expiry of the
+final collection deadline sets `logs_complete` to false and makes the
+controller exit with status 2.
+Preserve the remote outcome and exit code even when collection fails.
+
+Normal rotation, rename and successful reconnection alone do not flag
+loss. A true value means collection finished without a detected gap.
+Files that appear and disappear between polls can go unseen (ADR 0033).
+
 ## Alternatives considered
+- Stopping log collection immediately on process completion can miss
+  diagnostics written between the last poll and the command's exit.
+- Appending by remote path and offset could join unrelated logs if two
+  equally long files exchange names during a disconnect. File numbers are
+  local to a response. Separate segments preserve the bytes without
+  requiring a new cross-response identifier in the API.
 - The standard HTTP client would require managing connections and distinct
   timeouts by hand. The standard SSL loader can accept garbage alongside
   valid certificates and does not expose each certificate's CA flag.

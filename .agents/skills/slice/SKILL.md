@@ -76,6 +76,14 @@ Work on a branch, not on `main`.
    fail for the reason you expect. A case that fails for another reason, or
    passes, means the design or the case is wrong. For a defect, this is the
    test that the existing tests lacked.
+6. Before writing implementation code or sending a brief, ask an independent
+   agent for a read-only design review. Include the requirements, proposed
+   contract and acceptance criteria. Ask where the design could fail, what
+   the tests miss and whether a simpler design meets the requirements.
+   Wait for the review. Resolve findings, put any new decisions to the
+   owner one at a time, and update the contract and tests before proceeding.
+   This applies even when steps 2 and 3 are skipped. Step 6 still reviews
+   the final code.
 
 ## 2. The brief
 

@@ -313,6 +313,9 @@ Drafts for review, not yet decided:
 The [first controller](adr/0045-first-controller.md) exercises tracked
 commands over mutual TLS from Python independently of the Go client
 (SEC-1, SEC-5, SEC-7, PROC-1, PROC-2, PROC-3, PROC-9, PROC-12).
+Live mode follows captured bytes by offset and application logs by
+committed cursor (PROC-4, LOG-1 to LOG-4). It reports collection failures
+separately from the remote outcome.
 It consumes the published HTTP contract. Record any gap under Open
 questions before building on the affected operation.
 
@@ -462,12 +465,6 @@ evidence for each.
   holds the measurement and the reasons against a second kind of command.
 
 ### Log and file access
-- **Q77** On reconnect, file numbers in a follow response are local to
-  that response. How should the Python controller preserve log segments
-  across a resume when names may have changed (M6.2)?
-- **Q78** How should the controller finish collecting logs when other
-  writers can keep a final `once=true` request busy after the command
-  exits (M6.2)?
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
   only. Still to confirm on Windows 10 itself: whether a file that is
   removed while the agent holds it open keeps its name until the agent
@@ -563,6 +560,15 @@ evidence for each.
   ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 
 ### Resolved
+- **Q78** Once the controller learns the process has finished, it collects
+  remaining application logs from the last committed cursor with
+  `once=true`. A configurable deadline (30 seconds by default) bounds
+  this step even if other writers keep producing data
+  ([ADR 0045](adr/0045-first-controller.md)).
+- **Q77** The Python controller starts a separate log segment on discovery,
+  resume or truncation. It journals the mapping and creates a numbered
+  file only when a cursor commits data for that segment
+  ([ADR 0045](adr/0045-first-controller.md)).
 - **Q76** Clients may request application heartbeats on captured output
   and log streams. Only data advances the output offset. Unknown events
   are skipped with their payload ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
