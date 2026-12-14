@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strconv"
 )
 
 // Events of a followed file.
@@ -60,6 +61,9 @@ type FollowOptions struct {
 	// Once makes the stream deliver what is there and end, instead of
 	// following.
 	Once bool
+	// HeartbeatSeconds requests a cursor after 1 to 300 quiet seconds.
+	// Zero uses the default (15 seconds). Leave it zero for Once.
+	HeartbeatSeconds int64
 }
 
 // FollowEvent is one thing the agent says about a followed file.
@@ -119,6 +123,9 @@ func (c *Client) Follow(ctx context.Context, opts FollowOptions) (*FollowStream,
 	if opts.Once {
 		query.Set("once", "true")
 	}
+	if opts.HeartbeatSeconds != 0 {
+		query.Set("heartbeat_seconds", strconv.FormatInt(opts.HeartbeatSeconds, 10))
+	}
 	body, err := c.stream(ctx, "/v1/follow", query, nil, "application/vnd.remote-agent.follow")
 	if err != nil {
 		return nil, err
@@ -138,8 +145,8 @@ type frame struct {
 	Cursor string `json:"cursor"`
 }
 
-// Next returns the next batch. It waits until the agent has sent one, which
-// is at most about 15 seconds while the agent can be reached.
+// Next waits for the next batch. When quiet the agent repeats the cursor
+// after the requested interval, subject to scheduling and I/O delays.
 //
 // A batch is returned whole or not at all. When the stream breaks in the
 // middle of one, Next returns an error and drops the part it has, because
@@ -167,7 +174,7 @@ func (s *FollowStream) Next() (*FollowBatch, error) {
 // readFrame reads one line and the bytes that belong to it. It returns
 // io.EOF only when the stream ends between two frames.
 func (s *FollowStream) readFrame() (*frame, error) {
-	line, err := s.readLine()
+	line, err := readLine(s.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -187,21 +194,26 @@ func (s *FollowStream) readFrame() (*frame, error) {
 	return &next, nil
 }
 
-// readLine reads up to the next line feed.
-func (s *FollowStream) readLine() ([]byte, error) {
+// readLine reads through the next line feed. A line that fits in the reader
+// borrows its buffer, so callers must decode it before reading again.
+func readLine(reader *bufio.Reader) ([]byte, error) {
 	var line []byte
 	for {
-		part, err := s.reader.ReadSlice('\n')
+		part, err := reader.ReadSlice('\n')
+		if len(part) > maxFrameLine-len(line) {
+			return nil, errors.New("client: follow: a frame line is too long")
+		}
+		if err == nil && line == nil {
+			return part, nil
+		}
 		line = append(line, part...)
 		switch {
 		case err == nil:
 			return line, nil
-		case errors.Is(err, bufio.ErrBufferFull) && len(line) <= maxFrameLine:
+		case errors.Is(err, bufio.ErrBufferFull):
 			continue
 		case errors.Is(err, io.EOF) && len(line) == 0:
 			return nil, io.EOF
-		case errors.Is(err, bufio.ErrBufferFull):
-			return nil, errors.New("client: follow: a frame line is too long")
 		}
 		return nil, unexpected(err)
 	}

@@ -57,7 +57,7 @@ func TestFollowDeliversEverythingAndEndsWithTheProcess(t *testing.T) {
 	var received lockedBuffer
 	flushes := 0
 	done := make(chan error, 1)
-	go func() { done <- output.Follow(context.Background(), &received, 2, func() { flushes++ }) }()
+	go func() { done <- output.Follow(context.Background(), &received, 2, func() { flushes++ }, nil) }()
 
 	waitFor(t, "the first bytes", func() bool { return received.String() == "rst," })
 	select {
@@ -90,7 +90,7 @@ func TestFollowOfAFinishedProcessEndsAtOnce(t *testing.T) {
 	f.waitFinished(p.ID)
 
 	var received lockedBuffer
-	if err := f.output(p.ID, Stdout).Follow(context.Background(), &received, 0, func() {}); err != nil {
+	if err := f.output(p.ID, Stdout).Follow(context.Background(), &received, 0, func() {}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := received.String(); got != "all of it" {
@@ -109,7 +109,7 @@ func TestFollowThatIsCutShortReturnsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var received lockedBuffer
 	done := make(chan error, 1)
-	go func() { done <- f.output(p.ID, Stdout).Follow(ctx, &received, 0, func() {}) }()
+	go func() { done <- f.output(p.ID, Stdout).Follow(ctx, &received, 0, func() {}, nil) }()
 	waitFor(t, "the first bytes", func() bool { return received.String() == "first" })
 	cancel()
 	select {

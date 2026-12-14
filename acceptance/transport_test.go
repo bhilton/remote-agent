@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"io"
 	"net/http"
+	"strconv"
 	"testing"
 )
 
@@ -64,8 +65,9 @@ func (c *checkedTransport) RoundTrip(request *http.Request) (*http.Response, err
 			c.report.Errorf("%s %s: the stream (status %d) does not match api/openapi.yaml: %v",
 				request.Method, request.URL.Path, response.StatusCode, err)
 		}
-		if contentType == followStream {
-			response.Body = &frameChecker{body: response.Body, api: c.api, report: c.report, name: request.Method + " " + request.URL.Path}
+		if contentType == followStream || contentType == outputStream {
+			offset, _ := strconv.ParseInt(request.URL.Query().Get("offset"), 10, 64)
+			response.Body = &frameChecker{contentType: contentType, offset: offset, body: response.Body, api: c.api, report: c.report, name: request.Method + " " + request.URL.Path}
 		}
 		return response, nil
 	}
@@ -83,14 +85,16 @@ func (c *checkedTransport) RoundTrip(request *http.Request) (*http.Response, err
 }
 
 // frameChecker hands on the body of a follow response and checks every
-// frame line that passes through it against the FollowEvent schema. It
+// frame line that passes through it against its event schema. It
 // reports the first line that differs and checks nothing after it, because
 // the place of the next line is not known then.
 type frameChecker struct {
-	body   io.ReadCloser
-	api    *apiDocument
-	report failureReporter
-	name   string
+	body        io.ReadCloser
+	api         *apiDocument
+	report      failureReporter
+	name        string
+	contentType string
+	offset      int64
 
 	line   []byte // the part of a frame line read so far
 	skip   int    // raw bytes still to pass before the next line
@@ -101,6 +105,10 @@ type frameChecker struct {
 func (f *frameChecker) Read(p []byte) (int, error) {
 	n, err := f.body.Read(p)
 	f.look(p[:n])
+	if err == io.EOF && !f.failed && (len(f.line) > 0 || f.skip > 0) {
+		f.failed = true
+		f.report.Errorf("%s: response ended inside a frame", f.name)
+	}
 	return n, err
 }
 
@@ -131,11 +139,12 @@ func (f *frameChecker) look(data []byte) {
 
 // checkLine checks the line that is complete now.
 func (f *frameChecker) checkLine() {
-	following, err := f.api.checkFrame(f.line)
+	following, err := f.api.checkFrame(f.contentType, f.line, f.offset)
 	if err != nil {
 		f.failed = true
 		f.report.Errorf("%s: the frame %q does not match api/openapi.yaml: %v", f.name, f.line, err)
 	}
 	f.skip = following
+	f.offset += int64(following)
 	f.line = f.line[:0]
 }

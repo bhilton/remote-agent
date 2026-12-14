@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // queryOf returns the query parameters of a request after checking that the
@@ -68,4 +69,14 @@ func booleanParameter(query url.Values, name string) (bool, error) {
 		return true, nil
 	}
 	return false, invalidRequest("%s: %q must be \"true\" or \"false\"", name, text)
+}
+
+// heartbeatInterval returns zero for raw process output. File following
+// always repeats the cursor, even without an explicit interval.
+func heartbeatInterval(query url.Values, continuous bool, fallback int64) (time.Duration, error) {
+	if !continuous && query.Has("heartbeat_seconds") {
+		return 0, invalidRequest("heartbeat_seconds requires continuous following")
+	}
+	seconds, err := integerParameter(query, "heartbeat_seconds", fallback, 1, 300)
+	return time.Duration(seconds) * time.Second, err
 }

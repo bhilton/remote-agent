@@ -274,6 +274,11 @@ Settled so far:
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
+- Clients choose a quiet interval per request for live output and log
+  following (LOG-1 to LOG-3, PROC-4). The agent sends framed output when
+  heartbeats are requested and repeats the cursor for quiet logs. Clients
+  allow for scheduling delays when choosing their own read timeouts
+  ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
 - The runner stops a process: a signal to the process group on Linux and
   macOS, and on Windows a break event on the runner's console, a close
   message to windows and a job object
@@ -457,6 +462,12 @@ evidence for each.
   holds the measurement and the reasons against a second kind of command.
 
 ### Log and file access
+- **Q77** On reconnect, file numbers in a follow response are local to
+  that response. How should the Python controller preserve log segments
+  across a resume when names may have changed (M6.2)?
+- **Q78** How should the controller finish collecting logs when other
+  writers can keep a final `once=true` request busy after the command
+  exits (M6.2)?
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
   only. Still to confirm on Windows 10 itself: whether a file that is
   removed while the agent holds it open keeps its name until the agent
@@ -552,6 +563,9 @@ evidence for each.
   ([ADR 0021](adr/0021-repository-layout-and-client.md)).
 
 ### Resolved
+- **Q76** Clients may request application heartbeats on captured output
+  and log streams. Only data advances the output offset. Unknown events
+  are skipped with their payload ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
 - **Q73** Each peer checks certificate validity against its own clock.
   A wrong clock can prevent reconnection until corrected.
   [ADR 0008](adr/0008-mutual-tls.md)

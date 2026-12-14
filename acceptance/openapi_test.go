@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"path/filepath"
 	"sync"
@@ -26,9 +27,10 @@ import (
 // passing it. openapi_check_test.go holds one wrong response for each rule,
 // so that a library upgrade that reopens a gap fails the suite.
 type apiDocument struct {
-	router      routers.Router
-	errorSchema *openapi3.Schema
-	frameSchema *openapi3.Schema
+	router       routers.Router
+	errorSchema  *openapi3.Schema
+	frameSchema  *openapi3.Schema
+	outputSchema *openapi3.Schema
 }
 
 // loadAPIDocument loads the document once for the whole run.
@@ -57,7 +59,11 @@ var loadAPIDocument = sync.OnceValues(func() (*apiDocument, error) {
 	if frameSchema == nil || frameSchema.Value == nil {
 		return nil, fmt.Errorf("%s defines no FollowEvent schema", path)
 	}
-	return &apiDocument{router: router, errorSchema: errorSchema.Value, frameSchema: frameSchema.Value}, nil
+	outputSchema := doc.Components.Schemas["OutputEvent"]
+	if outputSchema == nil || outputSchema.Value == nil {
+		return nil, fmt.Errorf("%s defines no OutputEvent schema", path)
+	}
+	return &apiDocument{outputSchema: outputSchema.Value, router: router, errorSchema: errorSchema.Value, frameSchema: frameSchema.Value}, nil
 })
 
 // check reports how a response differs from the document, or nil.
@@ -113,12 +119,13 @@ const (
 	// followStream is the frames of a follow response. Its lines have a
 	// schema, which frameChecker applies.
 	followStream = "application/vnd.remote-agent.follow"
+	outputStream = "application/vnd.remote-agent.output"
 )
 
 // isStream reports whether a response with this content type is handed on
 // unread.
 func isStream(contentType string) bool {
-	return contentType == byteStream || contentType == tarStream || contentType == followStream
+	return contentType == byteStream || contentType == tarStream || contentType == followStream || contentType == outputStream
 }
 
 // checkStream reports how a response that carries a stream of the content
@@ -136,18 +143,27 @@ func (d *apiDocument) checkStream(request *http.Request, status int, contentType
 	if response.Value.Content.Get(contentType) == nil {
 		return fmt.Errorf("the document describes no %s for status %d", contentType, status)
 	}
+	if response.Value.Content.Get(outputStream) != nil {
+		q := request.URL.Query()
+		if (contentType == outputStream) != q.Has("heartbeat_seconds") || (contentType == outputStream && q.Get("follow") != "true") {
+			return fmt.Errorf("%s does not match the requested output mode", contentType)
+		}
+	}
 	return nil
 }
 
-// checkFrame reports how one line of a follow response differs from the
-// FollowEvent schema, or nil. It returns the number of raw bytes that the
-// line announces after itself.
-func (d *apiDocument) checkFrame(line []byte) (following int, err error) {
+// checkFrame checks each line against the schema for its media type.
+// It returns the number of raw bytes that the line announces after itself.
+func (d *apiDocument) checkFrame(contentType string, line []byte, offset int64) (following int, err error) {
 	var value any
 	if err := json.Unmarshal(line, &value); err != nil {
 		return 0, fmt.Errorf("the line is not JSON: %w", err)
 	}
-	if err := d.frameSchema.VisitJSON(value, openapi3.MultiErrors(), openapi3.VisitAsResponse()); err != nil {
+	schema := d.frameSchema
+	if contentType == outputStream {
+		schema = d.outputSchema
+	}
+	if err := schema.VisitJSON(value, openapi3.MultiErrors(), openapi3.VisitAsResponse()); err != nil {
 		return 0, err
 	}
 	// The schema passed, so the value is an object and len, if present, a
@@ -156,6 +172,23 @@ func (d *apiDocument) checkFrame(line []byte) (following int, err error) {
 	length, _ := frame["len"].(float64)
 	if (frame["event"] == "data") != (length > 0) {
 		return 0, fmt.Errorf("event %q with len %v: only a data frame carries bytes, and it always does", frame["event"], length)
+	}
+	if contentType == outputStream {
+		switch frame["event"] {
+		case "heartbeat":
+			if len(frame) != 1 {
+				return 0, errors.New("a heartbeat carries only event")
+			}
+		case "data":
+			var header struct {
+				Offset *int64 `json:"offset"`
+			}
+			if json.Unmarshal(line, &header) != nil || header.Offset == nil || *header.Offset != offset || offset > math.MaxInt64-int64(length) {
+				return 0, fmt.Errorf("expected data at offset %d", offset)
+			}
+		default:
+			return 0, fmt.Errorf("undocumented output event %q", frame["event"])
+		}
 	}
 	return int(length), nil
 }

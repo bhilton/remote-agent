@@ -1,9 +1,12 @@
 package server
 
 import (
+	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // getOutput returns the handler of GET /v1/processes/{id}/stdout or stderr:
@@ -12,7 +15,7 @@ import (
 // finished and everything was sent (ADR 0012).
 func (a *api) getOutput(stream string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		query, err := queryOf(r, "offset", "follow")
+		query, err := queryOf(r, "offset", "follow", "heartbeat_seconds")
 		if err != nil {
 			a.fail(w, err)
 			return
@@ -27,11 +30,16 @@ func (a *api) getOutput(stream string) http.HandlerFunc {
 			a.fail(w, err)
 			return
 		}
-		a.sendOutput(w, r, stream, offset, follow)
+		interval, err := heartbeatInterval(query, follow, 0)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.sendOutput(w, r, stream, offset, follow, interval)
 	}
 }
 
-func (a *api) sendOutput(w http.ResponseWriter, r *http.Request, stream string, offset int64, follow bool) {
+func (a *api) sendOutput(w http.ResponseWriter, r *http.Request, stream string, offset int64, follow bool, interval time.Duration) {
 	output, err := a.processes.Output(r.PathValue("id"), stream)
 	if err != nil {
 		a.fail(w, err)
@@ -53,9 +61,15 @@ func (a *api) sendOutput(w http.ResponseWriter, r *http.Request, stream string, 
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	if follow {
+	if interval > 0 {
+		w.Header().Set("Content-Type", "application/vnd.remote-agent.output")
 		err = followOutput(w, func(flush func()) error {
-			return output.Follow(r.Context(), w, offset, flush)
+			frames := &outputFrames{w: w, offset: offset, last: time.Now(), interval: interval, flush: flush}
+			return output.Follow(r.Context(), frames, offset, flush, frames.idle)
+		})
+	} else if follow {
+		err = followOutput(w, func(flush func()) error {
+			return output.Follow(r.Context(), w, offset, flush, nil)
 		})
 	} else {
 		w.Header().Set("Content-Length", strconv.FormatInt(size-offset, 10))
@@ -80,4 +94,55 @@ func followOutput(w http.ResponseWriter, follow func(flush func()) error) error 
 		return err
 	}
 	return follow(func() { _ = controller.Flush() })
+}
+
+// outputFrames is written only by the output poller. A blocked poll must
+// also delay heartbeats so the client can detect a stalled stream.
+type outputFrames struct {
+	w        io.Writer
+	buffer   [32 << 10]byte
+	offset   int64
+	last     time.Time
+	interval time.Duration
+	flush    func()
+}
+
+// ReadFrom reuses the copy buffer across polls, even when the file is
+// quiet. Hide ReadFrom from CopyBuffer so it cannot call back into itself.
+func (f *outputFrames) ReadFrom(r io.Reader) (int64, error) {
+	return io.CopyBuffer(struct{ io.Writer }{f}, r, f.buffer[:])
+}
+
+func (f *outputFrames) Write(data []byte) (int, error) {
+	total := 0
+	for len(data) > 0 {
+		chunk := data[:min(len(data), 64<<10)]
+		if _, err := fmt.Fprintf(f.w, "{\"event\":\"data\",\"offset\":%d,\"len\":%d}\n", f.offset, len(chunk)); err != nil {
+			return total, err
+		}
+		n, err := f.w.Write(chunk)
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n != len(chunk) {
+			return total, io.ErrShortWrite
+		}
+		f.offset += int64(n)
+		data = data[n:]
+	}
+	f.last = time.Now()
+	return total, nil
+}
+
+func (f *outputFrames) idle() error {
+	if time.Since(f.last) < f.interval {
+		return nil
+	}
+	if _, err := io.WriteString(f.w, "{\"event\":\"heartbeat\"}\n"); err != nil {
+		return err
+	}
+	f.flush()
+	f.last = time.Now()
+	return nil
 }
