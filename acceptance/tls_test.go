@@ -15,7 +15,7 @@ import (
 )
 
 func truncatedBundle(ca *certificate) []byte {
-	return append(bytes.Clone(ca.pem), "-----BEGIN CERTIFICATE-----\n"...)
+	return append(bytes.Clone(ca.PEM), "-----BEGIN CERTIFICATE-----\n"...)
 }
 
 func TestTLSStartup(t *testing.T) {
@@ -23,13 +23,13 @@ func TestTLSStartup(t *testing.T) {
 	t.Parallel()
 	s := provision(t)
 	config, state := writeConfig(t, s.settings()...)
-	for _, bad := range [][]byte{s.controller.pem, truncatedBundle(s.clientCA)} {
+	for _, bad := range [][]byte{s.controller.PEM, truncatedBundle(s.clientCA)} {
 		putPEM(t, s.dir, "client-ca.crt", bad)
 		code, stderr := runToExit(t, "serve", "--config", config)
 		assertRefused(t, code, stderr, "tls.client_ca", state)
 	}
-	putPEM(t, s.dir, "client-ca.crt", s.clientCA.pem)
-	s.controller.writeKey(t, s.dir, "agent.key")
+	putPEM(t, s.dir, "client-ca.crt", s.clientCA.PEM)
+	putPEM(t, s.dir, "agent.key", s.controller.KeyPEM)
 	code, stderr := runToExit(t, "serve", "--config", config)
 	assertRefused(t, code, stderr, "tls.", state)
 }
@@ -51,7 +51,7 @@ func TestTLSClientBundle(t *testing.T) {
 	s.config(t)
 	cert := filepath.Join(s.dir, "client.crt")
 	key := filepath.Join(s.dir, "client.key")
-	for _, bad := range [][]byte{s.agent.pem, truncatedBundle(s.agentCA)} {
+	for _, bad := range [][]byte{s.agent.PEM, truncatedBundle(s.agentCA)} {
 		ca := putPEM(t, s.dir, "agent-ca.crt", bad)
 		_, err := client.TLSConfig(cert, key, ca)
 		if err == nil || !strings.Contains(err.Error(), "agent CA") {
@@ -124,7 +124,7 @@ func TestTLSAuthentication(t *testing.T) {
 		issue(t, s.clientCA, "wrong usage", x509.ExtKeyUsageServerAuth, 0),
 	} {
 		bad := cfg.Clone()
-		pair := &tls.Certificate{Certificate: [][]byte{c.cert.Raw}, PrivateKey: c.key}
+		pair := &tls.Certificate{Certificate: [][]byte{c.Cert.Raw}, PrivateKey: c.Key}
 		bad.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return pair, nil }
 		freshConnection(t, a, bad, false)
 	}
@@ -143,23 +143,23 @@ func TestTLSReplacement(t *testing.T) {
 	s.controller = issue(t, newCA, "next client", x509.ExtKeyUsageClientAuth, 0)
 	next := s.config(t)
 	freshConnection(t, a, next, false)
-	putPEM(t, s.dir, "client-ca.crt", bytes.Join([][]byte{s.clientCA.pem, newCA.pem}, nil))
+	putPEM(t, s.dir, "client-ca.crt", bytes.Join([][]byte{s.clientCA.PEM, newCA.PEM}, nil))
 	freshConnection(t, a, old, true)
 	freshConnection(t, a, next, true)
-	putPEM(t, s.dir, "client-ca.crt", newCA.pem)
+	putPEM(t, s.dir, "client-ca.crt", newCA.PEM)
 	freshConnection(t, a, old, false)
 	checkConnection(t, a.HTTP, a.BaseURL, true)
 	putPEM(t, s.dir, "client-ca.crt", truncatedBundle(newCA))
 	freshConnection(t, a, next, false)
-	putPEM(t, s.dir, "client-ca.crt", newCA.pem)
+	putPEM(t, s.dir, "client-ca.crt", newCA.PEM)
 	freshConnection(t, a, next, true)
 	for _, offset := range []time.Duration{-2 * time.Hour, 0} {
 		replacement := issue(t, s.agentCA, "replacement", x509.ExtKeyUsageServerAuth, offset)
-		putPEM(t, s.dir, "agent.crt", replacement.pem)
+		putPEM(t, s.dir, "agent.crt", replacement.PEM)
 		freshConnection(t, a, next, false)
-		replacement.writeKey(t, s.dir, "agent.key")
+		putPEM(t, s.dir, "agent.key", replacement.KeyPEM)
 		state := freshConnection(t, a, next, offset == 0)
-		if state != nil && !state.PeerCertificates[0].Equal(replacement.cert) {
+		if state != nil && !state.PeerCertificates[0].Equal(replacement.Cert) {
 			t.Fatal("new connection received stale certificate")
 		}
 	}

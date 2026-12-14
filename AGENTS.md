@@ -5,7 +5,7 @@ An agent that runs on a system under test (SUT). It takes work from a remote
 controller, runs it on the target machine, watches its health, and reports
 status, logs and results back.
 
-**Status:** milestones M0 to M3 of `docs/plan.md` are implemented. M0 is
+**Status:** milestones M0 to M3 and M5 of `docs/plan.md` are implemented. M0 is
 the module skeleton, configuration, the agent's log, `GET /v1/agent`, the
 client package and the acceptance harness. M1 is running and tracking a
 process: the runner, the records on disk, start, list, get and wait, and
@@ -19,7 +19,9 @@ contracts are built. The list of processes
 is answered in pages (ADR 0039), a full disk has its own error code
 (ADR 0012), and start and lookup can wait and return output (ADR 0043).
 M5 has mutual TLS, credential replacement and representative acceptance
-cases in both modes. TLS transfer and handshake measurements remain open.
+cases in both modes. Hosted PERF-1 results cover transfers in both modes,
+fresh TLS requests, handshakes and agent credential loading. M4 remains
+open for representative measurements and targets (ADR 0044).
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
 

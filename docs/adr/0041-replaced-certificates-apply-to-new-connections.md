@@ -87,10 +87,12 @@ In developer mode there are no certificates and none of this applies.
   can be resumed afterwards, so the restart is a complete cut.
 - The agent keeps no set of open connections and runs no timer for
   certificates.
-- Reading the files in each handshake costs less than the handshake.
+- In one development measurement, loading took less than a handshake.
   Measured outside the repository with Go 1.27.5 on macOS: 0.09 ms to
   0.52 ms for the three files, depending on the key type, against 0.93 ms
-  for a handshake with client certificate. M5 measures it on the targets.
+  for a handshake with client certificate. M5 records
+  provisional hosted measurements. M4 repeats them on representative
+  targets ([ADR 0044](0044-performance-measurements.md)).
 - What is removed is a CA. A single client certificate cannot be removed
   while its CA stays in the file: there is no revocation list
   ([ADR 0008](0008-mutual-tls.md)).

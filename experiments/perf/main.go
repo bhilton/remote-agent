@@ -3,11 +3,13 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +31,8 @@ type report struct {
 	Samples     map[string][]float64
 	Summary     map[string]summary
 	Resources   map[string][]window
+	TLS         tlsDetails
+	BatchCPU    map[string]batchCPU
 }
 
 type summary struct {
@@ -124,8 +128,12 @@ func (e *experiment) run(ctx context.Context) error {
 	if err := e.measureResources(ctx); err != nil {
 		return fmt.Errorf("resources: %w", err)
 	}
+	e.BatchCPU = make(map[string]batchCPU)
 	if err := e.withAgent(ctx, e.measureTransfers); err != nil {
 		return fmt.Errorf("transfers: %w", err)
+	}
+	if err := e.runAgent(ctx, true, e.measureTLS); err != nil {
+		return fmt.Errorf("TLS: %w", err)
 	}
 	for name, samples := range e.Samples {
 		e.Summary[name] = summarize(samples)
@@ -135,12 +143,19 @@ func (e *experiment) run(ctx context.Context) error {
 
 type agent struct {
 	*client.Client
-	pid    int
-	root   string
-	layout state.Layout
+	pid       int
+	root      string
+	layout    state.Layout
+	url       string
+	tlsConfig *tls.Config
+	ready     *client.AgentInfo
 }
 
-func (e *experiment) withAgent(ctx context.Context, measure func(context.Context, agent) error) (err error) {
+func (e *experiment) withAgent(ctx context.Context, measure func(context.Context, agent) error) error {
+	return e.runAgent(ctx, false, measure)
+}
+
+func (e *experiment) runAgent(ctx context.Context, secure bool, measure func(context.Context, agent) error) (err error) {
 	dir, err := os.MkdirTemp(e.scratch, "perf-")
 	if err != nil {
 		return err
@@ -148,17 +163,31 @@ func (e *experiment) withAgent(ctx context.Context, measure func(context.Context
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	config := filepath.Join(dir, "config.json")
 	root := filepath.Join(dir, "state")
-	if err := writeJSON(config, map[string]string{"listen": "127.0.0.1:0", "state_dir": root}); err != nil {
+	settings := map[string]any{"listen": "127.0.0.1:0", "state_dir": root}
+	a := agent{root: dir, layout: state.NewLayout(root)}
+	args := []string{"serve", "--config", config}
+	scheme := "http://"
+	if secure {
+		scheme = "https://"
+		a.tlsConfig, err = provisionTLS(dir)
+		if err != nil {
+			return err
+		}
+		settings["tls"] = agentFiles(dir)
+	} else {
+		args = append(args, "--dev")
+	}
+	if err := writeJSON(config, settings); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, e.agent, "serve", "--dev", "--config", config)
+	cmd := exec.CommandContext(ctx, e.agent, args...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	defer func() { _ = cmd.Process.Kill(); <-exited }()
-	a := agent{pid: cmd.Process.Pid, root: dir, layout: state.NewLayout(root)}
+	a.pid = cmd.Process.Pid
 	deadline := time.After(time.Minute)
 	for {
 		data, err := os.ReadFile(a.layout.ListenFile())
@@ -170,12 +199,26 @@ func (e *experiment) withAgent(ctx context.Context, measure func(context.Context
 			if info.PID != a.pid {
 				return errors.New("unexpected agent PID")
 			}
-			a.Client, err = client.New("http://" + info.Address)
+			a.url = scheme + info.Address
+			transport := &http.Transport{TLSClientConfig: a.tlsConfig}
+			defer transport.CloseIdleConnections()
+			a.Client, err = client.New(a.url, client.WithHTTPClient(&http.Client{Transport: transport}))
 			if err != nil {
 				return err
 			}
-			if _, err := a.Agent(ctx); err != nil {
+			var trace requestTrace
+			a.ready, err = a.Agent(trace.context(ctx))
+			if err != nil {
 				return err
+			}
+			if err := checkAgent(a.ready, !secure, nil); err != nil {
+				return err
+			}
+			if secure {
+				if err := trace.checkFresh(); err != nil {
+					return err
+				}
+				e.TLS = trace.details()
 			}
 			return measure(ctx, a)
 		}

@@ -117,7 +117,10 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   interfere with running tests. There are no hard targets for idle memory,
   CPU or binary size.
   [ADR 0044](adr/0044-performance-measurements.md) defines the evidence
-  needed to set targets on representative machines.
+  needed to set targets on representative machines. The single-host
+  experiment compares transfers over reused developer-mode and mutual TLS
+  connections. It measures fresh authenticated requests and credential
+  loading separately. Hosted results are provisional in both modes.
 
 ### 3.7 Platforms and privileges
 - **PLAT-1** Must run on Windows and Linux. The baseline is Windows 10 on
