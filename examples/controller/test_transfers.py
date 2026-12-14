@@ -87,6 +87,7 @@ def _seed(size: int = 3) -> None:
         ["--", "prog"],
         ["--checksum-timeout", "nan"],
         ["--stream-timeout", "10"],
+        ["--submission-recovery-timeout", "10"],
     ],
 )
 def test_cli(pool: MagicMock, opts: list[str]) -> None:
@@ -265,7 +266,7 @@ def test_changed_source(pool: MagicMock) -> None:
 def test_budget_stat(pool: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
     """A successful metadata check cannot extend an outage."""
     clock = 0
-    monkeypatch.setattr("transfers.monotonic", lambda: clock)
+    monkeypatch.setattr("recovery.monotonic", lambda: clock)
 
     def stalled() -> Iterator[HTTPResponse | BaseException]:
         nonlocal clock
@@ -286,7 +287,7 @@ def test_budget_upload(
 ) -> None:
     """Time spent resending the upload counts against the recovery limit."""
     clock = 0
-    monkeypatch.setattr("transfers.monotonic", lambda: clock)
+    monkeypatch.setattr("recovery.monotonic", lambda: clock)
     Path("src").write_bytes(b"abc")
 
     def late(*args: object, **kwargs: object) -> HTTPResponse:

@@ -19,8 +19,18 @@ func TestController(t *testing.T) {
 	if os.Getenv("CONTROLLER_INTEGRATION") != "1" {
 		t.Skip("run with the Python controller exercise")
 	}
+	for _, mode := range []string{"files", "submission", "live-restart", "commands"} {
+		t.Run(mode, func(t *testing.T) { controllerCases(t, mode) })
+	}
+}
+
+func controllerCases(t *testing.T, mode string) {
 	s := provision(t)
-	a := startWithCredentials(t, s.config(t), s.settings()...)
+	cfg := s.config(t)
+	a := startWithCredentials(t, cfg, s.settings()...)
+	restart := func() {
+		startWithCredentials(t, cfg, append(s.settings(), withSetting("listen", a.Listen.Address))...)
+	}
 	controller := func(t *testing.T, options ...string) *exec.Cmd {
 		t.Helper()
 		args := []string{
@@ -35,17 +45,28 @@ func TestController(t *testing.T) {
 		cmd.Dir = filepath.Join("..", "examples", "controller")
 		return cmd
 	}
-	t.Run("files", func(t *testing.T) { controllerFiles(t, a, controller) })
 	command := func(t *testing.T, results string, argv []string, options ...string) *exec.Cmd {
 		t.Helper()
 		args := append([]string{"--results", results}, options...)
 		args = append(args, "--")
 		return controller(t, append(args, argv...)...)
 	}
-	t.Run("live", func(t *testing.T) { controllerLive(t, command) })
+	if mode == "files" {
+		controllerFiles(t, a, controller, restart)
+		return
+	}
+	if mode == "submission" {
+		controllerSubmission(t, a, command, restart)
+		return
+	}
+	if mode == "live-restart" {
+		controllerLive(t, command, a.Kill, restart)
+		return
+	}
+	t.Run("live", func(t *testing.T) { controllerLive(t, command, nil, nil) })
 	run := func(t *testing.T, results string, argv []string, status int) ([]byte, string) {
 		t.Helper()
-		cmd := command(t, results, argv)
+		cmd := command(t, results, argv, "--submission-recovery-timeout", "3")
 		var diagnostics bytes.Buffer
 		cmd.Stderr = &diagnostics
 		out, err := cmd.Output()
@@ -83,11 +104,13 @@ func TestController(t *testing.T) {
 				Outcome   string
 				ExitCode  *int `json:"exit_code"`
 				Detail    string
+				Stdout    bool `json:"stdout_complete"`
+				Stderr    bool `json:"stderr_complete"`
 			}
 			if err := json.Unmarshal(out, &summary); err != nil {
 				t.Fatal(err)
 			}
-			if summary.ID == "" || summary.RequestID == "" || summary.Outcome != tc.outcome {
+			if summary.ID == "" || summary.RequestID == "" || summary.Outcome != tc.outcome || !summary.Stdout || !summary.Stderr {
 				t.Fatalf("unexpected result %s", out)
 			}
 			if tc.outcome == "exited" {

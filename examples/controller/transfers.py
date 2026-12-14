@@ -8,49 +8,19 @@ import os
 import posixpath
 import re
 import stat
-import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import datetime
-from math import inf
 from pathlib import Path
-from time import monotonic, sleep
 from urllib.parse import urlencode
 
 from urllib3 import HTTPSConnectionPool, Timeout
 from urllib3.exceptions import HTTPError
 from urllib3.response import BaseHTTPResponse
 
-from recovery import Backoff, transient
+from recovery import Recovery
 
 _CHUNK = 65536
 _MAX_RECORD = 1024 * 1024
-
-
-class _Recovery(Backoff):
-    def check(self) -> None:
-        if self.deadline != inf and monotonic() >= self.deadline:
-            raise ValueError(f"{self.name} recovery timeout")
-
-    def progress(self) -> None:
-        self.check()
-        if self.ceiling:
-            print(f"{self.name} recovered", file=sys.stderr)
-            self.reset()
-
-    def run[T](self, limit: float, attempt: Callable[[], T]) -> T:
-        while True:
-            self.check()
-            try:
-                result = attempt()
-                self.check()
-                return result
-            except HTTPError as exc:
-                if not transient(exc):
-                    raise
-                if not self.ceiling:
-                    print(f"{self.name} connection lost: {exc}", file=sys.stderr)
-                self.lost(limit, monotonic())
-                sleep(max(0, min(self.retry, self.deadline) - monotonic()))
 
 
 def _url(operation: str, path: str, **query: int) -> str:
@@ -126,7 +96,7 @@ def _upload(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, ob
     source = path.stat()
     if not stat.S_ISREG(source.st_mode):
         raise ValueError("expected regular upload source")
-    recovery = _Recovery("upload")
+    recovery = Recovery("upload")
     size = source.st_size
 
     def check(info: os.stat_result) -> None:
@@ -214,7 +184,7 @@ def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, 
     target = Path(local)
     part = Path(local + ".part")
     sidecar = Path(local + ".part.json")
-    recovery = _Recovery("download")
+    recovery = Recovery("download")
     if os.path.lexists(target):
         raise FileExistsError(f"{target} already exists")
     saved = _resume_state(args, part, sidecar)

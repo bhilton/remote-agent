@@ -1,18 +1,17 @@
 """Submit a tracked process and validate its identity and result."""
 
 import json
+import sys
 from threading import Event
+from time import monotonic
 
 from urllib3 import HTTPSConnectionPool
-from urllib3.exceptions import (
-    HTTPError,
-    ProtocolError,
-    ReadTimeoutError,
-)
+from urllib3.exceptions import HTTPError
 from urllib3.response import BaseHTTPResponse
 
-from recovery import lost_response
+from recovery import Backoff, Recovery, transient
 
+DEFAULT_SUBMISSION_TIMEOUT = 300
 WAIT = "?wait=finished&timeout=60"
 WAIT_WITH_OUTPUT = WAIT + "&include_output=true"
 
@@ -62,6 +61,7 @@ def start(
     argv: list[str],
     *,
     live: bool = False,
+    timeout: float = DEFAULT_SUBMISSION_TIMEOUT,
     cancelled: Event | None = None,
 ) -> dict[str, object]:
     """Replay only an uncertain submission with the identical body."""
@@ -73,14 +73,52 @@ def start(
             "capture": {"stdout": "file", "stderr": "file"},
         }
     ).encode()
-    try:
-        return process(pool, path, body)
-    except (ProtocolError, ReadTimeoutError) as exc:
-        if cancelled is not None and cancelled.is_set():
-            raise
-        if isinstance(exc, ProtocolError) and not lost_response(exc):
-            raise
-        return process(pool, path, body)
+    stopped = cancelled or Event()
+    job = Backoff(f"request_id={request_id} submission")
+    while True:
+        try:
+            # A late submission reply still resolves the outstanding request.
+            record = process(pool, path, body)
+        except (HTTPError, OSError) as exc:
+            if stopped.is_set() or not transient(exc):
+                raise
+            now = monotonic()
+            if not job.ceiling:
+                print(f"{job.name} connection lost: {exc}", file=sys.stderr)
+            elif job.ceiling == 1 and now < job.deadline:
+                print(f"{job.name} backoff: {exc}", file=sys.stderr)
+            job.lost(timeout, now)
+            path = "" if live else "?include_output=true"
+            delay = min(job.retry, job.deadline) - monotonic()
+            if stopped.wait(max(0, delay)):
+                raise
+            if monotonic() >= job.deadline:
+                raise ValueError(
+                    f"submission recovery timeout, command may have started: {exc}"
+                ) from exc
+        else:
+            if job.ceiling:
+                print(f"{job.name} recovered", file=sys.stderr)
+            return record
+
+
+def wait(
+    pool: HTTPSConnectionPool, path: str, request_id: str, pid: str, limit: float
+) -> dict[str, object]:
+    """Probe without a long wait during an outage so recovery can be confirmed."""
+    job = Recovery(f"request_id={request_id} id={pid} process")
+
+    def lookup() -> dict[str, object]:
+        query = "?include_output=true" if job.ceiling else WAIT_WITH_OUTPUT
+        record = process(pool, path + query)
+        identity(record, request_id, pid)
+        return record
+
+    while True:
+        record = job.run(limit, lookup)
+        job.progress()
+        if record["state"] == "finished":
+            return record
 
 
 def summary(process: dict[str, object]) -> dict[str, object]:

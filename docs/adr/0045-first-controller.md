@@ -28,10 +28,49 @@ For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, submit an argument list
 with a fresh request ID and separate capture. In the default mode, ask for
 completion and inline output on start and on subsequent lookups (ADR 0043).
 Wait 60 seconds at a time until finished. There is no overall command
-deadline. Repeat an uncertain start once with the identical body if the
-response is lost. Both 201 and 200 are successes. This relies on the agent
-retaining the record (ADR 0027). Never repeat a TLS rejection, HTTP error,
-invalid response, or a failed lookup or output read in the default mode.
+deadline.
+
+### Command recovery across agent restarts (REL-4)
+
+Recover the interrupted operation on the same target with retained state.
+A network break and an agent restart require the same requests. Probing
+`/v1/agent` adds work and neither the start time nor the boot ID proves
+machine identity (Q79). Authenticate new connections as usual (ADR 0041).
+Report an interrupted process and its reason as returned, including
+`reboot` or `runner_lost` (REL-2, ADR 0029). Never start a replacement.
+
+In both modes, retry transient submission failures using the classification
+and randomized backoff below. Send the identical body and request ID.
+Omit the wait on retries so the agent can return the identity immediately.
+In default mode keep the inline output option. Both 201 and 200 are
+successes. Once the process ID is known, only use GET for recovery.
+Validate the request ID, process ID and state. An unknown process is terminal.
+
+Limit submission retries separately. Start the monotonic budget on the
+first transient failure. Start no retry at or after expiry. Accept a valid
+reply from an outstanding attempt even after expiry because it resolves
+the uncertainty. On exhaustion report the request ID and warn that the
+command may have started. Include the transport failure in diagnostics.
+Cancellation stops retries even during backoff. A single immediate replay
+can miss the whole restart. Unlimited retries risk running stale work. Even a finite budget
+cannot prevent duplicate execution if the record disappears through
+cleanup, state loss or target replacement (ADRs 0027 and 0030).
+
+Default process waits use the same recovery policy as live lookups,
+including an immediate lookup without waiting after failure. Include
+output so a finished response needs no further lookup. Resume each raw
+output continuation at the number of bytes kept, including its inline
+prefix. Require unencoded octets and a length covering all bytes known
+from the inline snapshot and subsequent valid response headers. A child
+may have appended output before a lost connection. Only additional
+bytes written reset the outage timer. Keep
+separate outage budgets for the wait and each stream. Retain both
+prefixes before reading continuations sequentially to limit connections.
+A permanent failure or exhausted recovery budget on one stream leaves
+the other eligible for collection while results storage remains usable.
+This also applies to a failed inline prefix. An unlimited outage on
+the first stream can delay the second. Only network failures qualify for
+retry, even if a local write raises a timeout.
 
 Reserve a new local results directory before submitting anything. An
 existing directory may contain evidence from another run. In default mode,
@@ -68,7 +107,8 @@ time to connect, deliver data or finish collecting logs independently.
 | `--connect-timeout` | 15 | Connection establishment timeout |
 | `--read-timeout` | 90 | Inactivity timeout for ordinary requests |
 | `--log-drain-timeout` | 30 | Overall deadline for final log collection |
-| `--recovery-timeout` | 0 | Limit on a continuous outage during live recovery. Zero allows unlimited retries. |
+| `--submission-recovery-timeout` | 300 | Positive finite limit on starting retries of a command submission. |
+| `--recovery-timeout` | 0 | Limit on each continuous read outage. Zero allows unlimited retries. |
 
 Require the stream timeout to exceed the heartbeat interval and the
 ordinary read timeout to exceed the 60-second process wait. Both need
@@ -90,8 +130,8 @@ at the end of the last complete frame kept and logs at the last committed
 cursor. A normally terminated HTTP response ending inside a frame is
 malformed. Fail on TLS verification errors, malformed HTTP or application
 responses, any HTTP error status (including unknown processes, invalid
-cursors and rejected offsets), and local filesystem failures. These
-retries do not apply to command submission, which can start a process.
+cursors and rejected offsets), and local filesystem failures.
+Submission uses its own budget as described above.
 
 Track each live stream and the process wait independently. Retry once
 immediately. For subsequent retries choose a random delay between half
@@ -109,8 +149,10 @@ healthy 60-second wait could exhaust a shorter recovery budget. Allow
 time for a heartbeat when setting a finite stream recovery budget.
 
 Use a monotonic clock for recovery and final collection deadlines.
-An outstanding network call can outlive a deadline. Ignore late results
-so they cannot change evidence after collection ends.
+An outstanding network call can outlive a deadline. Ignore late read
+results before writing evidence. In both modes the submission deadline
+only limits starting another attempt. A valid outstanding submission
+reply still establishes identity.
 
 ### Application log segments (Q77)
 
@@ -159,10 +201,12 @@ or cancellations stops the remote command.
 Live mode writes captured bytes as they arrive to `stdout` and `stderr`
 in the results directory. Require the framed output media type and
 complete frames (ADR 0046). Include `stdout_complete` and `stderr_complete`
-in the finished command's JSON summary. Each flag reports whether all
+in both modes whenever the remote outcome is known. Each flag reports whether all
 available captured bytes for that stream were retrieved. It cannot prove
 that the command wrote every intended byte. Any false flag makes the
-controller exit with status 2. Keep the default mode summary unchanged.
+controller exit with status 2 unless cancelled. Ctrl+C takes precedence
+with status 130. If the outcome is known, report it with unconfirmed
+streams marked incomplete.
 
 When logs were requested, include `logs_complete` in the finished
 command's JSON summary. A committed `truncated`, `lost` or `error` event

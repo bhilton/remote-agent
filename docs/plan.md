@@ -29,8 +29,11 @@ prerequisite for M6.2 ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
 M6.2 follows live captured output and application logs from Python,
 resumes interrupted reads and reports collection gaps
 ([ADR 0045](adr/0045-first-controller.md)). M6.3 transfers individual files
-from Python with verified uploads and resumable downloads. M6.4 agent
-restart recovery and M6.5 evaluation of the API and Q35 remain open.
+from Python with verified uploads and resumable downloads. M6.4 recovers
+command submission, monitoring and captured output across agent restarts
+and exercises live following and transfers against a restarted HTTPS
+agent (REL-4, ADR 0045). M6.5 remains open for evaluation of the API
+and Q35, including Q79, Q80 and Q81.
 M7 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next

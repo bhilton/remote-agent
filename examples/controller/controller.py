@@ -22,6 +22,7 @@ from urllib3.exceptions import (
 import live
 import processes
 import transfers
+from recovery import Recovery, storage_failed
 
 CERTIFICATE = re.compile(
     rb"-----BEGIN CERTIFICATE-----\s+[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----"
@@ -89,43 +90,111 @@ def _connect(
     )
 
 
-def _output(
-    pool: HTTPSConnectionPool, process: dict[str, object], path: str, results: Path
+def _prefix(stream: object, file: Path) -> tuple[int, int]:
+    if not isinstance(stream, dict) or not isinstance(stream.get("data"), str):
+        raise ValueError("missing data")
+    prefix = base64.b64decode(stream["data"], validate=True)
+    size = stream.get("size")
+    if (
+        type(size) is not int
+        or size < len(prefix)
+        or stream.get("more") is not (size > len(prefix))
+    ):
+        raise ValueError("inconsistent size")
+    if file.write_bytes(prefix) != len(prefix):
+        raise OSError("short prefix write")
+    return len(prefix), size
+
+
+def _continue_output(
+    pool: HTTPSConnectionPool,
+    path: str,
+    file: Path,
+    offset: int,
+    size: int,
+    limit: float,
+    diagnostic: str,
 ) -> None:
-    # Preserve both inline prefixes even if the first continuation fails.
+    job = Recovery(diagnostic)
+
+    def fetch() -> None:
+        nonlocal offset, size
+        start = offset
+        with (
+            processes.request(pool, f"{path}/{file.name}?offset={start}") as response,
+            file.open("ab") as destination,
+        ):
+            # A compressed body has different offsets from the captured file.
+            media = response.headers.get("Content-Type", "").partition(";")[0]
+            encoding = response.headers.get("Content-Encoding", "identity")
+            if (
+                media.strip().lower() != "application/octet-stream"
+                or encoding.strip().lower() != "identity"
+            ):
+                raise ValueError("expected raw output")
+            length = response.headers.get("Content-Length", "")
+            valid_length = (
+                length.isascii()
+                and length.isdecimal()
+                and "Transfer-Encoding" not in response.headers
+                and start + int(length) >= size
+            )
+            if valid_length:
+                # A surviving child can append after the snapshot. Even if this
+                # response breaks, the next one must cover that growth.
+                size = start + int(length)
+            # Preserve delivered bytes even when framing is invalid, but a later
+            # disconnect cannot turn malformed headers into a retryable failure.
+            try:
+                # read1 exposes a partial buffer before the next socket read can fail.
+                while chunk := response.read1(65536, decode_content=False):
+                    job.check()
+                    if destination.write(chunk) != len(chunk):
+                        raise OSError("short local write")
+                    offset += len(chunk)
+                    job.progress()
+            except HTTPError as exc:
+                if not valid_length:
+                    raise ValueError("invalid content length") from exc
+                raise
+            if not valid_length or offset != size:
+                raise ValueError("invalid content length")
+
+    job.run(limit, fetch)
+
+
+def _output(
+    pool: HTTPSConnectionPool,
+    process: dict[str, object],
+    path: str,
+    results: Path,
+    limit: float,
+    diagnostic: str,
+    summary: dict[str, object],
+) -> None:
+    # Preserve both prefixes before a potentially unlimited first continuation.
     continuations: dict[str, tuple[int, int]] = {}
     for name in ("stdout", "stderr"):
-        stream = process.get(name)
-        if not isinstance(stream, dict) or not isinstance(stream.get("data"), str):
-            raise ValueError(f"missing {name} data")
-        prefix = base64.b64decode(stream["data"], validate=True)
-        size = stream.get("size")
-        if (
-            type(size) is not int
-            or size < len(prefix)
-            or stream.get("more") is not (size > len(prefix))
-        ):
-            raise ValueError(f"inconsistent {name} size")
-        (results / name).write_bytes(prefix)
-        if stream["more"]:
-            continuations[name] = len(prefix), size
+        try:
+            offset, size = _prefix(process.get(name), results / name)
+            if offset < size:
+                continuations[name] = offset, size
+            else:
+                summary[name + "_complete"] = True
+        except (ValueError, OSError) as exc:
+            print(f"{diagnostic} {name}: {exc}", file=sys.stderr)
+            if storage_failed(results, exc):
+                return
     for name, (offset, size) in continuations.items():
-        with (
-            processes.request(pool, f"{path}/{name}?offset={offset}") as response,
-            (results / name).open("ab") as file,
-        ):
-            length = response.headers.get("Content-Length", "")
-            written = 0
-            # Decoding buffers a short read until the next read, losing those
-            # bytes if the connection breaks before the chunk fills.
-            for chunk in response.stream(65536, decode_content=False):
-                written += file.write(chunk)
-            # Keep all delivered bytes, even if the framing is wrong. A surviving
-            # child may have appended more since the snapshot.
-            if not length.isascii() or not length.isdecimal() or written != int(length):
-                raise ValueError(f"invalid {name} content length")
-            if offset + written < size:
-                raise ValueError(f"{name} shorter than snapshot")
+        try:
+            _continue_output(
+                pool, path, results / name, offset, size, limit, f"{diagnostic} {name}"
+            )
+            summary[name + "_complete"] = True
+        except (ValueError, OSError, HTTPError) as exc:
+            print(f"{diagnostic} {name}: {exc}", file=sys.stderr)
+            if storage_failed(results, exc):
+                break
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:
@@ -151,6 +220,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--connect-timeout", type=float, default=15)
     parser.add_argument("--read-timeout", type=float, default=90)
     parser.add_argument("--log-drain-timeout", type=float, default=argparse.SUPPRESS)
+    parser.add_argument(
+        "--submission-recovery-timeout", type=float, default=argparse.SUPPRESS
+    )
     parser.add_argument("--recovery-timeout", type=float, default=0)
     parser.add_argument("command", nargs="*")
     args = parser.parse_args(argv)
@@ -175,7 +247,12 @@ def _parse(argv: list[str]) -> argparse.Namespace:
             or args.log
             or any(
                 hasattr(args, k)
-                for k in ("heartbeat_seconds", "stream_timeout", "log_drain_timeout")
+                for k in (
+                    "heartbeat_seconds",
+                    "stream_timeout",
+                    "log_drain_timeout",
+                    "submission_recovery_timeout",
+                )
             )
         ):
             parser.error("commands and live options cannot accompany transfers")
@@ -183,6 +260,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         return args
     if not args.command:
         parser.error("--results requires a command")
+    args.submission_recovery_timeout = getattr(
+        args, "submission_recovery_timeout", processes.DEFAULT_SUBMISSION_TIMEOUT
+    )
     args.heartbeat_seconds = getattr(args, "heartbeat_seconds", 5)
     args.stream_timeout = getattr(args, "stream_timeout", 15)
     args.log_drain_timeout = getattr(args, "log_drain_timeout", 30)
@@ -200,6 +280,8 @@ def main(argv: list[str]) -> int:
     args = _parse(argv)
     request_id = str(uuid.uuid4())
     diagnostic = f"request_id={request_id}"
+    # Keep progress visible to the cancellation handler during collection.
+    summary: dict[str, object] = {"stdout_complete": False, "stderr_complete": False}
     if args.upload:
         diagnostic = "upload"
     elif args.download:
@@ -218,19 +300,35 @@ def main(argv: list[str]) -> int:
                 return 0
             args.results.mkdir()
             if args.live or args.log:
-                summary = live.collect(pool, args, request_id)
+                live.collect(pool, args, request_id, summary)
             else:
-                process = processes.start(pool, request_id, args.command)
+                process = processes.start(
+                    pool,
+                    request_id,
+                    args.command,
+                    timeout=args.submission_recovery_timeout,
+                )
                 pid = processes.identity(process, request_id, "")
                 diagnostic += f" id={pid}"
                 path = "/" + quote(pid, safe="")
-                while process["state"] != "finished":
-                    process = processes.process(pool, path + processes.WAIT_WITH_OUTPUT)
-                    processes.identity(process, request_id, pid)
-                summary = processes.summary(process)
+                if process["state"] != "finished":
+                    process = processes.wait(
+                        pool, path, request_id, pid, args.recovery_timeout
+                    )
+                summary.update(processes.summary(process))
                 diagnostic += " incomplete output"
-                _output(pool, process, path, args.results)
+                _output(
+                    pool,
+                    process,
+                    path,
+                    args.results,
+                    args.recovery_timeout,
+                    diagnostic,
+                    summary,
+                )
     except KeyboardInterrupt:
+        if "outcome" in summary:
+            print(json.dumps(summary))
         print(f"{diagnostic}: cancelled", file=sys.stderr)
         return 130
     except (SSLError, ssl.SSLError) as exc:

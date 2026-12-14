@@ -23,7 +23,9 @@ cases in both modes. Hosted PERF-1 results cover transfers in both modes,
 fresh TLS requests, handshakes and agent credential loading. M6.1 runs a
 tracked command from Python and retrieves its output. M6.2 follows live
 captured output and application logs (ADRs 0045 and 0046). M6.3 uploads individual files
-and resumes downloads from Python (ADR 0045). M4 remains
+and resumes downloads from Python (ADR 0045). M6.4 recovers commands
+across agent restarts and exercises the Python controller against a
+restarted HTTPS agent (REL-4, ADR 0045). M4 remains
 open for representative measurements and targets (ADR 0044).
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
