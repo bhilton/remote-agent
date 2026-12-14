@@ -17,8 +17,9 @@ runs and targets are left ([ADR 0044](adr/0044-performance-measurements.md)).
 Of M5, the agent and Go client support mutual TLS with separate CAs.
 Focused acceptance cases cover authentication, HTTP/1.1, credential
 replacement and developer mode. Representative acceptance cases run in
-both modes ([ADR 0022](adr/0022-acceptance-harness.md)). TLS transfer
-and handshake measurements, including credential loading, remain open.
+both modes ([ADR 0022](adr/0022-acceptance-harness.md)). The PERF-1 experiment compares
+transfers in both modes and measures fresh TLS requests, handshakes
+and agent credential loading. M5 awaits the three hosted results.
 M6 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next

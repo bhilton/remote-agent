@@ -214,3 +214,36 @@ func usage(before, after counters, elapsed time.Duration) (window, error) {
 	}
 	return window{ms(elapsed), ms(cpu), 100 * float64(cpu) / float64(elapsed), after.resident}, nil
 }
+
+type batchCPU struct {
+	MS, MSPerGiB, MSPerRequest float64
+	BelowResolution            bool
+}
+
+func (e *experiment) recordCPU(pid int, name string, before counters, gib float64) error {
+	after, err := readCounters(pid)
+	if err != nil {
+		return err
+	}
+	batch, err := normalizeCPU(before.cpu, after.cpu, gib)
+	if err != nil {
+		return err
+	}
+	e.BatchCPU[name] = batch
+	return nil
+}
+
+// A fresh request batch has no transfer volume. Include HTTP handling
+// in its per-request cost, since the counter covers the whole process.
+func normalizeCPU(before, after time.Duration, gib float64) (batchCPU, error) {
+	if after < before {
+		return batchCPU{}, errors.New("decreasing CPU counter")
+	}
+	b := batchCPU{MS: ms(after - before), BelowResolution: after == before}
+	if gib == 0 {
+		b.MSPerRequest = b.MS / observations
+	} else {
+		b.MSPerGiB = b.MS / gib
+	}
+	return b, nil
+}

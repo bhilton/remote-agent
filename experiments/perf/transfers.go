@@ -22,6 +22,9 @@ func (e *experiment) measureTransfers(ctx context.Context, a agent) error {
 		mib       int64
 	}{{"download", 1024}, {"upload", 1}, {"upload", 256}} {
 		name := fmt.Sprintf("%s_%d", transfer.direction, transfer.mib)
+		if a.tlsConfig != nil {
+			name = "tls_" + name
+		}
 		download := transfer.direction == "download"
 		length := transfer.mib << 20
 		digest, err := prepare(source, length)
@@ -30,27 +33,47 @@ func (e *experiment) measureTransfers(ctx context.Context, a agent) error {
 		}
 		if download {
 			hash := sha256.New()
-			if _, err := receive(ctx, a, source, length, hash); err != nil {
+			var trace requestTrace
+			if _, err := receive(trace.context(ctx), a, source, length, hash); err != nil {
+				return err
+			}
+			if err := trace.checkReuse(); err != nil {
 				return err
 			}
 			if fmt.Sprintf("%x", hash.Sum(nil)) != digest {
 				return errors.New("download checksum mismatch")
 			}
 		}
-		for i := -1; i < 5; i++ {
+		const count = 5
+		var before counters
+		for i := -1; i < count; i++ {
+			if i == 0 {
+				before, err = readCounters(a.pid)
+				if err != nil {
+					return err
+				}
+			}
+			var trace requestTrace
+			requestCtx := trace.context(ctx)
 			var elapsed time.Duration
 			if download {
-				elapsed, err = receive(ctx, a, source, length, io.Discard)
+				elapsed, err = receive(requestCtx, a, source, length, io.Discard)
 			} else {
-				elapsed, err = send(ctx, a, source, target, length, digest, i >= 0)
+				elapsed, err = send(requestCtx, a, source, target, length, digest, i >= 0)
 			}
 			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if err := trace.checkReuse(); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			if i >= 0 {
 				e.Samples[name+"_ms"] = append(e.Samples[name+"_ms"], ms(elapsed))
 				e.Samples[name+"_MiB_per_s"] = append(e.Samples[name+"_MiB_per_s"], float64(transfer.mib)/elapsed.Seconds())
 			}
+		}
+		if err := e.recordCPU(a.pid, name, before, count*float64(transfer.mib)/1024); err != nil {
+			return err
 		}
 	}
 	return nil

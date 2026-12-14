@@ -8,6 +8,7 @@ on:
     paths:
       - experiments/perf/**
       - acceptance/perf_test.go
+      - acceptance/tlsfixture/**
       - internal/process/perf_test.go
       - internal/runner/perf_linux_test.go
       - .github/workflows/perf.yml
@@ -101,7 +102,8 @@ jobs:
           name: perf-results-${{ matrix.runner }}
           path: results/
           if-no-files-found: warn
-      - name: Check the command measurement
+      - name: Check command and transport measurements
         env:
           PERF_EXPERIMENT: "1"
-        run: go test ./acceptance -run '^TestPerformanceExperiment$'
+          PERF_REPORT: ${{ github.workspace }}/results/report.json
+        run: go test ./acceptance -run '^Test(PerformanceExperiment|TransportMeasurements)$'
