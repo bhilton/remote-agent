@@ -42,8 +42,16 @@ func requireNothingRan(t *testing.T, agent *Agent, marks string) {
 func TestRequestsFromAWebPageAreRefused(t *testing.T) {
 	covers(t, "SEC-9", "ADR 0034")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, requestsFromAWebPageAreRefused)
+}
+
+func requestsFromAWebPageAreRefused(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	marks := filepath.Join(t.TempDir(), "marks")
+	if !mode.developer() {
+		// An authenticated client can reach the agent by names it doesn't know.
+		requireReadByName(t, agent)
+	}
 	made := filepath.Join(t.TempDir(), "made")
 	mkdir := "/v1/files/mkdir?path=" + url.QueryEscape(made)
 	fromPage := func(contentType string) func(*http.Request) {
@@ -157,12 +165,17 @@ func TestAgentOnEveryInterfaceAnswersToAnyHost(t *testing.T) {
 		withSetting("listen", "0.0.0.0:0"),
 		withSetting("developer", map[string]any{"allow_non_loopback": true}),
 	)
-	named := func(request *http.Request) { request.Host = "sut-07.example:8443" }
-	if status, code := sendRawWith(t, agent, http.MethodGet, "/v1/agent", "", named); status != http.StatusOK {
-		t.Errorf("a read addressed by name: status %d with code %q, want 200", status, code)
-	}
+	requireReadByName(t, agent)
 	fromPage := func(request *http.Request) { request.Header.Set("Origin", "http://other.example") }
 	if status, code := sendRawWith(t, agent, http.MethodGet, "/v1/agent", "", fromPage); status != http.StatusForbidden || code != "origin_not_allowed" {
 		t.Errorf("a read from a page: status %d with code %q, want 403 origin_not_allowed", status, code)
+	}
+}
+
+func requireReadByName(t *testing.T, agent *Agent) {
+	t.Helper()
+	named := func(request *http.Request) { request.Host = "other.example:8443" }
+	if status, code := sendRawWith(t, agent, http.MethodGet, "/v1/agent", "", named); status != http.StatusOK {
+		t.Errorf("a read addressed by name: status %d with code %q, want 200", status, code)
 	}
 }

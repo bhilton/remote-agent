@@ -56,7 +56,11 @@ func requireNext(t *testing.T, reader io.Reader, want string) {
 func TestOutputIsFollowed(t *testing.T) {
 	covers(t, "LOG-1", "LOG-3", "PROC-3", "ADR 0012")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, outputIsFollowed)
+}
+
+func outputIsFollowed(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("line:first", "await:"+hold.path, "line:second", "out:third")})
 

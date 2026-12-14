@@ -314,7 +314,13 @@ the suite against it ([ADR 0022](adr/0022-acceptance-harness.md)). It runs
 natively on each operating system, on a developer machine and in hosted CI:
 on Linux and Windows for every change. On macOS it runs on the developer's
 machine, and hosted CI builds and vets that target.
-It covers:
+
+Run representative cases in both developer mode and mutual TLS when
+the transport can affect the result. Exercise additional variants of
+the same exchange once, and keep cases that require a particular mode
+in that mode ([ADR 0022](adr/0022-acceptance-harness.md)).
+
+Stage 1 covers the following contracts.
 - process start, tracking, capture, deadlines and stopping;
 - following logs, including rotation, late-appearing files and globs;
 - file operations, including resumed downloads;

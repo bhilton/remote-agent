@@ -14,7 +14,11 @@ import (
 func TestStartReturnsOutcomeAndOutputInOneRequest(t *testing.T) {
 	covers(t, "PROC-12", "PROC-2", "ADR 0043")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, startReturnsOutcomeAndOutputInOneRequest)
+}
+
+func startReturnsOutcomeAndOutputInOneRequest(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	req := client.StartRequest{RequestID: "short", Argv: steps("out:answer", "err:diagnostic", "exit:7")}
 	body, err := json.Marshal(req)
 	if err != nil {

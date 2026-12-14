@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,6 +23,7 @@ import (
 // net/http cannot send such a request, so this writes it to a connection of
 // its own.
 type cutShortTransport struct {
+	mode agentMode
 	// missing is how many bytes the announced length is ahead of the body.
 	missing int
 }
@@ -34,19 +34,20 @@ func (c cutShortTransport) RoundTrip(request *http.Request) (*http.Response, err
 	if err != nil {
 		return nil, err
 	}
-	conn, err := net.DialTimeout("tcp", request.URL.Host, 10*time.Second)
+	conn, err := c.mode.dial(request.URL.Host, 10*time.Second)
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-	_, err = fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n\r\n%s",
-		request.Method, request.URL.RequestURI(), request.URL.Host, len(body)+c.missing, body)
+	// Keep the upload's media type so only the short body explains a refusal.
+	_, err = fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
+		request.Method, request.URL.RequestURI(), request.URL.Host, request.Header.Get("Content-Type"), len(body)+c.missing, body)
 	if err != nil {
 		return nil, err
 	}
 	// Only the sending half is closed, so that the answer can still arrive.
-	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+	if err := conn.CloseWrite(); err != nil {
 		return nil, err
 	}
 	response, err := http.ReadResponse(bufio.NewReader(conn), request)
@@ -84,7 +85,11 @@ func errorsInLog(t *testing.T, agent *Agent) []map[string]any {
 func TestUploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T) {
 	covers(t, "FILE-1", "OPS-3", "ADR 0032")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, uploadCutShortIsRefusedAndNotTheAgentsFailure)
+}
+
+func uploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "data.bin")
 	writeLocal(t, path, "before")
@@ -94,7 +99,7 @@ func TestUploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loading the API description: %v", err)
 	}
-	sender := &http.Client{Transport: &checkedTransport{report: t, api: api, next: cutShortTransport{missing: 97}}}
+	sender := &http.Client{Transport: &checkedTransport{report: t, api: api, next: cutShortTransport{mode: mode, missing: 97}}}
 	uploader, err := client.New(agent.BaseURL, client.WithHTTPClient(sender))
 	if err != nil {
 		t.Fatal(err)

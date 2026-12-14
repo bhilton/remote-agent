@@ -13,7 +13,11 @@ import (
 func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 	covers(t, "PROC-9", "ADR 0016")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, waitingClientLearnsOfTheEndWithinOneSecond)
+}
+
+func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:5")})
 	waitRunning(t, agent, started.ID)
@@ -55,7 +59,11 @@ func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 func TestWaitAnswersAtItsTimeout(t *testing.T) {
 	covers(t, "PROC-9", "ADR 0016")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, waitAnswersAtItsTimeout)
+}
+
+func waitAnswersAtItsTimeout(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:" + hold.path)})
 	waitRunning(t, agent, started.ID)

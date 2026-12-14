@@ -20,8 +20,12 @@ import (
 func TestProcessOutlivesTheAgent(t *testing.T) {
 	covers(t, "REL-4", "PROC-2", "LOG-3", "ADR 0003", "ADR 0009", "ADR 0025")
 	t.Parallel()
+	bothModes(t, processOutlivesTheAgent)
+}
+
+func processOutlivesTheAgent(t *testing.T, mode agentMode) {
 	configDir := t.TempDir()
-	agent := startAgent(t, inConfigDir(configDir))
+	agent := mode.start(t, inConfigDir(configDir))
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
 		Argv: steps("line:before", "await:"+hold.path, "line:after", "exit:6"),
@@ -40,7 +44,7 @@ func TestProcessOutlivesTheAgent(t *testing.T) {
 	// The process goes on and finishes while no agent runs.
 	hold.open()
 
-	restarted := startAgent(t, inConfigDir(configDir))
+	restarted := mode.start(t, inConfigDir(configDir))
 	finished := waitFinished(t, restarted, started.ID)
 	requireExited(t, finished, 6)
 	if finished.ID != started.ID || finished.PID == 0 {
@@ -57,8 +61,12 @@ func TestProcessOutlivesTheAgent(t *testing.T) {
 func TestRestartedAgentStopsAProcess(t *testing.T) {
 	covers(t, "REL-4", "PROC-5", "ADR 0029")
 	t.Parallel()
+	bothModes(t, restartedAgentStopsAProcess)
+}
+
+func restartedAgentStopsAProcess(t *testing.T, mode agentMode) {
 	configDir := t.TempDir()
-	agent := startAgent(t, inConfigDir(configDir))
+	agent := mode.start(t, inConfigDir(configDir))
 	scratch := t.TempDir()
 	asked, ready := filepath.Join(scratch, "asked"), filepath.Join(scratch, "ready")
 	never := newGate(t)
@@ -68,7 +76,7 @@ func TestRestartedAgentStopsAProcess(t *testing.T) {
 	awaitFile(t, ready)
 	agent.Kill()
 
-	restarted := startAgent(t, inConfigDir(configDir))
+	restarted := mode.start(t, inConfigDir(configDir))
 	picked, err := restarted.Client.Process(context.Background(), started.ID, client.ProcessOptions{})
 	if err != nil || picked.State != client.StateRunning {
 		t.Fatalf("the new agent reports %+v, %v; want the process running", picked, err)

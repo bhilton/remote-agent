@@ -20,7 +20,11 @@ import (
 func TestFileIsWrittenReadAndRemoved(t *testing.T) {
 	covers(t, "FILE-1", "ADR 0032")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, fileIsWrittenReadAndRemoved)
+}
+
+func fileIsWrittenReadAndRemoved(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "report.txt")
 
@@ -81,7 +85,11 @@ func TestFileIsWrittenReadAndRemoved(t *testing.T) {
 func TestDownloadIsResumed(t *testing.T) {
 	covers(t, "FILE-2", "LOG-2", "ADR 0032")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, downloadIsResumed)
+}
+
+func downloadIsResumed(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	path := filepath.Join(t.TempDir(), "dump.bin")
 	// Every byte value, so that a re-encoded response would show, and more
 	// than one buffer of any size in use.
@@ -269,7 +277,11 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 func TestFileContentIsFollowed(t *testing.T) {
 	covers(t, "LOG-2", "LOG-3", "ADR 0032")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, fileContentIsFollowed)
+}
+
+func fileContentIsFollowed(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	path := filepath.Join(t.TempDir(), "app.log")
 	writeLocal(t, path, "skipped,first\n")
 

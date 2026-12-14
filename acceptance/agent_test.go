@@ -13,13 +13,16 @@ import (
 	"github.com/bhilton/remote-agent/client"
 )
 
-// GET /v1/agent in developer mode: the agent serves with no credentials set
-// up, and describes itself.
+// The agent reports the mode in which the case asked it to serve.
 func TestAgentDescribesItself(t *testing.T) {
-	covers(t, "SEC-2", "OPS-7", "PLAT-1", "ADR 0012")
+	covers(t, "SEC-1", "SEC-2", "SEC-5", "OPS-7", "PLAT-1", "ADR 0012", "ADR 0022")
 	t.Parallel()
+	bothModes(t, agentDescribesItself)
+}
+
+func agentDescribesItself(t *testing.T, mode agentMode) {
 	before := time.Now().Add(-time.Second)
-	agent := startAgent(t)
+	agent := mode.start(t)
 
 	info, err := agent.Client.Agent(context.Background())
 	if err != nil {
@@ -32,8 +35,8 @@ func TestAgentDescribesItself(t *testing.T) {
 	if info.OS != runtime.GOOS || info.Arch != runtime.GOARCH {
 		t.Errorf("os/arch = %s/%s, want %s/%s", info.OS, info.Arch, runtime.GOOS, runtime.GOARCH)
 	}
-	if !info.DeveloperMode {
-		t.Error("developer_mode is false for an agent started with --dev")
+	if info.DeveloperMode != mode.developer() {
+		t.Errorf("developer_mode = %t, want %t", info.DeveloperMode, mode.developer())
 	}
 	if info.StartedAt.Before(before) || info.StartedAt.After(time.Now().Add(time.Second)) {
 		t.Errorf("started_at = %s, want a time during this case", info.StartedAt)
@@ -98,7 +101,11 @@ func TestBootModeAndIdentityFromTheConfiguration(t *testing.T) {
 func TestErrorsUseTheDocumentedFormat(t *testing.T) {
 	covers(t, "ADR 0012")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, errorsUseTheDocumentedFormat)
+}
+
+func errorsUseTheDocumentedFormat(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	cases := map[string]struct {
 		method, path string
 		status       int

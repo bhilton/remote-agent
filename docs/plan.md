@@ -16,9 +16,10 @@ Start and lookup can wait and return captured output (PROC-12,
 runs and targets are left ([ADR 0044](adr/0044-performance-measurements.md)).
 Of M5, the agent and Go client support mutual TLS with separate CAs.
 Focused acceptance cases cover authentication, HTTP/1.1, credential
-replacement and developer mode. Next, run the applicable acceptance
-cases in both modes, then measure TLS transfers and handshake costs
-including credential loading. M6 onward is planned.
+replacement and developer mode. Representative acceptance cases run in
+both modes ([ADR 0022](adr/0022-acceptance-harness.md)). TLS transfer
+and handshake measurements, including credential loading, remain open.
+M6 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
@@ -100,9 +101,10 @@ Without it the agent cannot be put on a network (SEC-8).
   and the agent speaks HTTP/1.1 only ([ADR 0037](adr/0037-http-1-1-only.md)).
   Each peer checks validity against its own clock (Q73). A credential
   load failure ends that handshake (Q74).
-- The acceptance suite runs under TLS as well as in developer mode. The
-  simulated reboot needs developer mode, so which cases run in which mode is
-  decided here.
+- Run representative exchanges under mutual TLS and in developer mode,
+  including interrupted uploads, streaming and recovery after an agent
+  restart. Simulated reboots require developer mode
+  ([ADR 0022](adr/0022-acceptance-harness.md)).
 - Repeat the PERF-1 transfer measurements under TLS and measure the
   cost of loading credentials and completing a handshake (ADR 0041).
 

@@ -184,7 +184,11 @@ func TestDirectoryIsRemovedRecursively(t *testing.T) {
 func TestDirectoryIsDownloadedAsOneArchive(t *testing.T) {
 	covers(t, "FILE-4", "ADR 0032")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, directoryIsDownloadedAsOneArchive)
+}
+
+func directoryIsDownloadedAsOneArchive(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	root := buildTree(t, agent)
 	// A file larger than one block of the archive and than one buffer.
 	large := strings.Repeat("0123456789abcdef", 20_000)
