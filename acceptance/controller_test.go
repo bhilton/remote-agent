@@ -21,7 +21,7 @@ func TestController(t *testing.T) {
 	}
 	s := provision(t)
 	a := startWithCredentials(t, s.config(t), s.settings()...)
-	command := func(t *testing.T, results string, argv []string, options ...string) *exec.Cmd {
+	controller := func(t *testing.T, options ...string) *exec.Cmd {
 		t.Helper()
 		args := []string{
 			"run", "--locked", "controller.py",
@@ -29,13 +29,18 @@ func TestController(t *testing.T) {
 			"--ca", filepath.Join(s.dir, "agent-ca.crt"),
 			"--cert", filepath.Join(s.dir, "client.crt"),
 			"--key", filepath.Join(s.dir, "client.key"),
-			"--results", results,
 		}
 		args = append(args, options...)
-		args = append(args, "--")
-		cmd := exec.CommandContext(t.Context(), "uv", append(args, argv...)...)
+		cmd := exec.CommandContext(t.Context(), "uv", args...)
 		cmd.Dir = filepath.Join("..", "examples", "controller")
 		return cmd
+	}
+	t.Run("files", func(t *testing.T) { controllerFiles(t, a, controller) })
+	command := func(t *testing.T, results string, argv []string, options ...string) *exec.Cmd {
+		t.Helper()
+		args := append([]string{"--results", results}, options...)
+		args = append(args, "--")
+		return controller(t, append(args, argv...)...)
 	}
 	t.Run("live", func(t *testing.T) { controllerLive(t, command) })
 	run := func(t *testing.T, results string, argv []string, status int) ([]byte, string) {

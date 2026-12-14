@@ -2,9 +2,6 @@
 
 import argparse
 import errno
-import random
-import socket
-import ssl
 import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -15,42 +12,11 @@ from time import monotonic
 from urllib.parse import quote, urlencode
 
 from urllib3 import HTTPSConnectionPool, Timeout
-from urllib3.exceptions import (
-    ConnectTimeoutError,
-    NewConnectionError,
-    ProtocolError,
-    ReadTimeoutError,
-    SSLError,
-)
 from urllib3.response import BaseHTTPResponse
 
 import frames
 import processes
-
-
-def _transient(error: BaseException) -> bool:
-    if isinstance(error, NewConnectionError):
-        error = error.__cause__ or error
-    elif isinstance(error, (ConnectTimeoutError, ReadTimeoutError)):
-        return True
-    # A dropped handshake can reach us wrapped by urllib3. Retry only
-    # unexpected EOF, never a TLS alert or a certificate rejection.
-    if isinstance(error, SSLError):
-        return bool(error.args) and isinstance(error.args[0], ssl.SSLEOFError)
-    if processes.lost_response(error):
-        return True
-    if (
-        isinstance(error, ProtocolError)
-        and error.args
-        and isinstance(error.args[-1], OSError)
-    ):
-        error = error.args[-1]
-    if isinstance(error, socket.gaierror):
-        return error.errno == socket.EAI_AGAIN
-    return isinstance(error, (ConnectionError, TimeoutError, ssl.SSLEOFError)) or (
-        isinstance(error, OSError)
-        and error.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN)
-    )
+from recovery import Backoff, transient
 
 
 def _check_stream(response: BaseHTTPResponse, media: str) -> None:
@@ -77,21 +43,8 @@ def _check_stream(response: BaseHTTPResponse, media: str) -> None:
 
 
 @dataclass
-class _Job:
-    name: str
-    deadline: float = inf
-    retry: float = inf
-    ceiling: float = 0
+class _Job(Backoff):
     attempt: _Attempt | None = None
-
-    def lost(self, limit: float, now: float) -> None:
-        if not self.ceiling:
-            self.deadline = now + limit if limit else inf
-            self.retry = now
-            self.ceiling = 1
-        else:
-            self.retry = now + random.uniform(self.ceiling / 2, self.ceiling)
-            self.ceiling = min(30, self.ceiling * 2)
 
 
 type Message = dict[str, object] | bytes | frames.Batch | BaseException | str | None
@@ -293,7 +246,7 @@ class _Collection:
         if isinstance(message, BaseException):
             if not isinstance(message, Exception):
                 raise message
-            if name != "start" and _transient(message):
+            if name != "start" and transient(message):
                 if not job.ceiling:
                     self._report(name, f"connection lost: {message}")
                 job.lost(self.args.recovery_timeout, monotonic())
@@ -337,8 +290,7 @@ class _Collection:
                 return
         if job.ceiling:
             self._report(name, "connection recovered")
-            job.ceiling = 0
-            job.deadline = inf
+            job.reset()
 
     def _schedule(self) -> float:
         wake = inf

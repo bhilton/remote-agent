@@ -1,8 +1,8 @@
-# Run a command on an agent
+# Run a command or transfer a file
 
 From this directory, use uv with Python 3.14 or later. Supply the HTTPS
 origin, the issuing agent CA bundle, and a client certificate and matching
-unencrypted private key. Use an argument list after `--`. The executable
+unencrypted private key. For a command, use an argument list after `--`. The executable
 and arguments refer to the target machine.
 
 ```sh
@@ -94,6 +94,75 @@ recovery timer. A rejected HTTP request, TLS alert or malformed response ends
 the affected operation. For unattended runs consider a finite recovery
 timeout long enough to receive a heartbeat. A peer can reset the connection
 without sending a TLS alert, which looks like a transient outage.
+
+## Standalone file transfers
+
+Run one transfer per invocation. Supply the remote path in the agent's
+native absolute syntax. Both parent directories must exist.
+
+```sh
+uv run --locked controller.py --agent https://127.0.0.1:8443 \
+  --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --upload local.cfg /tmp/test.cfg
+
+uv run --locked controller.py --agent https://127.0.0.1:8443 \
+  --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --download /tmp/crash.dmp crash.dmp
+```
+
+An upload creates or replaces a regular file. Keep the source stable
+and reserve the destination for this upload. A lost reply can mean the
+agent already replaced the file. A retry sends the whole upload again
+after checking local metadata. The controller checks the size and SHA-256
+returned by the agent against the bytes sent.
+
+A download reserves `crash.dmp.part` and `crash.dmp.part.json` beside
+the requested destination. Use one writer in a trusted directory on a
+filesystem supporting hard links. Publication creates a link after
+verification so an existing destination is never overwritten. Success
+removes both working names. An interrupted transfer leaves partial
+evidence. Add `--resume` to the download command to continue from the
+length of the partial file. Keep both files together and unmodified.
+
+The sidecar records version 1, agent origin, remote path, size,
+modification timestamp and verification level. Resume requires a matching
+origin and path. Ensure the address still belongs to the intended target.
+A reboot alone does not invalidate a partial. The controller checks size
+and modification time before resuming and at completion. Identical
+metadata can conceal replacements, and these checks cannot detect
+local corruption.
+
+Add `--verify-sha256` for a digest comparison. This costs a full extra
+read on the target after retrieval. Resume hashes the local prefix too.
+Once requested, verification remains mandatory on subsequent resumes.
+If the checksum is unavailable, retry with `--resume` to verify the complete
+partial without downloading again. A confirmed metadata or digest mismatch
+marks the sidecar with `mismatch` and prevents further resume. Choose
+a new destination or deliberately remove both working files to start over.
+
+### Transfer timeouts and reporting
+
+There is no overall deadline. Adjust these intervals in seconds for slow
+targets and intermediaries that close idle connections.
+
+| Option | Default | Purpose |
+|---|---:|---|
+| `--connect-timeout` | 15 | Bound connection setup and each upload socket write. |
+| `--read-timeout` | 90 | Bound ordinary read inactivity. Any positive interval is allowed. |
+| `--checksum-timeout` | 300 | Wait for the remote digest. The request stays silent during hashing and is attempted once. |
+| `--recovery-timeout` | 0 | Limit each continuous outage. Zero allows unlimited recovery. |
+
+Transient failures use the live retry schedule. Download retries resume
+from the bytes written. Additional downloaded bytes or a successful upload
+reset the recovery budget. A blocked network call can exceed the budget.
+A TLS rejection, HTTP error, invalid reply or local storage failure ends
+the operation.
+
+Success exits 0 and writes one JSON object containing `operation`, remote
+`path`, `size` in bytes and `verification` (`metadata` or `sha256`). Digest
+verification includes `sha256`. Downloads include `resumed_from`, the
+initial prefix length or zero. Diagnostics go to stderr. Failure exits
+2 and Ctrl+C exits 130, both without a success summary.
 
 ## Development
 

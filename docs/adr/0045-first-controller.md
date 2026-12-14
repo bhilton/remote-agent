@@ -176,7 +176,78 @@ Normal rotation, rename and successful reconnection alone do not flag
 loss. A true value means collection finished without a detected gap.
 Files that appear and disappear between polls can go unseen (ADR 0033).
 
+### Standalone file transfers (FILE-1, FILE-2)
+
+Run one `--upload LOCAL REMOTE` or `--download REMOTE LOCAL` per invocation,
+independently of commands, results directories and live options. Use the
+same mutual TLS connection settings. Send the absolute remote path as a
+query value in the target's syntax (ADR 0032). Stream regular files with
+bounded buffers. A transfer has no overall time limit.
+
+Use the live transient failure classification, diagnostics, backoff and
+continuous outage budget for transfer retries. The connect timeout (15
+seconds) also bounds individual socket writes in the locked urllib3.
+The read inactivity timeout (90 seconds) has no process wait minimum here.
+Zero recovery timeout means unlimited recovery. Only additional download
+bytes written or a successful upload reset recovery, never reconnection or
+a successful metadata probe. Check the monotonic deadline during retried
+uploads and before accepting retry results. A blocked call can outlast
+the deadline. Local errors, TLS rejection, HTTP errors,
+invalid responses and integrity failures are permanent. Keep Ctrl+C effective.
+
+**Upload.** PUT the full file with its length. Hash the bytes sent and
+check the returned size and SHA-256 on both creation and replacement.
+The agent hashes during the write. After a transient failure repeat from
+zero only if the local source still matches its initial metadata. A lost
+response may follow a committed replacement. The caller must control the
+destination while retrying. Do not probe it with a second full read.
+
+**Download.** Fetch the regular file's metadata before starting, before
+each resumed read and at completion. Compare size and the full modification
+timestamp. Save a sibling `LOCAL.part.json` with `version` 1, `agent` (HTTPS
+origin), `path`, `size`, `modified_at` and `verification` (`metadata` by
+default or `sha256`). Use the length of `LOCAL.part` as the offset. Reject
+an oversized partial. Require HTTP 200, raw octets and Content-Length
+equal to the remaining bytes. Check the final local length too.
+
+Refuse an existing destination. Create both working files exclusively
+unless `--resume` explicitly continues a matching pair. Require matching
+origin and remote path. Keep SHA-256 verification if previously requested,
+persisting any upgrade before appending. Require regular working files
+without symbolic links. A mistyped origin or path leaves the pair untouched.
+Do not bind resume to a boot or process lifetime because evidence can survive either. The caller
+must ensure the endpoint still belongs to the intended target and use one
+writer per local destination. Matching metadata cannot detect every rewrite.
+
+With `--verify-sha256`, hash retained bytes on explicit resume and new
+bytes as they arrive. Compare against one remote checksum request after
+retrieval, with its own read timeout (`--checksum-timeout`, default 300
+seconds). A silent request can outlast a network intermediary. Retrying
+automatically could make the target repeatedly read the entire file.
+If verification is unavailable, retain the pair for explicit resume
+without downloading the bytes again. Distinguish a confirmed mismatch
+from unavailability. On metadata or digest mismatch preserve evidence
+and mark the sidecar with `mismatch: true` to refuse further resume even
+if the source changes back. Use another destination or deliberately
+remove the evidence before starting again. Publish only after all checks succeed, without
+overwriting an existing file, even if it appeared during transfer. Then
+remove the working files. Publishing by hard link requires a local
+filesystem that supports links and avoids a second copy of a large dump.
+
+**Reporting.** On success exit 0 and print one JSON object with `operation`
+(`upload` or `download`), remote `path`, `size`, `verification`, `sha256`
+when verified by digest and, for downloads, `resumed_from` (initial local
+prefix length, zero for a fresh transfer). Otherwise report failures and
+retained evidence on stderr, without a success summary. Exit 2 on failure
+or 130 on cancellation.
+
 ## Alternatives considered
+- Attaching transfers to command execution would couple evidence retrieval
+  to the command that produced it. A standalone download works after a reboot.
+- Always hashing downloads on the target adds a second full read. Hashing
+  first also delays collection while volatile evidence might disappear.
+- Automatically adopting or discarding a partial can mix or lose evidence
+  from another run. Explicit resume keeps that choice with the caller.
 - Stopping log collection immediately on process completion can miss
   diagnostics written between the last poll and the command's exit.
 - Appending by remote path and offset could join unrelated logs if two
