@@ -26,8 +26,9 @@ M6.1 runs an argument-list command from the standalone Python controller
 over mutual TLS, waits and collects captured output (ADR 0045). The agent
 and Go client support per-request heartbeats for output and logs as a
 prerequisite for M6.2 ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
-The Python controller work for M6.2
-live output and logs, M6.3 file transfers, M6.4 agent restart recovery
+M6.2 follows live captured output and application logs from Python,
+resumes interrupted reads and reports collection gaps
+([ADR 0045](adr/0045-first-controller.md)). M6.3 file transfers, M6.4 agent restart recovery
 and M6.5 evaluation of the API and Q35 remain open. M7 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next

@@ -21,7 +21,8 @@ is answered in pages (ADR 0039), a full disk has its own error code
 M5 has mutual TLS, credential replacement and representative acceptance
 cases in both modes. Hosted PERF-1 results cover transfers in both modes,
 fresh TLS requests, handshakes and agent credential loading. M6.1 runs a
-tracked command from Python and retrieves its output (ADR 0045). M4 remains
+tracked command from Python and retrieves its output. M6.2 follows live
+captured output and application logs (ADRs 0045 and 0046). M4 remains
 open for representative measurements and targets (ADR 0044).
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
@@ -45,11 +46,12 @@ The design is in `docs/design.md`, and decisions are recorded in
   `docs/review-2026-12-simplicity.md`, section 2: several mechanisms were
   built as answers to review findings that broke no requirement, and were
   later judged to be excess.
-- A slice that changes code follows the slice skill. The session designs
-  and writes the contract, and the `slice-implementer` agent works from a
-  brief. The session checks the result, simplifies the change, requests an
-  independent review and opens the pull request. Review comes last so it
-  covers the final code.
+- A slice that changes code follows the slice skill. Always have an
+  independent agent review the design and acceptance criteria before
+  implementation begins (slice step 1). Resolve the findings before
+  writing implementation code or handing off the brief. After implementation, check
+  and simplify the change, then request a separate independent review
+  of the final code before opening the pull request.
   - Codex uses `$slice` and `$pr-checks` under `.agents/skills/` and
     `.codex/agents/slice-implementer.toml`. Run the global `$simplify` skill
     after implementation checks and before independent review (slice step 5).
