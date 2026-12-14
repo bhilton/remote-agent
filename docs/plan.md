@@ -5,21 +5,23 @@ through the single-host flow
 ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 with each milestone and is never written after the fact.
 
-Built: M0, M1, M2 and M3. Of M4, the list of processes in pages
+Built: M0, M1, M2, M3 and M5. Of M4, the list of processes in pages
 ([ADR 0039](adr/0039-process-list-in-pages.md)) and the `disk_full` error
 ([ADR 0012](adr/0012-http-api.md)) are built. Q61 is settled. Tracked commands
 have no capture limit or truncation flag
 ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
 Start and lookup can wait and return captured output (PROC-12,
 [ADR 0043](adr/0043-wait-and-output-on-start.md)). The PERF-1
-[measurement experiment](experiments/2026-12-perf.md) is built with hosted baselines. Representative
-runs and targets are left ([ADR 0044](adr/0044-performance-measurements.md)).
-Of M5, the agent and Go client support mutual TLS with separate CAs.
+[measurement experiment](experiments/2026-12-perf.md) has hosted baselines.
+Representative runs including TLS and target selection remain open
+([ADR 0044](adr/0044-performance-measurements.md)).
+In M5 the agent and Go client support mutual TLS with separate CAs.
 Focused acceptance cases cover authentication, HTTP/1.1, credential
 replacement and developer mode. Representative acceptance cases run in
-both modes ([ADR 0022](adr/0022-acceptance-harness.md)). The PERF-1 experiment compares
+both modes ([ADR 0022](adr/0022-acceptance-harness.md)).
+The PERF-1 experiment compares
 transfers in both modes and measures fresh TLS requests, handshakes
-and agent credential loading. M5 awaits the three hosted results.
+and agent credential loading. All three hosted runs passed.
 M6 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
