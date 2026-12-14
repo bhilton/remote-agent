@@ -11,6 +11,11 @@
 //
 //	go test ./acceptance/...
 //
+// Use bothModes for a distinct exchange that depends on the transport
+// (ADR 0022). To run just the TLS subtest of a resumed download, use
+//
+//	go test ./acceptance -run '^TestDownloadIsResumed$/^tls$'
+//
 // Every response an agent sends to the suite is checked against
 // api/openapi.yaml, which is the reference that is independent of both the
 // agent and the client. The check is stricter than the document: a field

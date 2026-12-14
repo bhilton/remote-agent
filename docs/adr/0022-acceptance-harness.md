@@ -44,6 +44,35 @@ suite together with the unit tests.
   third-party library to do so. That library is used by the suite only.
 - Each case names the requirement IDs it covers.
 
+**Which cases run in both modes (QA-1).** When adding a case, ask what
+could change when the same HTTP/1.1 request travels over mutual TLS
+([ADR 0037](0037-http-1-1-only.md)).
+
+- Run a representative case in developer mode and under mutual TLS for
+  each distinct way the API uses a connection. Cover concurrent requests,
+  waits, uploads, resumed downloads, archives, live output, framed log
+  streams, idle connections and reconnecting after an agent restart.
+  Check the reported mode, HTTP errors and the browser rules that apply
+  in both modes ([ADR 0034](0034-requests-from-a-browser.md)).
+- For an upload shorter than its declared length, call `CloseWrite` on
+  the TCP connection in developer mode and on the TLS connection after
+  the handshake under mutual TLS. The client must still be able to read
+  and check the HTTP error, which a full close would prevent.
+- If an existing case already exercises that exchange in both modes,
+  run additional variants once. Examples include process tree cleanup,
+  file permissions and which rotated file a cursor identifies.
+- Run a case that depends on a particular mode only there. Simulated
+  boot identities need developer mode. Certificate replacement needs
+  mutual TLS. Command-line and harness checks run once.
+
+Each selected case runs one test body as `dev` and `tls` subtests in
+sequence. The parent runs in parallel with other cases so adding a mode
+does not double the number of concurrent agents. Each TLS subtest uses
+its own throwaway credentials across starts. Absolute credential paths
+leave the choice of state to the case. A process restart needs the same
+state, while resuming a cursor with fresh state shows that the cursor
+alone carries the information needed to resume.
+
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
   ARM64) and on Windows, and cross-builds every target.
@@ -58,6 +87,11 @@ suite together with the unit tests.
   exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
+- **Repeat every applicable case in both modes.** Both modes use the same
+  HTTP version and handlers. Repeating every operating system and storage
+  variant would add process starts and deliberate waits to both the
+  ordinary and race runs on every target. Checking authentication alone
+  would leave streaming, interruption and recovery untested under TLS.
 - **A makefile or shell script.** Not available on stock Windows, and it would
   be a second way to run the tests.
 - **One agent shared by the whole run.** Faster to start, but restart and

@@ -18,8 +18,12 @@ import (
 func TestStartIsSafeToRepeat(t *testing.T) {
 	covers(t, "PROC-1", "ADR 0027")
 	t.Parallel()
+	bothModes(t, startIsSafeToRepeat)
+}
+
+func startIsSafeToRepeat(t *testing.T, mode agentMode) {
 	configDir := t.TempDir()
-	agent := startAgent(t, inConfigDir(configDir))
+	agent := mode.start(t, inConfigDir(configDir))
 	marks := filepath.Join(t.TempDir(), "marks")
 	request := client.StartRequest{
 		RequestID: "3f6b1a52-0000-4000-8000-5d0a2b7c9e11",
@@ -40,7 +44,7 @@ func TestStartIsSafeToRepeat(t *testing.T) {
 	requireRepeat(t, agent, request, first.ID)
 
 	agent.Stop()
-	restarted := startAgent(t, inConfigDir(configDir))
+	restarted := mode.start(t, inConfigDir(configDir))
 	requireRepeat(t, restarted, request, first.ID)
 
 	if data, err := os.ReadFile(marks); err != nil || strings.Count(string(data), "\n") != 1 {

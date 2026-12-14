@@ -94,9 +94,15 @@ func provision(t *testing.T) *tlsSetup {
 }
 
 func (s *tlsSetup) settings() []setupOption {
-	return []setupOption{inConfigDir(s.dir), withSetting("tls", map[string]string{
-		"certificate": "agent.crt", "private_key": "agent.key", "client_ca": "client-ca.crt",
-	})}
+	return []setupOption{inConfigDir(s.dir), tlsPaths("")}
+}
+
+func tlsPaths(dir string) setupOption {
+	return withSetting("tls", map[string]string{
+		"certificate": filepath.Join(dir, "agent.crt"),
+		"private_key": filepath.Join(dir, "agent.key"),
+		"client_ca":   filepath.Join(dir, "client-ca.crt"),
+	})
 }
 
 func (s *tlsSetup) config(t *testing.T) *tls.Config {

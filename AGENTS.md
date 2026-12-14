@@ -18,8 +18,8 @@ and following several files through rotation with a cursor. Three M4
 contracts are built. The list of processes
 is answered in pages (ADR 0039), a full disk has its own error code
 (ADR 0012), and start and lookup can wait and return output (ADR 0043).
-M5 has mutual TLS, credential replacement and focused acceptance tests.
-Running the wider suite in both modes and TLS measurements remain open.
+M5 has mutual TLS, credential replacement and representative acceptance
+cases in both modes. TLS transfer and handshake measurements remain open.
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.
 
@@ -218,15 +218,17 @@ The design is in `docs/design.md`, and decisions are recorded in
   versions of the binary and change only by adding fields; `docs/plan.md`
   holds the step that freezes them, in M7.
 - `client/`: the public Go client. Its only local import is `internal/tlsfiles`.
+- When adding an acceptance case, run it in both modes if it exercises
+  a distinct transport behavior that lacks dual-mode coverage (ADR 0022).
 - `acceptance/`: the black-box suite. It uses `client` and the documented
   files only and never imports `internal/`; a test enforces it. Each case
-  calls `covers` with the requirement IDs or ADRs it checks. Every request
-  goes through a transport that checks the response against the API
-  description, with unlisted fields refused; the frames of a follow response
-  are checked line by line as a case reads them. `acceptance/testprog` is the
-  program the cases run as a tracked process; the suite builds it next to
-  the agent, so cases need no shell or system tool to behave the same on
-  every operating system.
+  calls `covers` with the requirement IDs or ADRs it checks. The transport
+  checks responses against the API description and refuses unlisted fields.
+  Cases that write directly to a connection apply the same check. Follow
+  frames are checked line by line as a case reads them.
+  The suite builds `acceptance/testprog` next to the agent. Cases run it
+  as a tracked process so they need no shell or system tool to behave
+  the same on every operating system.
 - `experiments/systemd/`: repeat the restart measurements when runner
   startup changes and update only the matching rows in the experiment
   document. The workflow `.github/workflows/systemd-experiment.yml` runs

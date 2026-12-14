@@ -12,7 +12,11 @@ import (
 func TestInlineOutputAndResume(t *testing.T) {
 	covers(t, "PROC-12", "PROC-3", "ADR 0043")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, inlineOutputAndResume)
+}
+
+func inlineOutputAndResume(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	argv := steps()
 	for range 256 {
 		argv = append(argv, "bytes:")

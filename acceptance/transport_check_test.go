@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,14 +47,53 @@ func getThroughTransport(t *testing.T, body string) (received string, failures [
 	return string(data), reporter.failures
 }
 
+// A 400 response alone cannot tell a short body from another request error.
+func TestCutShortTransportSendsAnIncompleteUpload(t *testing.T) {
+	covers(t, "QA-1", "FILE-1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Content-Type"); got != "application/octet-stream" {
+			t.Errorf("upload Content-Type = %q, want application/octet-stream", got)
+		}
+		if body, err := io.ReadAll(r.Body); string(body) != "abc" || err != io.ErrUnexpectedEOF {
+			t.Errorf("received %q (%v), want abc and unexpected EOF", body, err)
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	request, err := http.NewRequest(http.MethodPut, server.URL, strings.NewReader("abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/octet-stream")
+	response, err := (cutShortTransport{missing: 1}).RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+}
+
+var agentWithExtraField = strings.Replace(goodAgent, `"os"`, `"hostname":"x","os"`, 1)
+
+func TestRawResponseMustMatchTheDocument(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022")
+	request, err := http.NewRequest(http.MethodGet, "http://localhost/v1/agent", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + agentWithExtraField
+	_, err = readRawStatus(bufio.NewReader(strings.NewReader(raw)), request)
+	if err == nil || !strings.Contains(err.Error(), `property "hostname" is unsupported`) {
+		t.Errorf("got %v, want an error about the undocumented property", err)
+	}
+}
+
 // The transport is what applies the check to real traffic. This proves that
 // a response over the network that breaks the document fails the case, and
 // that the case still receives the body.
 func TestTransportReportsResponsesThatBreakTheDocument(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022")
-	wrong := strings.Replace(goodAgent, `"os"`, `"hostname":"x","os"`, 1)
-	received, failures := getThroughTransport(t, wrong)
-	if received != wrong {
+	received, failures := getThroughTransport(t, agentWithExtraField)
+	if received != agentWithExtraField {
 		t.Errorf("the caller received %q, want the body unchanged", received)
 	}
 	if len(failures) != 1 || !strings.Contains(failures[0], `property "hostname" is unsupported`) {

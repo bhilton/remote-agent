@@ -60,7 +60,11 @@ func TestFollowDeliversTheFilesThatMatch(t *testing.T) {
 func TestFollowSurvivesRotationByAProgram(t *testing.T) {
 	covers(t, "LOG-4", "LOG-2", "ADR 0033")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, followSurvivesRotationByAProgram)
+}
+
+func followSurvivesRotationByAProgram(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	dir := t.TempDir()
 	log, rotated := filepath.Join(dir, "app.log"), filepath.Join(dir, "app.log.1")
 	written, rotate, finish := filepath.Join(dir, "written"), newGate(t), newGate(t)
@@ -158,7 +162,11 @@ func TestFollowReportsAFileThatWasRewritten(t *testing.T) {
 func TestFollowResumesFromACursor(t *testing.T) {
 	covers(t, "LOG-3", "LOG-4", "REL-1", "ADR 0033")
 	t.Parallel()
-	agent := startAgent(t)
+	bothModes(t, followResumesFromACursor)
+}
+
+func followResumesFromACursor(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
 	dir := t.TempDir()
 	app, other := filepath.Join(dir, "app.log"), filepath.Join(dir, "other.log")
 	writeLocal(t, app, "one\n")
@@ -179,7 +187,7 @@ func TestFollowResumesFromACursor(t *testing.T) {
 	}
 	writeLocal(t, app, "three\n")
 	agent.Stop()
-	restarted := startAgent(t)
+	restarted := mode.start(t)
 
 	second := follow(t, restarted, client.FollowOptions{Paths: paths, Cursor: cursor})
 	second.untilEvents("rotated 1 8")
