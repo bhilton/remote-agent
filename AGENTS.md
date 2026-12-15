@@ -243,6 +243,8 @@ The design is in `docs/design.md`, and decisions are recorded in
 - The [portable suite](acceptance/bundle/README.md) runs ordinary cases
   without Go or a checkout (ADR 0022). Keep source-only checks in the
   builder's explicit file list and out of `acceptance_bundle` builds.
+- Keep disruptive controller cases on the host behind `!acceptance_bundle`.
+  Only the host can retain observations if the guest never returns (ADR 0047).
 - `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
   contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
   mypy and pytest. From that directory run `make all` or the portable

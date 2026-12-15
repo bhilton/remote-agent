@@ -411,6 +411,15 @@ shutdown, requests, process observation and helper synchronization
 remaining time so retries cannot extend the operation. Leave time for
 cleanup and report bounded evidence when an observation expires.
 
+The host-side Go reboot case checks REL-2 and boot identity from one
+independently confirmed full reboot. It requires continuity of the
+assignment, appends JSON Lines evidence outside the guest and uses a
+single recovery deadline from the disruption request onward
+(`-recovery-timeout`, default 5m, with a 10s default per API request).
+Scripted HTTPS and environmental observations test the controller's
+decisions independently of real VM runs
+([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
+
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
 Q56 to Q69 come from the review after M3

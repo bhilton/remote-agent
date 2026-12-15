@@ -57,7 +57,8 @@ const (
 	// not finished.
 	InterruptReboot = "reboot"
 	// InterruptRunnerLost means the runner that owned the process ended
-	// without recording an outcome, and the system was not restarted.
+	// without recording an outcome and the agent could not establish a
+	// reboot, including when a boot identity was unavailable.
 	InterruptRunnerLost = "runner_lost"
 )
 
