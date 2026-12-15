@@ -81,6 +81,80 @@ leave the choice of state to the case. A process restart needs the same
 state, while resuming a cursor with fresh state shows that the cursor
 alone carries the information needed to resume.
 
+**Stage 2 on virtual machines (Q68, QA-1, PLAT-1).** Ordinary cases
+run inside the guest. They use its file system, start local agents and
+can observe an agent restart because the test process stays alive.
+
+For each target OS and architecture, the build machine packages the
+agent, the compiled Go acceptance suite and `testprog` from one revision.
+The bundle includes that revision's identifier, `api/openapi.yaml`,
+`docs/design.md` and the ADR files used by `covers`. This keeps response
+validation and requirement checks tied to the binaries under test.
+The guest needs neither a source checkout nor Go.
+
+The build machine checks source imports and dependencies. Functional
+tests of program lookup use a controlled executable on the agent's
+search path so they can exercise lookup without an installed Go command.
+Stage 1 keeps building the programs locally.
+
+An external controller owns each case that can stop or suspend the
+test process, including a real reboot or a hang. It records evidence
+outside the guest, coordinates the event and decides the result even
+if the guest never returns. It observes the agent through the same
+public contract as the local suite (ADR 0015) and checks agent responses
+against the matching OpenAPI document.
+
+**Evidence for disruptive cases.** Record essential observations as
+they arrive. The guest may never return.
+
+- Before requesting disruption, save the case, revision, target assignment,
+  boot identity, relevant request and process IDs, observed starting state
+  and expected outcome outside the guest.
+- Record the requested action, times, independent observations of the
+  event, connectivity changes and errors as available.
+- On recovery, establish continuity of the assigned target before using
+  its boot identity, process outcome and relevant responses as evidence
+  (Q79). A boot ID identifies an OS session and can be empty (ADR 0023).
+  It cannot identify the assigned target.
+
+Each case specifies what confirms its event independently of the behavior
+being tested and what additional diagnostics to collect when available.
+Requesting an event does not prove it happened. For example, a test of
+boot identity needs independent evidence that the guest rebooted.
+A reboot changes the boot ID when available. An agent restart leaves
+it unchanged. Hibernation and Windows
+fast startup can preserve it. Keep diagnostic collection bounded to
+avoid copying large outputs or changing the workload through repeated
+requests. REL-1 remains best-effort local capture.
+
+**Waiting on slow targets.** Keep Stage 1 defaults. Stage 2 allows
+bounded, configurable waits for startup, shutdown, requests, process
+completion and helper synchronization. A longer suite timeout alone
+cannot extend these inner waits. Pace retries and keep them within the
+case's configurable recovery budget so an unreachable guest cannot
+keep a case open indefinitely. Record the evidence available at expiry.
+
+Keep the timing of the contract under test intact. For example, a slow
+simulator may need more time to report what happened to a command with
+a one-second deadline. The test still requests a one-second deadline.
+
+**Results of disruptive cases.** The controller records the result and
+the evidence for it outside the guest. Only a pass satisfies the case.
+
+| Result | Evidence |
+|---|---|
+| Passed | The intended event occurred and the observed behavior met the contract. |
+| Failed | The intended event occurred and the observed behavior violated the contract. |
+| Infrastructure error | A known problem with the test environment prevented execution or evaluation. |
+| Inconclusive | The evidence cannot establish the event or whether the contract was met. |
+
+A lost connection or an expired wait alone proves neither a reboot nor
+an agent defect. For example, a rejected VM management request that
+prevents a reboot is an infrastructure error. If contact is lost and
+the controller cannot establish whether the machine rebooted, the case
+is inconclusive. After a confirmed reboot, reporting a previously running
+process as still running violates REL-2.
+
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
   ARM64) and on Windows, and cross-builds every target.
@@ -95,6 +169,24 @@ alone carries the information needed to resume.
   exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
+- **Scale every duration together.** This changes the deadlines being
+  tested as well as the time available to observe their effects.
+- **Collect evidence only at the end or mirror all output.** The first
+  loses observations when a guest disappears. The second consumes
+  bandwidth and storage even when a small marker would suffice.
+- **Report only pass or fail for disruptive cases.** This would group
+  agent defects with failures of the test environment and gaps in the
+  evidence, which need different investigations.
+- **Build inside each guest.** This requires a checkout and a toolchain
+  and repeats compilation on machines reserved for testing.
+- **Embed the reference documents in the test binary.** Packaging the
+  files directly lets both stages use the same readers.
+- **Run every case outside the guest.** Replacing the agent startup
+  helper would still leave cases reading and writing paths on the wrong
+  machine. Remote access to those files would add work to ordinary cases.
+- **Resume every disrupted case inside the guest.** A checkpoint can
+  help after a reboot, but a guest that stays down cannot report that
+  the test failed to finish.
 - **Repeat every applicable case in both modes.** Both modes use the same
   HTTP version and handlers. Repeating every operating system and storage
   variant would add process starts and deliberate waits to both the
@@ -126,5 +218,5 @@ alone carries the information needed to resume.
   who run the suite there, and by the cross-build, which builds and vets
   every change for macOS. The gate for a milestone stays Linux and Windows
   (PLAT-1, PLAT-2).
-- The helper is the only place where the suite controls an agent's lifetime,
-  so stage 2 can replace it with one that drives a virtual machine.
+- Restarting an agent exercises REL-4. Verifying REL-2 across a real
+  reboot requires a test observer that survives the reboot.
