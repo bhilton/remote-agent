@@ -338,7 +338,9 @@ Both command modes recover across agent restarts (REL-4). Retry a
 transiently failed submission with the same request ID within a finite
 budget. Once identified, recover the process by ID and captured output
 by offset. In default mode, omit output on subsequent waits and retrieve
-it after completion (Q86, planned follow-up). Report both streams’
+both prefixes after recording completion. If the combined lookup returns
+HTTP 500 with code `internal`, verify the finished process again before
+reading the streams separately (Q86, ADR 0045). Report both streams’
 completeness with the known outcome.
 An interrupted outcome is final (REL-2, ADR 0029).
 The example consumes the published HTTP contract. Record any gap under Open
@@ -597,7 +599,8 @@ evidence for each.
   workflows stay in the controller.
   [ADR 0021](adr/0021-repository-layout-and-client.md)
 - **Q86** Keep inline output on submission. Omit it on subsequent waits
-  to avoid reading and sending discarded prefixes during long commands.
+  and probes to avoid reading and sending discarded prefixes during long
+  commands. Verify the finished process before accepting final output.
   [ADR 0045](adr/0045-first-controller.md)
 - **Q85** Follow frames carry at most 64 KiB of file data each. The
   final frame can cross the 1 MiB threshold before the group ends.

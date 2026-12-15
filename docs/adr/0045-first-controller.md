@@ -74,6 +74,33 @@ This also applies to a failed inline prefix. An unlimited outage on
 the first stream can delay the second. Only network failures qualify for
 retry, even if a local write raises a timeout.
 
+### Default output after a wait (Q86)
+
+A finished wait or recovery probe establishes the outcome. Record it
+with both streams incomplete before asking for both prefixes in one GET
+by ID. This saves small outputs in one response and preserves early
+diagnostics from both streams before either continuation can stall.
+Retry transient losses of this lookup under the read recovery policy.
+On expiry report the original outcome and leave both streams incomplete.
+
+A read failure on either file can fail the combined lookup (ADR 0043).
+Only for HTTP 500 with error code `internal` received within the recovery
+budget, look up the process again without output or waiting. The
+error code is generic and the raw byte responses cannot confirm
+identity. If this check succeeds, read each
+stream separately from offset zero under its own recovery budget.
+Retry transient losses of the check without repeating the prefix request.
+Keep the same outage budget until a valid lookup confirms recovery.
+
+For either lookup require the same process ID and request ID, finished
+state, outcome and exit code. A failed check ends collection with both
+streams incomplete. Never replace the original summary. For each stream
+require the final retrieval to cover at least the size reported at
+completion and any larger size learned on verification. A malformed
+stream leaves the other eligible for collection.
+
+### Results and cancellation
+
 Reserve a new local results directory before submitting anything. An
 existing directory may contain evidence from another run. In default mode,
 write the final decoded prefixes to separate binary files and stream any

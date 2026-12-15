@@ -5,7 +5,7 @@ through the single-host flow
 ([ADR 0015](adr/0015-acceptance-testing.md)). The OpenAPI document grows
 with each milestone and is never written after the fact.
 
-Built: M0, M1, M2, M3 and M5. Of M4, the list of processes in pages
+Built: M0, M1, M2, M3, M5 and M6. Of M4, the list of processes in pages
 ([ADR 0039](adr/0039-process-list-in-pages.md)) and the `disk_full` error
 ([ADR 0012](adr/0012-http-api.md)) are built. Q61 is settled. Tracked commands
 have no capture limit or truncation flag
@@ -34,7 +34,8 @@ command submission, monitoring and captured output across agent restarts
 and exercises live following and transfers against a restarted HTTPS
 agent (REL-4, ADR 0045). M6.5 evaluated the HTTP contract (Q79 to Q86)
 and settled the scope of the supported Python client (Q35, ADR 0021).
-M6.6 remains open for the controller change in Q86.
+M6.6 omits captured output on default-mode waits and recovery probes.
+It records the outcome before collecting both streams (Q86, ADR 0045).
 M7 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
