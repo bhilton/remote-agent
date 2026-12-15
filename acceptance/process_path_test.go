@@ -18,12 +18,17 @@ import (
 func startLookupAgent(t *testing.T) (*Agent, []string) {
 	t.Helper()
 	dir := t.TempDir()
-	data, err := os.ReadFile(helperBinary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "lookup-program"+filepath.Ext(helperBinary)), data, 0755); err != nil {
-		t.Fatal(err)
+	alias := filepath.Join(dir, "lookup-program"+filepath.Ext(helperBinary))
+	// Avoid copying the helper unless the temporary directory is on a
+	// different volume or the guest disallows hard links.
+	if err := os.Link(helperBinary, alias); err != nil {
+		data, err := os.ReadFile(helperBinary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(alias, data, 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// The caller may have put the bundle itself on PATH. Unix runners
 	// look up bash by name, while Windows uses an absolute shell path.

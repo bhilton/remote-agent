@@ -34,6 +34,13 @@ var requirements = sync.OnceValues(func() (map[string]bool, error) {
 	return ids, nil
 })
 
+// Match only the relative name. The unpacked directory can itself contain
+// pattern characters such as brackets.
+func hasDecisionRecord(number string) bool {
+	found, _ := fs.Glob(os.DirFS(contractRoot), "docs/adr/"+number+"-*.md")
+	return len(found) == 1
+}
+
 // covers records what a case checks: requirement IDs from docs/design.md,
 // such as "SEC-8", and decision records, such as "ADR 0022", for a contract
 // that no requirement states. It fails the case when a reference names
@@ -46,7 +53,7 @@ func covers(t *testing.T, references ...string) {
 	}
 	for _, reference := range references {
 		if record := decisionRecord.FindStringSubmatch(reference); record != nil {
-			if found, _ := fs.Glob(os.DirFS(contractRoot), "docs/adr/"+record[1]+"-*.md"); len(found) != 1 {
+			if !hasDecisionRecord(record[1]) {
 				t.Errorf("covers: there is no decision record %s", reference)
 			}
 		} else if !known[reference] {

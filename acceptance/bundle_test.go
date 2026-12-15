@@ -4,7 +4,6 @@ package acceptance
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,7 +57,7 @@ func loadBundle() error {
 	if !ids["QA-1"] {
 		return fmt.Errorf("docs/design.md does not define QA-1")
 	}
-	if records, _ := fs.Glob(os.DirFS(contractRoot), "docs/adr/0022-*.md"); len(records) != 1 {
+	if !hasDecisionRecord("0022") {
 		return fmt.Errorf("docs/adr must contain ADR 0022")
 	}
 	return nil
