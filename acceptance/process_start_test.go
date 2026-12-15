@@ -58,7 +58,7 @@ func TestArgumentListReachesTheProgramUnchanged(t *testing.T) {
 	if !reflect.DeepEqual(report.Args, arguments) {
 		t.Errorf("the program received %q, want %q", report.Args, arguments)
 	}
-	if !sameDirectory(t, report.Cwd, cwd) {
+	if !sameFile(t, report.Cwd, cwd) {
 		t.Errorf("the program ran in %s, want %s", report.Cwd, cwd)
 	}
 	if report.Env["TESTPROG_GREETING"] != "hello world" {
@@ -69,9 +69,9 @@ func TestArgumentListReachesTheProgramUnchanged(t *testing.T) {
 	}
 }
 
-// sameDirectory compares two paths by what they name, because a temporary
+// sameFile compares two paths by what they name, because a temporary
 // directory can be reached through a symbolic link.
-func sameDirectory(t *testing.T, a, b string) bool {
+func sameFile(t *testing.T, a, b string) bool {
 	t.Helper()
 	first, err := os.Stat(a)
 	if err != nil {

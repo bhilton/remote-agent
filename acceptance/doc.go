@@ -1,9 +1,9 @@
 // Package acceptance is the acceptance suite of remote-agent (ADR 0015,
 // ADR 0022).
 //
-// The suite is black-box. It builds the agent binary once, starts its own
-// agents and looks at them only through the public contract: the command
-// line, the API by way of the client package, and the documented files in
+// The suite is black-box. It builds the agent once or uses the prebuilt bundle,
+// starts its own agents and observes them through the public contract.
+// It uses the command line, the API through the client and documented files in
 // the state location. It never imports a package under internal/, and a test
 // in the suite enforces that.
 //

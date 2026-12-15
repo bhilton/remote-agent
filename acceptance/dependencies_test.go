@@ -1,3 +1,5 @@
+//go:build !acceptance_bundle
+
 package acceptance
 
 import (
@@ -7,6 +9,8 @@ import (
 	"strings"
 	"testing"
 )
+
+const agentPackage = modulePath + "/cmd/remote-agent"
 
 // linkedModules lists, for each package that ships, the modules besides this
 // one and the standard library that may be linked into it. A dependency has
@@ -34,10 +38,10 @@ func TestShippedPackagesLinkOnlyAgreedModules(t *testing.T) {
 	t.Parallel()
 	for pkg, allowed := range linkedModules {
 		// Build tags select different files, and so different imports,
-		// for each operating system.
-		for _, goos := range []string{"linux", "windows", "darwin"} {
-			t.Run(strings.TrimPrefix(pkg, modulePath+"/")+" on "+goos, func(t *testing.T) {
-				for _, module := range modulesLinkedInto(t, pkg, goos) {
+		// for each target.
+		for _, target := range []string{"linux/amd64", "linux/arm64", "windows/amd64", "darwin/arm64"} {
+			t.Run(strings.TrimPrefix(pkg, modulePath+"/")+" on "+target, func(t *testing.T) {
+				for _, module := range modulesLinkedInto(t, pkg, target) {
 					if module != modulePath && !slices.Contains(allowed, module) {
 						t.Errorf("%s links %s, which is not an agreed dependency", pkg, module)
 					}
@@ -48,12 +52,13 @@ func TestShippedPackagesLinkOnlyAgreedModules(t *testing.T) {
 }
 
 // modulesLinkedInto returns the module of every package that pkg depends on
-// when built for goos. Standard library packages have no module and are left
+// when built for target. Standard library packages have no module and are left
 // out.
-func modulesLinkedInto(t *testing.T, pkg, goos string) []string {
+func modulesLinkedInto(t *testing.T, pkg, target string) []string {
 	t.Helper()
 	list := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}{{end}}", pkg)
-	list.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
+	goos, goarch, _ := strings.Cut(target, "/")
+	list.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	list.Stderr = os.Stderr
 	output, err := list.Output()
 	if err != nil {
@@ -71,9 +76,11 @@ func modulesLinkedInto(t *testing.T, pkg, goos string) []string {
 func TestSystemdExperimentNeedsNoExternalModules(t *testing.T) {
 	covers(t, "ADR 0040")
 	t.Parallel()
-	for _, module := range modulesLinkedInto(t, modulePath+"/experiments/systemd", "linux") {
-		if module != modulePath {
-			t.Errorf("systemd restart experiment links %s", module)
+	for _, target := range []string{"linux/amd64", "linux/arm64"} {
+		for _, module := range modulesLinkedInto(t, modulePath+"/experiments/systemd", target) {
+			if module != modulePath {
+				t.Errorf("systemd restart experiment links %s", module)
+			}
 		}
 	}
 }

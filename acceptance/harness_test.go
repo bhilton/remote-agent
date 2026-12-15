@@ -11,12 +11,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/bhilton/remote-agent/client"
 )
+
+var agentBinary, helperBinary string
+
+func setPrograms(dir string) {
+	agentBinary = filepath.Join(dir, "remote-agent")
+	helperBinary = filepath.Join(dir, "testprog")
+	if runtime.GOOS == "windows" {
+		agentBinary += ".exe"
+		helperBinary += ".exe"
+	}
+}
 
 const (
 	// startTimeout is how long an agent gets to start serving. It is long
@@ -76,6 +88,11 @@ func startAgent(t *testing.T, opts ...setupOption) *Agent {
 // startWithCredentials uses developer mode only when the case supplies no TLS client.
 func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *Agent {
 	t.Helper()
+	return startWithEnvironment(t, cfg, nil, opts...)
+}
+
+func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
+	t.Helper()
 	configPath, stateDir := writeConfig(t, opts...)
 	a := &Agent{
 		ConfigPath: configPath,
@@ -91,6 +108,7 @@ func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *A
 		scheme = "http://"
 	}
 	a.cmd = exec.Command(agentBinary, args...)
+	a.cmd.Env = env
 	a.cmd.Stderr = a.stderr
 	if err := a.cmd.Start(); err != nil {
 		t.Fatalf("starting the agent: %v", err)

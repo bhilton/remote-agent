@@ -97,6 +97,29 @@ tests of program lookup use a controlled executable on the agent's
 search path so they can exercise lookup without an installed Go command.
 Stage 1 keeps building the programs locally.
 
+**Portable execution (M7.2).** A Go command under `acceptance/bundle`
+runs the import and dependency tests before packaging, including the
+systemd experiment check. Stage 1 also runs these tests. Check for a
+clean Git checkout (including untracked files) and the same HEAD before
+and after building so local edits cannot silently inherit a commit ID.
+Record the full commit in `revision.txt` and in the compiled suite.
+Build without cgo and write a tar.gz archive with explicit executable
+modes so a cross-build preserves Unix permissions.
+
+The `acceptance_bundle` build tag selects a suite with no build step.
+It excludes the source checks, Python controller and performance exercises.
+Keep platform checks, short mode and the disposable full-volume opt-in.
+Resolve files relative to the suite executable. Before running cases,
+check the binaries, revision, API document, requirements and ADR directory.
+Print the revision and preserve Go test output, flags and exit status.
+Each case still checks its own references. These checks diagnose setup
+errors. They cannot detect every substitution of a valid file.
+
+Hosted CI extracts outside the checkout and runs from another directory
+without Go on PATH. Run all ordinary cases on Ubuntu x86-64 to catch
+new dependencies and selected cases on Ubuntu ARM64 and Windows to
+check platform differences without tripling every full suite run.
+
 An external controller owns each case that can stop or suspend the
 test process, including a real reboot or a hang. It records evidence
 outside the guest, coordinates the event and decides the result even
@@ -169,6 +192,12 @@ process as still running violates REL-2.
   exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
+- **Select prebuilt execution by inspecting adjacent files.** An incomplete
+  package could trigger a build on the guest.
+- **Hash every file on every run.** This adds a complete read even for one
+  selected case. Transfer verification can happen at delivery.
+- **Build from a separate Git snapshot.** This avoids requiring a clean
+  checkout but copies the tree for each build.
 - **Scale every duration together.** This changes the deadlines being
   tested as well as the time available to observe their effects.
 - **Collect evidence only at the end or mirror all output.** The first

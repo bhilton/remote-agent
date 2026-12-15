@@ -35,7 +35,7 @@ type apiDocument struct {
 
 // loadAPIDocument loads the document once for the whole run.
 var loadAPIDocument = sync.OnceValues(func() (*apiDocument, error) {
-	path := filepath.Join("..", "api", "openapi.yaml")
+	path := filepath.Join(contractRoot, "api", "openapi.yaml")
 	doc, err := openapi3.NewLoader().LoadFromFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

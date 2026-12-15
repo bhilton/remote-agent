@@ -37,8 +37,10 @@ and settled the scope of the supported Python client (Q35, ADR 0021).
 M6.6 omits captured output on default-mode waits and recovery probes.
 It records the outcome before collecting both streams (Q86, ADR 0045).
 M7.1 settles the Stage 2 acceptance architecture (Q68,
-[ADR 0022](adr/0022-acceptance-harness.md)). The portable bundle,
-external controller and VM runs remain to be built and verified.
+[ADR 0022](adr/0022-acceptance-harness.md)). M7.2 builds and exercises the
+[portable acceptance bundle](../acceptance/bundle/README.md).
+M7.3 is next for configurable infrastructure waits. The external
+controller, disruptive cases and target VM runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
