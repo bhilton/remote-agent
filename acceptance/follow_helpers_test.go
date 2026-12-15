@@ -30,11 +30,11 @@ type followed struct {
 }
 
 // follow opens a follow request. The request is given up when the case
-// ends, or after processTimeout, so that a case that waits for something
+// ends, or after the request limit, so that a case that waits for something
 // that never comes fails instead of hanging.
 func follow(t *testing.T, agent *Agent, opts client.FollowOptions) *followed {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), processTimeout)
+	ctx, cancel := context.WithCancel(caseContext(t))
 	stream, err := agent.Client.Follow(ctx, opts)
 	if err != nil {
 		cancel()

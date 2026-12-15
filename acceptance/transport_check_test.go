@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // recordingReporter collects the failures a checkedTransport reports.
@@ -17,6 +18,16 @@ type recordingReporter struct {
 
 func (r *recordingReporter) Errorf(format string, args ...any) {
 	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+}
+
+func recordingClient(t *testing.T) (*http.Client, *recordingReporter) {
+	t.Helper()
+	reporter := &recordingReporter{}
+	transport := newCheckedTransport(t, nil, time.Minute)
+	transport.report = reporter
+	client := &http.Client{Transport: transport}
+	t.Cleanup(client.CloseIdleConnections)
+	return client, reporter
 }
 
 // getThroughTransport sends GET /v1/agent to a server that answers with body,
@@ -29,12 +40,7 @@ func getThroughTransport(t *testing.T, body string) (received string, failures [
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(server.Close)
-	api, err := loadAPIDocument()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reporter := &recordingReporter{}
-	client := &http.Client{Transport: &checkedTransport{report: reporter, api: api, next: http.DefaultTransport}}
+	client, reporter := recordingClient(t)
 	response, err := client.Get(server.URL + "/v1/agent")
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +66,7 @@ func TestCutShortTransportSendsAnIncompleteUpload(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer server.Close()
-	request, err := http.NewRequest(http.MethodPut, server.URL, strings.NewReader("abc"))
+	request, err := http.NewRequestWithContext(caseContext(t), http.MethodPut, server.URL, strings.NewReader("abc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,26 +121,35 @@ func TestTransportAcceptsDocumentedResponses(t *testing.T) {
 // transport reported by the time the response arrived.
 func streamThroughTransport(t *testing.T, path string, release <-chan struct{}) (*http.Response, *recordingReporter) {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", byteStream)
 		_, _ = io.WriteString(w, "first,")
 		_ = http.NewResponseController(w).Flush()
-		<-release
-		_, _ = io.WriteString(w, "last")
+		select {
+		case <-r.Context().Done():
+			return
+		case <-release:
+			_, _ = io.WriteString(w, "last")
+		}
 	}))
 	t.Cleanup(server.Close)
-	api, err := loadAPIDocument()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reporter := &recordingReporter{}
-	client := &http.Client{Transport: &checkedTransport{report: reporter, api: api, next: http.DefaultTransport}}
+	client, reporter := recordingClient(t)
 	response, err := client.Get(server.URL + path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = response.Body.Close() })
 	return response, reporter
+}
+
+// Early failure can close the body before the case releases the server.
+// The handler must still return so server.Close can finish cleanup.
+func TestTransportClosesHeldStream(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022")
+	response, _ := streamThroughTransport(t, onePath+"/stdout?follow=true", nil)
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Followed output stays open for as long as the process runs. A transport
@@ -182,12 +197,7 @@ func framesThroughTransport(t *testing.T, path, media, body string) (received st
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(server.Close)
-	api, err := loadAPIDocument()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reporter := &recordingReporter{}
-	client := &http.Client{Transport: &checkedTransport{report: reporter, api: api, next: http.DefaultTransport}}
+	client, reporter := recordingClient(t)
 	response, err := client.Get(server.URL + path)
 	if err != nil {
 		t.Fatal(err)

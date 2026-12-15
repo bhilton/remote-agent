@@ -43,6 +43,35 @@ if grep -E '^Test(Controller|PerformanceExperiment|TransportMeasurements|SuiteDo
     exit 1
 fi
 grep -q '^TestFullDiskUpload' cases.log
+# The marker is delayed on purpose. Require the diagnostic as well as
+# failure so an unknown flag or a broken bundle cannot satisfy this check.
+if PATH=$guest_path "$suite" -test.timeout=30s -test.run='^TestDelayedMarker$' -helper-timeout=10ms > short.log 2>&1; then
+    echo 'Delayed marker unexpectedly met the short helper timeout' >&2
+    exit 1
+fi
+grep -F '10ms' short.log | grep -F 'gate' || { cat short.log; exit 1; }
+# A child expiring during the one-second grace period cannot prove
+# the runner forced it to exit. Exercise the actual cleanup path once.
+if [[ ${2:-} == full ]]; then
+    if PATH=$guest_path "$suite" -test.timeout=2m -helper-timeout=500ms \
+        -test.run='^TestLeftoverProcessesThatDoNotEndAreKilled$' > child.log 2>&1; then
+        echo 'Helper expiry counted as a forced stop' >&2
+        exit 1
+    fi
+    grep -F 'helper expired:' child.log | grep -F '500ms' || { cat child.log; exit 1; }
+fi
+PATH=$guest_path "$suite" -test.v -test.timeout=2m \
+    -startup-timeout=40s -shutdown-timeout=40s -request-timeout=70s \
+    -process-timeout=70s -helper-timeout=90s \
+    -test.run='^Test(DelayedMarker|ProcessPastItsDeadlineIsStopped)$' | tee waits.log
+for test in TestDelayedMarker TestProcessPastItsDeadlineIsStopped; do
+    grep -Fq -- "--- PASS: $test (" waits.log
+done
+if PATH=$guest_path "$suite" -test.run='^$' -request-timeout=25h > invalid.log 2>&1; then
+    echo 'Suite accepted an excessive request timeout' >&2
+    exit 1
+fi
+grep -F 'request-timeout' invalid.log | grep -F '25h' || { cat invalid.log; exit 1; }
 # Even an empty selection must reject a broken package before running cases.
 check_invalid() {
     local file=$1

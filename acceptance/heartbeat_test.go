@@ -25,7 +25,7 @@ func streamHeartbeats(t *testing.T, mode agentMode) {
 	ready := filepath.Join(t.TempDir(), "ready")
 	p := startProcess(t, a, client.StartRequest{Argv: steps("out:abc", "mark:"+ready, "await:"+hold.path, "bytes:")})
 	awaitFile(t, ready)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(caseContext(t), requestLimit.or(10*time.Second))
 	defer cancel()
 	output, err := a.Client.FollowOutput(ctx, p.ID, client.Stdout, client.FollowOutputOptions{Offset: 1, HeartbeatSeconds: 1})
 	if err != nil {

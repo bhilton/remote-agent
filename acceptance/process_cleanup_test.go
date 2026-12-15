@@ -105,18 +105,19 @@ func TestFinishedProcessesPastTheAgeLimitAreRemoved(t *testing.T) {
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
 	finished := waitFinished(t, agent, started.ID)
 
-	deadline := time.Now().Add(processTimeout)
-	for {
-		_, err := agent.Client.Process(ctx, started.ID, client.ProcessOptions{})
+	w := observe(caseContext(t), time.Now(), *processLimit, processTimeout)
+	defer w.cancel()
+	var err error
+	for w.next() {
+		_, err = agent.Client.Process(w.ctx, started.ID, client.ProcessOptions{})
 		if err != nil {
-			requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
 			break
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the process was still there %s after it finished, with an age limit of one second", time.Since(*finished.FinishedAt))
-		}
-		time.Sleep(pollInterval)
 	}
+	if err == nil || w.expired() || interrupted(err) {
+		t.Fatalf("waiting for removal of %s (%s), age %s, error %v", started.ID, w, time.Since(*finished.FinishedAt), err)
+	}
+	requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
 	if age := time.Since(*finished.FinishedAt); age < time.Second {
 		t.Errorf("the process was removed %s after it finished, before the age limit of one second", age)
 	}
@@ -141,7 +142,11 @@ func TestAgeLimitIsAppliedWhenTheAgentStarts(t *testing.T) {
 	agent := startAgent(t, inConfigDir(configDir), ageLimit(0))
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
 	waitFinished(t, agent, started.ID)
-	time.Sleep(1500 * time.Millisecond)
+	select {
+	case <-time.After(1500 * time.Millisecond):
+	case <-caseContext(t).Done():
+		t.Fatal("case expired during age observation")
+	}
 	if _, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{}); err != nil {
 		t.Fatalf("with no age limit, the process is gone after 1.5 seconds: %v", err)
 	}

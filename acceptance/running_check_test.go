@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"context"
 	"io"
 	"net"
 	"testing"
@@ -32,6 +33,12 @@ func listenAs(t *testing.T, react func(net.Conn)) string {
 		}()
 	}
 	return listener.Addr().String()
+}
+
+// The synthetic silent listener deliberately expires its read window.
+func answersWith(address, text string, wait time.Duration) bool {
+	ok, _ := probe(context.Background(), address, text, 0, wait)
+	return ok
 }
 
 // The cases that stop a process show that its program is gone by asking

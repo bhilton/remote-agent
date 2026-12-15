@@ -38,8 +38,8 @@ func processOutlivesTheAgent(t *testing.T, mode agentMode) {
 	requireNext(t, reader, "before\n")
 
 	agent.Kill()
-	if rest, err := io.ReadAll(reader); err == nil || errors.Is(err, io.EOF) {
-		t.Errorf("the followed output ended normally (%q) although the agent was killed", rest)
+	if rest, err := io.ReadAll(reader); err == nil || errors.Is(err, io.EOF) || interrupted(err) {
+		t.Errorf("expected a broken stream after killing the agent, got %q (%v)", rest, err)
 	}
 	// The process goes on and finishes while no agent runs.
 	hold.open()

@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 var bundleRevision string
 
 func TestMain(m *testing.M) {
+	flag.Parse()
 	if err := loadBundle(); err != nil {
 		fmt.Fprintln(os.Stderr, "acceptance:", err)
 		os.Exit(1)

@@ -74,12 +74,12 @@ func TestRequestedStopExitsWithZeroAndKeepsListenFile(t *testing.T) {
 		t.Errorf("exit code = %d, want 0; stderr:\n%s", code, agent.Stderr())
 	}
 	path := filepath.Join(agent.StateDir, "agent", "listen.json")
-	listen, ok := readListenFile(t, path)
-	if !ok || listen.PID != agent.Listen.PID {
-		t.Errorf("listen.json after the stop: present = %v, content = %+v; want it unchanged", ok, listen)
+	listen, readErr := readListenFile(t, path)
+	if readErr != nil || listen.PID != agent.Listen.PID {
+		t.Errorf("listen.json after the stop: present = %v, content = %+v; want it unchanged", readErr == nil, listen)
 	}
-	if _, err := agent.Client.Agent(context.Background()); err == nil {
-		t.Error("the agent still answers after it was stopped")
+	if _, err := agent.Client.Agent(context.Background()); err == nil || interrupted(err) {
+		t.Errorf("cannot confirm the agent stopped answering: %v", err)
 	}
 }
 

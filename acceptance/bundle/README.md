@@ -47,3 +47,42 @@ Use `-test.short` to skip listeners on all interfaces. Leave
 volume is available. Platform-specific skips still apply. Python and
 performance exercises run separately. Cases that interrupt the guest
 itself require an external observer ([ADR 0022](../../docs/adr/0022-acceptance-harness.md)).
+
+## Running on a slow target
+
+Choose a suite timeout large enough for all selected cases. To allow
+more time for individual operations, pass any of these flags directly
+to the extracted suite. For example, a helper can wait at a gate while
+the case stops an agent and starts another, so allow time for both.
+
+```sh
+./suite/acceptance.test -test.timeout=30m -startup-timeout=2m \
+    -shutdown-timeout=1m -request-timeout=2m -process-timeout=3m -helper-timeout=5m
+```
+
+From a checkout, put suite flags after `-args` and select the acceptance
+package alone so other test binaries do not receive them.
+
+```sh
+go test -count=1 -timeout=30m ./acceptance -args -startup-timeout=2m -helper-timeout=5m
+```
+
+| Flag | What it limits | When omitted |
+| --- | --- | --- |
+| `-startup-timeout` | Discover the listen file, then reach the API | 30s for each phase |
+| `-shutdown-timeout` | Stop the agent or observe refusal to start | 30s |
+| `-request-timeout` | Connect, negotiate TLS and exchange a request, including streamed data | 10s to 60s depending on the operation |
+| `-process-timeout` | Observe process start, completion or removal by age | 60s for each |
+| `-helper-timeout` | Observe a marker, identify a helper or wait at a gate in a helper or its child | 10s each for identity dial and read, 60s per marker or gate |
+
+Use a positive Go duration up to `24h`, such as `90s` or `1m30s`.
+An explicit value replaces all allowances in its row. A request made
+during startup or process observation also has to fit in the remaining
+time for that operation. Retries share that time. Long polls keep their
+API parameters and command deadlines stay unchanged. A short request
+limit can therefore interrupt a deliberate wait.
+
+With a suite deadline, each case sets aside the smaller of 10s and 10%
+of the remaining time for reporting and cleanup. On expiry, check test
+output for the operation, timing and last available observation. Agent
+stderr is limited to its last 16 KiB.

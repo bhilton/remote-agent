@@ -8,7 +8,7 @@
 // received them, its working directory, the environment variables whose
 // names start with TESTPROG_, and whether it inherited a PATH.
 //
-//	testprog steps STEP...
+//	testprog steps [-await-timeout=DURATION] STEP...
 //
 // carries out the steps in order. A step is a name, a colon and a value:
 //
@@ -47,26 +47,30 @@
 // its port accepts a connection: the port is gone the moment the program
 // is, whatever ended it.
 //
-// A program that waits never waits longer than a minute, so that a case that
-// fails leaves nothing running.
+// A gate waits at most a minute by default and ends when cleanup removes
+// its directory, even if the helper missed the release marker.
 package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
-// maxWait bounds how long an await step waits.
-const maxWait = time.Minute
+// defaultWait is the gate allowance before extended polling starts.
+const defaultWait = time.Minute
+
+var awaitTimeout time.Duration
 
 // exitUsage is the exit code for a mistake in the suite itself. Cases use
 // small codes of their own, so this one stands out.
@@ -84,7 +88,13 @@ func main() {
 	case "dump":
 		dump(os.Args[2:])
 	case "steps":
-		for _, step := range os.Args[2:] {
+		flags := flag.NewFlagSet("steps", flag.ExitOnError)
+		flags.DurationVar(&awaitTimeout, "await-timeout", defaultWait, "maximum wait per gate")
+		flags.Parse(os.Args[2:])
+		if awaitTimeout <= 0 || awaitTimeout > 24*time.Hour {
+			usage("invalid await timeout")
+		}
+		for _, step := range flags.Args() {
 			carryOut(step)
 		}
 	default:
@@ -220,14 +230,35 @@ func mark(path string) {
 }
 
 func await(path string) {
-	deadline := time.Now().Add(maxWait)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
+	start := time.Now()
+	pause := 10 * time.Millisecond
+	var checkDir time.Time
+	var err error
+	attempts := 0
+	for time.Since(start) < awaitTimeout {
+		attempts++
+		_, err = os.Stat(path)
+		if err == nil && time.Since(start) < awaitTimeout {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		// Cleanup may remove the release marker before a delayed helper
+		// notices it. Check the directory only occasionally to limit I/O.
+		if time.Now().After(checkDir) {
+			if _, dirErr := os.Stat(filepath.Dir(path)); os.IsNotExist(dirErr) {
+				usage("gate directory removed: " + path)
+			}
+			checkDir = time.Now().Add(time.Second)
+		}
+		if time.Since(start) >= defaultWait {
+			pause = min(time.Second, pause*2)
+		}
+		time.Sleep(min(pause, awaitTimeout-time.Since(start)))
 	}
-	usage("waited too long for " + path)
+	message := fmt.Sprintf("gate %s allowance %s, elapsed %s, attempts %d, last stat: %v", path, awaitTimeout, time.Since(start), attempts, err)
+	// A child can exit unnoticed while the runner waits out a grace
+	// period. Leave evidence even when the parent owns the exit status.
+	writeWhole(path+".timeout", message)
+	usage(message)
 }
 
 // onStopRequest calls react for every request to stop. Go delivers a
@@ -245,7 +276,7 @@ func onStopRequest(react func()) {
 // spawn starts another testprog that carries out the steps. It writes where
 // this program writes, as a program started by a script would.
 func spawn(steps []string) {
-	child := exec.Command(os.Args[0], append([]string{"steps"}, steps...)...)
+	child := exec.Command(os.Args[0], append([]string{"steps", "-await-timeout=" + awaitTimeout.String()}, steps...)...)
 	child.Stdout, child.Stderr = os.Stdout, os.Stderr
 	if err := child.Start(); err != nil {
 		usage(err.Error())

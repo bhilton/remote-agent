@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -93,12 +94,13 @@ func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *A
 
 func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
 	t.Helper()
+	caseContext(t)
 	configPath, stateDir := writeConfig(t, opts...)
 	a := &Agent{
 		ConfigPath: configPath,
 		StateDir:   stateDir,
 		t:          t,
-		stderr:     &lockedBuffer{},
+		stderr:     &lockedBuffer{limit: agentStderrLimit},
 		exited:     make(chan struct{}),
 	}
 	args := []string{"serve", "--config", configPath}
@@ -117,11 +119,15 @@ func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...s
 		_ = a.cmd.Wait()
 		close(a.exited)
 	}()
-	t.Cleanup(a.Stop)
+	t.Cleanup(func() {
+		ctx, cancel := cleanupContext(t)
+		defer cancel()
+		a.stop(ctx)
+	})
 
 	a.Listen = a.waitForListenFile()
 	a.BaseURL = scheme + reachableAddress(t, a.Listen.Address)
-	a.HTTP = &http.Client{Transport: newCheckedTransport(t, cfg), Timeout: time.Minute}
+	a.HTTP = &http.Client{Transport: newCheckedTransport(t, cfg, time.Minute)}
 	c, err := client.New(a.BaseURL, client.WithHTTPClient(a.HTTP))
 	if err != nil {
 		t.Fatal(err)
@@ -138,59 +144,73 @@ func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...s
 func (a *Agent) waitForListenFile() ListenFile {
 	a.t.Helper()
 	path := filepath.Join(a.StateDir, "agent", "listen.json")
-	deadline := time.Now().Add(startTimeout)
-	for time.Now().Before(deadline) {
-		if listen, ok := readListenFile(a.t, path); ok && listen.PID == a.cmd.Process.Pid {
-			return listen
+	w := observe(caseContext(a.t), time.Now(), *startup, startTimeout)
+	defer w.cancel()
+	var last any
+	for w.next() {
+		listen, err := readListenFile(a.t, path)
+		last = err
+		if err == nil {
+			if listen.PID == a.cmd.Process.Pid && !w.expired() {
+				return listen
+			}
+			last = listen.PID
 		}
 		select {
 		case <-a.exited:
-			a.t.Fatalf("the agent exited before it wrote %s; stderr:\n%s", path, a.Stderr())
-		case <-time.After(pollInterval):
+			a.t.Fatalf("agent exited waiting for %s (%s), last observation %v; stderr:\n%s", path, w, last, a.Stderr())
+		default:
 		}
 	}
-	a.t.Fatalf("%s did not appear within %s; stderr:\n%s", path, startTimeout, a.Stderr())
+	a.t.Fatalf("waiting for %s pid %d (%s), last observation %v; stderr:\n%s", path, a.cmd.Process.Pid, w, last, a.Stderr())
 	return ListenFile{}
 }
 
-// readListenFile reads listen.json. It reports false while the file does not
+// readListenFile reads listen.json. It reports an error while the file does not
 // exist. The file is renamed into place, so content that does not parse is a
 // failure and not a reason to try again.
-func readListenFile(t *testing.T, path string) (ListenFile, bool) {
+func readListenFile(t *testing.T, path string) (ListenFile, error) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return ListenFile{}, false
+		return ListenFile{}, err
 	}
 	var listen ListenFile
 	if err := json.Unmarshal(data, &listen); err != nil {
 		t.Fatalf("%s holds %q, which is not the documented content: %v", path, data, err)
 	}
-	return listen, true
+	return listen, nil
 }
 
 // waitForAPI waits until the agent answers GET /v1/agent.
 func (a *Agent) waitForAPI() {
 	a.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
-	defer cancel()
-	for {
-		_, err := a.Client.Agent(ctx)
-		if err == nil {
+	w := observe(caseContext(a.t), time.Now(), *startup, startTimeout)
+	defer w.cancel()
+	var err error
+	for w.next() {
+		_, err = a.Client.Agent(w.ctx)
+		if err == nil && !w.expired() {
 			return
 		}
-		select {
-		case <-ctx.Done():
-			a.t.Fatalf("GET /v1/agent did not answer within %s: %v; stderr:\n%s", startTimeout, err, a.Stderr())
-		case <-time.After(pollInterval):
-		}
 	}
+	a.t.Fatalf("GET %s/v1/agent (%s): %v; stderr:\n%s", a.BaseURL, w, err, a.Stderr())
 }
 
 // Stop asks the agent to stop and waits until its process is gone. It may be
 // called more than once.
 func (a *Agent) Stop() {
 	a.t.Helper()
+	a.stop(caseContext(a.t))
+}
+
+func (a *Agent) stop(ctx context.Context) {
+	a.t.Helper()
+	select {
+	case <-a.exited:
+		return
+	default:
+	}
 	// A connection that the suite opened and never used would hold the agent
 	// back: it waits some seconds for a request on a new connection before
 	// it closes it. Cases that send requests at the same time leave such
@@ -203,12 +223,33 @@ func (a *Agent) Stop() {
 	if err := a.cmd.Process.Signal(os.Interrupt); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		_ = a.cmd.Process.Kill()
 	}
+	if err := a.awaitExit(ctx); err != nil {
+		a.forceExit()
+		a.t.Errorf("stopping agent: %v; stderr:\n%s", err, a.Stderr())
+	}
+}
+
+func (a *Agent) awaitExit(ctx context.Context) error {
+	w := observeOnce(ctx, *shutdown, exitTimeout)
+	defer w.cancel()
 	select {
 	case <-a.exited:
-	case <-time.After(exitTimeout):
-		_ = a.cmd.Process.Kill()
-		<-a.exited
-		a.t.Errorf("the agent did not stop within %s and was killed; stderr:\n%s", exitTimeout, a.Stderr())
+		if !w.expired() {
+			return nil
+		}
+	case <-w.ctx.Done():
+	}
+	return fmt.Errorf("pid %d did not exit (%s)", a.cmd.Process.Pid, w)
+}
+
+func (a *Agent) forceExit() {
+	if err := a.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		a.t.Errorf("killing the agent: %v", err)
+	}
+	ctx, cancel := cleanupContext(a.t)
+	defer cancel()
+	if err := a.awaitExit(ctx); err != nil {
+		a.t.Errorf("after kill: %v; stderr:\n%s", err, a.Stderr())
 	}
 }
 
@@ -216,10 +257,7 @@ func (a *Agent) Stop() {
 // anything on its way out.
 func (a *Agent) Kill() {
 	a.t.Helper()
-	if err := a.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		a.t.Fatalf("killing the agent: %v", err)
-	}
-	<-a.exited
+	a.forceExit()
 }
 
 // ExitCode returns the exit code of an agent that has been stopped.

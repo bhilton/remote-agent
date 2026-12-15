@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -25,7 +26,15 @@ const processTimeout = 60 * time.Second
 // steps returns the argument list that makes the helper program carry out
 // the given steps. The steps are described in testprog/main.go.
 func steps(list ...string) []string {
-	return append([]string{helperBinary, "steps"}, list...)
+	return helperSteps(helperBinary, *helperLimit, list...)
+}
+
+func helperSteps(name string, limit allowance, list ...string) []string {
+	argv := []string{name, "steps"}
+	if limit != 0 {
+		argv = append(argv, "-await-timeout="+time.Duration(limit).String())
+	}
+	return append(argv, list...)
 }
 
 // startProcess starts a process and fails the case when the agent refuses.
@@ -45,36 +54,42 @@ func startProcess(t *testing.T, agent *Agent, request client.StartRequest) *clie
 // request after another until the state is finished.
 func waitFinished(t *testing.T, agent *Agent, id string) *client.Process {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), processTimeout)
-	defer cancel()
-	for {
-		p, err := agent.Client.Process(ctx, id, client.ProcessOptions{Wait: true, WaitTimeout: 10 * time.Second})
-		if err != nil {
-			t.Fatalf("waiting for process %s: %v", id, err)
-		}
-		if p.State == client.StateFinished {
-			return p
-		}
-	}
+	return observeProcess(t, agent, id, true)
 }
 
 // waitRunning waits until the command of a process has been started.
 func waitRunning(t *testing.T, agent *Agent, id string) *client.Process {
 	t.Helper()
-	deadline := time.Now().Add(processTimeout)
-	for {
-		p, err := agent.Client.Process(context.Background(), id, client.ProcessOptions{})
+	return observeProcess(t, agent, id, false)
+}
+
+func observeProcess(t *testing.T, agent *Agent, id string, finish bool) *client.Process {
+	t.Helper()
+	w := observe(caseContext(t), time.Now(), *processLimit, processTimeout)
+	defer w.cancel()
+	var opts client.ProcessOptions
+	goal := "start"
+	if finish {
+		goal = "finish"
+		opts = client.ProcessOptions{Wait: true, WaitTimeout: 10 * time.Second}
+	}
+	var last any
+	var err error
+	for w.next() {
+		before := time.Now()
+		var p *client.Process
+		p, err = agent.Client.Process(w.ctx, id, opts)
 		if err != nil {
-			t.Fatalf("reading process %s: %v", id, err)
+			break
 		}
-		if p.State != client.StateAccepted {
+		w.longPoll = finish && time.Since(before) >= time.Second
+		last = p.State
+		if !w.expired() && (p.State == client.StateFinished || !finish && p.State != client.StateAccepted) {
 			return p
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("process %s was still not started after %s", id, processTimeout)
-		}
-		time.Sleep(pollInterval)
 	}
+	t.Fatalf("waiting for process %s to %s (%s), last state: %v, error: %v", id, goal, w, last, err)
+	return nil
 }
 
 // requireExited fails the case unless the process ended by itself with the
@@ -131,9 +146,43 @@ type gate struct {
 // running program keeps the case's temporary directory from being removed.
 func newGate(t *testing.T) *gate {
 	t.Helper()
+	caseContext(t)
 	g := &gate{t: t, path: filepath.Join(t.TempDir(), "gate")}
-	t.Cleanup(g.open)
+	t.Cleanup(func() {
+		g.open()
+		if err := gateTimeout(g.path); err != nil {
+			t.Error(err)
+		}
+	})
 	return g
+}
+
+// A spawned helper can expire before the runner kills it. Its exit
+// status and stderr may be invisible to the case observing the parent.
+func gateTimeout(path string) error {
+	data, err := os.ReadFile(path + ".timeout")
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("helper expired: %s", data)
+}
+
+// openAfter returns a stop function that joins an active callback so
+// it cannot touch the gate after the case removes its directory.
+func (g *gate) openAfter(delay time.Duration) func() {
+	done := make(chan struct{})
+	timer := time.AfterFunc(delay, func() {
+		defer close(done)
+		g.open()
+	})
+	return func() {
+		if !timer.Stop() {
+			<-done
+		}
+	}
 }
 
 func (g *gate) open() {
@@ -191,13 +240,21 @@ const exitStopped = 21
 // program tells a case how far it has come.
 func awaitFile(t *testing.T, path string) {
 	t.Helper()
-	deadline := time.Now().Add(processTimeout)
-	for !exists(path) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s did not appear within %s", path, processTimeout)
+	awaitFileSince(t, path, time.Now())
+}
+
+func awaitFileSince(t *testing.T, path string, start time.Time) {
+	t.Helper()
+	w := observe(caseContext(t), start, *helperLimit, time.Minute)
+	defer w.cancel()
+	var err error
+	for w.next() {
+		_, err = os.Stat(path)
+		if err == nil && !w.expired() {
+			return
 		}
-		time.Sleep(pollInterval)
 	}
+	t.Fatalf("waiting for %s (%s), last stat: %v", path, w, err)
 }
 
 func exists(path string) bool {
@@ -225,26 +282,45 @@ func running(t *testing.T, addressFile string) bool {
 	if err != nil {
 		t.Fatalf("reading the address of a helper program: %v", err)
 	}
-	return answersWith(string(address), addressFile, helperAnswerWait)
+	ok, err := probe(caseContext(t), string(address), addressFile, *helperLimit, helperAnswerWait)
+	if err != nil {
+		t.Fatalf("checking helper %s at %s: %v", addressFile, address, err)
+	}
+	return ok
 }
 
-// answersWith reports whether whatever listens at the address answers a
-// connection with exactly the given text. The wait has an end because
-// something else that listens there may say nothing: an agent waits for a
-// request.
-func answersWith(address, text string, wait time.Duration) bool {
-	connection, err := net.DialTimeout("tcp", address, wait)
+// A refused connection or another listener's reply is evidence. A
+// timeout is inconclusive even if the prefix already matches exactly.
+func probe(ctx context.Context, address, text string, limit allowance, phase time.Duration) (bool, error) {
+	w := observeOnce(ctx, limit, phase)
+	defer w.cancel()
+	conn, err := new(net.Dialer).DialContext(w.ctx, "tcp", address)
 	if err != nil {
-		return false
+		if interrupted(err) || w.expired() {
+			return false, fmt.Errorf("dial (%s): %w", w, err)
+		}
+		return false, nil
 	}
-	defer connection.Close()
-	if err := connection.SetReadDeadline(time.Now().Add(wait)); err != nil {
-		return false
+	defer conn.Close()
+	if limit == 0 {
+		w = observeOnce(ctx, 0, phase)
+		defer w.cancel()
 	}
-	// One byte more than the text is asked for, so that a longer answer is
-	// not taken for it.
-	answer, _ := io.ReadAll(io.LimitReader(connection, int64(len(text))+1))
-	return string(answer) == text
+	end, _ := w.ctx.Deadline()
+	if err := conn.SetReadDeadline(end); err != nil {
+		return false, err
+	}
+	stop := context.AfterFunc(w.ctx, func() { conn.Close() })
+	defer stop()
+	return identityReply(w, conn, text)
+}
+
+func identityReply(w *observation, r io.Reader, text string) (bool, error) {
+	answer, err := io.ReadAll(io.LimitReader(r, int64(len(text))+1))
+	if interrupted(err) || w.expired() {
+		return false, fmt.Errorf("reply (%s), received %q: %v", w, answer, err)
+	}
+	return string(answer) == text && err == nil, nil
 }
 
 // requireStopped fails the case unless the process finished with the given

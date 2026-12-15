@@ -29,17 +29,33 @@ type cutShortTransport struct {
 }
 
 // RoundTrip implements http.RoundTripper.
-func (c cutShortTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (c cutShortTransport) RoundTrip(request *http.Request) (resp *http.Response, err error) {
 	body, err := io.ReadAll(request.Body)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := c.mode.dial(request.URL.Host, 10*time.Second)
+	w := observeOnce(request.Context(), *requestLimit, 10*time.Second)
+	defer w.cancel()
+	conn, err := c.mode.dial(w.ctx, request.URL.Host)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dial (%s): %w", w, err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	if *requestLimit == 0 {
+		w = observeOnce(request.Context(), 0, 30*time.Second)
+		defer w.cancel()
+	}
+	end, _ := w.ctx.Deadline()
+	if err := conn.SetDeadline(end); err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(w.ctx, func() { conn.Close() })
+	defer stop()
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("short upload (%s): %w", w, err)
+		}
+	}()
 	// Keep the upload's media type so only the short body explains a refusal.
 	_, err = fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n%s",
 		request.Method, request.URL.RequestURI(), request.URL.Host, request.Header.Get("Content-Type"), len(body)+c.missing, body)
@@ -105,7 +121,7 @@ func uploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T, mode agentMode)
 		t.Fatal(err)
 	}
 	for _, target := range []string{path, filepath.Join(dir, "new.bin")} {
-		_, _, err := uploader.WriteFile(t.Context(), target, strings.NewReader("abc"), client.WriteFileOptions{})
+		_, _, err := uploader.WriteFile(caseContext(t), target, strings.NewReader("abc"), client.WriteFileOptions{})
 		requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
 		requireLocal(t, path, "before")
 		if got := namesIn(t, dir); len(got) != 1 || got[0] != "data.bin" {

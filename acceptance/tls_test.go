@@ -64,7 +64,7 @@ func TestTLSClientBundle(t *testing.T) {
 // bypass the handshake whose result the case is checking.
 func freshConnection(t *testing.T, a *Agent, cfg *tls.Config, allowed bool) *tls.ConnectionState {
 	t.Helper()
-	hc := &http.Client{Transport: newCheckedTransport(t, cfg.Clone()), Timeout: 10 * time.Second}
+	hc := &http.Client{Transport: newCheckedTransport(t, cfg.Clone(), 10*time.Second)}
 	defer hc.CloseIdleConnections()
 	return checkConnection(t, hc, a.BaseURL, allowed)
 }
@@ -73,7 +73,7 @@ func checkConnection(t *testing.T, hc *http.Client, url string, allowed bool) *t
 	t.Helper()
 	resp, err := hc.Get(url + "/v1/agent")
 	if err != nil {
-		if allowed {
+		if allowed || !tlsRejection(err) {
 			t.Fatal(err)
 		}
 		return nil
@@ -90,6 +90,9 @@ func checkConnection(t *testing.T, hc *http.Client, url string, allowed bool) *t
 	}
 	return resp.TLS
 }
+
+// A stalled handshake says nothing about whether credentials were refused.
+func tlsRejection(err error) bool { return err != nil && !interrupted(err) }
 
 func TestTLSAuthentication(t *testing.T) {
 	covers(t, "SEC-1", "SEC-5", "SEC-7", "SEC-9", "ADR 0037", "ADR 0041")

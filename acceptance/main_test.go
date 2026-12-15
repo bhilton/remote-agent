@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 const helperPackage = "github.com/bhilton/remote-agent/acceptance/testprog"
 
 func TestMain(m *testing.M) {
+	flag.Parse()
 	os.Exit(runSuite(m))
 }
 

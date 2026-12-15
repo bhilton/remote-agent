@@ -1,10 +1,10 @@
 package acceptance
 
 import (
+	"context"
 	"crypto/tls"
 	"net"
 	"testing"
-	"time"
 )
 
 // agentMode shares credentials across starts within one case. Only the
@@ -40,12 +40,16 @@ type halfCloser interface {
 	CloseWrite() error
 }
 
-func (m agentMode) dial(host string, timeout time.Duration) (halfCloser, error) {
-	dialer := &net.Dialer{Timeout: timeout}
+func (m agentMode) dial(ctx context.Context, host string) (halfCloser, error) {
 	if !m.developer() {
-		return tls.DialWithDialer(dialer, "tcp", host, m.client)
+		d := &tls.Dialer{Config: m.client}
+		conn, err := d.DialContext(ctx, "tcp", host)
+		if err != nil {
+			return nil, err
+		}
+		return conn.(*tls.Conn), nil
 	}
-	conn, err := dialer.Dial("tcp", host)
+	conn, err := new(net.Dialer).DialContext(ctx, "tcp", host)
 	if err != nil {
 		return nil, err
 	}
