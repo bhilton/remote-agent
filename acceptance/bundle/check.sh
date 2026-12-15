@@ -10,9 +10,15 @@ tar -xzf "$archive" -C "$scratch/package [1]"
 root="$scratch/package [1]"
 ext=$(go env GOEXE)
 suite="$root/acceptance.test$ext"
-guest_path=/usr/bin:/bin
 if [[ $ext == .exe ]]; then
     guest_path='/c/Windows/System32:/c/Windows'
+else
+    # Hosted Ubuntu can have Go in /usr/bin alongside the script tools.
+    guest_path="$scratch/bin"
+    mkdir "$guest_path"
+    for tool in bash tr; do
+        ln -s "$(type -P "$tool")" "$guest_path/$tool"
+    done
 fi
 # Putting testprog on the caller PATH must not change lookup expectations.
 guest_path="$root:$guest_path"
