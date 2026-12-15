@@ -219,9 +219,7 @@ func TestInvalidStopRequestsAreRefused(t *testing.T) {
 			}
 		})
 	}
-	if _, err := agent.Client.Process(context.Background(), "01ARYZ6S410000000000000000", client.ProcessOptions{}); err == nil {
-		t.Error("the process of the refused request exists")
-	}
+	requireUnknown(t, agent, "01ARYZ6S410000000000000000")
 	// None of the refused requests stopped the process.
 	hold.open()
 	requireExited(t, waitFinished(t, agent, started.ID), 3)

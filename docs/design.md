@@ -405,6 +405,11 @@ arrive. Each case defines its event evidence and any extra diagnostics.
 Stage 2 bounds infrastructure waits and lets them vary with the target.
 Pace retries within a configurable recovery budget. Preserve the timing
 of the contract under test and the Stage 1 defaults.
+Both stages accept the same optional duration flags for agent startup,
+shutdown, requests, process observation and helper synchronization
+([ADR 0022](adr/0022-acceptance-harness.md)). Nested waits share the
+remaining time so retries cannot extend the operation. Leave time for
+cleanup and report bounded evidence when an observation expires.
 
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.

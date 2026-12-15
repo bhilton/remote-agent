@@ -42,6 +42,7 @@ type rawConnection struct {
 	t       *testing.T
 	conn    net.Conn
 	reader  *bufio.Reader
+	w       *observation
 	request *http.Request
 }
 
@@ -51,30 +52,56 @@ func connectTo(t *testing.T, mode agentMode, method, target string) *rawConnecti
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := mode.dial(request.Host, answerWait)
+	w := observeOnce(caseContext(t), *requestLimit, answerWait)
+	t.Cleanup(w.cancel)
+	conn, err := mode.dial(w.ctx, request.Host)
 	if err != nil {
-		t.Fatalf("connecting to the agent: %v", err)
+		t.Fatalf("connecting to %s (%s): %v", request.Host, w, err)
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	_ = conn.SetWriteDeadline(time.Now().Add(answerWait))
-	return &rawConnection{t: t, conn: conn, reader: bufio.NewReader(conn), request: request}
+	stop := context.AfterFunc(caseContext(t), func() { conn.Close() })
+	t.Cleanup(func() { stop(); conn.Close() })
+	c := &rawConnection{t: t, conn: conn, reader: bufio.NewReader(conn), request: request, w: w}
+	c.phase()
+	end, _ := c.w.ctx.Deadline()
+	if err := conn.SetWriteDeadline(end); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (c *rawConnection) phase() {
+	if *requestLimit == 0 {
+		c.w = observeOnce(caseContext(c.t), 0, answerWait)
+		c.t.Cleanup(c.w.cancel)
+	}
+}
+
+func (c *rawConnection) readUntil(end time.Time) {
+	c.phase()
+	limit, _ := c.w.ctx.Deadline()
+	if end.IsZero() || limit.Before(end) {
+		end = limit
+	}
+	if err := c.conn.SetReadDeadline(end); err != nil {
+		c.t.Fatal(err)
+	}
 }
 
 // send writes text to the connection as it is.
 func (c *rawConnection) send(format string, args ...any) {
 	c.t.Helper()
 	if _, err := fmt.Fprintf(c.conn, format, args...); err != nil {
-		c.t.Fatalf("writing to the agent: %v", err)
+		c.t.Fatalf("writing to %s (%s): %v", c.request.URL, c.w, err)
 	}
 }
 
 // status reads the entire response so that the next read tests for closure.
 func (c *rawConnection) status() int {
 	c.t.Helper()
-	_ = c.conn.SetReadDeadline(time.Now().Add(answerWait))
+	c.readUntil(time.Time{})
 	status, err := readRawStatus(c.reader, c.request)
 	if err != nil {
-		c.t.Fatalf("%s %s: %v", c.request.Method, c.request.URL, err)
+		c.t.Fatalf("%s %s (%s): %v", c.request.Method, c.request.URL, c.w, err)
 	}
 	return status
 }
@@ -100,14 +127,14 @@ func readRawStatus(reader *bufio.Reader, request *http.Request) (int, error) {
 // without sending anything more.
 func (c *rawConnection) requireClosed(why string) {
 	c.t.Helper()
-	_ = c.conn.SetReadDeadline(time.Now().Add(answerWait))
+	c.readUntil(time.Time{})
 	_, err := c.reader.ReadByte()
 	var timeout net.Error
 	switch {
 	case err == nil:
 		c.t.Errorf("the agent sent more on a connection that it was to close: %s", why)
-	case errors.As(err, &timeout) && timeout.Timeout():
-		c.t.Errorf("the agent kept the connection open for %s: %s", answerWait, why)
+	case c.w.expired() || errors.As(err, &timeout) && timeout.Timeout():
+		c.t.Errorf("the agent kept the connection open (%s): %s", c.w, why)
 	}
 }
 
@@ -115,9 +142,12 @@ func (c *rawConnection) requireClosed(why string) {
 // the connection, within the time given.
 func (c *rawConnection) requireNoAnswer(within time.Duration, why string) {
 	c.t.Helper()
-	_ = c.conn.SetReadDeadline(time.Now().Add(within))
+	c.readUntil(time.Now().Add(within))
 	_, err := c.reader.Peek(1)
 	var timeout net.Error
+	if c.w.expired() {
+		c.t.Fatalf("observing %s (%s): %v", c.request.URL, c.w, err)
+	}
 	if !errors.As(err, &timeout) || !timeout.Timeout() {
 		c.t.Fatalf("the agent answered or closed the connection within %s (%v): %s", within, err, why)
 	}
@@ -135,7 +165,7 @@ func idleConnectionIsClosed(t *testing.T, mode agentMode) {
 	agent := mode.start(t, idleLimit(1))
 	c := connectTo(t, mode, http.MethodGet, agent.BaseURL+"/v1/agent")
 	if err := c.request.Write(c.conn); err != nil {
-		t.Fatal(err)
+		t.Fatalf("writing %s (%s): %v", c.request.URL, c.w, err)
 	}
 	if status := c.status(); status != http.StatusOK {
 		t.Fatalf("the request on the connection was answered with status %d", status)
@@ -183,15 +213,23 @@ func quietRequestsOutlastTheIdleLimit(t *testing.T, mode agentMode) {
 	gate := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+gate.path, "line:done")})
 	waited := make(chan *client.Process, 1)
+	ctx, cancel := context.WithCancel(caseContext(t))
+	done := make(chan struct{})
 	go func() {
-		p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
+		defer close(done)
+		p, err := agent.Client.Process(ctx, started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
 		if err != nil {
 			t.Errorf("the wait for the process was ended: %v", err)
 		}
 		waited <- p
 	}()
 	// Nothing moves on either request for three seconds.
-	time.AfterFunc(3*time.Second, gate.open)
+	stop := gate.openAfter(3 * time.Second)
+	defer func() {
+		cancel()
+		stop()
+		<-done
+	}()
 
 	if got := readOutput(t, agent, started.ID, client.Stdout, client.OutputOptions{Follow: true}); got != "done\n" {
 		t.Errorf("the followed output is %q, want %q", got, "done\n")

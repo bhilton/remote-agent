@@ -161,6 +161,54 @@ Keep the timing of the contract under test intact. For example, a slow
 simulator may need more time to report what happened to a command with
 a one-second deadline. The test still requests a one-second deadline.
 
+**Ordinary suite waits (M7.3, QA-1, PLAT-1).** Both stages use the
+same optional Go duration flags. Reject invalid values before setup,
+including zero, negative durations and values over 24 hours. This ceiling
+catches mistakes in individual observation limits. It places no limit on
+production commands. Omission preserves each existing allowance.
+
+| Flag | Scope | Default allowances |
+| --- | --- | --- |
+| `-startup-timeout` | Listen file and API readiness, separately | 30s each |
+| `-shutdown-timeout` | Shutdown and startup refusal | 30s |
+| `-request-timeout` | HTTP, raw connections, TLS and streams | 10s to 60s by operation |
+| `-process-timeout` | Start observation, completion and age removal | 60s |
+| `-helper-timeout` | Markers, helper identity and each gate | 10s per identity phase, 60s per marker or gate |
+
+An explicit value replaces the allowances in its category, including
+client dial and handshake limits for requests. A nested wait gets at most
+the remaining parent budget. An explicit raw request or identity
+probe budget spans all its phases. An attempt cannot restart the budget.
+Cancel observations and pauses with the case. At case start reserve the
+smaller of 10s and 10% of the remaining Go test time for reporting and
+cleanup, if the suite has a deadline. Cleanup can use that reserve even
+after case cancellation. Bound the wait after forced termination too.
+
+Keep retry eligibility unchanged. Preserve 20ms observation polling and
+10ms helper gate polling through the original allowance. When extended,
+double the pause after that allowance on each subsequent poll up to 1s
+to limit repeated requests and disk access. Keep the ten-second server
+wait for repeated completion requests. Preserve notification bounds,
+execution deadlines, grace periods, heartbeat requests and deliberate
+observation windows. Infrastructure expiry cannot establish a rejection
+or prove a helper exited. Keep the deliberate silent listener check and
+distinguish a replacement listener by its reply.
+
+Pass an explicit helper allowance to `testprog steps` as
+`-await-timeout` and forward it to spawned helpers. Each gate gets its
+own allowance because it can span multiple operations. A removed
+marker directory ends the helper wait so a missed cleanup signal cannot
+strand it. Keep the allowance out of the command environment and the
+argument inspection mode. On expiry the helper leaves a diagnostic
+beside the gate for cleanup to check. Otherwise a child that timed out
+during a grace period could be mistaken for one the runner killed.
+
+Report expiry in test output with operation, allowance, elapsed time,
+limiting parent where applicable, relevant identifiers, attempts and
+last observation or error as available. Keep the last 16 KiB of agent
+stderr and mark truncation. Collect no extra requests or output history
+for diagnosis. The external controller owns recovery across guest loss.
+
 **Results of disruptive cases.** The controller records the result and
 the evidence for it outside the guest. Only a pass satisfies the case.
 
@@ -192,6 +240,11 @@ process as still running violates REL-2.
   exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
+- **Configure each wait separately or share one limit.** Individual
+  switches expose implementation details. One limit delays detecting
+  unrelated failures when only one kind of operation is slow.
+- **Environment variables or a configuration file.** Commands can inherit
+  the former and a guest would need another file for the latter.
 - **Select prebuilt execution by inspecting adjacent files.** An incomplete
   package could trigger a build on the guest.
 - **Hash every file on every run.** This adds a complete read even for one

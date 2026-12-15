@@ -2,11 +2,15 @@ package acceptance
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"testing"
+	"time"
 )
 
 // checkedTransport sends requests and checks every response against
@@ -19,9 +23,11 @@ import (
 // against. The frames of a follow response have one, and they are checked as
 // the case reads them.
 type checkedTransport struct {
-	report failureReporter
-	api    *apiDocument
-	next   http.RoundTripper
+	report   failureReporter
+	api      *apiDocument
+	next     http.RoundTripper
+	base     context.Context
+	fallback time.Duration
 }
 
 // failureReporter is the part of testing.T that the transport uses.
@@ -34,7 +40,7 @@ type failureReporter interface {
 //
 // Each one keeps connections of its own, so that closing its idle
 // connections closes the ones to its agent and no others.
-func newCheckedTransport(t *testing.T, cfg *tls.Config) http.RoundTripper {
+func newCheckedTransport(t *testing.T, cfg *tls.Config, fallback time.Duration) *checkedTransport {
 	t.Helper()
 	api, err := loadAPIDocument()
 	if err != nil {
@@ -42,7 +48,11 @@ func newCheckedTransport(t *testing.T, cfg *tls.Config) http.RoundTripper {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = cfg
-	return &checkedTransport{report: t, api: api, next: transport}
+	if limit := time.Duration(*requestLimit); limit > 0 {
+		transport.DialContext = (&net.Dialer{Timeout: limit, KeepAlive: 30 * time.Second}).DialContext
+		transport.TLSHandshakeTimeout = limit
+	}
+	return &checkedTransport{report: t, api: api, next: transport, base: caseContext(t), fallback: fallback}
 }
 
 // CloseIdleConnections passes the request on to the transport that holds
@@ -56,6 +66,69 @@ func (c *checkedTransport) CloseIdleConnections() {
 
 // RoundTrip implements http.RoundTripper.
 func (c *checkedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if c.base == nil {
+		return c.checked(request)
+	}
+	// Preserve caller cancellation and values even when the case supplies
+	// the earlier deadline. Keep both active until the stream is closed.
+	ctx := request.Context()
+	release := func() {}
+	if d, ok := c.base.Deadline(); ok {
+		ctx, release = context.WithDeadline(ctx, d)
+	}
+	w := observeOnce(ctx, *requestLimit, c.fallback)
+	stop := context.AfterFunc(c.base, w.cancel)
+	finish := func() { stop(); w.cancel(); release() }
+	if c.base.Err() != nil {
+		w.cancel()
+	}
+	resp, err := c.checked(request.WithContext(w.ctx))
+	if w.expired() {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		cause := w.ctx.Err()
+		if cause == nil {
+			cause = context.DeadlineExceeded
+		}
+		err = fmt.Errorf("%w (last error: %v)", cause, err)
+	}
+	if err != nil {
+		defer finish()
+		if interrupted(err) {
+			return nil, fmt.Errorf("%s %s (%s): %w", request.Method, request.URL.Path, w, err)
+		}
+		return nil, err
+	}
+	if !isStream(resp.Header.Get("Content-Type")) {
+		finish()
+		return resp, nil
+	}
+	resp.Body = &observedBody{ReadCloser: resp.Body, w: w, finish: finish, name: request.Method + " " + request.URL.Path}
+	return resp, nil
+}
+
+type observedBody struct {
+	io.ReadCloser
+	w      *observation
+	finish func()
+	name   string
+}
+
+func (b *observedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && interrupted(err) {
+		err = fmt.Errorf("%s (%s): %w", b.name, b.w, err)
+	}
+	return n, err
+}
+
+func (b *observedBody) Close() error {
+	b.finish()
+	return b.ReadCloser.Close()
+}
+
+func (c *checkedTransport) checked(request *http.Request) (*http.Response, error) {
 	response, err := c.next.RoundTrip(request)
 	if err != nil {
 		return nil, err

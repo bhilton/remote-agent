@@ -43,7 +43,7 @@ func startLookupAgent(t *testing.T) (*Agent, []string) {
 		}
 		path += string(os.PathListSeparator) + filepath.Dir(bash)
 	}
-	return startWithEnvironment(t, nil, append(os.Environ(), "PATH="+path)), []string{"lookup-program", "steps", "exit:13"}
+	return startWithEnvironment(t, nil, append(os.Environ(), "PATH="+path)), helperSteps("lookup-program", *helperLimit, "exit:13")
 }
 
 // helperByName returns the helper program's directory, which is not in the
@@ -57,7 +57,7 @@ func helperByName() (dir, name string) {
 // stepsByName is steps with the helper program named without its directory.
 func stepsByName(list ...string) []string {
 	_, name := helperByName()
-	return append([]string{name, "steps"}, list...)
+	return helperSteps(name, *helperLimit, list...)
 }
 
 // lookupVariablesOnWindowsOnly are names that Windows takes for variables
@@ -133,7 +133,7 @@ func TestProgramLookupOutsideTheRefusal(t *testing.T) {
 	covers(t, "PROC-1", "PROC-2", "PROC-10", "ADR 0027")
 	t.Parallel()
 	agent, inPath := startLookupAgent(t)
-	helperDir, helperName := helperByName()
+	helperDir, _ := helperByName()
 	elsewhere := t.TempDir()
 
 	t.Run("a name in the agent's PATH, with other variables", func(t *testing.T) {
@@ -153,9 +153,10 @@ func TestProgramLookupOutsideTheRefusal(t *testing.T) {
 		requireExited(t, waitFinished(t, agent, started.ID), 7)
 	})
 	t.Run("a script finds its program in the PATH of the request", func(t *testing.T) {
+		command := strings.Join(stepsByName("exit:7"), " ")
 		shell := script(
-			helperName+" steps exit:7\n",
-			"@echo off\n"+helperName+" steps exit:7\nexit /b %errorlevel%\n",
+			command+"\n",
+			"@echo off\n"+command+"\nexit /b %errorlevel%\n",
 		)
 		started := startProcess(t, agent, client.StartRequest{Script: shell.text, Env: map[string]string{"PATH": helperDir}})
 		requireExited(t, waitFinished(t, agent, started.ID), 7)
