@@ -66,7 +66,11 @@ jobs:
         shell: bash
         run: |
           archive="$(mktemp -d)/acceptance.tar.gz"
-          go run ./acceptance/bundle -target "$(go env GOOS)/$(go env GOARCH)" -o "$archive"
+          # A developer's test filter must not silently disable the build checks.
+          GOFLAGS=-skip=. go run ./acceptance/bundle -target "$(go env GOOS)/$(go env GOARCH)" -o "$archive" | tee "$archive.log"
+          for check in TestSuiteDoesNotImportInternalPackages TestShippedPackagesLinkOnlyAgreedModules TestSystemdExperimentNeedsNoExternalModules; do
+            grep -Fq -- "--- PASS: $check (" "$archive.log"
+          done
           bash acceptance/bundle/check.sh "$archive" ${{ matrix.runner == 'ubuntu-24.04' && 'full' || 'selected' }}
       # The race detector needs cgo and a C compiler. It instruments the test
       # binaries; the agent that the acceptance suite starts is still built

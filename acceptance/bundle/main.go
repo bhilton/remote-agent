@@ -59,8 +59,12 @@ func buildBundle(target, output string) error {
 	}
 	// Name the source checks explicitly so the native TestMain never builds
 	// programs for the host during a cross-build.
-	checks := exec.Command("go", "test", "-count=1", "imports_test.go", "dependencies_test.go", "covers_test.go")
+	checks := exec.Command("go", "test", "-v", "-count=1", "imports_test.go", "dependencies_test.go", "covers_test.go")
 	checks.Dir = "acceptance"
+	// An inherited -run or -skip can make mandatory checks pass without
+	// running. A nonempty GOFLAGS also overrides saved go env settings.
+	env := append(os.Environ(), "GOFLAGS=-mod=readonly")
+	checks.Env = env
 	checks.Stdout, checks.Stderr = os.Stdout, os.Stderr
 	if err := checks.Run(); err != nil {
 		return fmt.Errorf("source checks: %w", err)
@@ -83,7 +87,7 @@ func buildBundle(target, output string) error {
 	} {
 		name := program.name + ext
 		cmd := exec.Command("go", append(program.args, "-o", filepath.Join(dir, name), program.pkg)...)
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+arch)
+		cmd.Env = append(env, "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+arch)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("building %s: %w", name, err)

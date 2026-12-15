@@ -19,9 +19,9 @@ func startLookupAgent(t *testing.T) (*Agent, []string) {
 	t.Helper()
 	dir := t.TempDir()
 	alias := filepath.Join(dir, "lookup-program"+filepath.Ext(helperBinary))
-	// Avoid copying the helper unless the temporary directory is on a
-	// different volume or the guest disallows hard links.
-	if err := os.Link(helperBinary, alias); err != nil {
+	// Windows can refuse to remove a hard link while another parallel
+	// case is running testprog.exe, blocking temporary directory cleanup.
+	if runtime.GOOS == "windows" || os.Link(helperBinary, alias) != nil {
 		data, err := os.ReadFile(helperBinary)
 		if err != nil {
 			t.Fatal(err)
@@ -29,6 +29,9 @@ func startLookupAgent(t *testing.T) (*Agent, []string) {
 		if err := os.WriteFile(alias, data, 0755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if runtime.GOOS == "windows" && sameFile(t, alias, helperBinary) {
+		t.Fatal("the Windows lookup program must be a separate copy of testprog")
 	}
 	// The caller may have put the bundle itself on PATH. Unix runners
 	// look up bash by name, while Windows uses an absolute shell path.
