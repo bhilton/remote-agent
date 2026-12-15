@@ -5,7 +5,7 @@ An agent that runs on a system under test (SUT). It takes work from a remote
 controller, runs it on the target machine, watches its health, and reports
 status, logs and results back.
 
-**Status:** milestones M0 to M3 and M5 of `docs/plan.md` are implemented. M0 is
+**Status:** milestones M0 to M3, M5 and M6 of `docs/plan.md` are implemented. M0 is
 the module skeleton, configuration, the agent's log, `GET /v1/agent`, the
 client package and the acceptance harness. M1 is running and tracking a
 process: the runner, the records on disk, start, list, get and wait, and
@@ -27,7 +27,8 @@ and resumes downloads from Python (ADR 0045). M6.4 recovers commands
 across agent restarts and exercises the Python controller against a
 restarted HTTPS agent (REL-4, ADR 0045). M6.5 evaluated the API and
 settled the scope of a future supported Python client (ADR 0021).
-M6.6 remains open for efficient waits in the example (Q86). M4 remains
+M6.6 waits without retrieving output and collects it after recording
+the outcome in default mode (Q86, ADR 0045). M4 remains
 open for representative measurements and targets (ADR 0044).
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.

@@ -90,20 +90,22 @@ def _connect(
     )
 
 
-def _prefix(stream: object, file: Path) -> tuple[int, int]:
+def _size(stream: object) -> int:
+    size = stream.get("size") if isinstance(stream, dict) else None
+    if type(size) is not int or size < 0:
+        raise ValueError("invalid output size")
+    return size
+
+
+def _prefix(stream: object, file: Path, size: int) -> int:
     if not isinstance(stream, dict) or not isinstance(stream.get("data"), str):
         raise ValueError("missing data")
     prefix = base64.b64decode(stream["data"], validate=True)
-    size = stream.get("size")
-    if (
-        type(size) is not int
-        or size < len(prefix)
-        or stream.get("more") is not (size > len(prefix))
-    ):
+    if size < len(prefix) or stream.get("more") is not (size > len(prefix)):
         raise ValueError("inconsistent size")
     if file.write_bytes(prefix) != len(prefix):
         raise OSError("short prefix write")
-    return len(prefix), size
+    return len(prefix)
 
 
 def _continue_output(
@@ -171,16 +173,33 @@ def _output(
     limit: float,
     diagnostic: str,
     summary: dict[str, object],
+    *,
+    waited: bool,
 ) -> None:
+    record, inline = process, True
+    if waited:
+        try:
+            record, inline = processes.final_output(pool, path, process, limit)
+        except (ValueError, OSError, HTTPError) as exc:
+            print(f"{diagnostic}: {exc}", file=sys.stderr)
+            return
+
     # Preserve both prefixes before a potentially unlimited first continuation.
     continuations: dict[str, tuple[int, int]] = {}
     for name in ("stdout", "stderr"):
         try:
-            offset, size = _prefix(process.get(name), results / name)
-            if offset < size:
-                continuations[name] = offset, size
-            else:
+            stream = record.get(name)
+            size = _size(stream)
+            minimum = _size(process.get(name))
+            # Zero in metadata can also mean a failed stat. Without a prefix
+            # only a raw response can confirm an empty stream.
+            offset = _prefix(stream, results / name, size) if inline else 0
+            if inline and offset == size:
+                if offset < minimum:
+                    raise ValueError("output shorter than reported at completion")
                 summary[name + "_complete"] = True
+            else:
+                continuations[name] = offset, max(size, minimum)
         except (ValueError, OSError) as exc:
             print(f"{diagnostic} {name}: {exc}", file=sys.stderr)
             if storage_failed(results, exc):
@@ -311,7 +330,8 @@ def main(argv: list[str]) -> int:
                 pid = processes.identity(process, request_id, "")
                 diagnostic += f" id={pid}"
                 path = "/" + quote(pid, safe="")
-                if process["state"] != "finished":
+                waited = process["state"] != "finished"
+                if waited:
                     process = processes.wait(
                         pool, path, request_id, pid, args.recovery_timeout
                     )
@@ -325,6 +345,7 @@ def main(argv: list[str]) -> int:
                     args.recovery_timeout,
                     diagnostic,
                     summary,
+                    waited=waited,
                 )
     except KeyboardInterrupt:
         if "outcome" in summary:

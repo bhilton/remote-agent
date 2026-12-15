@@ -31,8 +31,16 @@ For a finished command, standard output contains one JSON object with
 from JSON because a local exit status cannot represent every Windows code.
 Both modes include `stdout_complete` and `stderr_complete` whenever the
 outcome is known. These describe retrieval of available bytes. A false
-flag means status 2 unless cancelled. Default mode saves both inline prefixes, then reads
-the rest sequentially. A failed stream leaves the other eligible for
+flag means status 2 unless cancelled.
+
+Default mode requests the first 64 KiB of each stream on submission.
+If the command is still running, subsequent waits omit output. Once a
+wait reports completion, the controller records the outcome and requests
+both prefixes together. It saves both before reading the rest sequentially
+so a stalled download leaves diagnostics from the other stream. If the
+combined lookup returns HTTP 500 with code `internal`, the controller
+checks the process identity and result again before reading each stream
+separately from byte zero. A failed stream leaves the other eligible for
 collection while storage works. Unlimited retries can delay that second
 stream.
 

@@ -16,6 +16,10 @@ WAIT = "?wait=finished&timeout=60"
 WAIT_WITH_OUTPUT = WAIT + "&include_output=true"
 
 
+class _InternalError(ValueError):
+    """An HTTP 500 with the agent's structured internal error code."""
+
+
 def request(
     pool: HTTPSConnectionPool, path: str, body: bytes | None = None
 ) -> BaseHTTPResponse:
@@ -39,6 +43,13 @@ def request(
             reason = f"{error['code']}: {error['message']}"
         except (HTTPError, OSError, ValueError, TypeError, KeyError) as exc:
             reason = f"invalid error response: {exc}"
+        else:
+            if (
+                response.status == 500
+                and error["code"] == "internal"
+                and isinstance(error["message"], str)
+            ):
+                raise _InternalError(f"HTTP 500: {reason}")
         raise ValueError(f"HTTP {response.status}: {reason}")
 
 
@@ -109,7 +120,7 @@ def wait(
     job = Recovery(f"request_id={request_id} id={pid} process")
 
     def lookup() -> dict[str, object]:
-        query = "?include_output=true" if job.ceiling else WAIT_WITH_OUTPUT
+        query = "" if job.ceiling else WAIT
         record = process(pool, path + query)
         identity(record, request_id, pid)
         return record
@@ -119,6 +130,31 @@ def wait(
         job.progress()
         if record["state"] == "finished":
             return record
+
+
+def final_output(
+    pool: HTTPSConnectionPool, path: str, finished: dict[str, object], limit: float
+) -> tuple[dict[str, object], bool]:
+    """Return a matching final record and whether it includes inline output."""
+    job = Recovery(f"request_id={finished['request_id']} id={finished['id']} output")
+    inline = True
+    try:
+        record = job.run(limit, lambda: process(pool, path + "?include_output=true"))
+    except _InternalError as exc:
+        # Either file can fail the combined read. Raw reads carry no identity,
+        # so verify the record first, under the same outage deadline.
+        job.check()
+        print(f"{job.name}: {exc}, verifying before separate reads", file=sys.stderr)
+        inline = False
+        record = job.run(limit, lambda: process(pool, path))
+    result = summary(record)
+    if record.get("state") != "finished" or any(
+        result.get(key) != finished.get(key)
+        for key in ("id", "request_id", "outcome", "exit_code")
+    ):
+        raise ValueError("inconsistent finished process")
+    job.progress()
+    return record, inline
 
 
 def summary(process: dict[str, object]) -> dict[str, object]:

@@ -1,10 +1,12 @@
 """Exercise failure paths that need a scripted peer or local credentials."""
 
+import base64
 import datetime as dt
 import errno
 import http.client
 import io
 import json
+from collections.abc import Callable
 from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from threading import Event
@@ -39,6 +41,11 @@ def _process(**fields: object) -> HTTPResponse:
             **fields,
         }
     )
+
+
+def _metadata(**fields: object) -> HTTPResponse:
+    """Return the metadata-only response to a wait or recovery probe."""
+    return _process(stdout={"size": 1}, stderr={"size": 1}, **fields)
 
 
 @pytest.fixture
@@ -114,11 +121,18 @@ def test_lost_start_and_waits(
     pool.urlopen.side_effect = [
         ProtocolError("Connection aborted.", cause),
         _process(state="accepted"),
-        _process(state="running"),
+        _metadata(state="running"),
+        _metadata(state="running"),
+        _metadata(),
         _process(),
     ]
-    assert _run(tmp_path) == 0
-    first, repeat, wait, again = pool.urlopen.call_args_list
+    status = _run(tmp_path)
+    calls = pool.urlopen.call_args_list
+    assert [call.args for call in calls[2:5]] == [
+        ("GET", "/v1/processes/process?wait=finished&timeout=60")
+    ] * 3
+    assert status == 0
+    first, repeat, *_, final = calls
     assert first.kwargs == repeat.kwargs
     assert repeat.args == ("POST", "/v1/processes?include_output=true")
     query = "?wait=finished&timeout=60&include_output=true"
@@ -128,8 +142,7 @@ def test_lost_start_and_waits(
         "argv": ["program", "--flag", "two words"],
         "capture": {"stdout": "file", "stderr": "file"},
     }
-    assert wait == again
-    assert wait.args == ("GET", "/v1/processes/process" + query)
+    assert final.args == ("GET", "/v1/processes/process?include_output=true")
     for call in pool.urlopen.call_args_list:
         assert call.kwargs["retries"] is False
         assert call.kwargs["redirect"] is False
@@ -381,13 +394,15 @@ def test_cancel_backoff(pool: MagicMock) -> None:
 def test_interrupted_probe(
     pool: MagicMock, tmp_path: Path, reason: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A finished probe supplies both prefixes and a final interrupted outcome."""
+    """A finished probe establishes the outcome before a separate prefix lookup."""
     pool.urlopen.side_effect = [
         _process(state="running"),
         ProtocolError("Response ended prematurely"),
+        _metadata(outcome="interrupted", interrupt_reason=reason),
         _process(outcome="interrupted", interrupt_reason=reason),
     ]
     assert _run(tmp_path) == 1
+    assert pool.urlopen.call_args_list[-2].args == ("GET", "/v1/processes/process")
     assert pool.urlopen.call_args.args == (
         "GET",
         "/v1/processes/process?include_output=true",
@@ -490,12 +505,14 @@ def test_resume_wait(pool: MagicMock, tmp_path: Path) -> None:
     pool.urlopen.side_effect = [
         _process(state="accepted"),
         ProtocolError("Response ended prematurely"),
-        _process(state="running"),
+        _metadata(state="running"),
+        _metadata(),
         _process(),
     ]
     assert _run(tmp_path) == 0
-    _, wait, probe, resumed = pool.urlopen.call_args_list
-    assert probe.args == ("GET", "/v1/processes/process?include_output=true")
+    _, wait, probe, resumed, final = pool.urlopen.call_args_list
+    assert probe.args == ("GET", "/v1/processes/process")
+    assert final.args == ("GET", "/v1/processes/process?include_output=true")
     assert resumed == wait
     assert "wait=finished" in resumed.args[1]
 
@@ -600,3 +617,161 @@ def test_interrupt_collection(
     summary = json.loads(capsys.readouterr().out)
     assert summary["exit_code"] == 0
     assert not summary["stdout_complete"] and summary["stderr_complete"]
+
+
+def _internal() -> HTTPResponse:
+    return _response({"error": {"code": "internal", "message": "read failed"}}, 500)
+
+
+@pytest.mark.parametrize("expiry_request", [4, 5])
+def test_final_lookup_deadline(
+    expiry_request: int,
+    pool: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An expired outage cannot start verification or separate downloads."""
+    monkeypatch.setattr(
+        "recovery.monotonic",
+        lambda: 2 if pool.urlopen.call_count >= expiry_request else 0,
+    )
+    replies: list[object] = [
+        _process(state="running"),
+        _metadata(),
+        ProtocolError("Response ended prematurely"),
+        _internal(),
+    ]
+    if expiry_request == 5:
+        replies.append(_metadata())
+    pool.urlopen.side_effect = replies
+    assert _run(tmp_path, "--recovery-timeout", "2") == 2
+    assert pool.urlopen.call_count == expiry_request
+    output = capsys.readouterr()
+    assert "recovery timeout" in output.err
+    result = json.loads(output.out)
+    assert result["outcome"] == "exited" and result["exit_code"] == 0
+    assert not result["stdout_complete"] and not result["stderr_complete"]
+
+
+def test_final_prefix_retry(pool: MagicMock, tmp_path: Path) -> None:
+    """Retry only the prefix lookup, then continue from the full decoded prefix."""
+    pool.urlopen.side_effect = [
+        _process(state="running"),
+        _process(stdout={"size": 65536}, stderr={"size": 0}),
+        ProtocolError("Response ended prematurely"),
+        _process(
+            stdout={
+                "data": base64.b64encode(bytes(65536)).decode("ascii"),
+                "size": 65537,
+                "more": True,
+            },
+            stderr={"data": "", "size": 0, "more": False},
+        ),
+        _raw(b"x", 1),
+    ]
+    assert _run(tmp_path) == 0
+    _, _, first, retry, raw = pool.urlopen.call_args_list
+    assert first == retry
+    assert raw.args == ("GET", "/v1/processes/process/stdout?offset=65536")
+    assert (tmp_path / "results/stdout").read_bytes() == bytes(65536) + b"x"
+    assert (tmp_path / "results/stderr").read_bytes() == b""
+
+
+@pytest.mark.parametrize("verify", [False, True])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        lambda: _process(id="other"),
+        lambda: _process(request_id="other"),
+        lambda: _process(state="running"),
+        lambda: _process(outcome="interrupted"),
+        lambda: _process(exit_code=1),
+        lambda: _process(exit_code=False),
+        lambda: _response({"error": {"code": "internal", "message": None}}, 500),
+        lambda: _response({"error": {"code": "disk_full", "message": "internal"}}, 500),
+        lambda: _response({"error": {"code": "internal", "message": "missing"}}, 404),
+        lambda: KeyboardInterrupt(),
+    ],
+)
+def test_final_lookup_failure(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    failure: Callable[[], HTTPResponse | KeyboardInterrupt],
+    verify: bool,
+) -> None:
+    """Neither lookup can replace the known outcome or supply unverified bytes."""
+    replies = [_process(state="accepted"), _metadata()]
+    if verify:
+        replies.append(_internal())
+    reply = failure()
+    pool.urlopen.side_effect = [*replies, reply]
+    assert _run(tmp_path) == (130 if isinstance(reply, KeyboardInterrupt) else 2)
+    assert pool.urlopen.call_count == len(replies) + 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["exit_code"] == 0 and summary["outcome"] == "exited"
+    assert not summary["stdout_complete"] and not summary["stderr_complete"]
+    assert not list((tmp_path / "results").iterdir())
+
+
+def test_verified_fallback(pool: MagicMock, tmp_path: Path) -> None:
+    """Retry the bare check, then read even the stream reported empty."""
+    pool.urlopen.side_effect = [
+        _process(state="running"),
+        _process(stdout={"size": 0}, stderr={"size": 1}),
+        _internal(),
+        ProtocolError("Response ended prematurely"),
+        _process(stdout={"size": 0}, stderr={"size": 1}),
+        _raw(b"", 0),
+        _raw(b"E", 1),
+    ]
+    assert _run(tmp_path) == 0
+    path = "/v1/processes/process"
+    assert [call.args for call in pool.urlopen.call_args_list[3:]] == [
+        ("GET", path),
+        ("GET", path),
+        ("GET", path + "/stdout?offset=0"),
+        ("GET", path + "/stderr?offset=0"),
+    ]
+
+
+@pytest.mark.parametrize(("before", "after"), [(2, 1), (1, 2)])
+def test_fallback_size(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    before: int,
+    after: int,
+) -> None:
+    """Both sizes bind the raw read. Preserve short evidence and collect stderr."""
+    pool.urlopen.side_effect = [
+        _process(state="running"),
+        _process(stdout={"size": before}),
+        _internal(),
+        _process(stdout={"size": after}),
+        _raw(b"A", 1),
+        _raw(b"B", 1),
+    ]
+    assert _run(tmp_path) == 2
+    summary = json.loads(capsys.readouterr().out)
+    assert not summary["stdout_complete"] and summary["stderr_complete"]
+    assert (tmp_path / "results/stdout").read_bytes() == b"A"
+    assert (tmp_path / "results/stderr").read_bytes() == b"B"
+
+
+@pytest.mark.parametrize("size", [False, -1, 2])
+def test_invalid_wait_size(
+    pool: MagicMock, tmp_path: Path, capsys: pytest.CaptureFixture[str], size: int
+) -> None:
+    """An invalid or unsatisfied wait size affects only the corresponding stream."""
+    pool.urlopen.side_effect = [
+        _process(state="running"),
+        _process(stdout={"size": size}, stderr={"size": 1}),
+        _process(),
+    ]
+    assert _run(tmp_path) == 2
+    assert pool.urlopen.call_count == 3
+    summary = json.loads(capsys.readouterr().out)
+    assert not summary["stdout_complete"] and summary["stderr_complete"]
+    assert (tmp_path / "results/stderr").read_bytes() == b"\xff"
