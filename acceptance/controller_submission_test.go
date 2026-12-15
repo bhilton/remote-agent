@@ -1,3 +1,5 @@
+//go:build !acceptance_bundle
+
 package acceptance
 
 import (

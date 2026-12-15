@@ -385,7 +385,10 @@ Stage 1 covers the following contracts.
 **Stage 2: virtual machines.** Ordinary cases run inside the guest,
 including cases that restart only the agent. A per-target bundle supplies
 the suite, agent, helper and matching contract documents from one
-revision so the guest needs no development toolchain. An external controller
+revision so the guest needs no development toolchain. The builder checks
+imports and dependencies in a clean checkout. The compiled suite checks
+the unpacked files beside it before running ordinary cases. Python and
+performance exercises run separately. An external controller
 owns cases that can stop or suspend the test process. It keeps evidence
 outside the guest and determines the result
 ([ADR 0022](adr/0022-acceptance-harness.md)). Stage 2 adds real reboots,

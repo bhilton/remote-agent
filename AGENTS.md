@@ -240,6 +240,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   The suite builds `acceptance/testprog` next to the agent. Cases run it
   as a tracked process so they need no shell or system tool to behave
   the same on every operating system.
+- The [portable suite](acceptance/bundle/README.md) runs ordinary cases
+  without Go or a checkout (ADR 0022). Keep source-only checks in the
+  builder's explicit file list and out of `acceptance_bundle` builds.
 - `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
   contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
   mypy and pytest. From that directory run `make all` or the portable

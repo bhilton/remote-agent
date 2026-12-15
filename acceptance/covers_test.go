@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,6 +9,9 @@ import (
 	"sync"
 	"testing"
 )
+
+// The bundle sets this to the executable directory before running cases.
+var contractRoot = ".."
 
 var (
 	// requirementID matches an ID such as "SEC-8" as docs/design.md defines
@@ -19,7 +23,7 @@ var (
 
 // requirements returns the requirement IDs that docs/design.md defines.
 var requirements = sync.OnceValues(func() (map[string]bool, error) {
-	design, err := os.ReadFile(filepath.Join("..", "docs", "design.md"))
+	design, err := os.ReadFile(filepath.Join(contractRoot, "docs", "design.md"))
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +46,7 @@ func covers(t *testing.T, references ...string) {
 	}
 	for _, reference := range references {
 		if record := decisionRecord.FindStringSubmatch(reference); record != nil {
-			if found, _ := filepath.Glob(filepath.Join("..", "docs", "adr", record[1]+"-*.md")); len(found) != 1 {
+			if found, _ := fs.Glob(os.DirFS(contractRoot), "docs/adr/"+record[1]+"-*.md"); len(found) != 1 {
 				t.Errorf("covers: there is no decision record %s", reference)
 			}
 		} else if !known[reference] {

@@ -1,26 +1,17 @@
+//go:build !acceptance_bundle
+
 package acceptance
 
 import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"testing"
 )
-
-// agentPackage is the import path of the agent's main package.
-const agentPackage = "github.com/bhilton/remote-agent/cmd/remote-agent"
 
 // helperPackage is the import path of the program that cases ask agents to
 // run.
 const helperPackage = "github.com/bhilton/remote-agent/acceptance/testprog"
-
-// agentBinary is the path of the agent built for this run.
-var agentBinary string
-
-// helperBinary is the path of the program built for agents to run.
-var helperBinary string
 
 func TestMain(m *testing.M) {
 	os.Exit(runSuite(m))
@@ -36,12 +27,7 @@ func runSuite(m *testing.M) int {
 	}
 	defer os.RemoveAll(dir)
 
-	agentBinary = filepath.Join(dir, "remote-agent")
-	helperBinary = filepath.Join(dir, "testprog")
-	if runtime.GOOS == "windows" {
-		agentBinary += ".exe"
-		helperBinary += ".exe"
-	}
+	setPrograms(dir)
 	if err := build(agentBinary, agentPackage); err != nil {
 		fmt.Fprintln(os.Stderr, "acceptance: building the agent:", err)
 		return 1
