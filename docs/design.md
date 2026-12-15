@@ -382,9 +382,26 @@ Stage 1 covers the following contracts.
   purpose;
 - the startup notification, received by a small listener inside the suite.
 
-**Stage 2: virtual machines.** The same suite, plus cases that need a real
-machine: an actual reboot, a hard hang, hibernation, Windows safe mode, and
-the Windows launcher with a desktop session.
+**Stage 2: virtual machines.** Ordinary cases run inside the guest,
+including cases that restart only the agent. A per-target bundle supplies
+the suite, agent, helper and matching contract documents from one
+revision so the guest needs no development toolchain. An external controller
+owns cases that can stop or suspend the test process. It keeps evidence
+outside the guest and determines the result
+([ADR 0022](adr/0022-acceptance-harness.md)). Stage 2 adds real reboots,
+hard hangs, hibernation, Windows safe mode and the Windows launcher
+with a desktop session.
+
+Only a confirmed event and observed compliance pass a disruptive case.
+A confirmed event and observed contract violation fail it. Report a known
+environment problem that prevents evaluation as an infrastructure error.
+If the evidence is insufficient, report the case as inconclusive.
+Loss of contact alone cannot establish the event. Save the starting
+state off the guest before disruption and record observations as they
+arrive. Each case defines its event evidence and any extra diagnostics.
+Stage 2 bounds infrastructure waits and lets them vary with the target.
+Pace retries within a configurable recovery budget. Preserve the timing
+of the contract under test and the Stage 1 defaults.
 
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
@@ -578,14 +595,6 @@ evidence for each.
   ([ADR 0021](adr/0021-repository-layout-and-client.md)); this is needed
   by the step of M7 that freezes them.
 
-### Testing and plan
-- **Q68** Stage 2 of the acceptance suite
-  ([ADR 0022](adr/0022-acceptance-harness.md)). Many cases use the local
-  file system and start local agents, the suite builds the agent itself, and
-  a real reboot ends the test process. Does the suite run on the machine
-  under test with binaries built elsewhere, driven from outside for power
-  events?
-
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
   control, result parsing, managing cached test assets)?
@@ -778,6 +787,9 @@ evidence for each.
   that could set a lower limit. A cursor that names more files than one
   request may follow is refused with `400 invalid_cursor`.
   [ADR 0033](adr/0033-following-files.md)
+- **Q68** Ordinary Stage 2 cases run in the guest from a prebuilt bundle.
+  An external controller owns disruptive cases and retains their evidence
+  ([ADR 0022](adr/0022-acceptance-harness.md)).
 - **Q69** The order of the plan after M3: the contracts that are cheap to
   change, then mutual TLS alone, a first controller, real machines with the
   launcher, self-update, the startup notification, and release readiness.

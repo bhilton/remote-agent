@@ -36,7 +36,9 @@ agent (REL-4, ADR 0045). M6.5 evaluated the HTTP contract (Q79 to Q86)
 and settled the scope of the supported Python client (Q35, ADR 0021).
 M6.6 omits captured output on default-mode waits and recovery probes.
 It records the outcome before collecting both streams (Q86, ADR 0045).
-M7 onward is planned.
+M7.1 settles the Stage 2 acceptance architecture (Q68,
+[ADR 0022](adr/0022-acceptance-harness.md)). The portable bundle,
+external controller and VM runs remain to be built and verified.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
@@ -142,9 +144,16 @@ Without it the agent cannot be put on a network (SEC-8).
   API (PROC-4, PROC-12, LOG-1, REL-4, ADR 0045).
 
 ## M7. Real machines and the launcher
-- Stage 2 acceptance on virtual machines with Windows 10 and Ubuntu 24.04:
-  the suite on the machine with binaries built elsewhere, driven from
-  outside for power events (Q68).
+- Stage 2 acceptance on Windows 10 and Ubuntu 24.04 virtual machines
+  (Q68, [ADR 0022](adr/0022-acceptance-harness.md)). Build the portable
+  bundle and verify ordinary cases without Go or a checkout in the guest.
+  For disruptive cases, verify that an external controller retains evidence
+  even when the guest never returns. Check a confirmed violation, a known
+  setup failure and inconclusive runs where the event or continuity of
+  the assigned target cannot be established. Verify that a slow guest can
+  have longer observation waits without changing command deadlines and
+  that retries end within the recovery budget. Choose delivery and event
+  controls when the test environment is known.
 - Real reboot, hang, hibernation, fast startup, logoff and a stop by the
   operating system (Q47, Q52, Q54).
 - How the agent is started on each system, and as which account: a systemd
