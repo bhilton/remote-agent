@@ -44,7 +44,39 @@ docs/
   fields (ADR 0009, ADR 0033), and fixtures written by each such version
   are kept as tests.
 
+### Supported Python client (Q35)
+
+Ship a small, installable Python client alongside the Go client. A planned
+production controller already has an interface for remote execution. Its
+backend needs reliable access to the HTTP contract while the controller
+continues to own scheduling, target assignment and evidence collection.
+
+M6 exercised two independent implementations. Both must consume binary
+payloads across HTTP chunk boundaries, preserve offsets, distinguish
+complete cursor groups from interrupted ones and handle certificate and
+HTTP errors. An OpenAPI schema alone cannot teach a stream decoder where
+to resume. Maintain these protocol responsibilities with the agent so
+changes to the wire format and the clients can be tested together.
+
+Provide typed operations, mutual TLS support, structured errors and
+streaming primitives for files, output and logs. Expose offsets and
+cursors. Callers control timeouts, connection reuse and retry policy.
+Do not silently repeat operations that can cause side effects.
+The application owns outage budgets, verification policy, evidence
+layout, orchestration and integration with other backends.
+
+Design packaging, supported versions, compatibility, distribution and
+the execution model separately. Once the package is available, use it
+in the example and keep exercising the workflows against real agents.
+The example's modules have no public import contract.
+
 ## Alternatives considered
+- **Document the protocol and maintain only the example for Python.**
+  A production backend would have to copy the stream handling, maintain
+  another implementation or depend on private example interfaces.
+- **Publish the controller as a full SDK.** Its command-line exit codes,
+  local sidecars and log journal serve one application. Supporting them
+  as library policy would duplicate responsibilities in the consumer.
 - **The suite in a module of its own.** The compiler would then forbid imports
   of `internal/`, and the suite's dependencies would stay out of the main
   module. Two modules need a workspace file and matched versions, and an
@@ -65,4 +97,6 @@ docs/
   into the agent.
 - The module path names the hosting account. Moving the repository means
   changing the import paths.
-- Whether to ship a Python SDK stays open (Q35).
+- The Python package needs its own release and compatibility tests.
+  The example exercises only part of the API, so its integration tests
+  alone cannot establish coverage of the package.

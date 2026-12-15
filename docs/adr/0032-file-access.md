@@ -32,9 +32,23 @@ client. No absolute path is refused: the agent adds no list of allowed or
 forbidden places. One operation is refused whatever the path: removing the
 root of a file system, which no test needs and a mistyped path can ask for.
 
+Before access, the agent cleans the path lexically using the target's
+rules (Q84). It removes redundant separators and `.`, processes `..` before
+any symbolic link traversal and uses the target's path separator. A reply
+reports the cleaned path. Equivalent spellings need not match the original
+request byte for byte, and a cleaned path does not establish file identity.
+The first controller checks replies against target spellings and saves the
+original request spelling for resume so a change of controller OS cannot
+reinterpret the path.
+
 **Reading.** `GET /v1/files/content` returns the bytes of a regular file from
 `offset` on, as `application/octet-stream`. A client resumes a broken
 download by asking again with `offset` set to the number of bytes it has.
+For a plain read the size observed at open bounds the response (Q82).
+Appends cannot extend it, but an in-place rewrite can change unread bytes.
+The caller must keep the source stable across reads and retries when
+the download must represent one revision.
+
 With `follow=true` the response stays open and carries bytes as they are
 appended; it never ends normally, and it ends abnormally when the file is
 truncated, renamed, replaced or removed. This is the same contract as
@@ -52,9 +66,15 @@ the end is status 416 with the code `offset_out_of_range` and
 **Writing.** `PUT /v1/files/content` creates or replaces a file with the
 request body. The agent writes the body to a temporary file in the same
 directory, named `.<name>.upload-<random>`, flushes it to disk and renames
-it to the path. A reader finds the old file or the new one, never a part,
-and an upload that fails leaves the path as it was. The optional `mode`
-sets the permission bits; without it a replaced file keeps its bits and a
+it to the path. A reader finds the old file or the new one, never a part.
+Failure before the rename leaves the destination unchanged. After the
+rename, the metadata lookup can fail or the reply can be lost (Q83).
+Retry only with identical bytes and options while controlling the
+destination, since a retry replaces any intervening write. A retry can
+return 200 after the first attempt created the file.
+
+The optional `mode` sets the permission bits. Without it a replaced file
+keeps its bits and a
 new file gets 0644. The answer is 201 for a new file and 200 for a replaced
 one, and holds the SHA-256 checksum of what was written. A client can
 compare it with the checksum of the content it sent. The directory must exist;
@@ -90,7 +110,12 @@ recursive listing is reported with an `error` instead of failing the whole
 listing.
 
 **Checksum.** `GET /v1/files/checksum` returns the SHA-256 checksum of a
-file. The agent computes it on request and stores nothing.
+file. The agent computes it on request and stores nothing. Keep verification
+optional for downloads (Q80). FILE-2 requires resume, so a client can fetch
+only the missing bytes without making the target read the prefix again.
+Size and modification time can miss a replacement with matching metadata.
+For stronger verification of a stable source, compare the complete local
+file, including any retained bytes, with a separate remote checksum.
 
 **Deleting.** `DELETE /v1/files` removes a file, a symbolic link or an empty
 directory. With `recursive=true` it removes a directory with everything in
@@ -118,6 +143,24 @@ sharing rights on Windows (`internal/files.Open`), so that the owner of a
 file can still rename and remove it while the agent delivers it.
 
 ## Alternatives considered
+- **Upload request IDs or conditional writes (Q83).** The caller
+  reserves the destination and can resend the same bytes. This needs
+  neither persistent upload records nor a comparison with the previous
+  contents to coordinate concurrent writers.
+- **A snapshot for each read (Q82).** A snapshot would still need to
+  survive across requests to cover resume. Copying a large dump costs
+  another full read and space for a second copy. FILE-2 requires resume
+  and allows a caller to arrange a stable source.
+- **Hashing during delivery (Q80).** This saves a read on an uninterrupted
+  download, but a digest of a resumed response covers only the suffix.
+  Checking the whole source would still require reading the prefix or
+  maintaining additional state.
+- **Progress frames during checksum calculation (Q80).** An intermediary
+  can close a silent connection even with a long client timeout. Progress
+  could keep it open but would still cost a full read. Reconsider framing
+  if a deployment needs verified transfers across such a link. The first
+  controller keeps the complete partial for an explicit verification retry
+  to avoid repeating expensive reads automatically (ADR 0045).
 - **A list of allowed directories.** It would protect against a mistaken
   path, not against a client, because a client can run a command that does
   the same. It would be a setting that every installation has to get right

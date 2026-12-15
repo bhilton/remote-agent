@@ -98,8 +98,8 @@ type Written struct {
 // The content goes to a file of another name in the same directory, which
 // takes the name of the target only when all of it has arrived and is
 // flushed to disk. A reader of the path therefore finds the old file or the
-// new one, and an upload that fails leaves the path as it was. The
-// directory must exist.
+// new one. The directory must exist. A failure before rename leaves the
+// destination unchanged. Stat can fail after the rename has taken effect.
 //
 // When path is a symbolic link, the link is replaced by the new file and
 // the file it led to is not touched (ADR 0032). The new file takes from the

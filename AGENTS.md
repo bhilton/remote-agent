@@ -25,7 +25,9 @@ tracked command from Python and retrieves its output. M6.2 follows live
 captured output and application logs (ADRs 0045 and 0046). M6.3 uploads individual files
 and resumes downloads from Python (ADR 0045). M6.4 recovers commands
 across agent restarts and exercises the Python controller against a
-restarted HTTPS agent (REL-4, ADR 0045). M4 remains
+restarted HTTPS agent (REL-4, ADR 0045). M6.5 evaluated the API and
+settled the scope of a future supported Python client (ADR 0021).
+M6.6 remains open for efficient waits in the example (Q86). M4 remains
 open for representative measurements and targets (ADR 0044).
 The design is in `docs/design.md`, and decisions are recorded in
 `docs/adr/`.

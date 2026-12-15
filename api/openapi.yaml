@@ -18,6 +18,12 @@ info:
     uses plain HTTP. Both modes speak HTTP/1.1 only.
 
 
+    A different target trusted by the same CA can answer at a reassigned
+    address. Clients must ensure that requests, including retries and
+    resumes, reach the intended target. Stop recovery if that is uncertain.
+    Neither a boot ID nor matching file metadata establishes target identity.
+
+
     Conventions: control bodies are JSON in UTF-8, times are RFC 3339 in
     UTC, and every error response has the body described by the Error
     schema. The content of files and captured output is plain bytes. Within
@@ -102,9 +108,11 @@ paths:
         in the one the request sets.
 
 
-        With a `request_id` the request is safe to repeat. A request whose
-        `request_id` was used before starts nothing and returns the process
-        of the earlier request, with status 200. If its content differs from
+        While the intended target retains the process record, repeating
+        the same request with its `request_id` starts nothing and returns
+        the recorded process with status 200. After removal, expiry or
+        state loss, the same request can start new work.
+        If a request uses a retained ID but its content differs from
         the earlier request, the answer is status 409 with the code
         `request_id_reused`. Query options affect only the response and may
         change on a repeat. A repeat can wait for the original process.
@@ -427,10 +435,12 @@ paths:
       summary: Read or follow the content of a file
       description: >
         Returns the bytes of a regular file from `offset` on. The content is
-        never re-encoded. Without `follow` the response has a Content-Length
-        and holds what the file held when the request arrived. A download
-        that broke off resumes by asking again with `offset` set to the
-        number of bytes received.
+        never re-encoded. Without `follow`, the agent uses the size observed
+        on opening the file to set the response range and Content-Length.
+        Later appends do not extend the response. An in-place rewrite can
+        change bytes yet to be read. For a consistent download, keep the
+        source stable across the entire transfer, including retries.
+        Resume by setting `offset` to the total number of bytes retained.
 
 
         A `Range` header that names one range of bytes is honored as HTTP
@@ -513,8 +523,15 @@ paths:
         of another name in the same directory, `.<name>.upload-<random>`,
         which takes the name of the target only once all of it has arrived
         and is flushed to disk. A reader of the path finds the old file or
-        the new one, never a part, and an upload that fails leaves the path
-        as it was. The request is safe to repeat.
+        the new one, never a partial upload. A failure before the rename
+        leaves the destination unchanged. After the rename, reading the
+        resulting metadata or delivering the reply can fail even though
+        the new file is in place.
+
+
+        Retry with identical content and options only while the caller
+        controls the destination. A retry can report replacement (200)
+        even if the first request created the file (201).
 
 
         To verify an upload, compare the SHA-256 checksum in the response
@@ -662,7 +679,8 @@ paths:
       summary: Compute the checksum of a file
       description: >
         Reads the whole file and returns its SHA-256 checksum. The answer
-        takes as long as reading the file does. Nothing is cached.
+        takes as long as reading the file does. There are no progress
+        messages. Each retry reads the file again from the beginning.
       parameters:
         - $ref: "#/components/parameters/FilePath"
       responses:
@@ -810,13 +828,18 @@ paths:
 
 
         The response is a sequence of frames. A frame is one line of JSON,
-        described by the FollowEvent schema. A frame with the event `data`
-        is followed by exactly `len` raw bytes of the file, which are never
-        re-encoded.
+        described by the FollowEvent schema. When `len` is present, exactly
+        that many raw bytes follow the newline, with no separator before
+        the next frame. Consume these bytes even when skipping an unknown
+        event. A `data` frame carries at most 65,536 unencoded file bytes.
 
 
-        Frames come in groups, and each group ends with a `cursor` frame. A
-        client acts on a group once its cursor has arrived, and keeps that
+        Frames come in groups, and each group ends with a `cursor` frame.
+        A group carries less than 1 MiB plus 64 KiB of file data. JSON
+        lines, including the cursor, are additional.
+
+
+        A client acts on a group once its cursor has arrived, and keeps that
         cursor. After a response that broke off, it asks again with the last
         cursor, and the agent goes on after it. The agent keeps nothing
         about a client: the cursor holds all of it, and it is also valid for
@@ -947,7 +970,11 @@ components:
       description: >
         An absolute path on the machine of the agent, in the form of its
         operating system. A relative path is refused with status 400 and the
-        code `invalid_request`.
+        code `invalid_request`. Before accessing the file, the agent cleans
+        the path using the target operating system's rules. It collapses
+        redundant separators, removes `.` components and processes `..`
+        lexically, without resolving symbolic links. Windows uses backslashes
+        in the result. Returned paths can differ from the spelling supplied.
       schema:
         type: string
         example: /var/log/tests/run.log
@@ -1068,8 +1095,9 @@ components:
           minLength: 1
           maxLength: 128
           description: >
-            Chosen by the client, for example a UUID. It makes the request
-            safe to repeat when the answer was lost.
+            Chosen by the client, for example a UUID. Repeating the same
+            request prevents duplicate execution only while the intended
+            target retains the process record.
           example: 9f1c6c1e-5d0a-4b7c-8a55-0d2f6e1b3c44
         argv:
           type: array
@@ -1398,7 +1426,7 @@ components:
       properties:
         path:
           type: string
-          description: The absolute path.
+          description: The absolute path cleaned by the target as described in FilePath.
         type:
           type: string
           enum: [file, directory, symlink, other]
@@ -1436,7 +1464,7 @@ components:
       properties:
         path:
           type: string
-          description: The absolute path.
+          description: The absolute path cleaned by the target as described in FilePath.
         type:
           type: string
           enum: [file]
@@ -1471,7 +1499,7 @@ components:
       properties:
         path:
           type: string
-          description: The absolute path.
+          description: The absolute path cleaned by the target as described in FilePath.
         size:
           type: integer
           format: int64
@@ -1576,6 +1604,7 @@ components:
         len:
           type: integer
           minimum: 1
+          maximum: 65536
           description: The number of raw bytes that follow this line.
         message:
           type: string

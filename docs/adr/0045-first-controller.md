@@ -26,7 +26,9 @@ key. A bad credential fails without prompting.
 
 For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, submit an argument list
 with a fresh request ID and separate capture. In the default mode, ask for
-completion and inline output on start and on subsequent lookups (ADR 0043).
+completion and inline output on start (ADR 0043). Once the process ID
+is known, wait without inline output. If a wait reports completion,
+retain the outcome before requesting the final prefixes by ID (Q86).
 Wait 60 seconds at a time until finished. There is no overall command
 deadline.
 
@@ -57,8 +59,8 @@ cannot prevent duplicate execution if the record disappears through
 cleanup, state loss or target replacement (ADRs 0027 and 0030).
 
 Default process waits use the same recovery policy as live lookups,
-including an immediate lookup without waiting after failure. Include
-output so a finished response needs no further lookup. Resume each raw
+including an immediate lookup without waiting after failure. Keep
+the known outcome even if subsequent collection fails. Resume each raw
 output continuation at the number of bytes kept, including its inline
 prefix. Require unencoded octets and a length covering all bytes known
 from the inline snapshot and subsequent valid response headers. A child
@@ -286,6 +288,12 @@ retained evidence on stderr, without a success summary. Exit 2 on failure
 or 130 on cancellation.
 
 ## Alternatives considered
+- **Request output on every wait (Q86).** It saves a lookup at completion,
+  but every unfinished wait can read and encode the same 64 KiB per
+  stream. At one wait per minute with both prefixes full, 1,440 replies
+  carry about 240 MiB of base64 per day that the controller discards.
+  The existing output option lets the controller avoid that work without
+  adding a server option or changing the one-request short command path.
 - Attaching transfers to command execution would couple evidence retrieval
   to the command that produced it. A standalone download works after a reboot.
 - Always hashing downloads on the target adds a second full read. Hashing
@@ -308,5 +316,6 @@ or 130 on cancellation.
 ## Consequences
 Run the exercise in hosted CI alongside the Go suite (ADR 0022). Record
 API gaps as open questions in the design before building on the affected
-operation. Q35 stays open until the workload includes live output and logs,
-file transfers and recovery from an agent restart.
+operation. The supported Python client will provide protocol operations
+for the example (Q35, ADR 0021). Keep the workflow tests and application
+policy in the example.

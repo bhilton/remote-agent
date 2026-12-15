@@ -30,7 +30,28 @@ agent CA certificates from PEM files. It verifies the agent chain against
 those CAs without checking the host name. Callers install the result on
 their own transport and keep control of timeouts and connection reuse.
 
+### Keeping the same target across requests (Q79)
+
+Provisioning and orchestration establish which target owns an assignment.
+The controller must keep requests on that target, including retries and
+resumes across invocations. It can rely on an exclusive address assignment
+for the entire operation. Where addresses can be reassigned, it needs a
+trusted binding such as a target-specific certificate fingerprint from
+provisioning, checked on each new connection before sending work. Account
+for authorized renewal (ADR 0041) and discard pooled connections when the
+assignment changes. Stop recovery if continuity is uncertain.
+
+A replacement trusted by the same CA could accept a repeated command or
+upload, or supply unrelated logs or download bytes. Even on the intended
+target, recovery depends on retained process records and stable sources.
+
 ## Alternatives considered
+- Probing an agent-generated installation ID adds a request and leaves a
+  race before the next operation. Cloning can copy the ID. A boot ID can
+  change while the same machine and evidence remain (ADR 0023).
+- Checking a provisioned assignment ID on every request would reject work
+  on a different assignment, but requires every operation to carry and
+  enforce a second binding when routing or TLS can already enforce it.
 - Ignoring expiry on the SUT would allow an expired client credential to
   retain full access while its CA remains trusted. A fixed tolerance cannot
   accommodate arbitrary clock changes.
@@ -52,7 +73,7 @@ their own transport and keep control of timeouts and connection reuse.
   that the agent's certificate chains to the agent CA and do not check the
   host name.
 - Without a host name check, a key stolen from one SUT could be used to pose
-  as a different agent to a client. A client that needs to rule this out pins
-  the certificate fingerprint that the agent reports in its startup
-  notification.
+  as a different agent to a client. A fingerprint from a startup notification
+  is useful only if the recipient can independently associate the sender
+  with the expected assignment.
 - Developer mode skips all of this (ADR 0002).
