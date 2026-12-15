@@ -179,7 +179,8 @@ Start request:
   "labels": {"task": "1234"}
 }
 ```
-- `request_id` makes the request safe to repeat. If the client did not see the
+- `request_id` makes the request safe to repeat while the intended target
+  retains the process record. If the client did not see the
   response and sends the same request again, it gets the process that was
   already started, with status 200 where the first answer had 201. The same
   `request_id` with different content is refused with `request_id_reused`
@@ -334,7 +335,9 @@ Reading:
 Writing:
 - The agent writes the body to a temporary file beside the target, flushes
   it and renames it. Something that reads the path finds the old file or the
-  new one, never a part, and a failed upload leaves the path as it was.
+  new one, never a part. Failure before rename leaves the path unchanged.
+  A metadata error or lost reply can follow a successful rename. Retry
+  with identical bytes and options only while controlling the destination.
 - A body that ends before all of it arrived, because the client stopped
   sending or the connection broke, is refused with `invalid_request`, and
   nothing is written.
@@ -405,7 +408,8 @@ overhead.
 | `error` | A problem is reported once. A failed read is retried on the next pass unless the file is ending after rotation or removal. In that case the agent gives it up. |
 | `cursor` | Ends a group of frames. |
 
-Later versions add events, and a client skips the ones it does not know.
+To skip an unknown event, consume the raw bytes declared by `len`, if
+present, before reading the next JSON line.
 
 Frames come in groups that end with a `cursor` frame. A client acts on a
 group when its cursor has arrived and keeps that cursor. After a response

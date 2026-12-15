@@ -270,6 +270,7 @@ Settled so far:
   ([ADR 0026](adr/0026-script-files.md)).
 - A start request is recorded before anything runs, is refused when it holds
   a field the agent does not know, and is safe to repeat with a `request_id`
+  while the intended target retains the process record
   ([ADR 0027](adr/0027-start-requests.md)).
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
@@ -310,22 +311,44 @@ Drafts for review, not yet decided:
   startup, stopping, log following and self-update.
 - [api.md](api.md): the `/v1` API surface and the startup notification.
 
+Provisioning and orchestration assign the target. Controllers must ensure
+the same target handles retries and resumes, stopping if the assignment
+is uncertain. CA trust alone allows another agent to answer (ADR 0008).
+
 The [first controller](adr/0045-first-controller.md) exercises tracked
 commands over mutual TLS from Python independently of the Go client
 (SEC-1, SEC-5, SEC-7, PROC-1, PROC-2, PROC-3, PROC-9, PROC-12).
 Live mode follows captured bytes by offset and application logs by
-committed cursor (PROC-4, LOG-1 to LOG-4). It reports collection failures
-separately from the remote outcome.
+committed cursor (PROC-4, LOG-1 to LOG-4). A follow group carries less
+than 1 MiB plus 64 KiB of file data, excluding JSON lines (ADR 0033).
+The controller reports collection failures separately from the remote outcome.
+
 Standalone transfers stream one regular file at a time (FILE-1, FILE-2).
-Uploads verify SHA-256. Downloads resume by offset with saved source
-metadata and optional SHA-256 verification (ADR 0045).
+Uploads verify SHA-256. The caller reserves the destination because
+an upload error can follow a successful replacement (ADR 0032).
+File metadata reports paths cleaned using the target's rules (ADR 0032).
+A plain read fixes the byte range at open.
+Callers keep the source stable for a consistent download (ADR 0032).
+Downloads resume by offset with saved source metadata and optional
+SHA-256 verification (ADR 0045). A separate checksum
+reads the entire source without progress messages. If unavailable, the
+controller retains the download for explicit verification on resume.
+
 Both command modes recover across agent restarts (REL-4). Retry a
 transiently failed submission with the same request ID within a finite
 budget. Once identified, recover the process by ID and captured output
-by offset. Report both streams’ completeness with the known outcome.
+by offset. In default mode, omit output on subsequent waits and retrieve
+it after completion (Q86, planned follow-up). Report both streams’
+completeness with the known outcome.
 An interrupted outcome is final (REL-2, ADR 0029).
-It consumes the published HTTP contract. Record any gap under Open
+The example consumes the published HTTP contract. Record any gap under Open
 questions before building on the affected operation.
+
+The project will ship a small, supported Python client (Q35, ADR 0021).
+It will provide typed HTTP operations, mutual TLS, structured errors and
+streaming with offsets and cursors. Callers control connection reuse,
+timeouts and retries. The example will use the package and retain its
+own recovery budgets, verification policy and evidence storage.
 
 ## 5. Testing strategy
 The acceptance suite is written in Go and tests the agent only through its
@@ -378,6 +401,7 @@ evidence for each.
   in a recovery environment (PLAT-4). Needed by M9.
 
 ### Process execution
+
 - **Q50** A stop request and a script on Windows. The command interpreter
   ends the program it is running and then goes on with the script, until the
   script ends or the grace period has passed
@@ -472,22 +496,7 @@ evidence for each.
   [review-2026-12-simplicity.md](review-2026-12-simplicity.md), section 6,
   holds the measurement and the reasons against a second kind of command.
 
-- **Q81** Does a controller need a read-only lookup by request ID after
-  an uncertain submission? Repeating POST can create work if the record
-  has gone. Scanning process pages costs more and absence cannot prove
-  the command never ran. Evaluate in M6.5 (ADRs 0027, 0030, 0045).
-
 ### Log and file access
-
-- **Q79** Does a controller need a stable source identifier across requests?
-  A reassigned address or a replacement with the same path, size and
-  modification time can pass the default resume checks. Boot identity
-  changes on reboot. Evaluate in M6.5 (ADRs 0008, 0023, 0032, 0045).
-- **Q80** Do downloads need a checksum during delivery or progress during
-  checksum calculation? A separate checksum reads the full file again
-  without sending progress. An intermediary can close the idle connection
-  even with a long controller timeout. Consider resumed reads and the
-  cost on simulated targets in M6.5 (ADRs 0032, 0045, 0046).
 
 - **Q54** Following on Windows is measured on a hosted Windows Server machine
   only. Still to confirm on Windows 10 itself: whether a file that is
@@ -579,11 +588,40 @@ evidence for each.
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
   control, result parsing, managing cached test assets)?
 - **Q20** License and distribution model.
-- **Q35** Does the project ship a Python SDK once `/v1` has settled? The Go
-  client package and the command-line tool are decided
-  ([ADR 0021](adr/0021-repository-layout-and-client.md)).
+- **Q87** How should the supported Python client expose calls and streams,
+  and which Python and agent versions will it support? Decide packaging,
+  distribution and compatibility before implementation (Q20, Q35).
 
 ### Resolved
+- **Q35** Ship a small Python client for the HTTP protocol. Application
+  workflows stay in the controller.
+  [ADR 0021](adr/0021-repository-layout-and-client.md)
+- **Q86** Keep inline output on submission. Omit it on subsequent waits
+  to avoid reading and sending discarded prefixes during long commands.
+  [ADR 0045](adr/0045-first-controller.md)
+- **Q85** Follow frames carry at most 64 KiB of file data each. The
+  final frame can cross the 1 MiB threshold before the group ends.
+  [ADR 0033](adr/0033-following-files.md)
+- **Q84** File operations use and report paths cleaned lexically on the
+  target. The controller keeps the supplied spelling for resume.
+  [ADR 0032](adr/0032-file-access.md)
+- **Q83** A failed reply does not establish that an upload left the
+  destination unchanged. Repeat only with identical content and options
+  while controlling the destination.
+  [ADR 0032](adr/0032-file-access.md)
+- **Q82** Plain downloads read a live file. The caller supplies a stable
+  source when one revision is needed across the transfer.
+  [ADR 0032](adr/0032-file-access.md)
+- **Q81** Use process pages for occasional read-only investigation of a
+  lost submission reply. A miss leaves execution uncertain. Defer indexed
+  lookup and keep scans out of automatic recovery.
+  [ADR 0027](adr/0027-start-requests.md)
+- **Q80** Keep whole-file verification optional and separate from delivery
+  so a resumed read need only transfer the suffix.
+  [ADR 0032](adr/0032-file-access.md)
+- **Q79** Controllers enforce target continuity through external assignment
+  or a trusted connection binding. No persistent agent ID is required.
+  [ADR 0008](adr/0008-mutual-tls.md)
 - **Q78** Once the controller learns the process has finished, it collects
   remaining application logs from the last committed cursor with
   `once=true`. A configurable deadline (30 seconds by default) bounds

@@ -91,9 +91,9 @@ type Capture struct {
 // StartRequest describes a process to start. Exactly one of Argv and Script
 // must be set.
 type StartRequest struct {
-	// RequestID makes the request safe to repeat: a second request with the
-	// same ID returns the process the first one started. Use a new random
-	// value, such as a UUID, for every process.
+	// RequestID deduplicates identical starts while the intended target
+	// retains the record. Use a new random value, such as a UUID, for
+	// every process.
 	RequestID string `json:"request_id,omitempty"`
 	// Argv is the program and its arguments. It is run directly, with no
 	// shell. A program named without a directory is looked up in the
@@ -252,7 +252,8 @@ func (opts ProcessOptions) query() (url.Values, error) {
 // StartProcess starts a tracked command (POST /v1/processes). Without Wait
 // it normally returns before the command runs. A failed launch is reported
 // as OutcomeStartFailed. A repeat with the same RequestID and command returns
-// the original process with created false.
+// the original process with created false while its record remains on
+// the target. Once the record is gone, a repeat can start new work.
 func (c *Client) StartProcess(ctx context.Context, request StartRequest, opts ProcessOptions) (p *Process, created bool, err error) {
 	query, err := opts.query()
 	if err != nil {

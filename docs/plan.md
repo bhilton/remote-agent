@@ -32,8 +32,9 @@ resumes interrupted reads and reports collection gaps
 from Python with verified uploads and resumable downloads. M6.4 recovers
 command submission, monitoring and captured output across agent restarts
 and exercises live following and transfers against a restarted HTTPS
-agent (REL-4, ADR 0045). M6.5 remains open for evaluation of the API
-and Q35, including Q79, Q80 and Q81.
+agent (REL-4, ADR 0045). M6.5 evaluated the HTTP contract (Q79 to Q86)
+and settled the scope of the supported Python client (Q35, ADR 0021).
+M6.6 remains open for the controller change in Q86.
 M7 onward is planned.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -130,7 +131,14 @@ Without it the agent cannot be put on a network (SEC-8).
   the agent, against agents on Linux and Windows.
 - What it finds missing or wrong in the API becomes an open question in
   `design.md` before anything else is built on that part.
-- It answers whether a Python SDK is shipped (Q35).
+- M6.5 evaluates the HTTP API and decides the scope of Python support (Q35).
+- **M6.6 (Q86).** In the Python controller's default mode, keep inline
+  output on submission for short commands. Omit it on later waits and
+  recovery lookups so long commands do not repeatedly send discarded
+  prefixes. Collect output after completion, preserving the known outcome,
+  partial evidence and independent stream recovery. Exercise repeated
+  unfinished waits and failures during final collection using the existing
+  API (PROC-4, PROC-12, LOG-1, REL-4, ADR 0045).
 
 ## M7. Real machines and the launcher
 - Stage 2 acceptance on virtual machines with Windows 10 and Ubuntu 24.04:
@@ -181,6 +189,9 @@ Until it exists a controller learns of a restart by asking the agent.
 
 ## M10. Release readiness
 - OpenAPI document complete and published.
-- Command-line client. Python SDK, if adopted (Q35).
+- Command-line client.
+- Design the Python package interface and compatibility policy (Q87)
+  before building the supported client (Q35, ADR 0021). Exercise the
+  package through the example and cover operations outside its workflows.
 - macOS: what is weaker there, documented (PLAT-2).
 - Installation and operations documentation. License (Q20).

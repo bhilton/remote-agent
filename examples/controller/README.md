@@ -14,6 +14,11 @@ uv run --locked controller.py --agent https://127.0.0.1:8443 \
 Every authenticated client has full access. The controller verifies the
 agent certificate chain and validity against the supplied CAs. Because
 addresses change, any agent issued a certificate by those CAs can answer.
+Use this example only where orchestration keeps the address assigned to
+the intended target throughout the operation, including retries. Confirm
+the assignment again before resuming a download. The example cannot
+detect reassignment. A retry could run work or replace a file on another
+machine, and collected evidence could mix data from different machines.
 
 Choose a new results directory for each run. The controller refuses even
 an empty existing directory before starting the command. It writes the
@@ -49,10 +54,19 @@ finite number of seconds. The interval starts at the first failure and
 limits when retries begin. An outstanding reply can still identify the
 process after expiry. If recovery expires, the command may have started.
 
-Keep the address assigned to the same target and retain process records
-through recovery. Cleanup, state loss or target replacement can allow a
-retry to run the command again. Running the controller again creates a
-fresh request. Once the process ID is known, the controller only reads
+Retain process records through recovery. Cleanup, state loss or target
+replacement can allow a retry to run the command again. Running the
+controller again creates a fresh request.
+
+To investigate a lost reply without starting work, use an authenticated
+API client on the same target. List `GET /v1/processes` without filters.
+Look for the reported `request_id`, passing each page's `next` as `after`
+even on an empty page. Stop at a match or when there is no `next`.
+Use the matching `id` with `GET /v1/processes/{id}`. A miss cannot tell
+you whether the command ran. The example avoids an automatic scan because
+it may require reading every retained record.
+
+Once the process ID is known, the controller only reads
 that process. A restart of the agent interrupts connections while a
 surviving runner continues. After a reboot, an `interrupted` outcome
 is final. The controller never reruns that process.
@@ -135,10 +149,15 @@ uv run --locked controller.py --agent https://127.0.0.1:8443 \
 ```
 
 An upload creates or replaces a regular file. Keep the source stable
-and reserve the destination for this upload. A lost reply can mean the
-agent already replaced the file. A retry sends the whole upload again
+and reserve the destination for this upload. The agent may already have
+replaced the file if reading the resulting metadata fails or the reply
+is lost. A retry sends the whole upload again
 after checking local metadata. The controller checks the size and SHA-256
 returned by the agent against the bytes sent.
+
+Wait for the producer to finish writing a dump and keep it unchanged
+through download, resume and verification. A rewrite can change unread
+bytes even during a single request.
 
 A download reserves `crash.dmp.part` and `crash.dmp.part.json` beside
 the requested destination. Use one writer in a trusted directory on a
@@ -149,8 +168,9 @@ evidence. Add `--resume` to the download command to continue from the
 length of the partial file. Keep both files together and unmodified.
 
 The sidecar records version 1, agent origin, remote path, size,
-modification timestamp and verification level. Resume requires a matching
-origin and path. Ensure the address still belongs to the intended target.
+modification timestamp and verification level. Use the same origin and
+exact remote path spelling on resume. The agent can return a cleaned path,
+but the sidecar keeps the spelling you supplied.
 A reboot alone does not invalidate a partial. The controller checks size
 and modification time before resuming and at completion. Identical
 metadata can conceal replacements, and these checks cannot detect
@@ -159,6 +179,8 @@ local corruption.
 Add `--verify-sha256` for a digest comparison. This costs a full extra
 read on the target after retrieval. Resume hashes the local prefix too.
 Once requested, verification remains mandatory on subsequent resumes.
+The checksum request sends no progress. Increasing `--checksum-timeout`
+cannot prevent an intermediary from closing an idle connection.
 If the checksum is unavailable, retry with `--resume` to verify the complete
 partial without downloading again. A confirmed metadata or digest mismatch
 marks the sidecar with `mismatch` and prevents further resume. Choose

@@ -137,11 +137,17 @@ response never ends normally. With `once=true` it delivers what is there and
 ends normally, with a cursor; a client can so collect logs at intervals of
 its own choosing, and the same holds for what it receives.
 
-**Fairness and bounds.** One look delivers at most 1 MiB, in chunks of at
-most 64 KiB, and takes the files in turn, so that one busy file does not
-hold back the others, and the memory per request is bounded.
+**Fairness and bounds (Q85).** One pass takes files in turn and starts
+another read only while it has delivered less than 1 MiB of file data.
+The last chunk can add up to 64 KiB. A group therefore carries at most
+1,114,111 file bytes. JSON lines, including the cursor, take additional
+space. A client skipping an unknown event still consumes the raw bytes
+declared by `len` so the next read starts on a frame boundary.
 
 ## Alternatives considered
+- **Splitting the final chunk at exactly 1 MiB.** Keeping a full read
+  avoids a short read followed by another read for the remainder. The
+  bound still lets clients budget for data held until the cursor arrives.
 - **File notifications with polling as the fallback.** This is what the
   earlier records expected. It means a library per operating system or a
   third-party one, two code paths that must agree, and the polling path

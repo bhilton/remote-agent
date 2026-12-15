@@ -9,9 +9,9 @@
 //
 // Starting a process and waiting for it:
 //
-//	opts := client.ProcessOptions{Wait: true, IncludeOutput: true}
+//	opts := client.ProcessOptions{Wait: true}
 //	p, _, err := c.StartProcess(ctx, client.StartRequest{
-//		RequestID: requestID, // makes the call safe to repeat
+//		RequestID: requestID, // deduplicates while this target retains the record
 //		Argv:      []string{"/opt/tests/run", "--suite", "smoke"},
 //	}, opts)
 //	for err == nil && p.State != client.StateFinished {

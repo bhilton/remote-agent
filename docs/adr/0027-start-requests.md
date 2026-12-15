@@ -73,7 +73,23 @@ agent chooses the shell, not the request.
 of, oldest first, and can be narrowed by `state` and by `label=name=value`.
 It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
 
+### Read-only recovery after a lost reply (Q81)
+
+When the caller no longer wants to start work, it can look for a unique
+`request_id` in process pages on the assigned target (ADR 0039). A match
+identifies a retained record. Listing does not compare request bodies.
+A miss leaves execution uncertain. The original request may still arrive,
+or a record may be unreadable, removed or lost. Never infer permission
+to submit again from a miss.
+
 ## Alternatives considered
+- **Indexed lookup by request ID.** The agent already has the index.
+  A lookup would avoid enumerating directories and loading unrelated
+  records, but a miss would still be inconclusive. Keep the existing
+  list for occasional investigation. Revisit direct lookup if a consumer
+  requires bounded recovery, measurements show scans cost too much or
+  another consumer needs the operation. The example reports uncertainty
+  and the request ID without scanning the target.
 - **Requiring a `request_id`.** It would make every client safe, but it makes
   the API awkward to explore with ordinary HTTP tools, which ADR 0012 counts
   as a strength.
@@ -111,14 +127,13 @@ It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
   does not sort by time.
 
 ## Consequences
-- A client that sends a `request_id` can repeat a start after any failure and
-  cannot start the process twice.
+- Repeating the same start with a `request_id` prevents a duplicate only
+  while the intended target retains the record (ADRs 0008 and 0030).
+  After removal the same `request_id` can start a new process.
 - The state `accepted` is visible to clients, briefly, after every start.
 - A client written for a newer agent gets a clear refusal from an older one
   instead of a process that silently lacks a feature. Fields for stopping and
   deadlines, which are built in M2, are refused until then.
-- The `request_id` is remembered for as long as the process record exists.
-  After the record is removed, the same `request_id` starts a new process.
 - A client that sets `PATH` to reach a program names that program with its
   directory, or sends a script. A request that does neither is refused with
   a message that says so, and starts nothing.

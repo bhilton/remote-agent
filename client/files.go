@@ -26,7 +26,7 @@ const (
 
 // FileInfo describes what a path on the agent's machine names.
 type FileInfo struct {
-	// Path is the absolute path.
+	// Path is the absolute path cleaned using the target OS rules.
 	Path string `json:"path"`
 	// Type is FileTypeFile, FileTypeDirectory, FileTypeSymlink or
 	// FileTypeOther.
@@ -62,10 +62,10 @@ type ReadFileOptions struct {
 // caller closes the returned reader. The bytes are exactly those of the
 // file.
 //
-// Without Follow the reader delivers what the file held when the request
-// arrived. If the connection breaks first, Read returns an error other than
-// io.EOF; to resume, call ReadFile again with Offset set to the number of
-// bytes read so far.
+// Without Follow the size at open bounds the response. An in-place rewrite
+// can change unread bytes. Keep the source stable throughout a download.
+// If the connection breaks early, Read returns an error other than io.EOF.
+// To resume, call ReadFile again with Offset set to the total bytes retained.
 //
 // With Follow the reader never ends with io.EOF. It ends with another error
 // when the connection breaks, the agent stops, or the file is truncated,
@@ -101,9 +101,10 @@ type WrittenFile struct {
 // (PUT /v1/files/content). created is false when it replaced a file.
 //
 // A reader on the agent's machine finds the old file or the new one, never
-// a part, and an upload that fails leaves the path as it was. The directory
-// of the file must exist. The call is safe to repeat when content can be
-// read again from its start.
+// a partial upload. The directory must exist. An error can occur after
+// replacement, including when the agent reads back metadata. Retry only
+// with identical content and options while controlling the destination.
+// A retry can return created false even if the first call created the file.
 //
 // An upload replaces a symbolic link and leaves its target unchanged.
 // If the link led to a regular file, created is false. As for any replaced
@@ -176,7 +177,7 @@ func (c *Client) ListFiles(ctx context.Context, path string, opts ListFilesOptio
 
 // FileChecksum is the checksum of a file.
 type FileChecksum struct {
-	// Path is the absolute path.
+	// Path is the absolute path cleaned using the target OS rules.
 	Path string `json:"path"`
 	// Size is the number of bytes that were read.
 	Size int64 `json:"size"`
