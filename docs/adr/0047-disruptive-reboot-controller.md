@@ -107,7 +107,76 @@ disruption and unexplained missing evidence.
 A documented 404 for a missing record or an unexplained 500 alone cannot
 establish a defect. Local capture is best effort (ADR 0004).
 
+### Rehearse preparation on an assigned Ubuntu guest (M7.7)
+
+Use an opt-in host case, `TestRebootRehearsal`, outside the portable
+bundle. Require all three flags `-rehearsal-instance`,
+`-rehearsal-bundle` (extracted directory) and `-rehearsal-evidence`
+(new private host file outside the checkout). Skip when none is
+supplied. Ordinary CI uses controlled substitutes. This case cannot request a disruption.
+
+Require a trusted bundle from the same clean revision as the host
+checkout. Check the OpenAPI bytes, both executable package paths,
+Linux ARM64 build settings and clean embedded Git revisions before
+guest access. Copy only the two programs and necessary configuration
+and credentials into a fresh private guest directory. Verify the
+program digests after delivery. This checks consistency under a trusted
+build, not the origin of untrusted inputs.
+
+Use the exclusively assigned disposable Lima guest and share the
+[experiment's](../experiments/2026-12-ubuntu-reboot.md) concrete SSH
+controls in `acceptance/limavm`. Check assignment and the original SSH
+key throughout. Give each run separate temporary agent and client CAs.
+Keep the CA keys and controller key on the host. Forward a private host
+Unix socket over authenticated SSH to the guest loopback listener.
+Use the public client's mutual TLS checks and also verify the exact
+provisioned leaf certificate on every connection before HTTP. A different
+certificate from the same CA must receive no request. Do not rotate keys
+during a run or fall back to TCP if forwarding fails.
+
+Start the agent once as the ordinary user under a unique transient
+system service with `Type=exec`, `Restart=no` and `KillMode=process`
+(ADR 0040). Give it persistent state and `127.0.0.1:0`. Match the active
+unit's main PID to the documented listen file and its start time to the
+authenticated agent description. Require Linux ARM64 outside developer
+mode. Record the independent kernel identity separately. Reject agent
+replacement through the final probe by rechecking the main PID and
+unit invocation ID. This establishes which agent accepted the work
+without choosing a production launcher.
+
+Share the reboot controller's validated initial observation and single
+submission path. The agent launches the bounded helper. After observing
+the new process running, independently verify the unique listener over
+SSH, release its gate through SSH and wait without output for the same
+process and request to finish with outcome `exited` and the expected
+exit code. Record real rehearsal evidence incrementally on the host,
+including the revision, digests, assignment, identities, probe, outcome
+and cleanup. Never report a reboot or a REL-2 pass from this case.
+
+Bound setup, observations and cleanup (ADR 0022). If submission is
+ambiguous, never resubmit. Attempt gate release even without a process
+ID while management trust holds. Record the unique directory and unit
+before creation. Arm cleanup before launch or submission can lose its
+reply. Keep state while any runner may still use it. On HTTPS
+identity loss stop API use.
+On SSH assignment uncertainty stop all guest operations, including
+cleanup. Close local resources regardless. Stop only this run's service
+and remove credentials when safe. Remove successful runs' files, retain
+failed-run diagnostics and report remaining resources. Preserve an
+established failure through cleanup. Incomplete cleanup precludes a pass.
+
 ## Alternatives considered
+
+- An agent description alone leaves submission and independently
+  observed liveness untested. A rejected reboot is a setup failure
+  and cannot represent a successful rehearsal.
+- A host TCP forward requires port allocation. A private socket avoids
+  that race. Direct routing would constrain the guest network.
+- A permanent unit would couple the case to installation work. A
+  foreground SSH command ties agent survival to its connection.
+- Another controller or separate SSH implementation would duplicate
+  target checks. A general VM interface has only one user environment.
+
 
 - A standalone executable needs packaging and invocation conventions.
   The Go suite already has the client, schema validation and test runner.

@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"github.com/bhilton/remote-agent/acceptance/limavm"
 )
 
 type options struct {
@@ -70,11 +72,11 @@ func run(args []string) error {
 type fields map[string]any
 type experiment struct {
 	options
-	start               time.Time
-	marker, pin, config string
-	guest               instance
-	mu                  sync.Mutex
-	log                 *json.Encoder
+	start  time.Time
+	marker string
+	vm     limavm.Guest
+	mu     sync.Mutex
+	log    *json.Encoder
 }
 
 func (x *experiment) record(event string, data fields) error {
@@ -114,17 +116,18 @@ func (x *experiment) execute() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), x.request)
 	defer cancel()
-	g, err := x.inspect(ctx)
+	x.vm.Name = x.instance
+	g, err := x.vm.Inspect(ctx)
 	if err != nil {
 		return err
 	}
-	x.guest = g
+
 	dir, err := os.MkdirTemp("", "reboot-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	fingerprint, err := x.pinKey(dir)
+	fingerprint, err := x.vm.Pin(g, dir)
 	if err != nil {
 		return err
 	}
@@ -152,11 +155,11 @@ func (x *experiment) execute() error {
 		return err
 	}
 	until := time.Now().Add(x.lifetime)
-	old, err := x.ssh(ctx, g, x.setup(sum), helper)
+	old, err := x.vm.SSH(ctx, g, x.setup(sum), helper)
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
-	if !validID.MatchString(old) {
+	if !limavm.ValidID.MatchString(old) {
 		return fmt.Errorf("invalid initial boot ID %q", old)
 	}
 	if err := x.record("running", fields{"boot_id": old}); err != nil {
@@ -164,7 +167,7 @@ func (x *experiment) execute() error {
 	}
 	probe, stop := context.WithTimeout(context.Background(), x.request)
 	defer stop()
-	if _, err := x.ssh(probe, g, x.probe(), nil); err != nil {
+	if _, err := x.vm.SSH(probe, g, limavm.Probe(x.path(), x.request), nil); err != nil {
 		return fmt.Errorf("probe: %w", err)
 	}
 	if err := x.record("probe", fields{"listener": x.path() + "/listen"}); err != nil {
@@ -184,7 +187,7 @@ func (x *experiment) restart(old string) error {
 	if err := x.record("disruption_requested", fields{"action": "restart --force", "instance": x.instance}); err != nil {
 		return err
 	}
-	cmd, out, diag := command(ctx, "limactl", "restart", "--force", x.instance)
+	cmd, out, diag := limavm.Command(ctx, "limactl", "restart", "--force", x.instance)
 	launch := time.Since(x.start)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("launch: %w", err)
@@ -228,7 +231,7 @@ func (x *experiment) observe(ctx context.Context, old string) error {
 		if err == nil && id != old {
 			return nil
 		}
-		if err != nil && !errors.Is(err, transient) {
+		if err != nil && !errors.Is(err, limavm.ErrTransient) {
 			return err
 		}
 		pause := min(10*time.Second, delay-delay/10+randv2.N(delay/5))

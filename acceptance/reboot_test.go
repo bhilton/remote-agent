@@ -18,6 +18,7 @@ import (
 // Confirmation describes a new kernel session independently of the API.
 type rebootCase struct {
 	url, revision, target, evidence string
+	socket                          string
 	tls                             *tls.Config
 	workload                        client.StartRequest
 	requestReboot                   func(context.Context) (rejected bool, err error)
@@ -127,8 +128,8 @@ func (r *rebootRun) execute(ctx context.Context) {
 		return
 	}
 	r.api = api
-	before, ok := rebootRead(ctx, r, "initial agent", false, api.Agent)
-	if !ok || !r.record("initial", map[string]any{"boot_id": before.BootID}) {
+	before := r.initialAgent(ctx)
+	if before == nil {
 		return
 	}
 	id := r.startWork(ctx)
@@ -160,6 +161,14 @@ func (r *rebootRun) execute(ctx context.Context) {
 	if ok {
 		r.judge(p, id, o.representative)
 	}
+}
+
+func (r *rebootRun) initialAgent(ctx context.Context) *client.AgentInfo {
+	before, ok := rebootRead(ctx, r, "initial agent", false, r.api.Agent)
+	if !ok || !r.record("initial", map[string]any{"boot_id": before.BootID, "agent": before}) {
+		return nil
+	}
+	return before
 }
 
 func (r *rebootRun) lookup(ctx context.Context, id string, recovering bool) (*client.Process, bool) {

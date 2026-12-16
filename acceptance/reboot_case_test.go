@@ -172,10 +172,9 @@ func TestRebootController(t *testing.T) {
 	}
 }
 
-func simulatedReboot(t *testing.T, h http.Handler) rebootCase {
+func (s *tlsSetup) serverConfig(t *testing.T, leaf *certificate) *tls.Config {
 	t.Helper()
-	s := provision(t)
-	pair, err := tls.X509KeyPair(s.agent.PEM, s.agent.KeyPEM)
+	pair, err := tls.X509KeyPair(leaf.PEM, leaf.KeyPEM)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +182,14 @@ func simulatedReboot(t *testing.T, h http.Handler) rebootCase {
 	if !roots.AppendCertsFromPEM(s.clientCA.PEM) {
 		t.Fatal("invalid client CA")
 	}
+	return &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+}
+
+func simulatedReboot(t *testing.T, h http.Handler) rebootCase {
+	t.Helper()
+	s := provision(t)
 	srv := httptest.NewUnstartedServer(h)
-	srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+	srv.TLS = s.serverConfig(t, s.agent)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return rebootCase{url: srv.URL, tls: s.config(t), revision: "fixture-revision", target: "assigned-target", evidence: filepath.Join(t.TempDir(), "case.jsonl"), workload: client.StartRequest{RequestID: "request-1", Argv: []string{"controlled-workload"}}}
