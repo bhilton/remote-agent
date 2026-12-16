@@ -30,7 +30,7 @@ var (
 	errAgentMismatch  = errors.New("agent certificate does not match assignment")
 )
 
-func pinAgent(cfg *tls.Config, leaf *x509.Certificate) {
+func pinAgent(cfg *tls.Config, leaf *x509.Certificate) string {
 	verify := cfg.VerifyConnection
 	want := sha256.Sum256(leaf.Raw)
 	cfg.VerifyConnection = func(state tls.ConnectionState) error {
@@ -45,6 +45,7 @@ func pinAgent(cfg *tls.Config, leaf *x509.Certificate) {
 		}
 		return nil
 	}
+	return fmt.Sprintf("%x", want)
 }
 
 func validateRehearsal(instance, bundle, evidence string) error {
@@ -127,8 +128,7 @@ func newRehearsal(t *testing.T, s *tlsSetup, instance string) *rehearsal {
 	dir := "/var/tmp/rehearsal-" + token
 	r := &rehearsal{rebootRun: &rebootRun{start: time.Now()}, dir: dir, unit: "rehearsal-" + token + ".service"}
 	r.tls = s.config(t)
-	pinAgent(r.tls, s.agent.Cert)
-	r.fingerprint = fmt.Sprintf("%x", sha256.Sum256(s.agent.Cert.Raw))
+	r.fingerprint = pinAgent(r.tls, s.agent.Cert)
 	r.target = instance
 	r.request = requestLimit.or(10 * time.Second)
 	r.workload = client.StartRequest{RequestID: token, Argv: helperSteps(dir+"/testprog", allowance(helperLimit.or(5*time.Minute)), "listen:"+dir+"/listen", "await:"+dir+"/release", "exit:6")}
@@ -162,7 +162,7 @@ func (r *rehearsal) runGuest(setup, ctx, cleanup context.Context, d *delivery) (
 	r.ssh = func(ctx context.Context, script string, input io.Reader) (string, error) {
 		g, err := vm.Inspect(ctx)
 		if err != nil {
-			return "", errors.Join(limavm.ErrTrust, err)
+			return "", err
 		}
 		return vm.SSH(ctx, g, script, input)
 	}
@@ -225,8 +225,8 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 func (r *rehearsal) wait(ctx context.Context, id string) error {
 	w := observe(ctx, time.Now(), *processLimit, processTimeout)
 	defer w.cancel()
-	w.longPoll = true
 	for w.next() {
+		before := time.Now()
 		p, ok := rebootRead(w.ctx, r.rebootRun, "wait", false, func(ctx context.Context) (*client.Process, error) {
 			return r.api.Process(ctx, id, client.ProcessOptions{Wait: true, WaitTimeout: time.Second})
 		})
@@ -240,6 +240,8 @@ func (r *rehearsal) wait(ctx context.Context, id string) error {
 			return errors.New("wait identity changed")
 		}
 		if p.State == client.StateRunning {
+			// Only a real long poll has already paced the next request.
+			w.longPoll = time.Since(before) >= time.Second
 			continue
 		}
 		if p.State != client.StateFinished || p.FinishedAt == nil || p.Outcome != client.OutcomeExited || p.ExitCode == nil || *p.ExitCode != 6 {

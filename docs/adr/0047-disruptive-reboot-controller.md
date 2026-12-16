@@ -112,8 +112,8 @@ establish a defect. Local capture is best effort (ADR 0004).
 Use an opt-in host case, `TestRebootRehearsal`, outside the portable
 bundle. Require all three flags `-rehearsal-instance`,
 `-rehearsal-bundle` (extracted directory) and `-rehearsal-evidence`
-(new private host file outside the checkout). Skip when none is supplied. Ordinary CI uses
-controlled substitutes. This case cannot request a disruption.
+(new private host file outside the checkout). Skip when none is
+supplied. Ordinary CI uses controlled substitutes. This case cannot request a disruption.
 
 Require a trusted bundle from the same clean revision as the host
 checkout. Check the OpenAPI bytes, both executable package paths,
@@ -141,8 +141,8 @@ unit's main PID to the documented listen file and its start time to the
 authenticated agent description. Require Linux ARM64 outside developer
 mode. Record the independent kernel identity separately. Reject agent
 replacement through the final probe by rechecking the main PID and
-unit invocation ID. This establishes which agent
-accepted the work without choosing a production launcher.
+unit invocation ID. This establishes which agent accepted the work
+without choosing a production launcher.
 
 Share the reboot controller's validated initial observation and single
 submission path. The agent launches the bounded helper. After observing
@@ -157,7 +157,8 @@ Bound setup, observations and cleanup (ADR 0022). If submission is
 ambiguous, never resubmit. Attempt gate release even without a process
 ID while management trust holds. Record the unique directory and unit
 before creation. Arm cleanup before launch or submission can lose its
-reply. Keep state while any runner may still use it. On HTTPS identity loss stop API use.
+reply. Keep state while any runner may still use it. On HTTPS
+identity loss stop API use.
 On SSH assignment uncertainty stop all guest operations, including
 cleanup. Close local resources regardless. Stop only this run's service
 and remove credentials when safe. Remove successful runs' files, retain

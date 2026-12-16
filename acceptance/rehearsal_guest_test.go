@@ -91,12 +91,14 @@ cat "$d/state/agent/listen.json"`, r.dir, r.unit, r.request.Seconds(), r.unit), 
 // A lost launch reply leaves the unique description as the ownership check.
 func (r *rehearsal) checkUnit() string {
 	script := fmt.Sprintf(`unit=%s
-test "$(systemctl show "$unit" -p Description --value)" = %s
+properties=$(systemctl show "$unit" -p Description -p ActiveState -p MainPID -p InvocationID)
+check() { printf '%%s\n' "$properties" | grep -Fxq "$1"; }
+check Description=%s
 `, r.unit, r.dir)
 	if r.invocation != "" {
-		script += fmt.Sprintf(`test "$(systemctl show "$unit" -p ActiveState --value)" = active
-test "$(systemctl show "$unit" -p MainPID --value)" = %d
-test "$(systemctl show "$unit" -p InvocationID --value)" = %s
+		script += fmt.Sprintf(`check ActiveState=active
+check MainPID=%d
+check InvocationID=%s
 `, r.pid, r.invocation)
 	}
 	return script

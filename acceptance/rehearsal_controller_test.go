@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bhilton/remote-agent/acceptance/limavm"
@@ -106,7 +107,7 @@ func TestRehearsalController(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Lima host uses Unix sockets in /tmp")
 	}
-	for _, scenario := range []string{"success", "lost launch", "wrong time", "replacement", "lost POST", "probe failed", "trust lost", "failed journal", "wrong outcome", "stop failed"} {
+	for _, scenario := range []string{"success", "lost launch", "wrong time", "replacement", "lost POST", "probe failed", "trust lost", "failed journal", "wrong outcome", "stop failed", "tunnel dropped", "tunnel trust lost"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := provision(t)
 			r := newRehearsal(t, s, "fixture")
@@ -159,13 +160,7 @@ func TestRehearsalController(t *testing.T) {
 			if scenario == "replacement" {
 				leaf = issue(t, s.agentCA, "other", x509.ExtKeyUsageServerAuth, 0)
 			}
-			pair, err := tls.X509KeyPair(leaf.PEM, leaf.KeyPEM)
-			if err != nil {
-				t.Fatal(err)
-			}
-			roots := x509.NewCertPool()
-			roots.AddCert(s.clientCA.Cert)
-			srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+			srv.TLS = s.serverConfig(t, leaf)
 			srv.StartTLS()
 			defer srv.Close()
 			closed, stopped, removed, scrubbed, lost := false, false, false, false, false
@@ -173,7 +168,17 @@ func TestRehearsalController(t *testing.T) {
 				if address != "127.0.0.1:12345" {
 					t.Fatal(address)
 				}
-				return func() error { closed = true; return nil }, nil
+				return func() error {
+					closed = true
+					switch scenario {
+					case "tunnel dropped":
+						return limavm.ErrTransient
+					case "tunnel trust lost":
+						lost = true
+						return limavm.ErrTrust
+					}
+					return nil
+				}, nil
 			}
 			r.ssh = func(ctx context.Context, script string, input io.Reader) (string, error) {
 				if _, ok := ctx.Deadline(); !ok || lost || strings.Contains(script, "reboot") || !strings.HasPrefix(script, "set -eu\n") {
@@ -236,9 +241,18 @@ func TestRehearsalController(t *testing.T) {
 			success := scenario == "success"
 			launched := scenario != "lost launch"
 			submitted := launched && scenario != "wrong time" && scenario != "replacement"
-			waited := success || scenario == "wrong outcome" || scenario == "stop failed"
-			if (err == nil) != success || closed != launched || stopped == lost || scrubbed == lost || removed != success || released.Load() != (submitted && !lost) || posts.Load() > 1 || (posts.Load() == 1) != submitted || (waits.Load() == 1) != waited {
-				t.Fatalf("err %v closed %t stopped %t scrubbed %t removed %t released %t submitted %d waited %d", err, closed, stopped, scrubbed, removed, released.Load(), posts.Load(), waits.Load())
+			waited := success || scenario == "wrong outcome" || scenario == "stop failed" || strings.HasPrefix(scenario, "tunnel ")
+			if (err == nil) != success {
+				t.Errorf("expected success %t, got %v", success, err)
+			}
+			if closed != launched || stopped != (!lost) || scrubbed != (!lost) || removed != success {
+				t.Errorf("cleanup: tunnel closed %t, stopped %t, scrubbed %t, removed %t", closed, stopped, scrubbed, removed)
+			}
+			if posts.Load() > 1 || (posts.Load() == 1) != submitted || released.Load() != (submitted && scenario != "trust lost") {
+				t.Errorf("submissions %d, gate released %t", posts.Load(), released.Load())
+			}
+			if waits.Load() > 1 || (waits.Load() == 1) != waited {
+				t.Errorf("waits %d", waits.Load())
 			}
 			if scenario == "failed journal" && !errors.Is(err, os.ErrClosed) {
 				t.Errorf("journal error %v", err)
@@ -256,4 +270,35 @@ func TestRehearsalController(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRehearsalEarlyWait checks that a fast running reply cannot cause a busy loop.
+func TestRehearsalEarlyWait(t *testing.T) {
+	covers(t, "QA-1", "ADR 0047")
+	synctest.Test(t, func(t *testing.T) {
+		r := &rehearsal{rebootRun: testJournal(t)}
+		defer r.file.Close()
+		r.workload.RequestID = "request-1"
+		start := time.Now()
+		calls := 0
+		tr := streamTransport(func(*http.Request) (*http.Response, error) {
+			calls++
+			body := rebootRunning
+			if calls == 2 {
+				if time.Since(start) < pollInterval {
+					t.Error("immediate retry after short wait")
+				}
+				body = rebootProcessPrefix + `"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"exited","exit_code":6}`
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		var err error
+		r.api, err = client.New("https://fixture", client.WithHTTPClient(&http.Client{Transport: tr}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.wait(t.Context(), "process-1"); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

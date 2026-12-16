@@ -70,6 +70,14 @@ var ErrTransient = errors.New("guest not ready")
 
 // Inspect checks the assignment and resolves the current SSH port.
 func (x *Guest) Inspect(ctx context.Context) (Instance, error) {
+	g, err := x.inspect(ctx)
+	if err != nil && !errors.Is(err, ErrTransient) {
+		return g, errors.Join(ErrTrust, err)
+	}
+	return g, err
+}
+
+func (x *Guest) inspect(ctx context.Context) (Instance, error) {
 	var g Instance
 	cmd, out, diag := Command(ctx, "limactl", "list", "--format", "json", x.Name)
 	err := cmd.Run()
@@ -162,16 +170,19 @@ func (x *Guest) SSH(ctx context.Context, g Instance, script string, input io.Rea
 	if err == nil {
 		return strings.TrimSuffix(out.String(), "\n"), nil
 	}
-	if cmd.ProcessState != nil {
-		switch cmd.ProcessState.ExitCode() {
-		case 255:
-			if temporarySSH(msg) {
-				return "", fmt.Errorf("%w: %s", ErrTransient, msg)
-			}
-			return "", fmt.Errorf("%w: %s", ErrTrust, msg)
+	return "", sshFailure(cmd, err, msg)
+}
+
+// SSH uses 255 for both authentication failures and ordinary disconnects.
+// Only the latter allow another authenticated connection for cleanup.
+func sshFailure(cmd *exec.Cmd, err error, msg string) error {
+	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 255 {
+		if temporarySSH(msg) {
+			return fmt.Errorf("%w: %s", ErrTransient, msg)
 		}
+		return fmt.Errorf("%w: %s", ErrTrust, msg)
 	}
-	return "", fmt.Errorf("ssh: %w: %s", err, msg)
+	return fmt.Errorf("ssh: %w: %s", err, msg)
 }
 
 func temporarySSH(msg string) bool {
@@ -199,7 +210,7 @@ func (x *Guest) Forward(ctx context.Context, socket, address string, limit time.
 	defer cancelReady()
 	g, err := x.Inspect(ready)
 	if err != nil {
-		return nil, errors.Join(ErrTrust, err)
+		return nil, err
 	}
 	tunnel, cancel := context.WithCancel(ctx)
 	cmd, _, diag := x.connection(tunnel, g, "-N", "-o", "ExitOnForwardFailure=yes", "-L", socket+":"+address)
@@ -213,7 +224,7 @@ func (x *Guest) Forward(ctx context.Context, socket, address string, limit time.
 		cancel()
 		err := <-done
 		if err != nil && cmd.ProcessState.ExitCode() == 255 {
-			return fmt.Errorf("%w: %s", ErrTrust, diag)
+			return sshFailure(cmd, err, diag.String())
 		}
 		return nil
 	}
@@ -222,7 +233,10 @@ func (x *Guest) Forward(ctx context.Context, socket, address string, limit time.
 		select {
 		case err := <-done:
 			cancel()
-			return nil, fmt.Errorf("%w: forward ended: %v %s", ErrTrust, err, diag)
+			if err == nil {
+				return nil, errors.New("SSH forward ended before ready")
+			}
+			return nil, sshFailure(cmd, err, diag.String())
 		case <-ready.Done():
 			return nil, errors.Join(ready.Err(), stop())
 		case <-time.After(20 * time.Millisecond):
