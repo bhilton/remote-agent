@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bhilton/remote-agent/client"
@@ -45,6 +46,7 @@ type rebootRun struct {
 	rebootCase
 	result   rebootResult
 	file     *os.File
+	journal  sync.Mutex
 	start    time.Time
 	attempts int
 	api      *client.Client
@@ -71,12 +73,19 @@ func (r *rebootRun) record(event string, fields map[string]any) bool {
 	if r.result.evidenceErr != nil {
 		return false
 	}
+	fields["attempts"] = r.attempts
+	r.result.evidenceErr = r.appendEvent(event, fields)
+	return r.result.evidenceErr == nil
+}
+
+// Lima completion can arrive during any recovery observation.
+func (r *rebootRun) appendEvent(event string, fields map[string]any) error {
+	r.journal.Lock()
+	defer r.journal.Unlock()
 	fields["event"] = event
 	fields["time"] = time.Now().UTC()
 	fields["elapsed"] = time.Since(r.start).String()
-	fields["attempts"] = r.attempts
-	r.result.evidenceErr = json.NewEncoder(r.file).Encode(fields)
-	return r.result.evidenceErr == nil
+	return json.NewEncoder(r.file).Encode(fields)
 }
 
 func (r *rebootRun) finish() rebootResult {
@@ -147,14 +156,7 @@ func (r *rebootRun) execute(ctx context.Context) {
 	if !ok {
 		return
 	}
-	switch {
-	case before.BootID == "" || after.BootID == "":
-	case before.BootID == after.BootID:
-		r.result.identity = "failed"
-	default:
-		r.result.identity = "changed"
-	}
-	if !r.record("recovered", map[string]any{"boot_id": after.BootID, "identity": r.result.identity}) {
+	if !r.compareBoot(before, after) {
 		return
 	}
 	p, ok := r.lookup(recovery, id, true)
@@ -286,4 +288,15 @@ func (r *rebootRun) judge(p *client.Process, id string, representative bool) {
 		"detail":           boundedObservation(p.Detail),
 		"interrupt_reason": p.InterruptReason,
 	})
+}
+
+func (r *rebootRun) compareBoot(before, after *client.AgentInfo) bool {
+	switch {
+	case before.BootID == "" || after.BootID == "":
+	case before.BootID == after.BootID:
+		r.result.identity = "failed"
+	default:
+		r.result.identity = "changed"
+	}
+	return r.record("recovered", map[string]any{"boot_id": after.BootID, "identity": r.result.identity})
 }

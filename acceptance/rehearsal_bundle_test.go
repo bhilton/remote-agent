@@ -28,7 +28,7 @@ func cleanCheckout(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if len(status) != 0 {
-		return "", errors.New("rehearsal requires a clean checkout")
+		return "", errors.New("guest case requires a clean checkout")
 	}
 	head, err := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output()
 	return strings.TrimSpace(string(head)), err
@@ -95,6 +95,7 @@ func prepareDelivery(ctx context.Context, dir string, s *tlsSetup) (*delivery, e
 		}
 	}
 	for name, data := range files {
+		d.sums[name] = fmt.Sprintf("%x", sha256.Sum256(data))
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
