@@ -420,6 +420,12 @@ Scripted HTTPS and environmental observations test the controller's
 decisions independently of real VM runs
 ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
 
+The [Ubuntu reboot experiment](experiments/2026-12-ubuntu-reboot.md)
+checks the environmental prerequisites separately. The host verifies
+the guest assignment, probes a controlled workload and observes a kernel
+change independently of the agent. A successful experiment leaves the
+agent outcome and HTTPS assignment checks for the disruptive case.
+
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
 Q56 to Q69 come from the review after M3

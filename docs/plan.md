@@ -47,8 +47,11 @@ observations. It checks bounded recovery, retained evidence, interruption
 and boot identity. M7.5 delivered the portable bundle from macOS and ran
 the [ordinary suite on Ubuntu 24.04 ARM64](experiments/2026-12-ubuntu-arm64-bundle.md)
 without Go or a checkout. Full-disk and two group ownership cases skipped.
-Ubuntu x86-64 and Windows 10 guest runs, external assignment guarantees,
-event controls, reboot verification and other disruptive cases remain open.
+M7.6 [confirmed a forced restart on the same Ubuntu ARM64 guest](experiments/2026-12-ubuntu-reboot.md)
+using SSH and a controlled workload. Integrating these observations with
+the host controller, establishing HTTPS assignment, checking REL-2 and
+agent boot identity, other disruptions and Ubuntu x86-64 and Windows 10
+guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
