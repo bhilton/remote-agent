@@ -44,6 +44,7 @@ var recoveryLimit = limitFlag("recovery")
 
 type rebootRun struct {
 	rebootCase
+	graceful bool
 	result   rebootResult
 	file     *os.File
 	journal  sync.Mutex
@@ -256,12 +257,19 @@ func (r *rebootRun) disrupt(ctx context.Context) (rebootObservation, bool) {
 func (r *rebootRun) judge(p *client.Process, id string, representative bool) {
 	res := &r.result
 	sameProcess := p.ID == id && p.RequestID == r.workload.RequestID
-	if !sameProcess ||
-		p.State != client.StateFinished || p.Outcome != client.OutcomeInterrupted ||
-		p.ExitCode != nil || p.FinishedAt == nil || strings.TrimSpace(p.Detail) == "" {
-		res.process = "failed"
-	} else {
+	valid := p.Outcome == client.OutcomeInterrupted && p.ExitCode == nil && strings.TrimSpace(p.Detail) != ""
+	if r.graceful && p.Outcome == client.OutcomeExited {
+		// Only this gated helper has these expected shutdown exits. Neither
+		// code establishes that an orderly shutdown occurred.
+		valid = p.ExitCode != nil && (*p.ExitCode == 143 || *p.ExitCode == 137) && p.InterruptReason == ""
+		if sameProcess {
+			res.reason = "not_applicable"
+		}
+	}
+	if sameProcess && p.State == client.StateFinished && p.FinishedAt != nil && valid {
 		res.process = "passed"
+	} else {
+		res.process = "failed"
 	}
 	// Another process cannot establish why the original was interrupted.
 	if sameProcess && p.Outcome == client.OutcomeInterrupted {
@@ -275,7 +283,7 @@ func (r *rebootRun) judge(p *client.Process, id string, representative bool) {
 			res.reason = "passed"
 		}
 	}
-	if res.process == "passed" && res.reason == "passed" && res.identity != "failed" {
+	if representative && res.process == "passed" && res.identity != "failed" && (res.reason == "passed" || res.reason == "not_applicable") {
 		res.classification = "passed"
 	}
 	r.record("settlement", map[string]any{

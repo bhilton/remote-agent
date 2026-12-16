@@ -11,8 +11,11 @@ define what happens to tracked processes in each case.
 
 ## Decision
 - The agent is a single long-running process. There is no supervisor daemon.
-- After a **system reboot**, a process that was recorded as running is
-  reported as interrupted. The agent never resumes or re-runs work.
+- After a **system reboot**, preserve every recorded final outcome,
+  including an exit the runner recorded during shutdown. If the runner
+  is gone and no final outcome is recorded, report `interrupted`
+  ([ADR 0029](0029-runner-lock-and-control-files.md)). The agent never
+  resumes or re-runs work.
 - After an **agent-only restart**, tracked processes must still be running,
   and the restarted agent must pick them up again (REL-4). The agent does
   not kill its child processes when it exits unexpectedly.
@@ -21,6 +24,12 @@ define what happens to tracked processes in each case.
 - A self-update may be deferred while processes are running.
 
 ## Alternatives considered
+- **Classify every command running at shutdown as interrupted.** The
+  [orderly reboot measurement](../experiments/2026-12-ubuntu-graceful.md)
+  shows that a runner can record an exit during shutdown. Neither the exit
+  code nor a later change of boot identity establishes why the command
+  ended. Replacing its result could contradict a result already returned
+  to a controller.
 - **A supervisor daemon that owns all child processes.** Adds a second
   long-running component that must itself never crash.
 - **Tie child processes to the agent's lifetime.** Deterministic, but a brief
@@ -29,6 +38,9 @@ define what happens to tracked processes in each case.
   belongs to the remote system.
 
 ## Consequences
+- A command can handle shutdown and exit successfully. The controller
+  must check any workload-specific evidence it needs to establish that
+  the work completed.
 - Process records must be on disk by the time the process starts, so the agent
   can reconcile them at startup.
 - Child processes must be started detached from the agent's lifetime.

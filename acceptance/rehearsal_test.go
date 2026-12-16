@@ -188,7 +188,7 @@ func runAssignedGuest(t *testing.T, action string) {
 type rehearsal struct {
 	*rebootRun
 	realGuest                                   bool
-	graceful, observedProcess                   bool
+	observedProcess                             bool
 	probeUS                                     uint64
 	measurement                                 string
 	lifetime                                    time.Duration
@@ -266,11 +266,12 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 	if r.requestReboot != nil {
 		r.marker = rand.Text()
 		fields["case"], fields["simulated"], fields["target"] = "full reboot", !r.realGuest, r.target
+		fields["expected"] = "finished, interrupted, boot ID changed when available"
 		if r.graceful {
+			fields["expected"] = "finished, interrupted or exited with code 143 or 137 and no interruption reason, boot ID changed when available, orderly shutdown confirmed"
 			fields["case"] = "orderly reboot"
 		}
 		fields["marker"], fields["helper_timeout"] = r.marker, r.lifetime.String()
-		fields["expected"] = "finished, interrupted, boot ID changed when available"
 	}
 	r.workload.Argv = helperSteps(r.dir+"/testprog", allowance(r.lifetime), "listen:"+r.dir+"/listen", "await:"+r.dir+"/release", "exit:6")
 	if !r.record("case", fields) {

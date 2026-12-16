@@ -76,11 +76,13 @@ if the file cannot record them.
 ### Judging the case
 
 After a confirmed full reboot on the same target, require the original
-running process to be finished and interrupted with no exit code, a
-completion time and an explanation. Evaluate the interruption reason
-and boot identity separately (ADRs 0023 and 0029).
+process to be finished with a completion time. Preserve a recorded final
+outcome (ADR 0003). For work left without a final outcome, require
+`interrupted` with no exit code and an explanation. Evaluate boot identity
+for every outcome. Evaluate the interruption reason only for interrupted
+processes (ADRs 0023 and 0029).
 
-| Boot IDs at acceptance and settlement | Expected reason | Identity finding |
+| Boot IDs at acceptance and settlement | Expected reason if interrupted | Identity finding |
 |---|---|---|
 | Both nonempty and different | `reboot` | Changed |
 | Both nonempty and equal | `runner_lost` | Contract violation |
@@ -96,6 +98,12 @@ process outcome and the observed boot IDs.
 A missing or null required field violates the schema. An explicitly
 empty ID permits a pass when the fallback and other checks hold.
 Keep established violations even if later observations are unavailable.
+
+Test preservation separately through the public API (Q88). Observe
+completed commands with exit codes 0, 5 and 143 before a simulated boot
+change and require the same outcomes and codes afterwards. Also verify
+interruption of unfinished work whose runner is gone. Reading the
+runner's private record format would couple the suite to agent internals.
 
 Apply ADR 0022's four results. A confirmed violation fails. Known
 environmental obstacles such as rejection, reassignment or broken
@@ -197,6 +205,7 @@ Bind the fresh listen file to the active unit and authenticated agent
 as in the rehearsal. Use a fresh socket and client with the original
 certificate pin. PIDs, ports and timestamps can repeat across boots.
 Verify unit continuity through the lookup and apply the findings above.
+Require interruption for the gated workload in this forced restart case.
 
 Use rehearsal cleanup until disruption is possible, including a definite
 failure to issue the command. From then on never release the old gate or
@@ -211,17 +220,22 @@ Run `TestUbuntuGracefulReboot` with `-graceful-reboot-instance NAME`,
 `-reboot-bundle DIR` and `-reboot-evidence FILE`. Reject partial or mixed
 selections before guest access. Use the real agent and the same
 preparation, assignment, evidence, recovery and cleanup rules as M7.8.
-Keep the workload gated. The runner may record the command's exit during
-shutdown before recovery can settle it. Record what happened and apply
-the REL-2 findings above unchanged. A complete measurement can reveal a
-failed process finding. Preserve the exit code and explanation in that case.
+
+Keep the workload gated. Accept `interrupted` under the rules above
+or `exited` with code 143 or 137 and no interruption reason. These
+codes are consistent with SIGTERM and SIGKILL respectively. Neither
+proves what caused the exit. Only this orderly reboot test restricts
+the recorded exit to those codes. Reject other outcomes and codes,
+including 0 and the helper's normal exit of 6, because the host never
+releases the gate. Require independent shutdown, guest continuity and
+boot identity checks for both accepted outcomes.
+
+Preserve the observed exit code and any explanation even on failure.
+For a recorded exit, mark the interruption reason `not_applicable`.
+Require the same assurance of agent continuity as for interruption.
 Report measurement completeness and the acceptance verdict separately
 in the host journal and Go test output. Only a complete measurement with
-a passing verdict and successful cleanup passes the test. For example,
-if the original process is reported as `exited` with code 143 after a
-confirmed orderly reboot, record the complete observation and fail the
-test. A passing test would hide the REL-2 discrepancy from callers that
-only see the exit status.
+a passing verdict and successful cleanup passes the test.
 
 Before disruption read current-boot entries directly from persistent
 journal storage. A default query can also return volatile entries.

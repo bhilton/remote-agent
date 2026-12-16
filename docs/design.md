@@ -101,8 +101,10 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **REL-1** If the system hangs or reboots, the agent must preserve as much
   evidence of the process as possible. Evidence is best-effort capture on
   local disk ([ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)).
-- **REL-2** After a reboot, a process that was running must be reported as
-  interrupted. The agent does not resume it
+- **REL-2** After a reboot, preserve a tracked process's recorded final
+  outcome, including one recorded during shutdown. If its runner is gone
+  and no final outcome is recorded, report the process as interrupted.
+  The agent never resumes or re-runs the command
   ([ADR 0003](adr/0003-single-process-no-resume.md)).
 - **REL-3** The agent must work with whatever restarts it after a reboot: a
   service, a cron `@reboot` entry or a similar mechanism.
@@ -440,6 +442,13 @@ marker and changed kernel session before starting one recovery agent on
 the original state. It checks the original process and boot identities
 over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
 
+Simulated reboot cases verify that the API preserves recorded outcomes
+and reports interruption for unfinished work without a runner (Q88).
+The forced restart case requires interruption. The Ubuntu orderly reboot
+case also accepts `exited` with code 143 or 137 for its gated helper.
+This test expectation imposes no restriction on the exit codes the agent
+preserves for other workloads.
+
 The Ubuntu orderly reboot measurement (Q72, REL-2, QA-1, PLAT-1)
 uses the same external controller and a single guest `systemctl reboot`
 request over SSH. Require persistent journaling before disruption. Verify
@@ -508,15 +517,9 @@ evidence for each.
   measurement](experiments/2026-12-ubuntu-graceful.md), the agent ran as
   an ordinary user under a transient system unit. Both runner and command
   survived the unit stop. The runner recorded `exited` with code 143
-  during shutdown, failing REL-2 (Q88). Still open are operator control
+  during shutdown (Q88). Still open are operator control
   after unit stop, the shipped unit, a user unit, a desktop session
   (PROC-8, Q62) and real hardware. Needed by M7.
-- **Q88** How should REL-2 handle a runner that records a command exit
-  during orderly shutdown? The [M7.9 case](experiments/2026-12-ubuntu-graceful.md)
-  requires interruption. An exit code alone cannot distinguish shutdown
-  from an unrelated exit. A completed record also survives a later reboot.
-  How can the agent preserve genuine completions while identifying work
-  interrupted by shutdown?
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -658,6 +661,9 @@ evidence for each.
   distribution and compatibility before implementation (Q20, Q35).
 
 ### Resolved
+- **Q88** A final outcome recorded during shutdown stands. Recovery
+  reports interruption when the runner is gone without a final outcome.
+  [ADR 0003](adr/0003-single-process-no-resume.md)
 - **Q35** Ship a small Python client for the HTTP protocol. Application
   workflows stay in the controller.
   [ADR 0021](adr/0021-repository-layout-and-client.md)
@@ -709,8 +715,8 @@ evidence for each.
 - **Q1** Connection direction: the agent listens. [ADR 0001](adr/0001-agent-listens-for-inbound-connections.md)
 - **Q2** Several clients: allowed, all with full access. [ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)
 - **Q3** Authentication mechanism: mutual TLS. [ADR 0008](adr/0008-mutual-tls.md)
-- **Q5** Deliberate reboots: the process is reported as interrupted, never
-  resumed. [ADR 0003](adr/0003-single-process-no-resume.md)
+- **Q5** Deliberate reboots follow REL-2. The agent never resumes work.
+  [ADR 0003](adr/0003-single-process-no-resume.md)
 - **Q6** Restart without a service: the host's startup mechanism does it.
   [ADR 0003](adr/0003-single-process-no-resume.md)
 - **Q7** Evidence: best-effort capture on local disk. [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)
