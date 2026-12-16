@@ -245,6 +245,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   builder's explicit file list and out of `acceptance_bundle` builds.
 - Keep disruptive controller cases on the host behind `!acceptance_bundle`.
   Only the host can retain observations if the guest never returns (ADR 0047).
+  Keep forced restart opt-in separate from rehearsal and never retry an
+  ambiguous disruption or agent launch. Either may already have taken effect.
 - `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
   contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
   mypy and pytest. From that directory run `make all` or the portable

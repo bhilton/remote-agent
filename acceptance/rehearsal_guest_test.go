@@ -48,6 +48,7 @@ cat /proc/sys/kernel/random/boot_id`, r.dir), nil)
 	if !limavm.ValidID.MatchString(boot) {
 		return listen, errors.New("invalid kernel identity")
 	}
+	r.kernel = boot
 	if !r.record("guest", map[string]any{"kernel_boot_id": boot}) {
 		return listen, r.result.evidenceErr
 	}
@@ -59,16 +60,38 @@ echo "%s  testprog" | sha256sum -c --status -`, r.dir, d.sums["remote-agent"], d
 	if err != nil {
 		return listen, err
 	}
+	if r.requestReboot != nil {
+		_, err = r.command(ctx, fmt.Sprintf(`cd %s
+umask 077
+echo %s > marker
+sync remote-agent testprog agent.json agent.crt agent.key client-ca.crt marker . ..`, r.dir, r.marker), nil)
+		if err != nil {
+			return listen, err
+		}
+	}
 	// The launch may succeed even if the connection dies before returning.
 	r.launched = true
-	out, err := r.command(ctx, fmt.Sprintf(`d=%s
-sudo -n systemd-run --quiet --collect --unit=%s --description="$d" --uid="$(id -u)" --property=Type=exec --property=Restart=no --property=KillMode=process -- "$d/remote-agent" serve --config "$d/agent.json"
-timeout %.9fs sh -ec 'while test ! -s "$1"; do sleep 0.05; done' sh "$d/state/agent/listen.json"
-systemctl show %s -p InvocationID --value
-cat "$d/state/agent/listen.json"`, r.dir, r.unit, r.request.Seconds(), r.unit), nil)
+	out, err := r.command(ctx, r.startService()+"\n"+r.discoverService(), nil)
 	if err != nil {
 		return listen, err
 	}
+	return r.bindService(ctx, out)
+}
+
+func (r *rehearsal) startService() string {
+	return fmt.Sprintf(`d=%s
+sudo -n systemd-run --quiet --collect --unit=%s --description="$d" --uid="$(id -u)" --property=Type=exec --property=Restart=no --property=KillMode=process -- "$d/remote-agent" serve --config "$d/agent.json"`, r.dir, r.unit)
+}
+
+func (r *rehearsal) discoverService() string {
+	return fmt.Sprintf(`d=%s
+timeout %.9fs sh -ec 'while test ! -s "$1"; do sleep 0.05; done' sh "$d/state/agent/listen.json"
+systemctl show %s -p InvocationID --value
+cat "$d/state/agent/listen.json"`, r.dir, r.request.Seconds(), r.unit)
+}
+
+func (r *rehearsal) bindService(ctx context.Context, out string) (ListenFile, error) {
+	var listen ListenFile
 	invocation, data, _ := strings.Cut(out, "\n")
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(invocation) || json.Unmarshal([]byte(data), &listen) != nil || listen.PID <= 0 || listen.StartedAt.IsZero() {
 		return listen, errors.New("invalid unit or listen identity")
@@ -78,7 +101,12 @@ cat "$d/state/agent/listen.json"`, r.dir, r.unit, r.request.Seconds(), r.unit), 
 		return listen, errors.New("invalid guest listener")
 	}
 	r.invocation, r.pid = invocation, listen.PID
-	if _, err = r.command(ctx, r.checkUnit(), nil); err != nil {
+	if r.confirmed {
+		_, err = r.retrySSH(ctx, "binding", r.checkUnit())
+	} else {
+		_, err = r.command(ctx, r.checkUnit(), nil)
+	}
+	if err != nil {
 		return listen, err
 	}
 	if !r.record("service", map[string]any{"listen": listen, "invocation": invocation}) {
@@ -114,9 +142,9 @@ func (r *rehearsal) release(ctx context.Context) error {
 func (r *rehearsal) clean(ctx context.Context, success bool) (err error) {
 	removed, stopped, credentialsGone := false, false, false
 	defer func() {
-		r.record("cleanup", map[string]any{"directory_removed": removed, "unit_stopped": stopped, "credentials_removed": credentialsGone, "assignment_lost": r.untrusted, "error": diagnostic(err)})
+		r.record("cleanup", map[string]any{"unit": r.unit, "directory": r.dir, "directory_removed": removed, "unit_stopped": stopped, "credentials_removed": credentialsGone, "assignment_lost": r.untrusted, "error": diagnostic(err)})
 	}()
-	if !r.created {
+	if !r.created || (r.disrupted && !r.confirmed) {
 		return nil
 	}
 	if r.releaseNeeded {

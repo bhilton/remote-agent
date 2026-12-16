@@ -110,10 +110,11 @@ func TestRehearsalController(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Lima host uses Unix sockets in /tmp")
 	}
-	for _, scenario := range []string{"success", "lost launch", "wrong time", "replacement", "lost POST", "probe failed", "trust lost", "failed journal", "wrong outcome", "stop failed", "tunnel dropped", "tunnel trust lost"} {
+	for _, scenario := range []string{"restart uncertain", "success", "lost launch", "wrong time", "replacement", "lost POST", "probe failed", "trust lost", "failed journal", "wrong outcome", "stop failed", "tunnel dropped", "tunnel trust lost"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := provision(t)
 			r := newRehearsal(t, s, "fixture")
+			r.lifetime = time.Minute
 			r.file = testJournal(t).file
 			defer r.file.Close()
 			private, err := os.MkdirTemp("/tmp", "fixture-")
@@ -240,6 +241,36 @@ func TestRehearsalController(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
+			if scenario == "restart uncertain" {
+				r.recovery = 4 * time.Second
+				actions, observations := 0, 0
+				r.requestReboot = func(context.Context) (bool, error) {
+					actions++
+					if !probed.Load() {
+						t.Error("disruption before independent probe")
+					}
+					return false, io.EOF
+				}
+				ssh := r.ssh
+				r.ssh = func(ctx context.Context, script string, input io.Reader) (string, error) {
+					if actions > 0 {
+						observations++
+						if observations != 1 || !strings.Contains(script, "marker") || !strings.Contains(script, "/proc/sys/kernel/random/boot_id") {
+							t.Fatalf("guest operation before confirmation: %s", script)
+						}
+						return "", limavm.ErrTrust
+					}
+					if strings.Contains(script, "sync ") && !strings.Contains(script, "tar -xf") {
+						return "", nil
+					}
+					return ssh(ctx, script, input)
+				}
+				err := r.exercise(ctx, ctx, ctx, &delivery{revision: "test"})
+				if err == nil || actions != 1 || observations != 1 || posts.Load() != 1 || !closed || released.Load() || stopped || scrubbed || removed || waits.Load() != 0 {
+					t.Fatalf("uncertain restart: err=%v actions=%d observations=%d posts=%d closed=%t released=%t stopped=%t scrubbed=%t removed=%t waits=%d", err, actions, observations, posts.Load(), closed, released.Load(), stopped, scrubbed, removed, waits.Load())
+				}
+				return
+			}
 			err = r.exercise(ctx, ctx, ctx, &delivery{revision: "test"})
 			success := scenario == "success"
 			launched := scenario != "lost launch"

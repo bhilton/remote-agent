@@ -433,6 +433,13 @@ as its chain. After an independent liveness check, the controller releases
 the workload and verifies normal completion. This case tests assignment
 and submission without interrupting the guest.
 
+The separate opt-in Ubuntu case checks REL-2 across one forced guest
+restart. It syncs provisioning before launch and leaves process durability
+to the agent. The host confirms the original assignment, persistent run
+marker and changed kernel session before starting one recovery agent on
+the original state. It checks the original process and boot identities
+over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
+
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
 Q56 to Q69 come from the review after M3

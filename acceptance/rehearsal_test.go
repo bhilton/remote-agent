@@ -50,7 +50,7 @@ func pinAgent(cfg *tls.Config, leaf *x509.Certificate) string {
 
 func validateRehearsal(instance, bundle, evidence string) error {
 	if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(instance) || bundle == "" || evidence == "" {
-		return errors.New("supply -rehearsal-instance, -rehearsal-bundle and -rehearsal-evidence together")
+		return errors.New("supply a valid instance, bundle and evidence file together")
 	}
 	root, err := os.Stat(contractRoot)
 	if err != nil {
@@ -89,41 +89,90 @@ func validateRehearsal(instance, bundle, evidence string) error {
 // TestRebootRehearsal runs only the preparation and normal completion path.
 func TestRebootRehearsal(t *testing.T) {
 	covers(t, "QA-1", "PLAT-1", "SEC-8", "ADR 0047")
-	supplied := false
-	flag.Visit(func(f *flag.Flag) {
-		if strings.HasPrefix(f.Name, "rehearsal-") {
-			supplied = true
+	runAssignedGuest(t, false)
+}
+
+// TestUbuntuReboot forces one restart of an explicitly assigned disposable guest.
+func TestUbuntuReboot(t *testing.T) {
+	covers(t, "QA-1", "PLAT-1", "REL-2", "SEC-8", "ADR 0047")
+	runAssignedGuest(t, true)
+}
+
+var (
+	forceInstance  = flag.String("force-restart-instance", "", "exclusive disposable Lima guest to forcibly restart")
+	rebootBundle   = flag.String("reboot-bundle", "", "extracted Linux ARM64 bundle")
+	rebootEvidence = flag.String("reboot-evidence", "", "new private journal outside checkout")
+)
+
+func guestOptIn(flags *flag.FlagSet, restart bool) (bool, error) {
+	var rehearsal, reboot int
+	flags.Visit(func(f *flag.Flag) {
+		switch {
+		case strings.HasPrefix(f.Name, "rehearsal-"):
+			rehearsal++
+		case f.Name == "force-restart-instance" || strings.HasPrefix(f.Name, "reboot-"):
+			reboot++
 		}
 	})
-	if !supplied {
-		t.Skip("no assigned rehearsal guest")
+	if rehearsal+reboot == 0 {
+		return false, nil
 	}
-	if err := validateRehearsal(*rehearsalInstance, *rehearsalBundle, *rehearsalEvidence); err != nil {
+	if rehearsal+reboot != 3 || (rehearsal != 0 && reboot != 0) {
+		return false, errors.New("supply all three flags for exactly one of rehearsal or forced restart")
+	}
+	return restart == (reboot == 3), nil
+}
+
+func runAssignedGuest(t *testing.T, restart bool) {
+	t.Helper()
+	if enabled, err := guestOptIn(flag.CommandLine, restart); err != nil {
+		t.Fatal(err)
+	} else if !enabled {
+		t.Skip("no assigned guest for this case")
+	}
+	instance, bundle, evidence := *rehearsalInstance, *rehearsalBundle, *rehearsalEvidence
+	if restart {
+		instance, bundle, evidence = *forceInstance, *rebootBundle, *rebootEvidence
+	}
+	if err := validateRehearsal(instance, bundle, evidence); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(caseContext(t), startup.or(time.Minute))
 	defer cancel()
 	s := provision(t)
-	d, err := prepareDelivery(ctx, *rehearsalBundle, s)
+	d, err := prepareDelivery(ctx, bundle, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newRehearsal(t, s, *rehearsalInstance)
-	r.file, err = os.OpenFile(*rehearsalEvidence, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	r := newRehearsal(t, s, instance)
+	r.lifetime = helperLimit.or(5 * time.Minute)
+	if restart {
+		r.realGuest = true
+		r.lifetime = helperLimit.or(10 * time.Minute)
+		r.recovery = recoveryLimit.or(5 * time.Minute)
+		r.requestReboot = r.forceRestart
+		r.result.evidence = evidence
+	}
+	r.file, err = os.OpenFile(evidence, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cleanup, stop := cleanupContext(t)
 	defer stop()
 	if err := r.runGuest(ctx, caseContext(t), cleanup, d); err != nil {
-		t.Fatalf("%s: %v", *rehearsalEvidence, err)
+		t.Fatalf("%s: %v", evidence, err)
 	}
 }
 
 type rehearsal struct {
 	*rebootRun
+	realGuest                                   bool
+	lifetime                                    time.Duration
 	dir, unit, fingerprint                      string
-	invocation                                  string
+	invocation, marker, kernel                  string
+	commandDone                                 <-chan error
+	cancelRecovery                              context.CancelFunc
+	disrupted, confirmed                        bool
 	pid                                         int
 	created, launched, releaseNeeded, untrusted bool
 	ssh                                         func(context.Context, string, io.Reader) (string, error)
@@ -138,12 +187,17 @@ func newRehearsal(t *testing.T, s *tlsSetup, instance string) *rehearsal {
 	r.fingerprint = pinAgent(r.tls, s.agent.Cert)
 	r.target = instance
 	r.request = requestLimit.or(10 * time.Second)
-	r.workload = client.StartRequest{RequestID: token, Argv: helperSteps(dir+"/testprog", allowance(helperLimit.or(5*time.Minute)), "listen:"+dir+"/listen", "await:"+dir+"/release", "exit:6")}
+	r.workload.RequestID = token
+	r.result = rebootResult{classification: "infrastructure_error", identity: "unverified", process: "unverified", reason: "unverified"}
 	return r
 }
 
 func (r *rehearsal) runGuest(setup, ctx, cleanup context.Context, d *delivery) (err error) {
 	defer func() {
+		if r.requestReboot != nil {
+			err = r.finishGuest(err)
+			return
+		}
 		r.record("result", map[string]any{"rehearsal_passed": err == nil && r.result.evidenceErr == nil, "error": diagnostic(err)})
 		err = errors.Join(err, r.result.evidenceErr, r.file.Close())
 	}()
@@ -179,8 +233,20 @@ func (r *rehearsal) runGuest(setup, ctx, cleanup context.Context, d *delivery) (
 	return r.exercise(setup, ctx, cleanup, d)
 }
 
+func matchesGuestAgent(agent *client.AgentInfo, listen ListenFile) bool {
+	return agent != nil && agent.OS == "linux" && agent.Arch == "arm64" && !agent.DeveloperMode && agent.StartedAt.Equal(listen.StartedAt)
+}
+
 func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (err error) {
-	if !r.record("case", map[string]any{"case": "pre-reboot rehearsal", "revision": d.revision, "sha256": d.sums, "directory": r.dir, "unit": r.unit, "request_id": r.workload.RequestID, "expected": "exited 6"}) {
+	fields := map[string]any{"case": "pre-reboot rehearsal", "revision": d.revision, "sha256": d.sums, "directory": r.dir, "unit": r.unit, "request_id": r.workload.RequestID, "expected": "exited 6"}
+	if r.requestReboot != nil {
+		r.marker = rand.Text()
+		fields["case"], fields["simulated"], fields["target"] = "full reboot", !r.realGuest, r.target
+		fields["marker"], fields["helper_timeout"] = r.marker, r.lifetime.String()
+		fields["expected"] = "finished, interrupted, boot ID changed when available"
+	}
+	r.workload.Argv = helperSteps(r.dir+"/testprog", allowance(r.lifetime), "listen:"+r.dir+"/listen", "await:"+r.dir+"/release", "exit:6")
+	if !r.record("case", fields) {
 		return r.result.evidenceErr
 	}
 	defer func() {
@@ -198,6 +264,9 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 		return err
 	}
 	defer func() {
+		if stop == nil {
+			return
+		}
 		e := stop()
 		r.untrusted = r.untrusted || errors.Is(e, limavm.ErrTrust)
 		err = errors.Join(err, e)
@@ -207,21 +276,41 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 	if err != nil {
 		return err
 	}
+	// A lost reply alone cannot establish an environmental failure.
+	r.result.classification = "inconclusive"
 	agent := r.initialAgent(ctx)
-	if agent == nil || agent.OS != "linux" || agent.Arch != "arm64" || agent.DeveloperMode || !agent.StartedAt.Equal(listen.StartedAt) {
-		return errors.New("initial agent missing or mismatched")
+	if agent == nil {
+		return errors.New("initial agent unavailable")
+	}
+	if !matchesGuestAgent(agent, listen) {
+		r.result.classification = "infrastructure_error"
+		return errors.New("initial agent mismatched")
 	}
 	// Even a lost POST reply can leave a runner waiting for the gate.
 	r.releaseNeeded = true
+	until := time.Now().Add(r.lifetime)
 	id := r.startWork(ctx)
 	if id == "" {
 		return errors.New("running workload not established")
+	}
+	if r.requestReboot != nil {
+		r.result.classification = "infrastructure_error"
+		// Retire the original forward before the final independent probe.
+		err = stop()
+		stop = nil
+		if err != nil {
+			r.untrusted = errors.Is(err, limavm.ErrTrust)
+			return err
+		}
 	}
 	if _, err = r.command(ctx, limavm.Probe(r.dir, r.request)+"\n"+r.checkUnit(), nil); err != nil {
 		return err
 	}
 	if !r.record("probe", map[string]any{"listener": r.dir + "/listen", "invocation": r.invocation, "pid": r.pid}) {
 		return r.result.evidenceErr
+	}
+	if r.requestReboot != nil {
+		return r.restart(ctx, until, d, agent, id)
 	}
 	if err = r.release(ctx); err != nil {
 		return err

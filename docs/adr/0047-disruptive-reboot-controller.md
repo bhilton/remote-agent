@@ -165,7 +165,53 @@ and remove credentials when safe. Remove successful runs' files, retain
 failed-run diagnostics and report remaining resources. Preserve an
 established failure through cleanup. Incomplete cleanup precludes a pass.
 
+### Force one restart of an assigned Ubuntu guest (M7.8)
+
+Keep the rehearsal incapable of disruption. Use a separate host test,
+`TestUbuntuReboot`, with `-force-restart-instance NAME`, `-reboot-bundle DIR`
+and `-reboot-evidence FILE`. Apply the rehearsal's bundle, journal,
+assignment and service checks. Skip without these flags. Reject partial
+or mixed opt-ins before either case touches a guest. Never infer a target.
+
+Before the first launch, create a fresh random marker and sync the two
+programs, configuration, guest credentials, marker, run directory and
+its parent by name. Losing setup would obscure the result. Leave agent
+records to the agent's own durability policy. After submission, check
+the helper listener and original unit immediately before recording
+intent. Require enough of the helper lifetime (default 10m) left to
+cover recovery. Issue one `limactl restart --force NAME` on the host.
+Observe its completion separately from independent recovery. Give the
+command the same recovery deadline, reap it and serialize journal writes.
+A lost reply still requires independent observation. A certificate pin
+mismatch is a local verification failure.
+
+Rediscover the SSH port under the original assignment and pinned key.
+Only read the marker and kernel boot UUID until the marker matches and
+a valid different kernel UUID is observed. Retire the original tunnel.
+Check the original provisioning and move any stale listen file aside
+before starting a distinct transient unit once with the same state and
+configuration. The agent can settle work before serving. After an
+ambiguous launch, use read-only discovery of that unit. Never move the
+listener again or launch another agent.
+Bind the fresh listen file to the active unit and authenticated agent
+as in the rehearsal. Use a fresh socket and client with the original
+certificate pin. PIDs, ports and timestamps can repeat across boots.
+Verify unit continuity through the lookup and apply the findings above.
+
+Use rehearsal cleanup until disruption is possible, including a definite
+failure to issue the command. From then on never release the old gate or
+stop the original unit. Only clean verified recovery resources after
+independent confirmation. Close host resources even on loss of assignment.
+Record remaining resources, preserve failed or uncertain runs' diagnostics
+and remove credentials when safe. Incomplete cleanup prevents a pass.
+
 ## Alternatives considered
+
+- A switch on the rehearsal could turn its ordinary invocation into a
+  disruptive one. Naming the instance in the action flag keeps them separate.
+- Syncing agent state from the test would change the behavior under test.
+- Automatic service restart could settle work before independent checks
+  establish which agent wrote the outcome.
 
 - An agent description alone leaves submission and independently
   observed liveness untested. A rejected reboot is a setup failure

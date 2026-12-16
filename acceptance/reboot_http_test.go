@@ -126,11 +126,8 @@ func rebootRead[T any](ctx context.Context, r *rebootRun, op string, recovering 
 		if !recovering || !transientRebootError(err) {
 			break
 		}
-		pause := min(10*time.Second, time.Duration(float64(delay)*(.9+.2*rand.Float64())))
-		select {
-		case <-ctx.Done():
-			return nil, false
-		case <-time.After(pause):
+		if !rebootPause(ctx, delay) {
+			break
 		}
 	}
 	return nil, false
@@ -140,5 +137,15 @@ func isCertificateError(err error) bool {
 	_, unknown := errors.AsType[x509.UnknownAuthorityError](err)
 	_, invalid := errors.AsType[x509.CertificateInvalidError](err)
 	_, name := errors.AsType[x509.HostnameError](err)
-	return unknown || invalid || name
+	return unknown || invalid || name || errors.Is(err, errAgentMismatch)
+}
+
+func rebootPause(ctx context.Context, delay time.Duration) bool {
+	pause := min(10*time.Second, time.Duration(float64(delay)*(.9+.2*rand.Float64())))
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(pause):
+	}
+	return true
 }
