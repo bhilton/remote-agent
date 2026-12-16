@@ -21,6 +21,9 @@ func (r *rehearsal) finishGuest(err error) error {
 			r.result.classification = "infrastructure_error"
 		}
 	}
+	if r.graceful {
+		r.record("measurement", map[string]any{"measurement": r.measurement})
+	}
 	res := r.finish()
 	if res.classification == "passed" {
 		return nil
@@ -58,7 +61,11 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 	}
 	ctx, cancel := context.WithTimeout(parent, r.recovery)
 	defer cancel()
-	if !r.record("disruption_requested", map[string]any{"action": "restart --force", "instance": r.target, "recovery": r.recovery.String()}) {
+	action := "restart --force"
+	if r.graceful {
+		action = gracefulAction
+	}
+	if !r.record("disruption_requested", map[string]any{"action": action, "instance": r.target, "recovery": r.recovery.String()}) {
 		return r.result.evidenceErr
 	}
 	if err := ctx.Err(); err != nil {
@@ -93,7 +100,18 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 	if err := r.confirmKernel(ctx); err != nil {
 		return err
 	}
-	return r.recoverAgent(ctx, d, before, id)
+	original := r.unit
+	err = r.recoverAgent(ctx, d, before, id)
+	if r.graceful && !r.untrusted && ctx.Err() == nil && r.result.evidenceErr == nil {
+		err = errors.Join(err, r.observeShutdown(ctx, original))
+	}
+	if r.graceful && r.measurement != "complete" && r.result.classification == "passed" {
+		r.result.classification = "inconclusive"
+		if err == nil {
+			err = errors.New("incomplete orderly reboot measurement")
+		}
+	}
+	return err
 }
 
 func temporaryManagementError(err error) bool {
@@ -220,6 +238,8 @@ if test -e state/agent/listen.json; then mv state/agent/listen.json listen.previ
 	}
 	_, err = r.retrySSH(ctx, "continuity", r.checkUnit())
 	r.judge(p, id, err == nil)
+	r.observedProcess = err == nil && p.ID == id && p.RequestID == r.workload.RequestID && p.State == client.StateFinished && p.FinishedAt != nil &&
+		p.Outcome != "" && (p.Outcome != client.OutcomeExited || p.ExitCode != nil)
 	if err != nil {
 		return err
 	}
