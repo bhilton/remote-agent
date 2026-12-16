@@ -440,6 +440,15 @@ marker and changed kernel session before starting one recovery agent on
 the original state. It checks the original process and boot identities
 over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
 
+The planned Ubuntu orderly reboot measurement (Q72, REL-2, QA-1, PLAT-1)
+uses the same external controller and a single guest `systemctl reboot`
+request over SSH. Require persistent journaling before disruption. Verify
+that PID 1 stopped `multi-user.target` after the final workload probe in
+the original boot, separately from confirming the new kernel session.
+Report measurement completeness separately from the process, reason and
+boot identity findings. A complete measurement that reveals a REL-2
+violation fails the Go test ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
+
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
 Q56 to Q69 come from the review after M3

@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 	"time"
 
@@ -89,50 +88,64 @@ func validateRehearsal(instance, bundle, evidence string) error {
 // TestRebootRehearsal runs only the preparation and normal completion path.
 func TestRebootRehearsal(t *testing.T) {
 	covers(t, "QA-1", "PLAT-1", "SEC-8", "ADR 0047")
-	runAssignedGuest(t, false)
+	runAssignedGuest(t, "rehearsal-instance")
 }
 
 // TestUbuntuReboot forces one restart of an explicitly assigned disposable guest.
 func TestUbuntuReboot(t *testing.T) {
 	covers(t, "QA-1", "PLAT-1", "REL-2", "SEC-8", "ADR 0047")
-	runAssignedGuest(t, true)
+	runAssignedGuest(t, "force-restart-instance")
+}
+
+// TestUbuntuGracefulReboot measures settlement after an orderly guest shutdown.
+func TestUbuntuGracefulReboot(t *testing.T) {
+	covers(t, "QA-1", "PLAT-1", "REL-2", "SEC-8", "ADR 0047")
+	runAssignedGuest(t, "graceful-reboot-instance")
 }
 
 var (
-	forceInstance  = flag.String("force-restart-instance", "", "exclusive disposable Lima guest to forcibly restart")
-	rebootBundle   = flag.String("reboot-bundle", "", "extracted Linux ARM64 bundle")
-	rebootEvidence = flag.String("reboot-evidence", "", "new private journal outside checkout")
+	gracefulInstance = flag.String("graceful-reboot-instance", "", "exclusive disposable Lima guest to reboot with systemctl")
+	forceInstance    = flag.String("force-restart-instance", "", "exclusive disposable Lima guest to forcibly restart")
+	rebootBundle     = flag.String("reboot-bundle", "", "extracted Linux ARM64 bundle")
+	rebootEvidence   = flag.String("reboot-evidence", "", "new private journal outside checkout")
 )
 
-func guestOptIn(flags *flag.FlagSet, restart bool) (bool, error) {
-	var rehearsal, reboot int
+func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
+	var selected string
+	var targets, rehearsal, reboot int
 	flags.Visit(func(f *flag.Flag) {
-		switch {
-		case strings.HasPrefix(f.Name, "rehearsal-"):
+		switch f.Name {
+		case "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance":
+			targets++
+			selected = f.Name
+		case "rehearsal-bundle", "rehearsal-evidence":
 			rehearsal++
-		case f.Name == "force-restart-instance" || strings.HasPrefix(f.Name, "reboot-"):
+		case "reboot-bundle", "reboot-evidence":
 			reboot++
 		}
 	})
-	if rehearsal+reboot == 0 {
+	if targets+rehearsal+reboot == 0 {
 		return false, nil
 	}
-	if rehearsal+reboot != 3 || (rehearsal != 0 && reboot != 0) {
-		return false, errors.New("supply all three flags for exactly one of rehearsal or forced restart")
+	if targets != 1 || rehearsal+reboot != 2 || (selected == "rehearsal-instance" && rehearsal != 2) || (selected != "rehearsal-instance" && reboot != 2) {
+		return false, errors.New("supply one instance flag and its matching bundle and evidence flags")
 	}
-	return restart == (reboot == 3), nil
+	return action == selected, nil
 }
 
-func runAssignedGuest(t *testing.T, restart bool) {
+func runAssignedGuest(t *testing.T, action string) {
 	t.Helper()
-	if enabled, err := guestOptIn(flag.CommandLine, restart); err != nil {
+	if enabled, err := guestOptIn(flag.CommandLine, action); err != nil {
 		t.Fatal(err)
 	} else if !enabled {
 		t.Skip("no assigned guest for this case")
 	}
 	instance, bundle, evidence := *rehearsalInstance, *rehearsalBundle, *rehearsalEvidence
-	if restart {
+	if action != "rehearsal-instance" {
 		instance, bundle, evidence = *forceInstance, *rebootBundle, *rebootEvidence
+		if action == "graceful-reboot-instance" {
+			instance = *gracefulInstance
+		}
 	}
 	if err := validateRehearsal(instance, bundle, evidence); err != nil {
 		t.Fatal(err)
@@ -146,11 +159,15 @@ func runAssignedGuest(t *testing.T, restart bool) {
 	}
 	r := newRehearsal(t, s, instance)
 	r.lifetime = helperLimit.or(5 * time.Minute)
-	if restart {
+	if action != "rehearsal-instance" {
 		r.realGuest = true
 		r.lifetime = helperLimit.or(10 * time.Minute)
 		r.recovery = recoveryLimit.or(5 * time.Minute)
-		r.requestReboot = r.forceRestart
+		if action == "graceful-reboot-instance" {
+			r.enableGraceful()
+		} else {
+			r.requestReboot = r.forceRestart
+		}
 		r.result.evidence = evidence
 	}
 	r.file, err = os.OpenFile(evidence, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -159,7 +176,11 @@ func runAssignedGuest(t *testing.T, restart bool) {
 	}
 	cleanup, stop := cleanupContext(t)
 	defer stop()
-	if err := r.runGuest(ctx, caseContext(t), cleanup, d); err != nil {
+	err = r.runGuest(ctx, caseContext(t), cleanup, d)
+	if r.graceful {
+		t.Logf("%s: orderly reboot measurement %s, verdict %s (identity %s, process %s, reason %s)", evidence, r.measurement, r.result.classification, r.result.identity, r.result.process, r.result.reason)
+	}
+	if err != nil {
 		t.Fatalf("%s: %v", evidence, err)
 	}
 }
@@ -167,6 +188,9 @@ func runAssignedGuest(t *testing.T, restart bool) {
 type rehearsal struct {
 	*rebootRun
 	realGuest                                   bool
+	graceful, observedProcess                   bool
+	probeUS                                     uint64
+	measurement                                 string
 	lifetime                                    time.Duration
 	dir, unit, fingerprint                      string
 	invocation, marker, kernel                  string
@@ -242,6 +266,9 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 	if r.requestReboot != nil {
 		r.marker = rand.Text()
 		fields["case"], fields["simulated"], fields["target"] = "full reboot", !r.realGuest, r.target
+		if r.graceful {
+			fields["case"] = "orderly reboot"
+		}
 		fields["marker"], fields["helper_timeout"] = r.marker, r.lifetime.String()
 		fields["expected"] = "finished, interrupted, boot ID changed when available"
 	}
@@ -303,10 +330,17 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 			return err
 		}
 	}
-	if _, err = r.command(ctx, limavm.Probe(r.dir, r.request)+"\n"+r.checkUnit(), nil); err != nil {
+	probe := limavm.Probe(r.dir, r.request) + "\n" + r.checkUnit()
+	observation := map[string]any{"listener": r.dir + "/listen", "invocation": r.invocation, "pid": r.pid}
+	if r.graceful {
+		err = r.orderlyProbe(ctx, probe, observation)
+	} else {
+		_, err = r.command(ctx, probe, nil)
+	}
+	if err != nil {
 		return err
 	}
-	if !r.record("probe", map[string]any{"listener": r.dir + "/listen", "invocation": r.invocation, "pid": r.pid}) {
+	if !r.record("probe", observation) {
 		return r.result.evidenceErr
 	}
 	if r.requestReboot != nil {

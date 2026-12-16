@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -23,11 +24,21 @@ import (
 	"github.com/bhilton/remote-agent/acceptance/limavm"
 )
 
-// TestGuestOptIn checks both entry points before either can reach Lima.
+// TestGracefulOptIn requires a dedicated target so the graceful case can
+// never be selected by a forced restart or rehearsal invocation.
+func TestGracefulOptIn(t *testing.T) {
+	covers(t, "QA-1", "ADR 0047")
+	action := flag.Lookup("graceful-reboot-instance")
+	if action == nil || action.DefValue != "" {
+		t.Fatal("missing explicit graceful reboot opt-in without a default target")
+	}
+}
+
+// TestGuestOptIn checks all entry points before any can reach Lima.
 func TestGuestOptIn(t *testing.T) {
 	covers(t, "QA-1", "ADR 0047")
-	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence"}
-	for mask := range 64 {
+	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance"}
+	for mask := range 128 {
 		f := flag.NewFlagSet("guest", flag.ContinueOnError)
 		for i, name := range names {
 			f.String(name, "", "")
@@ -37,12 +48,12 @@ func TestGuestOptIn(t *testing.T) {
 				}
 			}
 		}
-		for _, restart := range []bool{true, false} {
+		for expected, restart := range map[int]string{7: names[0], 56: names[3], 70: names[6]} {
 			enabled, err := guestOptIn(f, restart)
-			want := restart && mask == 7 || !restart && mask == 56
-			invalid := mask != 0 && mask != 7 && mask != 56
+			want := mask == expected
+			invalid := mask != 0 && mask != 7 && mask != 56 && mask != 70
 			if enabled != want || (err != nil) != invalid {
-				t.Errorf("flags %06b restart %t enabled %t err %v", mask, restart, enabled, err)
+				t.Errorf("flags %07b restart %s enabled %t err %v", mask, restart, enabled, err)
 			}
 		}
 	}
@@ -56,6 +67,11 @@ func TestUbuntuController(t *testing.T) {
 		t.Skip("Lima uses Unix sockets in /tmp")
 	}
 	for scenario, want := range map[string]string{
+		"graceful no outcome":  "failed",
+		"graceful interrupted": "passed", "graceful nonzero": "passed", "graceful lost": "passed", "graceful rejected": "infrastructure_error",
+		"graceful no journal": "infrastructure_error", "graceful inactive": "infrastructure_error", "graceful clock": "infrastructure_error",
+		"graceful trust": "infrastructure_error", "graceful exited": "failed", "graceful no code": "failed", "graceful missing": "inconclusive", "graceful missing exited": "failed",
+		"graceful stale": "inconclusive", "graceful wrong boot": "inconclusive", "graceful malformed": "inconclusive", "graceful wrong PID": "inconclusive", "graceful failed job": "inconclusive",
 		"initial 500": "inconclusive", "lost POST": "inconclusive",
 		"pending": "passed", "lost launch": "passed", "missing": "inconclusive", "no return": "inconclusive", "old kernel": "inconclusive", "continuity": "inconclusive",
 		"schema and cleanup": "failed", "pin": "infrastructure_error", "marker": "infrastructure_error", "stop": "infrastructure_error", "rejected": "infrastructure_error", "probe": "infrastructure_error", "lifetime": "infrastructure_error",
@@ -121,6 +137,12 @@ func TestUbuntuController(t *testing.T) {
 						}
 						lookups.Add(1)
 						switch scenario {
+						case "graceful no outcome":
+							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z"}`)
+						case "graceful no code":
+							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"exited"}`)
+						case "graceful exited", "graceful missing exited":
+							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"exited","exit_code":143,"detail":"terminated"}`)
 						case "missing":
 							w.WriteHeader(404)
 							fmt.Fprint(w, `{"error":{"code":"process_not_found","message":"missing"}}`)
@@ -175,11 +197,50 @@ echo observed
 				}
 				return scenario == "rejected", io.EOF
 			}
+			if strings.HasPrefix(scenario, "graceful ") {
+				r.enableGraceful()
+			}
+			var persistent, queried bool
 			const old = "11111111-1111-4111-8111-111111111111"
 			const fresh = "22222222-2222-4222-8222-222222222222"
 			const listen = "\n" + `{"address":"127.0.0.1:12345","pid":41,"started_at":"2026-01-01T00:00:00Z"}`
 			r.ssh = func(ctx context.Context, script string, _ io.Reader) (string, error) {
-				if actions > 0 && scenario != "rejected" && !confirmed {
+				if strings.Contains(script, "systemctl reboot") {
+					actions++
+					data, e := os.ReadFile(r.file.Name())
+					if !r.graceful || !persistent || !probed || posts.Load() != 1 || closed != 1 || strings.Count(script, "sudo -n systemctl reboot") != 1 || e != nil || !strings.Contains(string(data), `"monotonic_us":100`) || !strings.Contains(string(data), `"action":"sudo -n systemctl reboot"`) {
+						t.Fatal("unsafe reboot", script)
+					}
+					switch scenario {
+					case "graceful lost":
+						return "", limavm.ErrTransient
+					case "graceful trust":
+						return "", limavm.ErrTrust
+					case "graceful rejected", "graceful nonzero":
+						// Run the controller shell with only a stand-in for sudo. A failed
+						// dispatch can mean systemd queued the reboot but lost its reply.
+						marker := filepath.Join(dir, "dispatched")
+						stub := `sudo() {
+ if test "$2" = "-l"; then test "${ALLOW:-no}" = yes; return; fi
+ echo "$*" >> "$MARKER"
+ return 1
+}
+`
+						cmd := exec.CommandContext(ctx, "/bin/sh", "-c", stub+script)
+						cmd.Env = []string{"PATH=" + dir, "MARKER=" + marker}
+						if scenario == "graceful nonzero" {
+							cmd.Env = append(cmd.Env, "ALLOW=yes")
+						}
+						out, err := cmd.Output()
+						calls, readErr := os.ReadFile(marker)
+						if scenario == "graceful rejected" && !errors.Is(readErr, os.ErrNotExist) || scenario == "graceful nonzero" && string(calls) != "-n systemctl reboot\n" {
+							t.Fatalf("unexpected dispatch %q", calls)
+						}
+						return strings.TrimSpace(string(out)), err
+					}
+					return "acknowledged", nil
+				}
+				if actions > 0 && scenario != "rejected" && scenario != "graceful rejected" && !confirmed {
 					if !strings.Contains(script, "/marker /proc/sys/kernel/random/boot_id") {
 						t.Fatal("unconfirmed guest mutation", script)
 					}
@@ -200,6 +261,50 @@ echo observed
 					return r.marker + "\n" + fresh, nil
 				}
 				switch {
+				case strings.Contains(script, "journalctl"):
+					boot := strings.ReplaceAll(old, "-", "")
+					if !r.graceful || !strings.Contains(script, "sudo -n journalctl") || !strings.Contains(script, "/var/log/journal/$(cat /etc/machine-id)") || !strings.Contains(script, "_BOOT_ID="+boot) {
+						t.Fatal("wrong journal", script)
+					}
+					if !confirmed {
+						if probed {
+							t.Fatal("late preflight")
+						}
+						persistent = true
+						if scenario == "graceful no journal" {
+							return "", nil
+						}
+						return `{"_BOOT_ID":"` + boot + `"}`, nil
+					}
+					if lookups.Load() != 1 || stopped {
+						t.Fatal("journal out of order")
+					}
+					if strings.Contains(script, initialUnit) {
+						if scenario == "graceful interrupted" {
+							if !strings.Contains(script, "--reverse") || !strings.Contains(script, "-n 8") {
+								t.Fatal("expected bounded newest-first diagnostics", script)
+							}
+							return strings.Repeat("x", 600) + "\nshutdown event", nil
+						}
+						return "", io.EOF
+					}
+					queried = true
+					entry := `{"_BOOT_ID":"` + boot + `","__MONOTONIC_TIMESTAMP":"101","_PID":"1","UNIT":"multi-user.target","JOB_TYPE":"stop","JOB_RESULT":"done"}`
+					switch scenario {
+					case "graceful missing", "graceful missing exited":
+						return "", io.EOF
+					case "graceful stale":
+						entry = strings.Replace(entry, "101", "100", 1)
+					case "graceful wrong boot":
+						entry = strings.Replace(entry, boot, strings.ReplaceAll(fresh, "-", ""), 1)
+					case "graceful malformed":
+						entry = strings.Replace(entry, "101", "bad", 1)
+					case "graceful wrong PID":
+						entry = strings.Replace(entry, `"1"`, `"2"`, 1)
+					case "graceful failed job":
+						entry = strings.Replace(entry, "done", "failed", 1)
+					}
+					return entry, nil
 				case strings.Contains(script, "mkdir "):
 					return old, nil
 				case strings.Contains(script, "tar -xf"):
@@ -242,6 +347,19 @@ echo observed
 						return "", io.EOF
 					}
 					probed = true
+					if r.graceful {
+						active := strings.Index(script, "systemctl is-active --quiet multi-user.target")
+						if active <= strings.Index(script, "check InvocationID") || strings.Index(script, "CLOCK_MONOTONIC") <= active {
+							t.Fatal("probe order", script)
+						}
+						if scenario == "graceful inactive" {
+							return "", io.EOF
+						}
+						if scenario == "graceful clock" {
+							return "invalid", nil
+						}
+						return "100", nil
+					}
 				case strings.Contains(script, "touch release"):
 					released = true
 				case strings.Contains(script, "systemctl stop"):
@@ -272,8 +390,8 @@ echo observed
 				t.Fatalf("result %+v err %v", r.result, err)
 			}
 			wantPost := scenario != "initial 500"
-			wantAction := wantPost && scenario != "lost POST" && scenario != "probe" && scenario != "lifetime"
-			wantObservation := wantAction && scenario != "rejected"
+			wantAction := wantPost && scenario != "lost POST" && scenario != "probe" && scenario != "lifetime" && scenario != "graceful no journal" && scenario != "graceful inactive" && scenario != "graceful clock"
+			wantObservation := wantAction && scenario != "rejected" && scenario != "graceful rejected" && scenario != "graceful trust"
 			if actions > 1 || (actions == 1) != wantAction || posts.Load() > 1 || (posts.Load() == 1) != wantPost || observations > 1 || (observations == 1) != wantObservation {
 				t.Errorf("actions %d observations %d posts %d", actions, observations, posts.Load())
 			}
@@ -284,11 +402,30 @@ echo observed
 			if opened != closed || opened != wantTunnels {
 				t.Errorf("tunnels opened %d closed %d want %d", opened, closed, wantTunnels)
 			}
-			wantRelease := wantPost && !wantObservation
-			wantStop := !wantObservation || confirmed
+			wantRelease := wantPost && !wantObservation && scenario != "graceful trust"
+			wantStop := !wantObservation && scenario != "graceful trust" || confirmed
 			wantScrub := wantStop && scenario != "stop" && scenario != "schema and cleanup"
 			if released != wantRelease || stopped != wantStop || scrubbed != wantScrub || removed != (want == "passed") {
 				t.Errorf("release %t stop %t scrub %t removed %t", released, stopped, scrubbed, removed)
+			}
+			if r.graceful {
+				data, e := os.ReadFile(r.file.Name())
+				complete := want == "passed" || scenario == "graceful exited"
+				if queried != confirmed || (r.measurement == "complete") != complete || e != nil || !strings.Contains(string(data), `"measurement":"`+r.measurement+`"`) || !strings.Contains(string(data), `"classification":"`+want+`"`) {
+					t.Errorf("wrong measurement %s %v", data, e)
+				}
+				if strings.HasSuffix(scenario, "exited") && (r.result.process != "failed" || !strings.Contains(string(data), `"exit_code":143`) || !strings.Contains(string(data), `"detail":"terminated"`)) {
+					t.Errorf("missing failed process %s", data)
+				}
+				if scenario == "graceful missing" && r.result.process != "passed" {
+					t.Fatal("lost process verdict")
+				}
+				if scenario == "graceful interrupted" && !strings.Contains(string(data), "shutdown event") {
+					t.Fatal("shutdown diagnostics truncated")
+				}
+				if (scenario == "graceful lost" || scenario == "graceful nonzero") && !strings.Contains(string(data), `"reply":"uncertain"`) {
+					t.Fatal("lost reply")
+				}
 			}
 			if scenario == "pending" {
 				data, err := os.ReadFile(r.file.Name())

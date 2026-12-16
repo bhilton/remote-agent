@@ -205,7 +205,58 @@ independent confirmation. Close host resources even on loss of assignment.
 Record remaining resources, preserve failed or uncertain runs' diagnostics
 and remove credentials when safe. Incomplete cleanup prevents a pass.
 
+### Measure orderly shutdown on Ubuntu (M7.9, Q72)
+
+Run `TestUbuntuGracefulReboot` with `-graceful-reboot-instance NAME`,
+`-reboot-bundle DIR` and `-reboot-evidence FILE`. Reject partial or mixed
+selections before guest access. Use the real agent and the same
+preparation, assignment, evidence, recovery and cleanup rules as M7.8.
+Keep the workload gated. The runner may record the command's exit during
+shutdown before recovery can settle it. Record what happened and apply
+the REL-2 findings above unchanged. A complete measurement can reveal a
+failed process finding. Preserve the exit code and explanation in that case.
+Report measurement completeness and the acceptance verdict separately
+in the host journal and Go test output. Only a complete measurement with
+a passing verdict and successful cleanup passes the test. For example,
+if the original process is reported as `exited` with code 143 after a
+confirmed orderly reboot, record the complete observation and fail the
+test. A passing test would hide the REL-2 discrepancy from callers that
+only see the exit status.
+
+Before disruption read current-boot entries directly from persistent
+journal storage. A default query can also return volatile entries.
+Leave guest logging configuration alone. In the same SSH operation as
+the final listener and unit probe, check that `multi-user.target` is
+still active after the probe and then sample guest `CLOCK_MONOTONIC`.
+Record the sample and boot ID on the host before requesting reboot.
+Abort on missing prerequisites. A known setup failure is an infrastructure
+error.
+
+Request `sudo -n systemctl reboot` once over pinned SSH. A lost reply
+leaves the request uncertain. Never retry or fall back to a forced restart.
+Confirm continuity and a changed kernel session as in M7.8. On the same
+guest, require a structured PID 1 journal entry from the original boot
+showing a successful stop of `multi-user.target` after the probe.
+Match the original `_BOOT_ID` and require `__MONOTONIC_TIMESTAMP`
+strictly later than the sample in microseconds. This compares journal
+receipt with the probe on one clock within one boot.
+This establishes entry into the shutdown sequence. It cannot prove that
+every shutdown step completed. Collect the original agent unit's events
+for diagnosis when available.
+
+If shutdown evidence is missing, the orderly shutdown measurement is
+inconclusive. Still recover and observe the original process when kernel
+change and assignment are confirmed. Preserve independent violations.
+Prioritize the process lookup over journal reads within the shared
+recovery allowance. Record both findings before cleanup decides which
+diagnostics to retain.
+
 ## Alternatives considered
+
+- A reboot acknowledgement only establishes that a request was accepted.
+  Stopping the agent unit alone can happen during a service restart.
+  Requiring the last shutdown messages risks depending on writes after
+  the journal has stopped recording.
 
 - A switch on the rehearsal could turn its ordinary invocation into a
   disruptive one. Naming the instance in the action flag keeps them separate.
