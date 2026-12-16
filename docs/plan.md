@@ -56,9 +56,12 @@ The host confirmed guest continuity and a new kernel session, started
 one recovery agent and verified the original process outcome, reason
 and changed boot identity.
 M7.9 [measured one orderly Ubuntu ARM64 reboot](experiments/2026-12-ubuntu-graceful.md).
-The measurement completed and REL-2 failed. The runner recorded
-`exited` with code 143 during shutdown (Q72, Q88). Resolving that
-failure, other disruptions, shipped service coverage
+The initial measurement failed its interruption check with `exited`
+and code 143 (Q72). Q88 preserves recorded final outcomes across reboot.
+The [orderly reboot rerun](experiments/2026-12-ubuntu-graceful.md#q88-rerun)
+passed with code 143. Simulated recovery verifies that exits 0, 5 and
+143 survive while unfinished work without a runner is interrupted.
+Other disruptions, shipped service coverage
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
