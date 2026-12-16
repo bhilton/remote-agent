@@ -44,8 +44,11 @@ requests and helper synchronization (ADR 0022). M7.4 exercises the host-side
 [reboot controller](adr/0047-disruptive-reboot-controller.md) against a
 scripted HTTPS target with independent simulated event and assignment
 observations. It checks bounded recovery, retained evidence, interruption
-and boot identity. Real VM delivery, assignment guarantees, event controls,
-reboot verification, other disruptive cases and target runs remain open.
+and boot identity. M7.5 delivered the portable bundle from macOS and ran
+the [ordinary suite on Ubuntu 24.04 ARM64](experiments/2026-12-ubuntu-arm64-bundle.md)
+without Go or a checkout. Full-disk and two group ownership cases skipped.
+Ubuntu x86-64 and Windows 10 guest runs, external assignment guarantees,
+event controls, reboot verification and other disruptive cases remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
