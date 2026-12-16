@@ -11,7 +11,9 @@ up. REL-2 and the agent's behaviour after a kernel change remain open.
 The host and extracted bundle were built from
 `230893eaefa97f7881a0e2ebc6a12238e59ef55c`. The guest ran Ubuntu
 24.04.5 ARM64 with systemd 255 under Lima 2.3.1 in VZ plain mode.
-The host recorded four authenticated HTTP requests.
+A second run at `805257ff38ad1d850d4aee470ff114379ae73881` confirmed
+the combined unit identity check. Both runs made four authenticated
+HTTP requests each.
 
 1. The agent reported Linux ARM64 with developer mode disabled. Its
    start time matched the listen file. The active unit's main PID
@@ -43,6 +45,9 @@ The guest needs no checkout, Go toolchain or installed agent service.
 Run on the host from the repository root. Replace `disposable-ubuntu`
 with the assigned instance. Use absolute paths outside the checkout
 because Go runs the test from the acceptance package directory.
+The host stages a small archive in memory and limits each bundle input
+to 32 MiB. It sends the two binaries, configuration and agent-side
+credentials. The controller key and signing keys stay on the Mac.
 
 ```sh
 set -e

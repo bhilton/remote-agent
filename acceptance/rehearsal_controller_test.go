@@ -33,6 +33,9 @@ import (
 func TestRehearsalPrerequisites(t *testing.T) {
 	covers(t, "QA-1", "PLAT-1", "ADR 0047")
 	journal := filepath.Join(t.TempDir(), "journal")
+	if err := validateRehearsal("fixture", "bundle", journal); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][3]string{{"", "dir", journal}, {"fixture", "", journal}, {"fixture", "dir", ""}, {"--all", "dir", journal}, {"fixture", "dir", "journal"}} {
 		if validateRehearsal(args[0], args[1], args[2]) == nil {
 			t.Errorf("accepted %v", args)
@@ -301,4 +304,33 @@ func TestRehearsalEarlyWait(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// TestRehearsalJournalAlias checks checkout containment on case-insensitive volumes.
+func TestRehearsalJournalAlias(t *testing.T) {
+	covers(t, "QA-1", "ADR 0047")
+	root, err := filepath.Abs(contractRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(filepath.Dir(root), strings.ToUpper(filepath.Base(root)))
+	alt, err := os.Stat(alias)
+	if errors.Is(err, os.ErrNotExist) || alias == root {
+		t.Skip("no alternate case alias")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(original, alt) {
+		t.Skip("case variants name different directories")
+	}
+	for _, dir := range []string{alias, filepath.Join(alias, "acceptance")} {
+		if err := validateRehearsal("fixture", "bundle", filepath.Join(dir, "journal")); err == nil {
+			t.Errorf("accepted checkout alias %s", dir)
+		}
+	}
 }

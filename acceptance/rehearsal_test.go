@@ -52,11 +52,7 @@ func validateRehearsal(instance, bundle, evidence string) error {
 	if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(instance) || bundle == "" || evidence == "" {
 		return errors.New("supply -rehearsal-instance, -rehearsal-bundle and -rehearsal-evidence together")
 	}
-	root, err := filepath.Abs(contractRoot)
-	if err != nil {
-		return err
-	}
-	root, err = filepath.EvalSymlinks(root)
+	root, err := os.Stat(contractRoot)
 	if err != nil {
 		return err
 	}
@@ -72,11 +68,22 @@ func validateRehearsal(instance, bundle, evidence string) error {
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(root, abs)
-	if err != nil || filepath.IsLocal(rel) {
-		return errors.New("journal must be outside checkout")
+	// Symlink resolution can preserve alternate spellings on case-insensitive
+	// volumes. Check directory identity all the way to the volume root.
+	for {
+		info, err := os.Stat(abs)
+		if err != nil {
+			return err
+		}
+		if os.SameFile(root, info) {
+			return errors.New("journal must be outside checkout")
+		}
+		next := filepath.Dir(abs)
+		if next == abs {
+			return nil
+		}
+		abs = next
 	}
-	return nil
 }
 
 // TestRebootRehearsal runs only the preparation and normal completion path.
