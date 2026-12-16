@@ -36,6 +36,11 @@ func (c rebootCase) newClient() (*client.Client, error) {
 	}
 	// Reusing a connection lets net/http replay GETs outside our attempt count.
 	tr := &http.Transport{TLSClientConfig: c.tls, DisableKeepAlives: true, DisableCompression: true}
+	if c.socket != "" {
+		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", c.socket)
+		}
+	}
 	return client.New(c.url, client.WithHTTPClient(&http.Client{Transport: rebootTransport{api, tr},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}))

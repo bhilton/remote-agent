@@ -426,6 +426,13 @@ the guest assignment, probes a controlled workload and observes a kernel
 change independently of the agent. A successful experiment leaves the
 agent outcome and HTTPS assignment checks for the disruptive case.
 
+The [host rehearsal](adr/0047-disruptive-reboot-controller.md) exercises
+the controller through workload preparation on an assigned Ubuntu guest.
+Each HTTPS connection verifies the provisioned agent certificate as well
+as its chain. After an independent liveness check, the controller releases
+the workload and verifies normal completion. This case tests assignment
+and submission without interrupting the guest.
+
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
 Q56 to Q69 come from the review after M3
