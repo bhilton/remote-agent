@@ -1343,8 +1343,9 @@ components:
           description: >
             Why the outcome is `interrupted`. `reboot`: the system was
             restarted while the process had not finished. `runner_lost`: the
-            runner that owned the process ended without recording an
-            outcome, and the system was not restarted. Both are given
+            runner ended without recording an outcome and the agent could
+            not establish a reboot from the boot identities. This includes
+            a reboot when either identity was unavailable. Both are given
             whether or not the command had been started. Later versions add
             reasons.
     Stop:

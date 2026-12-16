@@ -50,8 +50,8 @@ the runner was alive when the answer was made.
 
 | Found | Outcome | `interrupt_reason` |
 |---|---|---|
-| The boot identity in the request record differs from the current one ([ADR 0023](0023-boot-identity-and-boot-mode.md)) | `interrupted` | `reboot` |
-| Same boot, with or without a start on record | `interrupted` | `runner_lost` |
+| The recorded and current boot identities are both nonempty and differ ([ADR 0023](0023-boot-identity-and-boot-mode.md)) | `interrupted` | `reboot` |
+| Same or unavailable boot identity, with or without a start on record | `interrupted` | `runner_lost` |
 
 A lost runner is the same outcome whether or not a start is on record. The
 runner starts the command first and records the start second, so a runner
