@@ -440,7 +440,7 @@ marker and changed kernel session before starting one recovery agent on
 the original state. It checks the original process and boot identities
 over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
 
-The planned Ubuntu orderly reboot measurement (Q72, REL-2, QA-1, PLAT-1)
+The Ubuntu orderly reboot measurement (Q72, REL-2, QA-1, PLAT-1)
 uses the same external controller and a single guest `systemctl reboot`
 request over SSH. Require persistent journaling before disruption. Verify
 that PID 1 stopped `multi-user.target` after the final workload probe in
@@ -504,11 +504,19 @@ evidence for each.
 
 - **Q72** Runners under the unit file with `KillMode=process`
   ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)), beyond a system
-  unit that runs the agent as root. Not measured: a shutdown while runners
-  are in the unit's control group, and what a process is recorded as then;
-  what an operator can do to tracked processes after the unit was stopped;
-  a user unit; a desktop session (PROC-8, Q62); the agent as a standard
-  user under a unit; real hardware. Needed by M7.
+  unit that runs the agent as root. In the [Ubuntu ARM64 orderly reboot
+  measurement](experiments/2026-12-ubuntu-graceful.md), the agent ran as
+  an ordinary user under a transient system unit. Both runner and command
+  survived the unit stop. The runner recorded `exited` with code 143
+  during shutdown, failing REL-2 (Q88). Still open are operator control
+  after unit stop, the shipped unit, a user unit, a desktop session
+  (PROC-8, Q62) and real hardware. Needed by M7.
+- **Q88** How should REL-2 handle a runner that records a command exit
+  during orderly shutdown? The [M7.9 case](experiments/2026-12-ubuntu-graceful.md)
+  requires interruption. An exit code alone cannot distinguish shutdown
+  from an unrelated exit. A completed record also survives a later reboot.
+  How can the agent preserve genuine completions while identifying work
+  interrupted by shutdown?
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -811,7 +819,7 @@ evidence for each.
   project ships therefore carries `KillMode=process`; measured, runner and
   command then survive all three. Under a unit without that line they do
   not, and the agent does not warn of it. Stopping the agent's unit leaves
-  tracked processes running. What is still not measured is Q72.
+  tracked processes running. Q72 tracks shutdown and deployment coverage.
   [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md),
   [experiment](experiments/2026-12-systemd-unit.md)
 - **Q61** A request handler that encounters a full disk returns 500

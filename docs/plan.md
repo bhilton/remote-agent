@@ -54,7 +54,11 @@ assignment and workload liveness, and checked normal completion.
 M7.8 [verified REL-2 across one forced Ubuntu ARM64 restart](experiments/2026-12-ubuntu-rel2.md).
 The host confirmed guest continuity and a new kernel session, started
 one recovery agent and verified the original process outcome, reason
-and changed boot identity. Other disruptions, shipped service coverage
+and changed boot identity.
+M7.9 [measured one orderly Ubuntu ARM64 reboot](experiments/2026-12-ubuntu-graceful.md).
+The measurement completed and REL-2 failed. The runner recorded
+`exited` with code 143 during shutdown (Q72, Q88). Resolving that
+failure, other disruptions, shipped service coverage
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next

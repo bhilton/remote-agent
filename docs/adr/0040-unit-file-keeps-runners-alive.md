@@ -84,9 +84,11 @@ group (Q51), for which a scope per runner would be the group.
 - The manual of systemd advises against the setting, and the journal gets a
   warning at each stop and start of the unit, because processes are left in
   the unit's control group.
-- Runners and commands stay in the control group of the agent's unit. What
-  a shutdown does to them, and what an operator can do to them after the
-  unit was stopped, is not measured (Q72).
+- Runners and commands stay in the control group of the agent's unit.
+  In [one orderly Ubuntu reboot](../experiments/2026-12-ubuntu-graceful.md)
+  both survived the transient unit stop and the runner recorded an exit
+  during shutdown. Operator control after the unit stops remains open
+  (Q72).
 - A successor of the update handover is out of systemd's reach under this
   unit, and with `Restart=always` systemd starts a second agent beside it
   (measured, Q66). The prototype of M8 has to settle that; this record does
