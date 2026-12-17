@@ -25,6 +25,10 @@ runner were alive in the unit's cgroup with unchanged PIDs and start
 ticks. After release the command exited with code zero and the captured
 output contained exactly the two lines `before` and `after`.
 
+A repeat at `a8566b810bf63a37488aab3aa15a475d4003fe9c` passed all
+three cases with the shared client setup and independent cleanup
+timeouts. The respective case durations were 0.66 s, 0.66 s and 5.75 s.
+
 ## Controls and limits
 
 - Without the opt-in, the lifecycle case skipped.
@@ -33,6 +37,10 @@ output contained exactly the two lines `before` and `after`.
 - A two-second startup allowance expired during automatic recovery
   after the agent kill. After the restart delay elapsed there were no
   remaining test units, cgroups, agent or helper processes.
+- With a one-nanosecond shutdown allowance on the repeat, the restart
+  case passed. The explicit stop in the stop/start case timed out as
+  intended. Independent cleanup left no test units, cgroups, agents or
+  helpers after the restart delay.
 
 The shipped start command and boot target were checked separately.
 The case does not establish startup across a reboot, access to a desktop
