@@ -76,8 +76,12 @@ M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
 of the enabled shipped service across an orderly Ubuntu ARM64 reboot
-(REL-3, OPS-1, REL-2, PROC-2, ADR 0048). Desktop sessions, hard hangs,
-other disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
+(REL-3, OPS-1, REL-2, PROC-2, ADR 0048).
+M7.16 verified [full-volume recovery and upload failure](experiments/2026-12-ubuntu-full-state.md)
+on Ubuntu ARM64. Requests report `disk_full` when the agent cannot
+create a runner lock or save a verdict (PROC-2, Q61, ADRs 0012 and 0029).
+Two group ownership cases on ARM64, desktop sessions, hard hangs, other
+disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
