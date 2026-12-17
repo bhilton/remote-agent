@@ -411,7 +411,8 @@ after one opt-in forced stop of the assigned disposable Ubuntu VM.
 The host leaves the guest offline and repeatedly checks for Lima's
 `Stopped` state through the recovery deadline. Require at least two
 confirmations and a fresh confirmation after any temporary observation
-failure. The Ubuntu experiment uses `-recovery-timeout=30s` for the
+failure. The [Ubuntu experiment](experiments/2026-12-ubuntu-nonreturn.md)
+uses `-recovery-timeout=30s` for the
 stop and all observations together.
 A passing controller result leaves the process outcome unverified and
 REL-2 inconclusive. Finalize the verdict and close the journal before

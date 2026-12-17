@@ -61,7 +61,10 @@ and code 143 (Q72). Q88 preserves recorded final outcomes across reboot.
 The [orderly reboot rerun](experiments/2026-12-ubuntu-graceful.md#q88-rerun)
 passed with code 143. Simulated recovery verifies that exits 0, 5 and
 143 survive while unfinished work without a runner is interrupted.
-Other disruptions, shipped service coverage
+M7.10 [verified host evidence through a forced Ubuntu ARM64 guest stop](experiments/2026-12-ubuntu-nonreturn.md).
+The controller passed after the full observation window with the
+process unverified and REL-2 inconclusive. Restoration ran separately.
+Hard hangs, other disruptions, shipped service coverage
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
