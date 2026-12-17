@@ -109,9 +109,12 @@ paths:
 
 
         While the intended target retains the process record, repeating
-        the same request with its `request_id` starts nothing and returns
-        the recorded process with status 200. After removal, expiry or
-        state loss, the same request can start new work.
+        the same request with its `request_id` starts nothing. The agent
+        returns the recorded process with status 200. If it can read the
+        request record but cannot load the process, it returns status 500
+        with code `internal` instead, including after a restart.
+        After removal, expiry or state loss, the same request can start
+        new work.
         If a request uses a retained ID but its content differs from
         the earlier request, the answer is status 409 with the code
         `request_id_reused`. Query options affect only the response and may

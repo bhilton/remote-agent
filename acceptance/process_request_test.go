@@ -55,6 +55,39 @@ func startIsSafeToRepeat(t *testing.T, mode agentMode) {
 	}
 }
 
+// A journal the agent cannot decode can still belong to a command that ran.
+// The request record alone must prevent another launch after restart.
+func TestRetryWithUnreadableJournal(t *testing.T) {
+	covers(t, "PROC-2", "ADR 0027")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir))
+	marks := filepath.Join(t.TempDir(), "marks")
+	request := client.StartRequest{RequestID: "retained", Argv: steps("mark:"+marks, "exit:4")}
+	first := startProcess(t, agent, request)
+	requireExited(t, waitFinished(t, agent, first.ID), 4)
+	agent.Stop()
+
+	// Simulate an unsupported complete record. A torn line is ignored.
+	journal := filepath.Join(agent.StateDir, "processes", first.ID, "runner.ndjson")
+	appendLocal(t, journal, `{"format":2,"event":"extra"}`+"\n")
+	restarted := startAgent(t, inConfigDir(configDir))
+	// Wait so an accidental second run leaves its mark before we count.
+	opts := client.ProcessOptions{Wait: true}
+	_, _, retryErr := restarted.Client.StartProcess(t.Context(), request, opts)
+	request.Argv = steps("mark:"+marks, "exit:5")
+	_, _, conflictErr := restarted.Client.StartProcess(t.Context(), request, opts)
+
+	other := startProcess(t, restarted, client.StartRequest{RequestID: "other", Argv: steps("exit:6")})
+	requireExited(t, waitFinished(t, restarted, other.ID), 6)
+	requireLocal(t, marks, "run\n")
+	requireErrorCode(t, retryErr, http.StatusInternalServerError, "internal")
+	if !strings.Contains(retryErr.Error(), "runner.ndjson") {
+		t.Errorf("retry error does not identify the unreadable journal: %v", retryErr)
+	}
+	requireErrorCode(t, conflictErr, http.StatusConflict, "request_id_reused")
+}
+
 // requireRepeat sends a request that was sent before and fails the case
 // unless the agent answers with the process of the earlier request.
 func requireRepeat(t *testing.T, agent *Agent, request client.StartRequest, id string) {

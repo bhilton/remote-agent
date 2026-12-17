@@ -131,6 +131,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   `request_id` belongs to. Whenever `Tracker.mu` is free, every entry names
   a process that is in the store: change the store and the entry in one step
   under that lock, as `withdraw` does for a removal.
+- Rebuild the request ID index from readable `request.json` files even
+  when other records prevent loading the process (ADR 0027).
 - The file packages: `files` (what a file request does on disk: open, stat,
   list, read, write, remove, checksum, archive; ADR 0032) and `follow`
   (following several files by pattern, the cursor, and following one file;

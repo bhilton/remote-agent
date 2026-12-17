@@ -163,3 +163,40 @@ func TestStartWhileTheProcessOfItsRequestIDIsRemoved(t *testing.T) {
 		t.Errorf("the request ID started %d processes, want one", len(created))
 	}
 }
+
+// An unreadable stop request prevents loading even a finished process.
+// Neither removal path may free its request ID or obscure its outcome.
+func TestUnreadableStopRetainsRequestID(t *testing.T) {
+	earlier := newFixture(t)
+	p := earlier.finishedWithRequestID("r1")
+	dir := earlier.store.Dir(p.ID)
+	stop := filepath.Join(string(dir), "control", "stop.json")
+	if err := os.MkdirAll(filepath.Dir(stop), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stop, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	f := fixtureWith(t, earlier.root, func(opts *Options) { opts.MaxAge = time.Hour })
+	if err := f.Delete(p.ID); err == nil || !strings.Contains(err.Error(), "stop.json") {
+		t.Errorf("Delete: %v, want the stop record error", err)
+	}
+	f.RemoveExpired(time.Now().Add(2 * time.Hour))
+	if _, err := dir.ReadRequest(); err != nil {
+		t.Fatalf("lost the retained request: %v", err)
+	}
+	if dir.HasVerdict() {
+		t.Error("agent gave an unreadable process a verdict")
+	}
+
+	changed := standIn("exit:1")
+	changed.RequestID = p.RequestID
+	again, created, err := f.Start(changed)
+	if created {
+		f.started = append(f.started, again.ID)
+	}
+	if created || !errors.Is(err, ErrRequestIDReused) {
+		t.Errorf("changed request: created %v, %v, want ErrRequestIDReused", created, err)
+	}
+}

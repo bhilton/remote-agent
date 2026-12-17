@@ -11,8 +11,6 @@ type Process struct {
 	ID string
 	// RequestID is empty when the client gave none.
 	RequestID string
-	// Fingerprint identifies the content of the request (see Request).
-	Fingerprint string
 	// State is one of the State constants.
 	State string
 	// Outcome is one of the Outcome constants, and empty until the process
@@ -100,6 +98,12 @@ func (d Dir) Load() (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
+	return d.LoadFromRequest(request)
+}
+
+// LoadFromRequest loads the remaining records using the request already
+// read from this directory with ReadRequest.
+func (d Dir) LoadFromRequest(request *RequestRecord) (*Process, error) {
 	process := fromRequest(d, request)
 	events, err := d.readEvents()
 	if err != nil {
@@ -157,16 +161,15 @@ func (p *Process) completeStop(d Dir) error {
 
 func fromRequest(d Dir, request *RequestRecord) *Process {
 	process := &Process{
-		ID:          request.ID,
-		RequestID:   request.RequestID,
-		Fingerprint: request.Fingerprint,
-		State:       StateAccepted,
-		BootID:      request.BootID,
-		AcceptedAt:  request.AcceptedAt,
-		Argv:        request.Argv,
-		Cwd:         request.Cwd,
-		Capture:     request.Capture,
-		Labels:      request.Labels,
+		ID:         request.ID,
+		RequestID:  request.RequestID,
+		State:      StateAccepted,
+		BootID:     request.BootID,
+		AcceptedAt: request.AcceptedAt,
+		Argv:       request.Argv,
+		Cwd:        request.Cwd,
+		Capture:    request.Capture,
+		Labels:     request.Labels,
 		// A record written before these fields existed means what the
 		// defaults mean.
 		TimeoutSeconds:   request.TimeoutSeconds,
