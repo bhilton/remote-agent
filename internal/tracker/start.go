@@ -14,11 +14,10 @@ import (
 // Start records the request and starts a runner for it. It returns as soon
 // as the runner is started, which is normally before the command is.
 //
-// A request that carries the request ID of an earlier one starts nothing:
-// the earlier process is returned and created is false. That makes a start
-// safe to repeat for a client that did not see the answer. If the content
-// differs from the earlier request, the error is ErrRequestIDReused. A
-// request that is not valid is refused with a *process.InvalidError.
+// A repeat starts nothing and returns created false. Matching content
+// returns the earlier process or the error reading it. Different content
+// gives ErrRequestIDReused even if only the request record can be read.
+// An invalid request is refused with a *process.InvalidError.
 func (t *Tracker) Start(request *process.Request) (p *process.Process, created bool, err error) {
 	if err := request.Normalize(); err != nil {
 		return nil, false, err
@@ -55,14 +54,15 @@ func now() time.Time {
 
 // repeated answers a request whose request ID is already known.
 func (t *Tracker) repeated(id string, request *process.Request) (*process.Process, error) {
-	earlier, err := t.store.Load(id)
+	dir := t.store.Dir(id)
+	earlier, err := dir.ReadRequest()
 	if err != nil {
 		return nil, err
 	}
 	if earlier.Fingerprint != request.Fingerprint() {
 		return nil, ErrRequestIDReused
 	}
-	return earlier, nil
+	return dir.LoadFromRequest(earlier)
 }
 
 // launch starts the runner of a process whose request is on disk. A runner

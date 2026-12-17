@@ -35,11 +35,16 @@ on a repeat.
   status 201.
 - A later request with the same `request_id` and the same content starts
   nothing and is answered with status 200 and the process of the first
-  request, as it is now.
+  request, as it is now. If the request record is readable but the process
+  cannot be loaded, the answer is 500 `internal` with the read error.
 - A later request with the same `request_id` and different content is refused
   with status 409 and the code `request_id_reused`.
 - The `request_id` is part of the request record, so this also holds after an
-  agent restart, for as long as the record exists.
+  agent restart, for as long as the record exists. The agent reserves the
+  ID from `request.json` before reading the journal, verdict or stop request.
+  Comparing the stored fingerprint first lets it reject different content
+  even when those other records are unreadable. A read failure cannot
+  establish that the command never ran or that it needs a verdict (ADR 0029).
 - A request without a `request_id` always starts a process.
 
 **Strictness.** A field in the request body that the agent does not know is

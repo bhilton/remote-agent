@@ -288,7 +288,10 @@ Settled so far:
   ([ADR 0026](adr/0026-script-files.md)).
 - A start request is recorded before anything runs, is refused when it holds
   a field the agent does not know, and is safe to repeat with a `request_id`
-  while the intended target retains the process record
+  while the intended target retains the process record. A readable
+  `request.json` reserves the ID across restarts even if other records
+  cannot be read. In that case an identical retry returns 500 `internal`
+  and different content still returns 409 `request_id_reused`
   ([ADR 0027](adr/0027-start-requests.md)).
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
@@ -670,8 +673,9 @@ evidence for each.
   ([ADR 0009](adr/0009-per-process-runner.md)). No record says which version
   of the binary a runner is, and a record in a format the agent does not
   know hides its process. What does an agent do with records of a newer
-  format after a fallback, and how does it know which versions still have
-  runners? Until the first deployed version the formats may change freely
+  format after a fallback, including an unreadable `request.json`?
+  How does it know which versions still have runners? Until the first
+  deployed version the formats may change freely
   ([ADR 0021](adr/0021-repository-layout-and-client.md)); this is needed
   by the step of M7 that freezes them.
 

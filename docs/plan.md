@@ -69,6 +69,9 @@ M7.11 ships the headless Linux systemd unit (ADR 0048) and
 across restart, stop/start and automatic recovery after an agent kill.
 M7.12 enforces one agent per state location and checks recovery with a
 live runner ([ADR 0049](adr/0049-state-ownership.md), part of Q66).
+M7.13 protects retained request IDs across agent restarts when the
+request is readable but other process records are not (PROC-2, ADR 0027).
+Unreadable request records and version compatibility remain open under Q67.
 Boot-time service startup, desktop sessions, hard hangs, other disruptions
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 

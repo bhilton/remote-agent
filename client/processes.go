@@ -254,7 +254,8 @@ func (opts ProcessOptions) query() (url.Values, error) {
 // it normally returns before the command runs. A failed launch is reported
 // as OutcomeStartFailed. A repeat with the same RequestID and command returns
 // the original process with created false while its record remains on
-// the target. Once the record is gone, a repeat can start new work.
+// the target. If only the request can be read, the repeat returns an
+// error and starts nothing. Once the record is gone, a repeat can start new work.
 func (c *Client) StartProcess(ctx context.Context, request StartRequest, opts ProcessOptions) (p *Process, created bool, err error) {
 	query, err := opts.query()
 	if err != nil {

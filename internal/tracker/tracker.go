@@ -81,11 +81,10 @@ type Tracker struct {
 	listBound int
 }
 
-// New returns a tracker for the processes in the store. It reads the records
-// that are already there, so that a request repeated after an agent restart
-// is still recognized, and it settles every process that an earlier agent
-// left unfinished: one whose runner is alive is picked up, and every other
-// one gets its outcome.
+// New returns a tracker for the processes in the store. It recovers
+// request IDs from the request records and settles each readable process
+// left unfinished by an earlier agent. It picks up live runners and gives
+// the others an outcome.
 func New(opts Options) (*Tracker, error) {
 	t := &Tracker{
 		store:         opts.Store,
@@ -97,39 +96,43 @@ func New(opts Options) (*Tracker, error) {
 		byRequestID:   map[string]string{},
 		listBound:     maxListedRecords,
 	}
-	if err := t.startIDsAfterStore(); err != nil {
-		return nil, err
-	}
-	known, err := t.store.All(t.reportUnreadable)
+	ids, err := t.store.IDs()
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range known {
-		if p.RequestID != "" {
-			t.byRequestID[p.RequestID] = p.ID
-		}
-		t.pickUp(p)
+	// Even incomplete or unreadable directories count for ordering. A
+	// clock set back must not put new processes behind a list cursor (ADR 0039).
+	if len(ids) > 0 {
+		t.ids.StartAfter(ids[len(ids)-1])
+	}
+	for _, id := range ids {
+		t.recoverProcess(id)
 	}
 	return t, nil
 }
 
-// startIDsAfterStore makes every ID this tracker gives sort after every
-// process directory in the store. The time part of an ID comes from the
-// clock, and an agent can start with its clock behind the newest ID there
-// (ADR 0039). A new process would otherwise sort before older ones: the list
-// would no longer be oldest first, and a client that goes on after the
-// newest ID it knows would never be shown it. Every name with the form of
-// an ID counts, also one whose records cannot be read, because the list
-// goes by the names.
-func (t *Tracker) startIDsAfterStore() error {
-	ids, err := t.store.IDs()
+func (t *Tracker) recoverProcess(id string) {
+	dir := t.store.Dir(id)
+	request, err := dir.ReadRequest()
+	if errors.Is(err, process.ErrNotFound) {
+		// The directory was never completed.
+		return
+	}
 	if err != nil {
-		return err
+		t.reportUnreadable(id, err)
+		return
 	}
-	if len(ids) > 0 {
-		t.ids.StartAfter(ids[len(ids)-1])
+	// An unreadable journal can still belong to a command that ran.
+	// Reserve the ID before reading any other record (ADR 0027).
+	if request.RequestID != "" {
+		t.byRequestID[request.RequestID] = id
 	}
-	return nil
+	p, err := dir.LoadFromRequest(request)
+	if err != nil {
+		t.reportUnreadable(id, err)
+		return
+	}
+	t.pickUp(p)
 }
 
 func (t *Tracker) reportUnreadable(id string, err error) {
