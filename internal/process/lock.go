@@ -2,7 +2,6 @@ package process
 
 import (
 	"errors"
-	"os"
 
 	"github.com/bhilton/remote-agent/internal/state"
 )
@@ -24,16 +23,9 @@ var ErrLocked = errors.New("the runner lock is held")
 // An agent that gets the lock knows there is no runner, and while it holds
 // the lock no runner can start work on the process.
 func (d Dir) LockRunner() (unlock func(), err error) {
-	file, err := os.OpenFile(d.lockFile(), os.O_RDWR|os.O_CREATE, state.FileMode)
-	if err != nil {
-		return nil, err
+	unlock, err = state.Lock(d.lockFile())
+	if errors.Is(err, state.ErrLocked) {
+		return nil, ErrLocked
 	}
-	if err := lockFile(file); err != nil {
-		_ = file.Close()
-		return nil, err
-	}
-	// Closing the file gives the lock up. Go opens files so that a program
-	// started later does not inherit them, so the command of a runner never
-	// holds its runner's lock.
-	return func() { _ = file.Close() }, nil
+	return unlock, err
 }

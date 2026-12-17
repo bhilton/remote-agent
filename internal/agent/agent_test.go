@@ -76,7 +76,8 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, Options{ConfigPath: path, Dev: true, Stderr: &stderr}) }()
 
-	info := waitForListenFile(t, state.NewLayout(stateDir))
+	layout := state.NewLayout(stateDir)
+	info := waitForListenFile(t, layout)
 	if info.PID != os.Getpid() {
 		t.Errorf("pid = %d, want %d", info.PID, os.Getpid())
 	}
@@ -98,6 +99,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not return after cancellation")
 	}
+	checkStateOwnership(t, layout)
 	if _, err := net.DialTimeout("tcp", info.Address, time.Second); err == nil {
 		t.Error("the port still accepts connections after Run returned")
 	}
@@ -127,11 +129,38 @@ func TestRunFailsWhenAddressIsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr lockedBuffer
-	err = Run(context.Background(), Options{ConfigPath: path, Dev: true, Stderr: &stderr})
+	err = Run(t.Context(), Options{ConfigPath: path, Dev: true, Stderr: &stderr})
 	if err == nil || !strings.Contains(err.Error(), "listen on "+taken.Addr().String()) {
 		t.Errorf("error = %v, want a listen error", err)
 	}
-	if _, statErr := os.Stat(state.NewLayout(filepath.Join(dir, "state")).ListenFile()); !os.IsNotExist(statErr) {
+	layout := state.NewLayout(filepath.Join(dir, "state"))
+	checkStateOwnership(t, layout)
+	if _, statErr := os.Stat(layout.ListenFile()); !os.IsNotExist(statErr) {
 		t.Errorf("listen.json exists although the agent never served (stat error: %v)", statErr)
+	}
+}
+
+// Even a failed bind can leave background work running after Run returns.
+func checkStateOwnership(t *testing.T, layout state.Layout) {
+	t.Helper()
+	t.Cleanup(func() {
+		if unlockState == nil {
+			t.Fatal("Run did not retain the state lock")
+		}
+		unlockState()
+		unlockState = nil
+		unlock, err := state.Lock(layout.AgentLock())
+		if err != nil {
+			t.Fatalf("reacquiring state lock after release: %v", err)
+		}
+		unlock()
+	})
+	unlock, err := state.Lock(layout.AgentLock())
+	if err == nil {
+		unlock()
+		t.Fatal("state lock free after Run returned")
+	}
+	if err != state.ErrLocked {
+		t.Fatalf("state lock: %v, want contention", err)
 	}
 }

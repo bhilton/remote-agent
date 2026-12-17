@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bhilton/remote-agent/client"
 )
 
 // A serving agent says where in state/agent/listen.json: the address it is
@@ -52,8 +54,8 @@ func TestListenFile(t *testing.T) {
 	}
 	// The file is written under a temporary name and renamed. Nothing of
 	// that may stay behind.
-	if names := fileNames(t, filepath.Dir(path)); len(names) != 2 || names[0] != "listen.json" || names[1] != "log" {
-		t.Errorf("state/agent holds %v, want only listen.json and log", names)
+	if names := fileNames(t, filepath.Dir(path)); !slices.Equal(names, []string{"agent.lock", "listen.json", "log"}) {
+		t.Errorf("state/agent holds %v, want only agent.lock, listen.json and log", names)
 	}
 }
 
@@ -273,4 +275,69 @@ func fileNames(t *testing.T, dir string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// A competing agent could expire a retained request before it even tries
+// to bind the owner's port. A different port would let both accept work.
+func TestExclusiveStateOwner(t *testing.T) {
+	covers(t, "PROC-2", "OPS-6", "REL-4", "ADR 0027", "ADR 0049")
+	t.Parallel()
+	dir := t.TempDir()
+	owner := startAgent(t, inConfigDir(dir), ageLimit(0))
+	req := client.StartRequest{RequestID: "retained", Argv: steps("exit:0")}
+	first := startProcess(t, owner, req)
+	requireExited(t, waitFinished(t, owner, first.ID), 0)
+	select {
+	case <-time.After(1500 * time.Millisecond):
+	case <-caseContext(t).Done():
+		t.Fatal("case expired during age observation")
+	}
+	logs := filepath.Join(owner.StateDir, "agent", "log")
+	before := fileNames(t, logs)
+	for _, addr := range []string{owner.Listen.Address, "127.0.0.1:0"} {
+		path, _ := writeConfig(t, inConfigDir(dir), ageLimit(1), withSetting("listen", addr))
+		code, stderr := runToExit(t, "serve", "--dev", "--config", path)
+		if code != 1 || !strings.Contains(stderr, "state location is already in use") {
+			t.Errorf("listen %s: want ownership refusal with exit 1, got %d: %s", addr, code, stderr)
+		}
+		if got := fileNames(t, logs); !slices.Equal(got, before) {
+			t.Errorf("logs changed from %v to %v", before, got)
+		}
+		if got, err := readListenFile(t, filepath.Join(owner.StateDir, "agent", "listen.json")); err != nil || got != owner.Listen {
+			t.Errorf("discovery changed: %+v, %v", got, err)
+		}
+		requireRepeat(t, owner, req, first.ID)
+	}
+	hold := newGate(t)
+	live := startProcess(t, owner, client.StartRequest{Argv: steps("await:"+hold.path, "exit:7")})
+	if p := waitRunning(t, owner, live.ID); p.State != client.StateRunning {
+		t.Fatalf("expected a live runner before killing the agent, got %s", p.State)
+	}
+	owner.Kill()
+	replacement := startAgent(t, inConfigDir(dir), ageLimit(0))
+	requireRepeat(t, replacement, req, first.ID)
+	hold.open()
+	requireExited(t, waitFinished(t, replacement, live.ID), 7)
+}
+
+// A directory at the lock path makes opening the lock fail even for a
+// privileged agent. Startup must fail closed for errors besides contention.
+func TestUnusableStateLock(t *testing.T) {
+	covers(t, "ADR 0049")
+	t.Parallel()
+	path, root := writeConfig(t)
+	dir := filepath.Join(root, "agent")
+	if err := os.MkdirAll(filepath.Join(dir, "agent.lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, stderr := runToExit(t, "serve", "--dev", "--config", path)
+	if code != 1 || !strings.Contains(stderr, "agent.lock") {
+		t.Errorf("want lock failure with exit 1, got %d: %s", code, stderr)
+	}
+	if got := fileNames(t, root); !slices.Equal(got, []string{"agent"}) {
+		t.Errorf("state after refusal: %v", got)
+	}
+	if got := fileNames(t, dir); !slices.Equal(got, []string{"agent.lock"}) {
+		t.Errorf("agent directory after refusal: %v", got)
+	}
 }

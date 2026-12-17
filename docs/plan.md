@@ -67,6 +67,8 @@ process unverified and REL-2 inconclusive. Restoration ran separately.
 M7.11 ships the headless Linux systemd unit (ADR 0048) and
 [verified REL-4 on Ubuntu ARM64](experiments/2026-12-ubuntu-systemd.md)
 across restart, stop/start and automatic recovery after an agent kill.
+M7.12 enforces one agent per state location and checks recovery with a
+live runner ([ADR 0049](adr/0049-state-ownership.md), part of Q66).
 Boot-time service startup, desktop sessions, hard hangs, other disruptions
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -208,7 +210,7 @@ Without it the agent cannot be put on a network (SEC-8).
 
 ## M8. Self-update
 - **Prototype first:** the handover under a systemd unit and under the
-  launcher, and what keeps two agents from serving one state location
+  launcher, and how to transfer exclusive state ownership during fallback
   (Q34, Q66). Under a systemd unit a stand-in has been measured
   ([experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md)):
   the handover as designed does not complete there, and Q66 lists what

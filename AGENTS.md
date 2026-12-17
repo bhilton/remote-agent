@@ -115,6 +115,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   `/v1` handlers), `agent` (wires them together), `buildinfo` (the version),
   `boot` (the boot identity and boot mode of each operating system,
   ADR 0023).
+- Take the agent lock before opening logs or reading process records and
+  keep it out of runners so replacement can proceed (ADR 0049).
 - Order and prune `agent-<sequence>.log` by numeric sequence across starts.
   Text order fails beyond six digits and the machine clock can move
   backwards (ADR 0020).
