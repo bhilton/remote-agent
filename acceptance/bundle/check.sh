@@ -38,7 +38,7 @@ for test in "${tests[@]}"; do
     grep -Fq -- "--- PASS: $test (" run.log
 done
 PATH=$guest_path "$suite" -test.list='^Test' > cases.log
-if grep -E '^Test(Controller|PerformanceExperiment|TransportMeasurements|SuiteDoesNotImportInternalPackages|ShippedPackagesLinkOnlyAgreedModules|SystemdExperimentNeedsNoExternalModules)$' cases.log; then
+if grep -E '^Test(Controller|PerformanceExperiment|TransportMeasurements|SuiteDoesNotImportInternalPackages|ShippedPackagesLinkOnlyAgreedModules)$' cases.log; then
     echo 'Build-only case in portable suite' >&2
     exit 1
 fi

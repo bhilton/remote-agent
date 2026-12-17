@@ -275,9 +275,7 @@ Settled so far:
 - Under systemd, the unit file that the project ships carries
   `KillMode=process`, so that a stop or restart of the unit signals the
   agent only and leaves runners and their commands running
-  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)). The
-  [restart experiment](experiments/2026-12-systemd-unit.md) measures REL-4
-  under systemd until the acceptance case runs against that file.
+  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
   The case installs a uniquely named copy with a test-only `ExecStart`
   drop-in and checks the shipped start command separately
   ([ADR 0048](adr/0048-headless-linux-service.md)).
@@ -552,7 +550,7 @@ evidence for each.
   an ordinary user under a transient system unit. Both runner and command
   survived the unit stop. The runner recorded `exited` with code 143
   during shutdown (Q88). Still open are operator control
-  after unit stop, the shipped unit, a user unit, a desktop session
+  after unit stop, a user unit, a desktop session
   (PROC-8, Q62) and real hardware. Needed by M7.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,

@@ -64,7 +64,10 @@ passed with code 143. Simulated recovery verifies that exits 0, 5 and
 M7.10 [verified host evidence through a forced Ubuntu ARM64 guest stop](experiments/2026-12-ubuntu-nonreturn.md).
 The controller passed after the full observation window with the
 process unverified and REL-2 inconclusive. Restoration ran separately.
-Hard hangs, other disruptions, shipped service coverage
+M7.11 ships the headless Linux systemd unit (ADR 0048) and
+[verified REL-4 on Ubuntu ARM64](experiments/2026-12-ubuntu-systemd.md)
+across restart, stop/start and automatic recovery after an agent kill.
+Boot-time service startup, desktop sessions, hard hangs, other disruptions
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -192,8 +195,6 @@ Without it the agent cannot be put on a network (SEC-8).
   and
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
-  Once the acceptance case runs against the shipped unit file, remove the
-  restart experiment, its dependency check and its workflow (S23).
 - Linux session start, documented (PROC-8).
 - The process tree on Linux (Q51) and the script interpreter in a recovery
   environment (Q44).

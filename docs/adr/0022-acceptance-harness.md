@@ -105,8 +105,8 @@ search path so they can exercise lookup without an installed Go command.
 Stage 1 keeps building the programs locally.
 
 **Portable execution (M7.2).** A Go command under `acceptance/bundle`
-runs the import and dependency tests before packaging, including the
-systemd experiment check. Stage 1 also runs these tests. Check for a
+runs the import and dependency tests before packaging.
+Stage 1 also runs these tests. Check for a
 clean Git checkout (including untracked files) and the same HEAD before
 and after building so local edits cannot silently inherit a commit ID.
 Record the full commit in `revision.txt` and in the compiled suite.

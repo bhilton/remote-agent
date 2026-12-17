@@ -68,7 +68,7 @@ jobs:
           archive="$(mktemp -d)/acceptance.tar.gz"
           # A developer's test filter must not silently disable the build checks.
           GOFLAGS=-skip=. go run ./acceptance/bundle -target "$(go env GOOS)/$(go env GOARCH)" -o "$archive" | tee "$archive.log"
-          for check in TestSuiteDoesNotImportInternalPackages TestShippedPackagesLinkOnlyAgreedModules TestSystemdExperimentNeedsNoExternalModules; do
+          for check in TestSuiteDoesNotImportInternalPackages TestShippedPackagesLinkOnlyAgreedModules; do
             grep -Fq -- "--- PASS: $check (" "$archive.log"
           done
           if [[ $RUNNER_OS == Linux ]]; then export REMOTE_AGENT_SYSTEMD=1; fi
