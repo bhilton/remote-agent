@@ -2,7 +2,10 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -92,13 +95,13 @@ func TestStartSettlesWhatAnEarlierAgentLeft(t *testing.T) {
 
 // requireStartNotRecorded checks what a process says when its runner was
 // lost before it recorded a start: no start is reported, and the detail
-// says what that most likely means and where the runner's own messages are.
+// says the command may have run and where the runner's own messages are.
 func requireStartNotRecorded(t *testing.T, p *process.Process) {
 	t.Helper()
 	if !p.StartedAt.IsZero() || p.PID != 0 {
 		t.Errorf("the process reports a start at %s with process ID %d; none was recorded", p.StartedAt, p.PID)
 	}
-	for _, want := range []string{"before it recorded a start", "most likely not started", "runner.log"} {
+	for _, want := range []string{"before it recorded a start", "the command may have run", "runner.log"} {
 		if !strings.Contains(p.Detail, want) {
 			t.Errorf("the detail %q does not say %q", p.Detail, want)
 		}
@@ -209,5 +212,72 @@ func TestReadRightAfterTheStartDoesNotGiveAnOutcome(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireExited(t, f.waitFinished(p.ID), 5)
+	}
+}
+
+// Keep the records readable and the runner lock usable while preventing a
+// verdict write. The full-volume acceptance case checks ENOSPC itself.
+func TestVerdictWriteFailure(t *testing.T) {
+	f := newFixture(t)
+	var dir process.Dir
+	f.runnerCommand = func(d process.Dir) *exec.Cmd {
+		dir = d
+		unlock, err := dir.LockRunner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock()
+		if err := os.Chmod(string(dir), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(string(dir), 0o700); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := os.WriteFile(dir.StdoutFile(), nil, 0o600); err == nil {
+			t.Skip("directory permissions do not prevent writes")
+		} else if !errors.Is(err, os.ErrPermission) {
+			t.Fatal(err)
+		}
+		return exec.Command(filepath.Join(t.TempDir(), "no-such-runner"))
+	}
+	check := func(op string, err error) {
+		t.Helper()
+		if !errors.Is(err, os.ErrPermission) || !strings.Contains(err.Error(), "verdict.json") {
+			t.Errorf("%s: got %v, want permission error writing verdict.json", op, err)
+		}
+	}
+	request := &process.Request{RequestID: "reserved", Argv: []string{"prog"}}
+	_, created, err := f.Start(request)
+	check("start", err)
+	id := filepath.Base(string(dir))
+	if !created || f.changes.owns(id) {
+		t.Fatal("failed launch should leave an accepted request without a runner")
+	}
+	_, err = f.Get(id)
+	check("get", err)
+	_, err = f.Wait(t.Context(), id, 0)
+	check("wait", err)
+	_, err = f.List(Filter{}, "", 1, func(*process.Process, string) (bool, error) {
+		t.Error("listed an unsettled process")
+		return true, nil
+	})
+	check("list", err)
+	_, _, err = f.Start(request)
+	check("repeat", err)
+	if _, _, err := f.Start(&process.Request{RequestID: request.RequestID, Argv: []string{"other"}}); !errors.Is(err, ErrRequestIDReused) {
+		t.Errorf("changed request: %v, want ErrRequestIDReused", err)
+	}
+	restarted := fixtureAt(t, f.root, "")
+	if log := restarted.log.String(); !strings.Contains(log, "verdict.json") || strings.Contains(log, "process picked up") {
+		t.Errorf("wrong startup diagnostic: %s", log)
+	}
+	if err := os.Chmod(string(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, created, err := f.Start(request)
+	if err != nil || created || p.ID != id || p.InterruptReason != process.InterruptRunnerLost || !dir.HasVerdict() {
+		t.Fatalf("repeat after recovery: %+v, created %v, %v", p, created, err)
 	}
 }

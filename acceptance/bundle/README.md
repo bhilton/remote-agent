@@ -48,6 +48,14 @@ volume is available. Platform-specific skips still apply. Python and
 performance exercises run separately. Cases that interrupt the guest
 itself require an external observer ([ADR 0022](../../docs/adr/0022-acceptance-harness.md)).
 
+The Linux `TestFullStateVolume` and `TestFullStateInodes` cases fill
+their own state volume.
+Set `REMOTE_AGENT_STATE_TMPFS` only to the absolute path of an empty,
+dedicated 4 MiB tmpfs with `nr_inodes=48` on a disposable guest.
+Keep temporary files on another volume. Run `TestFullDiskUpload`
+separately because it needs an already full destination. See the
+[guest instructions](../../docs/experiments/2026-12-ubuntu-full-state.md#repeat).
+
 ## Running on a slow target
 
 Choose a suite timeout large enough for all selected cases. To allow

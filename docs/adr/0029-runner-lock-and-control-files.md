@@ -46,6 +46,13 @@ start itself. For a process it started, it waits for the runner process, as
 before. An answer of the API that says "not finished" therefore means that
 the runner was alive when the answer was made.
 
+If a full volume prevents creating the lock file, or the agent has
+the lock but cannot save the verdict, the request fails (ADR 0012).
+Returning the old state could leave callers waiting indefinitely for
+an absent runner. Keep
+the request ID reserved and retry settlement from disk on a later read
+or restart. A background failure does not prevent other work.
+
 **The outcome without a runner.**
 
 | Found | Outcome | `interrupt_reason` |
@@ -58,8 +65,9 @@ runner starts the command first and records the start second, so a runner
 that is ended between the two leaves a process that reads as `accepted` and
 whose command ran. `start_failed` promises a client that the command did not
 run, and the agent cannot know that from a missing record. For a process
-without a start on record the explanation says that the command was most
-likely not started, and points to `runner.log`. `start_failed` is recorded
+without a start on record the explanation says the command may have run
+and points to `runner.log`. A full volume can prevent both journal entries
+even when the command ran to completion. `start_failed` is recorded
 by a runner that tried to start the command and could not, and by the agent
 when it could not start the runner itself
 ([ADR 0027](0027-start-requests.md)): in both it is certain that the command
@@ -116,8 +124,7 @@ second, and keeps doing so: log following brought no file notifications
   `interrupted` with `runner_lost`, and the runner, when it gets to work,
   does not start the command. The command did not run in this case, but the
   agent cannot tell the case from a runner that was ended after it started
-  the command. The client is told that the command was most likely not
-  started and decides whether to start it again.
+  the command. A missing start is insufficient evidence to replay work.
 - A finished process can for a moment still have a runner: one that is on its
   way out, or one that has yet to find the agent's verdict. Removal waits for
   the lock to be free and moves the directory away before it removes it

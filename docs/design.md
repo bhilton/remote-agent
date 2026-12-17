@@ -864,7 +864,11 @@ evidence for each.
   [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md),
   [experiment](experiments/2026-12-systemd-unit.md)
 - **Q61** A request handler that encounters a full disk returns 500
-  `disk_full` ([ADR 0012](adr/0012-http-api.md)). Tracked commands have
+  `disk_full` ([ADR 0012](adr/0012-http-api.md)). This includes a read
+  that cannot create the runner lock file or record a lost runner's
+  verdict. The agent keeps the request ID reserved and can settle the
+  process once space returns (ADR 0029).
+  A command can run without leaving a start or exit record. Tracked commands have
   no capture limit. Test authors control output volume. Only the writer
   sees a failed write, so the process record gives no truncation flag.
   [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)

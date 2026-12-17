@@ -127,8 +127,8 @@ func TestRunnerThatCannotBeStarted(t *testing.T) {
 	}
 }
 
-// A runner that ends without recording anything has most likely not started
-// the command, but the records cannot show that (verdictForLostRunner). The
+// A runner that ends without recording anything may have run the command
+// to completion on a full disk (verdictForLostRunner). The
 // process is interrupted, as for any lost runner, and not start_failed. The
 // detail says how the runner ended and points at its log.
 func TestRunnerThatEndsBeforeItRecordsAStart(t *testing.T) {
