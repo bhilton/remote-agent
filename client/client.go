@@ -47,11 +47,12 @@ import (
 	"strings"
 )
 
-// maxJSONBody bounds how much of a JSON response is read, so that a faulty
-// or hostile server cannot make the client hold an unbounded body in memory.
-// A list of processes is the largest response; this holds tens of thousands
-// of them.
-const maxJSONBody = 16 << 20
+// Bound JSON reads even when a faulty server omits Content-Length.
+// One accepted process can exceed the ordinary page budget (ADR 0039).
+const (
+	maxJSONBody    = 16 << 20
+	maxProcessBody = 50 << 20
+)
 
 // Client calls one agent. It is safe for use by several goroutines.
 type Client struct {
@@ -117,12 +118,17 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 // status as an *Error.
 func decodeJSON(response *http.Response, method, path string, out any) (int, error) {
 	defer response.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return 0, readResponseError(response, method, path)
+	}
+	limit := maxJSONBody
+	switch out.(type) {
+	case *Process, *ProcessPage:
+		limit = maxProcessBody
+	}
+	data, err := readJSONBody(response.Body, limit)
 	if err != nil {
 		return 0, fmt.Errorf("client: %s %s: reading the response: %w", method, path, err)
-	}
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return 0, errorFromResponse(response.StatusCode, data)
 	}
 	if out == nil {
 		return response.StatusCode, nil
@@ -131,6 +137,34 @@ func decodeJSON(response *http.Response, method, path string, out any) (int, err
 		return 0, fmt.Errorf("client: %s %s: decoding the response: %w", method, path, err)
 	}
 	return response.StatusCode, nil
+}
+
+type jsonBodyTooLarge int
+
+// Error reports the byte limit that the response exceeded.
+func (limit jsonBodyTooLarge) Error() string {
+	return fmt.Sprintf("JSON response exceeds %d bytes", limit)
+}
+
+// Read one byte beyond the budget so a valid JSON prefix cannot hide
+// overflow and a truncated document is not mistaken for malformed JSON.
+func readJSONBody(r io.Reader, limit int) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if len(data) > limit {
+		return nil, jsonBodyTooLarge(limit)
+	}
+	return data, err
+}
+
+func readResponseError(response *http.Response, method, path string) error {
+	data, err := readJSONBody(response.Body, maxJSONBody)
+	if _, oversized := err.(jsonBodyTooLarge); oversized {
+		return &Error{StatusCode: response.StatusCode, Message: err.Error()}
+	}
+	if err != nil {
+		return fmt.Errorf("client: %s %s: reading the response: %w", method, path, err)
+	}
+	return errorFromResponse(response.StatusCode, data)
 }
 
 // stream sends a request whose answer is read as it arrives, and returns
@@ -143,11 +177,7 @@ func (c *Client) stream(ctx context.Context, path string, query url.Values, head
 	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
 		defer response.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
-		if err != nil {
-			return nil, fmt.Errorf("client: GET %s: reading the response: %w", path, err)
-		}
-		return nil, errorFromResponse(response.StatusCode, body)
+		return nil, readResponseError(response, http.MethodGet, path)
 	}
 	return response.Body, nil
 }

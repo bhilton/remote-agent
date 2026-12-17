@@ -13,8 +13,11 @@ everything a machine ran in a month.
 The review after M3 measured it: about 62 µs and 430 bytes for each record,
 so 5,000 records took 0.3 s and 2.1 MB, and twenty lists at the same time
 raised the agent from 40 MB to 370 MB. A filter did not reduce the work,
-because every record is read before the filter sees it. The Go client stops
-reading an answer at 16 MiB, which is about 40,000 small records.
+because every record is read before the filter sees it.
+
+Two processes with 9 MiB labels each already exceed 16 MiB together.
+A single accepted request can produce a response larger than its body
+once the agent adds metadata and escapes strings.
 
 No client depends on the list yet. Once one does, a limit cannot be added
 without breaking it: a client that takes one answer for the whole list
@@ -39,19 +42,46 @@ The order is the one of ADR 0027: oldest first, which is the order of the
 IDs. `state` and `label` narrow the list as before.
 
 **The answer says whether there is more.** Beside `processes` it carries
-`next` when the agent has records after the last one it looked at. `next`
+`next` when the agent has directories left to visit. `next`
 is the ID to send as `after` in the next request. An answer without `next`
 is the end of the list.
 
 **A page can be short.** The agent looks at no more than 1,000 records for
 one request. When a filter leaves most of them out, the page holds fewer
 processes than `limit`, or none, and still carries `next`. Only an answer
-without `next` ends the list. `next` is then the ID of a process that the
-filter left out, which the client has not seen in any page.
+without `next` ends the list. The continuation can name a process that the
+filter left out.
 
-The three numbers are fixed: the 100 of a request without `limit`, the
-largest `limit` of 1000, and the 1,000 records looked at. None is a
-setting.
+**Encoded size.** A page fits in 16 MiB including delimiters, any
+`next` and the final newline. A process that needs more gets a page to
+itself, up to 50 MiB. This lets a walk progress even with large records.
+Count a match deferred for space against the 1,000 records examined.
+Leave `next` at the preceding directory, including any filtered or
+unreadable directory already passed. Advancing past the deferred match
+would lose it. Apply the budget during the scan so the agent need not
+hold a thousand large records. These limits are fixed.
+
+**One process.** Start, lookup, stop and single-process pages share a
+50 MiB encoded ceiling. Encode process responses without HTML escaping.
+This keeps literal `<`, `>` and `&` at one byte each. Record encoding and
+request fingerprints stay independent of HTTP presentation.
+
+- The echoed argument list, working directory, labels and request ID
+  share the 16 MiB start body. Allow 48 MiB in total. The JSON decoder
+  can replace each malformed byte with three UTF-8 bytes. Line and
+  paragraph separators expand from three bytes to six. Escaped control
+  characters already occupied escape sequences in the request.
+- A launch error can repeat a long program name. Return up to 64 KiB of
+  UTF-8 diagnostic text, preserving the beginning and end with a visible
+  omission marker within that budget. Keep the full diagnostic on disk.
+  Even six bytes per input byte cost at most 384 KiB here.
+- Two optional output prefixes cost at most 174,768 base64 bytes
+  (ADR 0043). Allow 1 MiB for the encoded absolute script path and
+  64 KiB for fixed fields and framing. These are sizing allowances.
+  The actual encoded total decides whether a response fits.
+
+If a record cannot fit on its own, return 500 `internal` with a diagnostic.
+Never silently skip it. A failed response does not undo a start (ADR 0027).
 
 **What a walk through the pages shows.** A list is not a picture of one
 moment: each request reads the records as they are then.
@@ -63,7 +93,8 @@ moment: each request reads the records as they are then.
   because its ID sorts after every other (see below).
 - With a filter, a process is judged when the agent looks at it. A walk
   with `state=running` does not show a process that began to run after the
-  walk had passed it.
+  walk had passed it. A deferred match is checked again on the next
+  request because its state may have changed.
 
 **A new ID sorts after every ID in the store.** The time part of an ID
 comes from the clock, and a system under test can set its clock back
@@ -81,9 +112,17 @@ the newest ID in the store when the clock is behind it. `accepted_at` is
 the field that holds the time.
 
 **The Go client** has a call for one page, and keeps the call that returns
-every process, which now walks the pages.
+every process, which walks the pages. It accepts up to
+50 MiB for successful process and process list responses. Other bounded
+JSON replies retain their 16 MiB limit. Reading one extra byte detects
+overflow before decoding a partial document. An oversized HTTP error
+keeps its status in the client error with a size diagnostic.
 
 ## Alternatives considered
+- **Raise only the client limit.** Even 1,000 modest labels can exceed
+  that limit. A byte budget also bounds the page assembled by the agent.
+- **Shrink accepted metadata.** This would restrict commands and leave
+  large retained records inaccessible.
 - **A limit only for a client that asks.** A request without `limit` would
   return everything, as before. The client that never asks is the one that
   the limit is for.

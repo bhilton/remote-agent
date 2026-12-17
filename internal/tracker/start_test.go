@@ -59,9 +59,7 @@ func TestStartIsSafeToRepeat(t *testing.T) {
 	if !again.Finished() {
 		t.Errorf("the repeated request reports the process as %s, want it as it is now", again.State)
 	}
-	if page, err := restarted.List(Filter{}, "", 100); err != nil || len(page.Processes) != 1 || page.Next != "" {
-		t.Errorf("the list is %+v (%v), want the one process", page, err)
-	}
+	requirePage(t, "after repeat", restarted.page(Filter{}, "", 100), "", first.ID)
 }
 
 // The same request ID with other content is a mistake of the client. It
@@ -70,7 +68,7 @@ func TestRequestIDCannotBeReusedForAnotherRequest(t *testing.T) {
 	f := newFixture(t)
 	first := standIn("exit:0")
 	first.RequestID = "request-1"
-	f.start(first)
+	started := f.start(first)
 
 	other := standIn("exit:1")
 	other.RequestID = "request-1"
@@ -79,9 +77,7 @@ func TestRequestIDCannotBeReusedForAnotherRequest(t *testing.T) {
 			t.Errorf("%s: error = %v, want ErrRequestIDReused", name, err)
 		}
 	}
-	if page, err := f.List(Filter{}, "", 100); err != nil || len(page.Processes) != 1 || page.Next != "" {
-		t.Errorf("the list is %+v (%v), want the one process", page, err)
-	}
+	requirePage(t, "after repeat", f.page(Filter{}, "", 100), "", started.ID)
 }
 
 func TestStartWithoutRequestIDAlwaysStarts(t *testing.T) {

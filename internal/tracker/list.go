@@ -35,48 +35,46 @@ func (f Filter) matches(p *process.Process) bool {
 // would make one request read every record in the store.
 const maxListedRecords = 1000
 
-// Page is one page of the list of processes.
-type Page struct {
-	// Processes are the processes of the page that the filter selected,
-	// oldest first. It is never nil.
-	Processes []*process.Process
-	// Next is the ID of the last process directory the page looked at,
-	// when there are more after it. It is empty when the list has ended.
-	// It can name a process that the filter left out, or one whose records
-	// could not be read.
-	Next string
-}
-
-// List returns a page of the processes that the filter selects, oldest
-// first, starting after the ID after (empty starts with the oldest). after
-// need not name a process that exists: it is a position. The page holds at
-// most limit processes, which must be at least 1.
+// List offers matches in order after the given ID (empty starts at the
+// oldest). The callback gets the continuation that ending the page here
+// would require. It accepts the match or defers it to the next page.
+// The first match must be accepted or return an error so a walk advances.
 //
-// List looks at no more than maxListedRecords records, so a page can be
-// short or empty and still have a Next. It loads one record after the other
-// and keeps only those the filter selects: it never holds more than the
-// page and the record it looks at.
-func (t *Tracker) List(filter Filter, after string, limit int) (Page, error) {
+// List returns the position to resume after, empty at the end. A page can
+// be empty and still continue because even filtered and unreadable records
+// count against maxListedRecords.
+func (t *Tracker) List(filter Filter, after string, limit int, add func(*process.Process, string) (bool, error)) (string, error) {
 	if limit < 1 {
-		return Page{}, fmt.Errorf("listing processes: the limit %d is below 1", limit)
+		return "", fmt.Errorf("listing processes: the limit %d is below 1", limit)
 	}
 	ids, err := t.store.IDs()
 	if err != nil {
-		return Page{}, err
+		return "", err
 	}
 	ids = ids[firstAfter(ids, after):]
-	page := Page{Processes: []*process.Process{}}
-	looked := 0
-	for looked < len(ids) && looked < t.listBound && len(page.Processes) < limit {
-		if p := t.listed(ids[looked]); p != nil && filter.matches(p) {
-			page.Processes = append(page.Processes, p)
+	var next string
+	for i, id := range ids {
+		if i == t.listBound || limit == 0 {
+			break
 		}
-		looked++
+		position := id
+		if i+1 == len(ids) {
+			position = ""
+		}
+		if p := t.listed(id); p != nil && filter.matches(p) {
+			accepted, err := add(p, position)
+			if err != nil {
+				return "", err
+			}
+			if !accepted {
+				// Moving past this match would lose it from the walk (ADR 0039).
+				break
+			}
+			limit--
+		}
+		next = position
 	}
-	if looked < len(ids) {
-		page.Next = ids[looked-1]
-	}
-	return page, nil
+	return next, nil
 }
 
 // firstAfter returns the index of the first ID in the sorted ids that sorts

@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -150,7 +151,7 @@ func TestProcessListComesInPages(t *testing.T) {
 	}
 
 	// A page that takes exactly what is left is the last one: the agent
-	// names a next page only when it has records it did not look at.
+	// names a next page only when directories remain to visit.
 	exact := pageOf(t, agent, client.ProcessPageOptions{Limit: 5})
 	requireIDs(t, "a page of exactly all", idsOf(exact.Processes), ids...)
 	if exact.Next != "" {
@@ -272,4 +273,45 @@ func TestUnknownProcess(t *testing.T) {
 			requireErrorCode(t, err, http.StatusNotFound, "process_not_found")
 		})
 	}
+}
+
+// A record count alone cannot bound a page. Two accepted labels can
+// exceed 16 MiB together, and even one can cross it with the process fields.
+func TestProcessPageByteBudget(t *testing.T) {
+	covers(t, "PROC-2", "ADR 0039")
+	// Keep the large responses out of the parallel cases.
+	agent := startAgent(t)
+	req := client.StartRequest{Argv: steps("exit:0"), Labels: map[string]string{"x": ""}}
+	encoded, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(size int) string {
+		t.Helper()
+		req.Labels["x"] = strings.Repeat("a", size)
+		p, created, err := agent.Client.StartProcess(t.Context(), req, client.ProcessOptions{Wait: true})
+		if err != nil || !created {
+			t.Fatalf("starting with %d label bytes: created %v, %v", size, created, err)
+		}
+		requireExited(t, p, 0)
+		return p.ID
+	}
+	a, b := start(9<<20), start(9<<20)
+	first := pageOf(t, agent, client.ProcessPageOptions{Limit: 2})
+	requireIDs(t, "first page", idsOf(first.Processes), a)
+	if first.Next != a {
+		t.Fatalf("next = %q, want %q", first.Next, a)
+	}
+
+	// Leave just enough room for the request envelope, so the result
+	// exceeds 16 MiB. The following small process needs its own page.
+	size := (16 << 20) - len(encoded)
+	large := start(size)
+	last := start(1)
+	single := pageOf(t, agent, client.ProcessPageOptions{After: b})
+	requireIDs(t, "oversized process", idsOf(single.Processes), large)
+	if single.Next != large || len(single.Processes) != 1 || len(single.Processes[0].Labels["x"]) != size {
+		t.Fatal("oversized process lost its continuation or label")
+	}
+	requireIDs(t, "all pages", list(t, agent, client.ProcessFilter{}), a, b, large, last)
 }

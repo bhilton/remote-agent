@@ -148,6 +148,8 @@ type Process struct {
 	// command ended before it had to be ended by force. Otherwise it is nil.
 	ExitCode *int64 `json:"exit_code"`
 	// Detail explains, for people, an outcome other than OutcomeExited.
+	// The agent returns up to 64 KiB of UTF-8 text, marking any omitted
+	// middle. The complete diagnostic stays in the process records.
 	Detail string `json:"detail"`
 	// AcceptedAt is when the agent recorded the request.
 	AcceptedAt time.Time `json:"accepted_at"`
@@ -287,7 +289,8 @@ type ProcessPageOptions struct {
 	// Filter selects the processes. The zero value selects all.
 	Filter ProcessFilter
 	// Limit is the most processes the page may hold, from 1 to
-	// MaxProcessPageLimit. Zero leaves it to the agent, which returns 100.
+	// MaxProcessPageLimit. Zero selects the default of at most 100.
+	// The encoded size can shorten a page further.
 	Limit int
 	// After is a process ID: the page holds only processes accepted after
 	// that one. It is the Next of an earlier page, or the ID of any
@@ -296,7 +299,9 @@ type ProcessPageOptions struct {
 	After string
 }
 
-// ProcessPage is one page of the list of processes.
+// ProcessPage is one page of the list of processes. The encoded page
+// fits in 16 MiB unless a single process needs a page of its own, up to
+// 50 MiB. Follow Next even when the page holds fewer processes than asked for.
 type ProcessPage struct {
 	// Processes are the processes of this page, oldest first. A page can
 	// hold fewer than the limit, and none at all, without being the last:

@@ -98,16 +98,7 @@ func (a *api) listProcesses(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	page, err := a.processes.List(filter, after, limit)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	body := processListBody{Processes: make([]processBody, 0, len(page.Processes)), Next: page.Next}
-	for _, p := range page.Processes {
-		body.Processes = append(body.Processes, processBodyOf(p))
-	}
-	writeJSON(w, http.StatusOK, body)
+	a.writeProcessPage(w, filter, after, limit, maxPageBytes)
 }
 
 // filterOf reads the filter of a list request: "state" once, and "label" as
@@ -218,7 +209,7 @@ func (a *api) stopProcess(w http.ResponseWriter, r *http.Request) {
 	if asked {
 		status = http.StatusAccepted
 	}
-	writeJSON(w, status, processBodyOf(p))
+	a.writeProcess(w, status, p, false)
 }
 
 // deleteProcess is DELETE /v1/processes/{id}. It removes the records and

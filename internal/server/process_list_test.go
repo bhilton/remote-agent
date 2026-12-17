@@ -2,9 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/tracker"
 )
 
 // list asks for a page of the list and returns its body as sent and as
@@ -47,5 +53,86 @@ func TestProcessListDefaultsToAPageOf100(t *testing.T) {
 	raw, _ = api.list("after=" + ids[len(ids)-1])
 	if !strings.Contains(raw, `"processes":[]`) || strings.Contains(raw, `"next"`) {
 		t.Errorf("the page after the last process is %s, want an empty list and no next page", raw)
+	}
+}
+
+// processListBody is the body of GET /v1/processes.
+type processListBody struct {
+	Processes []processBody `json:"processes"`
+	// Next is left out of the last page rather than sent empty: its
+	// absence is what ends the list (ADR 0039).
+	Next string `json:"next,omitempty"`
+}
+
+func TestPageBudgetIncludesContinuationAndNewline(t *testing.T) {
+	server := newTestAPI(t)
+	first := server.start(`{"argv":["a"],"labels":{"x":"<&>"}}`)
+	second := server.start(`{"argv":["b"]}`)
+	server.start(`{"argv":["c"]}`)
+	raw, _ := server.list("limit=2")
+	if !strings.Contains(raw, "<&>") || !strings.HasSuffix(raw, "\n") {
+		t.Fatal("page escapes HTML or lacks newline")
+	}
+	tr, err := tracker.New(tracker.Options{Store: process.NewStore(server.root), Log: slog.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := api{processes: tr, log: slog.Default()}
+	for _, budget := range []int{len(raw), len(raw) - 1} {
+		w := httptest.NewRecorder()
+		a.writeProcessPage(w, tracker.Filter{}, "", 2, budget)
+		var page processListBody
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if budget == len(raw) {
+			if w.Body.String() != raw || page.Next != second.ID {
+				t.Error("an exact fit should keep both records")
+			}
+		} else if len(page.Processes) != 1 || page.Next != first.ID {
+			t.Errorf("with one byte less got %d records, next %q", len(page.Processes), page.Next)
+		}
+	}
+}
+
+func TestProcessResponseOverCeiling(t *testing.T) {
+	a := api{log: slog.Default()}
+	w := httptest.NewRecorder()
+	a.sendProcessJSON(w, http.StatusOK, make([]byte, (50<<20)+1))
+	if message := requireError(t, "oversized process", w, http.StatusInternalServerError, "internal"); !strings.Contains(message, "50 MiB") {
+		t.Errorf("missing size diagnostic: %s", message)
+	}
+}
+
+func TestProcessDiagnosticPresentation(t *testing.T) {
+	server := newTestAPI(t)
+	p := server.start(`{"argv":["<&>"]}`)
+	dir := process.NewStore(server.root).Dir(p.ID)
+	for _, detail := range []string{strings.Repeat("a", 64<<10), "prefix" + strings.Repeat("文", 30000) + "suffix"} {
+		if err := dir.WriteVerdict(process.Verdict{Outcome: process.OutcomeStartFailed, Detail: detail, Time: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			path := "/v1/processes/" + p.ID
+			if method == http.MethodPost {
+				path += "/stop"
+			}
+			resp := server.do(method, path, "")
+			if !strings.Contains(resp.Body.String(), "<&>") {
+				t.Errorf("%s escaped HTML", method)
+			}
+			got := decodeProcess(t, resp).Detail
+			if len(detail) <= 64<<10 {
+				if got != detail {
+					t.Errorf("%s changed an exact fit", method)
+				}
+			} else if len(got) > 64<<10 || !strings.HasPrefix(got, "prefix") || !strings.HasSuffix(got, "suffix") || !strings.Contains(got, "omitted") || strings.ContainsRune(got, '\uFFFD') {
+				t.Errorf("%s damaged diagnostic, %d bytes", method, len(got))
+			}
+		}
+		stored, err := dir.Load()
+		if err != nil || stored.Detail != detail {
+			t.Fatalf("stored detail changed: %v", err)
+		}
 	}
 }

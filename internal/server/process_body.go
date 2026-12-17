@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -177,14 +178,6 @@ type outputBody struct {
 	More *bool  `json:"more,omitempty"`
 }
 
-// processListBody is the body of GET /v1/processes.
-type processListBody struct {
-	Processes []processBody `json:"processes"`
-	// Next is left out of the last page rather than sent empty: its
-	// absence is what ends the list (ADR 0039).
-	Next string `json:"next,omitempty"`
-}
-
 func processBodyOf(p *process.Process) processBody {
 	body := processBody{
 		ID:         p.ID,
@@ -192,7 +185,7 @@ func processBodyOf(p *process.Process) processBody {
 		State:      p.State,
 		Outcome:    p.Outcome,
 		ExitCode:   p.ExitCode,
-		Detail:     p.Detail,
+		Detail:     responseDetail(p.Detail),
 		AcceptedAt: p.AcceptedAt,
 		StartedAt:  timeOrNil(p.StartedAt),
 		FinishedAt: timeOrNil(p.FinishedAt),
@@ -253,7 +246,12 @@ func (a *api) writeProcess(w http.ResponseWriter, status int, p *process.Process
 			return
 		}
 	}
-	writeJSON(w, status, body)
+	var data bytes.Buffer
+	if err := encodeProcess(&data, body); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.sendProcessJSON(w, status, data.Bytes())
 }
 
 func (body *outputBody) include(output *process.Output) error {
