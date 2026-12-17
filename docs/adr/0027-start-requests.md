@@ -25,6 +25,8 @@ disk and the runner is started. That is normally before the command runs, and th
 state in the answer is then `accepted`. A command that cannot be started is
 not an error of the request: the process finishes with the outcome
 `start_failed`. The same holds when the runner itself cannot be started.
+If the agent cannot save that verdict, the request fails under ADR 0012.
+The accepted request still reserves its ID.
 
 A client can ask to wait and include captured output (ADR 0043). These
 query options affect only the answer and are excluded from the comparison
@@ -37,6 +39,10 @@ on a repeat.
   nothing and is answered with status 200 and the process of the first
   request, as it is now. If the request record is readable but the process
   cannot be loaded, the answer is 500 `internal` with the read error.
+  A matching repeat also checks an unfinished process for a lost runner
+  (ADR 0029). If a full volume prevents writing the verdict, the answer
+  is 500 `disk_full`. Check the fingerprint before attempting this write
+  so a conflict can still be reported.
 - A later request with the same `request_id` and different content is refused
   with status 409 and the code `request_id_reused`.
 - The `request_id` is part of the request record, so this also holds after an
@@ -145,6 +151,6 @@ to submit again from a miss.
 - A program named without a directory, in a request that sets neither
   variable, is found in the agent's `PATH`: what runs depends on the
   environment the agent was started with.
-- A request record that was written while its runner was never started, which
-  can only happen when the agent dies in between, stays `accepted`. Startup
-  reconciliation in M2 gives it an outcome.
+- A full volume can prevent a command's start and exit from being recorded.
+  A client without a retained request ID cannot safely infer from a failed
+  response that submitting the work again will run it only once.

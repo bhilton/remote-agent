@@ -113,6 +113,11 @@ paths:
         returns the recorded process with status 200. If it can read the
         request record but cannot load the process, it returns status 500
         with code `internal` instead, including after a restart.
+        A matching repeat checks for a lost runner. If a full disk prevents
+        saving a verdict after acceptance, the response is 500 `disk_full`
+        and the request ID remains reserved. The command may have run.
+        Keep the same ID and content for a retry. Without an ID another
+        submission can execute the command again.
         After removal, expiry or state loss, the same request can start
         new work.
         If a request uses a retained ID but its content differs from
@@ -1269,9 +1274,9 @@ components:
             system was restarted or the runner that owned the process was
             lost, so the exit code is not known; `interrupt_reason` says
             which. An interrupted process without `started_at` has no start
-            on record: its command was most likely not started, but that is
-            not certain, because the start is recorded after the command is
-            started. Later versions add outcomes.
+            on record. Its command may have run to completion because a
+            full disk can prevent both the start and the exit from being
+            recorded. Later versions add outcomes.
         exit_code:
           type: integer
           format: int64
@@ -1641,7 +1646,8 @@ components:
                 code. The agent logs the error and returns its text in
                 message, including any state paths.
                 `disk_full`: the operating system reported a full disk
-                while the agent handled the request (HTTP 500). The agent
+                while the agent handled the request (HTTP 500), including
+                when recording an interruption during a process read. The agent
                 logs the error and returns its text as for `internal`.
                 `invalid_request`: the request is not one the agent
                 understands; the message says what is wrong. Also a path

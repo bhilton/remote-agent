@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/state"
 	"github.com/bhilton/remote-agent/internal/tracker"
 )
 
@@ -108,7 +109,7 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 		message := err.Error()
 		a.log.Error("request failed", "error", message)
 		code := codeInternal
-		if diskFull(err) {
+		if state.DiskFull(err) {
 			code = codeDiskFull
 		}
 		writeError(w, http.StatusInternalServerError, code, message)

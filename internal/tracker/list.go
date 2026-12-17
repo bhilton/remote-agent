@@ -61,7 +61,11 @@ func (t *Tracker) List(filter Filter, after string, limit int, add func(*process
 		if i+1 == len(ids) {
 			position = ""
 		}
-		if p := t.listed(id); p != nil && filter.matches(p) {
+		p, err := t.listed(id)
+		if err != nil {
+			return "", err
+		}
+		if p != nil && filter.matches(p) {
 			accepted, err := add(p, position)
 			if err != nil {
 				return "", err
@@ -94,14 +98,14 @@ func firstAfter(ids []string, after string) int {
 // directory does not hide the others. Both still count as looked at in
 // List: reading them is work, and a store full of them must not make one
 // request look further than the bound.
-func (t *Tracker) listed(id string) *process.Process {
+func (t *Tracker) listed(id string) (*process.Process, error) {
 	p, err := t.store.Load(id)
 	switch {
 	case errors.Is(err, process.ErrNotFound):
-		return nil
+		return nil, nil
 	case err != nil:
 		t.reportUnreadable(id, err)
-		return nil
+		return nil, nil
 	}
 	return t.settled(p)
 }

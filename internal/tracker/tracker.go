@@ -151,5 +151,5 @@ func (t *Tracker) current(id string) (*process.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.settled(p), nil
+	return t.settled(p)
 }

@@ -15,8 +15,9 @@ import (
 // as the runner is started, which is normally before the command is.
 //
 // A repeat starts nothing and returns created false. Matching content
-// returns the earlier process or the error reading it. Different content
-// gives ErrRequestIDReused even if only the request record can be read.
+// returns the earlier process or the error reading or settling it. Different
+// content gives ErrRequestIDReused even if only the request record can
+// be read.
 // An invalid request is refused with a *process.InvalidError.
 func (t *Tracker) Start(request *process.Request) (p *process.Process, created bool, err error) {
 	if err := request.Normalize(); err != nil {
@@ -42,7 +43,10 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	if request.RequestID != "" {
 		t.byRequestID[request.RequestID] = id
 	}
-	t.launch(id, dir)
+	if err := t.launch(id, dir); err != nil {
+		// The request is on disk and still reserves its ID (ADR 0027).
+		return nil, true, err
+	}
 	p, err = dir.Load()
 	return p, true, err
 }
@@ -62,7 +66,11 @@ func (t *Tracker) repeated(id string, request *process.Request) (*process.Proces
 	if earlier.Fingerprint != request.Fingerprint() {
 		return nil, ErrRequestIDReused
 	}
-	return dir.LoadFromRequest(earlier)
+	p, err := dir.LoadFromRequest(earlier)
+	if err != nil {
+		return nil, err
+	}
+	return t.settled(p)
 }
 
 // launch starts the runner of a process whose request is on disk. A runner
@@ -71,19 +79,19 @@ func (t *Tracker) repeated(id string, request *process.Request) (*process.Proces
 // start_failed, because here it is certain that the command did not run:
 // there was never a runner that could have started it. A runner that was
 // started and is gone is another matter (verdictForLostRunner).
-func (t *Tracker) launch(id string, dir process.Dir) {
+func (t *Tracker) launch(id string, dir process.Dir) error {
 	runner, err := t.startRunner(dir)
 	if err != nil {
 		t.log.Error("the runner could not be started", "process_id", id, "error", err.Error())
-		t.giveVerdict(id, dir, process.Verdict{
+		defer t.changes.disown(id)
+		return giveVerdict(dir, process.Verdict{
 			Outcome: process.OutcomeStartFailed,
 			Detail:  "the runner could not be started: " + err.Error(),
 		})
-		t.changes.disown(id)
-		return
 	}
 	t.log.Info("process accepted", "process_id", id, "runner_pid", runner.Process.Pid)
 	go t.reap(id, dir, runner)
+	return nil
 }
 
 // startRunner starts the runner detached from the agent, so that it and the
@@ -131,7 +139,9 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 	if !p.Finished() {
 		verdict := verdictForLostRunner(p, howRunnerEnded(waitErr))
 		t.log.Error("the runner ended without recording an outcome", "process_id", id, "detail", verdict.Detail)
-		t.giveVerdict(id, dir, verdict)
+		if err := giveVerdict(dir, verdict); err != nil {
+			t.log.Error("the verdict on a process could not be written", "process_id", id, "error", err.Error())
+		}
 		return
 	}
 	t.log.Info("process finished", "process_id", id, "outcome", p.Outcome)
@@ -146,9 +156,7 @@ func howRunnerEnded(waitErr error) string {
 	return "the runner ended with exit code 0"
 }
 
-func (t *Tracker) giveVerdict(id string, dir process.Dir, verdict process.Verdict) {
+func giveVerdict(dir process.Dir, verdict process.Verdict) error {
 	verdict.Time = now()
-	if err := dir.WriteVerdict(verdict); err != nil {
-		t.log.Error("the verdict on a process could not be written", "process_id", id, "error", err.Error())
-	}
+	return dir.WriteVerdict(verdict)
 }

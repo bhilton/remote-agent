@@ -283,6 +283,10 @@ itself writes the two output files
   cleanup cannot stop a running command from filling the volume. A full
   volume can lose output without any indication in the process record
   and can prevent the runner from recording the outcome.
+  If a lookup returns `disk_full` while saving an interruption, free
+  space and look up the same process again. A missing start record
+  cannot rule out execution. Keep the original request ID when retrying
+  a submission while the request record is retained.
 - The script file holds the text of the start request in UTF-8. On Windows
   its line ends are a carriage return and a line feed
   ([ADR 0026](adr/0026-script-files.md)).

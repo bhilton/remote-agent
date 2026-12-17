@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/bhilton/remote-agent/internal/process"
+	"github.com/bhilton/remote-agent/internal/state"
 )
 
 // pickUp deals with a process that an earlier agent left behind, when this
@@ -12,7 +13,12 @@ func (t *Tracker) pickUp(p *process.Process) {
 	if p.Finished() {
 		return
 	}
-	if after := t.settle(p); !after.Finished() {
+	after, err := t.settle(p)
+	if err != nil {
+		t.log.Error("the process could not be settled", "process_id", p.ID, "error", err.Error())
+		return
+	}
+	if !after.Finished() {
 		t.log.Info("process picked up", "process_id", p.ID, "state", after.State)
 		if t.restartedSince(after) {
 			// Not possible after a real restart of the system: nothing
@@ -25,9 +31,9 @@ func (t *Tracker) pickUp(p *process.Process) {
 
 // settled returns the process as it is once it is certain that a process
 // which is not finished still has its runner.
-func (t *Tracker) settled(p *process.Process) *process.Process {
+func (t *Tracker) settled(p *process.Process) (*process.Process, error) {
 	if p.Finished() || t.changes.owns(p.ID) {
-		return p
+		return p, nil
 	}
 	return t.settle(p)
 }
@@ -39,13 +45,18 @@ func (t *Tracker) settled(p *process.Process) *process.Process {
 // lock instead, there is no runner, and none can start work while the agent
 // holds it. The outcome that the agent then records stands: a runner that
 // was only slow to start finds the verdict and does not start the command.
-func (t *Tracker) settle(p *process.Process) *process.Process {
+func (t *Tracker) settle(p *process.Process) (*process.Process, error) {
 	dir := t.store.Dir(p.ID)
 	unlock, err := dir.LockRunner()
 	if errors.Is(err, process.ErrLocked) {
-		return p
+		return p, nil
 	}
 	if err != nil {
+		// The request can consume the last inode, leaving no room to
+		// create runner.lock. Report the full disk so callers can retry.
+		if state.DiskFull(err) {
+			return nil, err
+		}
 		// The file system has no locks, or the lock file cannot be opened.
 		// Whether the runner lives cannot be told, so the process is left
 		// as it is rather than given an outcome it may not have.
@@ -53,7 +64,7 @@ func (t *Tracker) settle(p *process.Process) *process.Process {
 			t.log.Warn("the runner lock of a process cannot be taken; a lost runner will not be noticed",
 				"process_id", p.ID, "error", err.Error())
 		})
-		return p
+		return p, nil
 	}
 	defer unlock()
 	// The runner may have recorded the outcome and exited between the read
@@ -61,19 +72,20 @@ func (t *Tracker) settle(p *process.Process) *process.Process {
 	current, err := dir.Load()
 	if err != nil {
 		t.log.Error("the records of a process cannot be read", "process_id", p.ID, "error", err.Error())
-		return p
+		return p, nil
 	}
 	if current.Finished() {
-		return current
+		return current, nil
 	}
 	verdict := t.verdictWithoutRunner(current)
+	// A full disk can leave both journal entries missing even after the
+	// command ran. Returning the unfinished process would strand waiters.
+	if err := giveVerdict(dir, verdict); err != nil {
+		return nil, err
+	}
 	t.log.Warn("a process has no runner; it gets an outcome", "process_id", p.ID,
 		"outcome", verdict.Outcome, "reason", verdict.Reason, "detail", verdict.Detail)
-	t.giveVerdict(p.ID, dir, verdict)
-	if after, err := dir.Load(); err == nil {
-		return after
-	}
-	return current
+	return dir.Load()
 }
 
 // restartedSince reports whether the system was restarted after the process
@@ -113,7 +125,7 @@ func (t *Tracker) verdictWithoutRunner(p *process.Process) process.Verdict {
 func verdictForLostRunner(p *process.Process, lost string) process.Verdict {
 	detail := lost + " while the command was running; the command may have gone on without it"
 	if p.State == process.StateAccepted {
-		detail = lost + " before it recorded a start; the command was most likely not started; " +
+		detail = lost + " before it recorded a start; the command may have run; " +
 			"see runner.log in the process directory"
 	}
 	return process.Verdict{

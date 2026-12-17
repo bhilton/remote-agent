@@ -36,9 +36,8 @@ const (
 	// OutcomeInterrupted means the system was restarted or the runner that
 	// owned the process was lost, so the exit code is not known.
 	// InterruptReason says which. A process that has this outcome and a
-	// nil StartedAt has no start on record: its command was most likely
-	// not started, but that is not certain, because the start is recorded
-	// after the command is started.
+	// nil StartedAt has no start on record. Its command may have run
+	// to completion if a full disk prevented both journal writes.
 	OutcomeInterrupted = "interrupted"
 )
 
