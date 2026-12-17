@@ -1,0 +1,85 @@
+# 0048. Headless Linux systemd service
+
+- **Status:** accepted
+- **Date:** 2026-12-16
+
+## Context
+Tests often need full access to the device (PRIV-1). Tracked commands
+inherit the agent's account. The [systemd experiment](../experiments/2026-12-systemd-unit.md)
+measured runner survival under a system service running as root.
+
+## Decision
+The shipped headless Linux system service runs as root by default (OPS-1).
+Document how to override the account for tests that need fewer privileges.
+Tests that interact with the desktop require an agent started inside the
+logged-in session (PROC-8, Q62).
+
+Use `Restart=on-failure` so an unattended device can recover after an
+agent crash. Keep `KillMode=process` as specified in
+[ADR 0040](0040-unit-file-keeps-runners-alive.md) so the replacement
+agent can pick up running commands (REL-4).
+
+Use `WantedBy=multi-user.target` so the installer can enable startup
+at boot (REL-3). Order the service after `network.target` and set
+`RestartSec=5s`. If the configured address is unavailable, the agent
+exits on a failed bind and systemd can retry without a tight loop.
+
+Install the shipped unit at `/etc/systemd/system/remote-agent.service`.
+Its start command is
+`/usr/local/bin/remote-agent serve --config /etc/remote-agent/agent.json`.
+The installation example keeps TLS credentials beside the configuration
+and sets `state_dir` to `/var/lib/remote-agent`. These paths belong to
+the installation example and unit. The agent still requires explicit
+configuration outside developer mode.
+
+For installations that survive a reimage, document a systemd drop-in
+that replaces `ExecStart` and declares the required mounts. Keep binaries
+and configuration on the persistent volume and normally leave state on
+the OS volume (OPS-4, OPS-5, [ADR 0010](0010-storage-layout.md)).
+
+For the REL-4 acceptance case in [ADR 0040](0040-unit-file-keeps-runners-alive.md),
+install an unchanged copy of the shipped unit under a unique temporary
+name. Override only `ExecStart` in a drop-in to use the test binary and
+a private configuration with loopback mutual TLS and isolated state.
+Check the original start command separately and verify the effective
+service settings before exercising the three lifecycle events.
+
+Use the same opt-in case in both Linux CI jobs and in the Linux portable
+suite. Package the unit with the suite so the guest receives the matching
+deployment artifact without a checkout ([ADR 0022](0022-acceptance-harness.md)).
+Only `REMOTE_AGENT_SYSTEMD=1` requests privileged service testing.
+
+## Alternatives considered
+A dedicated unprivileged account would limit access but require extra
+provisioning for privileged workloads. Requiring every installer to choose
+an account adds a step even for the common full-access deployment.
+
+With `Restart=no`, a crash leaves the controller dependent on another
+way to start the agent. With `Restart=always`, even a clean exit can
+trigger a competing instance during update handover (Q66).
+
+Waiting for `network-online.target` can delay startup on disconnected
+devices even when the agent can listen on all interfaces. Omitting
+network ordering would also lose the shutdown ordering that lets the
+service stop before the network is taken down.
+
+A template requires substitution even for a local installation and
+makes it harder to exercise the shipped file directly. A fixed persistent
+mount point would constrain how devices provision their storage.
+
+Using production paths risks disturbing an existing installation.
+Generating a test unit could hide a regression in the shipped file.
+
+## Consequences
+A trusted controller can execute arbitrary commands as root. Installation
+guidance must make this explicit and explain which files the service
+account needs to read and write. An account override changes process
+credentials. It does not establish membership in a desktop session.
+
+The agent-only kill case must observe systemd starting the replacement
+without an explicit start. A deliberate service stop must leave the agent
+down until explicitly started. M8 still needs to establish how systemd
+tracks a successor during self-update (Q66).
+
+Cleanup must account for surviving runners and commands even on failure.
+Remove only the test's processes, unit, drop-in and private files.

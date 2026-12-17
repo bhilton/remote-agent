@@ -27,7 +27,7 @@ func TestUntrackedFileBlocksBuild(t *testing.T) {
 func TestArchiveFailureLeavesNoOutput(t *testing.T) {
 	dir := t.TempDir()
 	output := filepath.Join(dir, "suite.tar.gz")
-	if err := writeArchive(output, dir, []string{"missing"}, "revision"); err == nil || !strings.Contains(err.Error(), "missing") {
+	if err := writeArchive(output, dir, []string{"missing"}, "revision", "linux"); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("expected missing input, got %v", err)
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {

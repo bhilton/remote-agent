@@ -97,10 +97,10 @@ func buildBundle(target, output string) error {
 	if err := os.WriteFile(filepath.Join(dir, "revision.txt"), []byte(revision+"\n"), 0644); err != nil {
 		return err
 	}
-	return writeArchive(output, dir, programs, revision)
+	return writeArchive(output, dir, programs, revision, goos)
 }
 
-func writeArchive(output, dir string, programs []string, revision string) error {
+func writeArchive(output, dir string, programs []string, revision, goos string) error {
 	file, err := os.CreateTemp(filepath.Dir(output), ".acceptance-*.tar.gz")
 	if err != nil {
 		return err
@@ -108,7 +108,7 @@ func writeArchive(output, dir string, programs []string, revision string) error 
 	defer os.Remove(file.Name())
 	gz := gzip.NewWriter(file)
 	tw := tar.NewWriter(gz)
-	if err := errors.Join(addFiles(tw, dir, programs), tw.Close(), gz.Close(), file.Close()); err != nil {
+	if err := errors.Join(addFiles(tw, dir, programs, goos), tw.Close(), gz.Close(), file.Close()); err != nil {
 		return err
 	}
 	after, err := cleanRevision()
@@ -123,7 +123,7 @@ func writeArchive(output, dir string, programs []string, revision string) error 
 	return os.Link(file.Name(), output)
 }
 
-func addFiles(tw *tar.Writer, dir string, programs []string) error {
+func addFiles(tw *tar.Writer, dir string, programs []string, goos string) error {
 	for _, name := range programs {
 		if err := addFile(tw, dir, name, 0755); err != nil {
 			return err
@@ -138,6 +138,9 @@ func addFiles(tw *tar.Writer, dir string, programs []string) error {
 	}
 	if len(records) == 0 {
 		return errors.New("no records in docs/adr")
+	}
+	if goos == "linux" {
+		records = append(records, "deploy/systemd/remote-agent.service")
 	}
 	for _, path := range append(records, "api/openapi.yaml", "docs/design.md") {
 		if err := addFile(tw, ".", path, 0644); err != nil {
