@@ -73,19 +73,26 @@ func idsOf(processes []*process.Process) []string {
 	return ids
 }
 
-func (f *fixture) page(filter Filter, after string, limit int) Page {
+type page struct {
+	Processes []*process.Process
+	Next      string
+}
+
+func (f *fixture) page(filter Filter, after string, limit int) page {
 	f.t.Helper()
-	page, err := f.List(filter, after, limit)
+	var result page
+	next, err := f.List(filter, after, limit, func(p *process.Process, _ string) (bool, error) {
+		result.Processes = append(result.Processes, p)
+		return true, nil
+	})
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if page.Processes == nil {
-		f.t.Errorf("the page after %q has a nil list of processes", after)
-	}
-	return page
+	result.Next = next
+	return result
 }
 
-func requirePage(t *testing.T, what string, page Page, next string, want ...string) {
+func requirePage(t *testing.T, what string, page page, next string, want ...string) {
 	t.Helper()
 	if got := idsOf(page.Processes); !slices.Equal(got, want) {
 		t.Errorf("%s: the page holds %v, want %v", what, got, want)
@@ -154,7 +161,7 @@ func TestListLoadsNothingPastWhereItStops(t *testing.T) {
 }
 
 // Next is present exactly when there are names after the last record the
-// request looked at, and a position need not be the ID of a process.
+// request passed, and a position need not be the ID of a process.
 func TestListNextAtTheEdges(t *testing.T) {
 	root := storeRoot(t)
 	ids := recordsIn(t, root, 4)
@@ -203,7 +210,7 @@ func TestListGoesOnPastWhatIsNoProcess(t *testing.T) {
 // for everything.
 func TestListRefusesALimitBelowOne(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.List(Filter{}, "", 0); err == nil {
+	if _, err := f.List(Filter{}, "", 0, nil); err == nil {
 		t.Error("a limit of 0 is accepted")
 	}
 }
@@ -241,4 +248,21 @@ func TestList(t *testing.T) {
 	for name, tc := range cases {
 		requirePage(t, name, f.page(tc.filter, "", 100), "", tc.want...)
 	}
+}
+
+func TestListDefersMatchAfterUnreadableDirectoryAtBound(t *testing.T) {
+	root := storeRoot(t)
+	ids := recordsIn(t, root, 4)
+	f := fixtureAt(t, root, "")
+	damage(t, root, ids[1])
+	f.listBound = 3
+	var offered []string
+	next, err := f.List(Filter{}, "", 10, func(p *process.Process, position string) (bool, error) {
+		offered = append(offered, p.ID)
+		return p.ID == ids[0], nil
+	})
+	if err != nil || next != ids[1] || !slices.Equal(offered, []string{ids[0], ids[2]}) {
+		t.Fatalf("offered %v, next %q, err %v, want to resume after the damaged record %s", offered, next, err, ids[1])
+	}
+	requirePage(t, "deferred match", f.page(Filter{}, next, 10), "", ids[2:]...)
 }

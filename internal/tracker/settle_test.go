@@ -168,9 +168,9 @@ func TestRunnerOfAnEarlierAgentIsLostLater(t *testing.T) {
 	t.Run("list", func(t *testing.T) {
 		f, loseRunner := lost(t)
 		loseRunner()
-		page, err := f.List(Filter{State: process.StateFinished}, "", 100)
-		if err != nil || len(page.Processes) != 1 {
-			t.Fatalf("List = %+v, %v; want the one process, finished", page, err)
+		page := f.page(Filter{State: process.StateFinished}, "", 100)
+		if len(page.Processes) != 1 {
+			t.Fatalf("List = %+v, want the one process, finished", page)
 		}
 		requireLost(t, page.Processes[0], nil)
 	})

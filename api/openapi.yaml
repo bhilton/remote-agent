@@ -170,10 +170,11 @@ paths:
         pages. The records of a finished process stay until they are removed.
 
 
-        An answer holds at most `limit` processes. It carries `next` when the
-        agent has records after the last one it looked at; a client sends
-        that value as `after` to get the following page. The list has ended
-        when an answer carries no `next`.
+        An answer holds at most `limit` processes and at most 16 MiB of
+        encoded JSON, including framing and the final newline. A process
+        that exceeds this budget on its own gets a page to itself, up to
+        50 MiB including framing. Send `next` as `after` to continue.
+        Only an answer without `next` ends the list.
 
 
         A page can be short. The agent looks at no more than 1,000 records
@@ -1229,6 +1230,10 @@ components:
         process has an outcome.
     Process:
       type: object
+      description: >
+        A single process response is at most 50 MiB of encoded JSON,
+        including any requested output and the final newline. If a record
+        cannot fit even on its own, the request returns 500 `internal`.
       required:
         - id
         - state
@@ -1279,8 +1284,10 @@ components:
         detail:
           type: string
           description: >
-            An explanation for people of an outcome other than `exited`. Its
-            wording can change.
+            An explanation for people of an outcome other than `exited`.
+            Its wording can change. At most 65,536 UTF-8 bytes, including
+            a visible marker in place of the middle of longer diagnostics.
+            The complete diagnostic stays on disk.
         accepted_at:
           type: string
           format: date-time
@@ -1418,10 +1425,9 @@ components:
         next:
           type: string
           description: >
-            Present when the agent has records after the last one it looked
-            at for this request. Send it as `after` to get the following
-            page. It is the ID of a process, which the page does not hold
-            when a filter left that process out.
+            Present when more directories remain. Send it as `after` for
+            the next page. It can name a filtered or unreadable process.
+            A matching process deferred for space always comes after it.
           example: 01M98HPQ42SGQHTF9182MKA04J
     File:
       type: object

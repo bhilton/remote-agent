@@ -72,6 +72,8 @@ live runner ([ADR 0049](adr/0049-state-ownership.md), part of Q66).
 M7.13 protects retained request IDs across agent restarts when the
 request is readable but other process records are not (PROC-2, ADR 0027).
 Unreadable request records and version compatibility remain open under Q67.
+M7.14 bounds encoded process pages and individual process responses,
+including diagnostic text (PROC-2, Q81, ADR 0039).
 Boot-time service startup, desktop sessions, hard hangs, other disruptions
 and Ubuntu x86-64 and Windows 10 guest runs remain open.
 

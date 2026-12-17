@@ -187,7 +187,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   most 1,000 records, whatever the filter, so a page can be short and still
   name a next one. Do not add a way to ask for every process in one answer,
   and do not read on until a page is full: either brings back a request
-  whose cost grows with everything the machine has run.
+  whose cost grows with everything the machine has run. Count a match
+  deferred for the byte budget against the scan bound but keep the
+  continuation before it (ADR 0039).
 - A new process ID sorts after every ID among the process directories, also
   when the agent starts with a clock that was set back: the ID generator
   starts after the newest of them (ADR 0039). The order of a list and a

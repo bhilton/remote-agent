@@ -886,7 +886,11 @@ evidence for each.
   processes, 100 unless the request says otherwise and 1000 at most,
   oldest first. `next` in an answer is the process ID to send as `after`
   for the following page. The agent looks at no more than 1,000 records
-  for one request, so a page can be short without being the last. A new ID
+  for one request. Pages fit in 16 MiB of encoded JSON unless one process
+  needs a page to itself. That page and individual process replies fit in
+  50 MiB. The API shows up to 64 KiB of diagnostic text and marks any
+  omitted middle. The full text stays on disk. A deferred match remains
+  after the continuation so the following page can return it. A new ID
   sorts after every ID in the store, also after a restart with the clock
   set back.
   [ADR 0039](adr/0039-process-list-in-pages.md)

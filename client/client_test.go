@@ -3,9 +3,12 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -122,3 +125,38 @@ func TestWithHTTPClient(t *testing.T) {
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestJSONResponseLimit(t *testing.T) {
+	// The prefix alone is valid JSON. Stopping exactly at the limit
+	// would silently accept the oversized response.
+	for _, body := range []string{"{}", "{} "} {
+		data, err := readJSONBody(strings.NewReader(body), 2)
+		if len(body) == 2 {
+			if err != nil || string(data) != body {
+				t.Errorf("exact fit: %q, %v", data, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Errorf("overflow: %q, %v", data, err)
+		}
+	}
+}
+
+func TestLargeErrorKeepsStatus(t *testing.T) {
+	c, _ := serverReplying(t, http.StatusBadGateway, strings.Repeat("x", (16<<20)+1))
+	_, processErr := c.Process(t.Context(), "id", ProcessOptions{})
+	_, streamErr := c.stream(t.Context(), "/stream", nil, nil, "")
+	for _, err := range []error{processErr, streamErr} {
+		var response *Error
+		if !errors.As(err, &response) || response.StatusCode != http.StatusBadGateway || response.Code != "" || !strings.Contains(response.Message, "exceeds") || len(response.Message) > 200 {
+			t.Error("expected 502 with a size diagnostic instead of a truncated body")
+		}
+	}
+}
+
+func TestReadErrorKeepsCause(t *testing.T) {
+	resp := &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(iotest.ErrReader(context.Canceled))}
+	_, err := decodeJSON(resp, http.MethodGet, "/v1/processes", &ProcessPage{})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("read failure lost its cause: %v", err)
+	}
+}
