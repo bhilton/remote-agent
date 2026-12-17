@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/bhilton/remote-agent/client"
 )
 
 const runtimeUnits = "/run/systemd/system"
@@ -36,11 +33,11 @@ func serviceOverride(binary, config string) (string, error) {
 	return fmt.Sprintf("[Service]\nExecStart=\nExecStart=%q serve --config %q\n", binary, config), nil
 }
 
-func installTestService(t *testing.T, path string) *testService {
+func installTestService(t *testing.T) *testService {
 	if os.Geteuid() != 0 {
 		t.Fatal("systemd test requires root")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Join(contractRoot, servicePath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +82,7 @@ func installTestService(t *testing.T, path string) *testService {
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		t.Fatalf("installing unit: write %v, close %v", err, closeErr)
 	}
-	s.control(t, "daemon-reload")
+	mustSystemctl(t, "daemon-reload")
 	return s
 }
 
@@ -103,7 +100,7 @@ func systemctl(ctx context.Context, args ...string) (string, error) {
 	return string(out), nil
 }
 
-func (s *testService) control(t *testing.T, args ...string) string {
+func mustSystemctl(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := systemctl(caseContext(t), args...)
 	if err != nil {
@@ -119,7 +116,7 @@ func (s *testService) check(t *testing.T, want map[string]string) {
 		args = append(args, "--property="+key)
 	}
 	got := map[string]string{}
-	for line := range strings.Lines(s.control(t, args...)) {
+	for line := range strings.Lines(mustSystemctl(t, args...)) {
 		key, val, _ := strings.Cut(strings.TrimSpace(line), "=")
 		got[key] = val
 	}
@@ -136,7 +133,7 @@ func (s *testService) start(t *testing.T) *Agent {
 		"DropInPaths":  filepath.Join(runtimeUnits, s.name+".d", "override.conf"),
 		"User":         "root", "KillMode": "process", "Restart": "on-failure", "RestartUSec": "5s",
 	})
-	s.control(t, "start", s.name)
+	mustSystemctl(t, "start", s.name)
 	return s.connect(t, ListenFile{})
 }
 
@@ -144,13 +141,13 @@ func (s *testService) replace(t *testing.T, event string, previous ListenFile) *
 	s.check(t, map[string]string{"MainPID": strconv.Itoa(previous.PID), "ActiveState": "active"})
 	switch event {
 	case "restart":
-		s.control(t, "restart", s.name)
+		mustSystemctl(t, "restart", s.name)
 	case "stop-start":
-		s.control(t, "stop", s.name)
+		mustSystemctl(t, "stop", s.name)
 		s.check(t, map[string]string{"ActiveState": "inactive", "MainPID": "0"})
-		s.control(t, "start", s.name)
+		mustSystemctl(t, "start", s.name)
 	case "kill-main":
-		s.control(t, "kill", "--kill-whom=main", "--signal=SIGKILL", s.name)
+		mustSystemctl(t, "kill", "--kill-whom=main", "--signal=SIGKILL", s.name)
 	default:
 		t.Fatalf("unknown service event %q", event)
 	}
@@ -177,14 +174,7 @@ func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 	listen := s.listen(t, previous)
 	s.check(t, map[string]string{"ActiveState": "active", "MainPID": strconv.Itoa(listen.PID), "ControlGroup": "/system.slice/" + s.name})
 	a := &Agent{t: t, ConfigPath: s.config, StateDir: s.state, Listen: listen, stderr: &lockedBuffer{limit: agentStderrLimit}}
-	a.BaseURL = "https://" + reachableAddress(t, listen.Address)
-	a.HTTP = &http.Client{Transport: newCheckedTransport(t, s.tls, time.Minute)}
-	c, err := client.New(a.BaseURL, client.WithHTTPClient(a.HTTP))
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.Client = c
-	a.waitForAPI()
+	a.connect(s.tls)
 	return a
 }
 

@@ -19,7 +19,7 @@ func TestSystemdLifecycle(t *testing.T) {
 		t.Run(event, func(t *testing.T) {
 			hold := newGate(t)
 			ready := filepath.Join(t.TempDir(), "ready")
-			s := installTestService(t, filepath.Join(contractRoot, servicePath))
+			s := installTestService(t)
 			a := s.start(t)
 			request := rand.Text()
 			p := startProcess(t, a, client.StartRequest{RequestID: request, Argv: steps("line:before", "mark:"+ready, "await:"+hold.path, "line:after")})
