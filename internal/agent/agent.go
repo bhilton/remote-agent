@@ -50,8 +50,13 @@ type Options struct {
 	Stderr io.Writer
 }
 
-// Run serves the API until ctx is cancelled. It returns an error when the
-// agent could not start or stopped for a reason other than cancellation.
+// Keep the lock reachable until process exit. Handlers, the age sweep and
+// runner reaping can still touch records after Run returns (ADR 0049).
+var unlockState func()
+
+// Run serves the API until ctx is cancelled. Call it once per process.
+// It returns an error when the agent could not start or stopped for a
+// reason other than cancellation.
 //
 // An error from before the log is open is only returned: the caller prints
 // it to stderr, the one place that exists before the state location is known
@@ -71,6 +76,19 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 	layout := state.NewLayout(cfg.StateDir)
+	if err := os.MkdirAll(layout.AgentDir(), state.DirMode); err != nil {
+		return err
+	}
+	lockPath := layout.AgentLock()
+	unlock, err := state.Lock(lockPath)
+	if errors.Is(err, state.ErrLocked) {
+		return fmt.Errorf("state location is already in use: %s", lockPath)
+	}
+	if err != nil {
+		return fmt.Errorf("locking %s: %w", lockPath, err)
+	}
+	unlockState = unlock
+
 	log, err := openLog(cfg, layout, opts.Stderr)
 	if err != nil {
 		return err

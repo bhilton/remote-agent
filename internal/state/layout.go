@@ -3,6 +3,7 @@
 //
 //	<state location>/
 //	  agent/
+//	    agent.lock    exclusive ownership of this state location
 //	    listen.json   address, process ID and start time of the serving agent
 //	    log/          the agent's own log
 //	  processes/      one directory per tracked process (package process)
@@ -49,4 +50,9 @@ func (l Layout) ListenFile() string {
 // ProcessesDir is the directory that holds one directory per tracked process.
 func (l Layout) ProcessesDir() string {
 	return filepath.Join(l.root, "processes")
+}
+
+// AgentLock is the file locked by the serving agent (ADR 0049).
+func (l Layout) AgentLock() string {
+	return filepath.Join(l.AgentDir(), "agent.lock")
 }

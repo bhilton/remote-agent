@@ -253,6 +253,10 @@ Settled so far:
 - Settings come from one JSON file named on the command line. Developer mode
   is a command-line option ([ADR 0019](adr/0019-configuration.md)). The
   settings are explained in [configuration.md](configuration.md).
+- Only one agent may serve a state location. Before opening its log or
+  accessing process records it must lock `agent/agent.lock` exclusively
+  or fail startup. Runners remain independent of this lock (PROC-2,
+  REL-4, [ADR 0049](adr/0049-state-ownership.md)).
 - The agent logs JSON lines to `agent-<sequence>.log` in the state location.
   It keeps ten files and rotates at 10 MiB
   ([ADR 0020](adr/0020-agent-log.md)).
@@ -656,8 +660,8 @@ evidence for each.
     ends every tracked process.
 
   Whichever is chosen: systemd does start a second agent beside a running
-  one, and the agent settles processes and applies the age limit before it
-  binds its port, so a lock on the state location is needed in any case.
+  one. [ADR 0049](adr/0049-state-ownership.md) requires exclusive state
+  ownership. How does the update transfer it and allow fallback?
   Not measured: the real handover and its fallback, a second handover in a
   row, and the launcher
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))

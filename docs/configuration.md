@@ -106,9 +106,12 @@ directories and files there with access for its own account and group only,
 where the file system has such permissions.
 - Captured output is stored here until the process is removed, so the
   location needs room for the output of every process that is kept.
-- The location must be on a file system with file locks, which every local
-  file system has. The agent tells by a lock whether the runner of a process
-  is alive ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+- Use a local file system with working file locks. If another agent owns
+  the location or locking fails, the agent exits with code 1 and explains
+  why on stderr before opening its log. Stop the previous agent before
+  starting its replacement, even on another port. Runners use separate
+  locks and can keep running ([ADR 0029](adr/0029-runner-lock-and-control-files.md),
+  [ADR 0049](adr/0049-state-ownership.md)).
 - On Windows a script is run by the command interpreter from a file under
   this location, and the interpreter reads `%` in a path as the start of a
   variable. Choose a path without `%`
@@ -225,6 +228,7 @@ address it by names it does not know.
 In the state location:
 ```
 agent/
+  agent.lock         exclusive ownership until exit, leave the file in place
   listen.json        where this agent is serving
   log/               the agent's own log, JSON lines
 processes/
