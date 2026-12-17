@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/bhilton/remote-agent/client"
@@ -175,8 +176,13 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	scratch := t.TempDir()
 	runnerPID, done := filepath.Join(scratch, "runner-pid"), filepath.Join(scratch, "done")
 	hold := newGate(t)
-	earlier := startProcess(t, agent, client.StartRequest{Argv: steps("exit:5")})
-	requireExited(t, waitFinished(t, agent, earlier.ID), 5)
+	// A signal-like code alone says nothing about whether a reboot ended the work.
+	earlier := make(map[string]int64)
+	for _, code := range []int64{0, 5, 143} {
+		p := startProcess(t, agent, client.StartRequest{Argv: steps("exit:" + strconv.FormatInt(code, 10))})
+		requireExited(t, waitFinished(t, agent, p.ID), code)
+		earlier[p.ID] = code
+	}
 	started := startProcess(t, agent, client.StartRequest{
 		Argv: steps("line:before", "ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
@@ -196,11 +202,16 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	if got := readOutput(t, restarted, started.ID, client.Stdout, client.OutputOptions{}); got != "before\n" {
 		t.Errorf("the output of the interrupted process is %q, want %q", got, "before\n")
 	}
-	kept, err := restarted.Client.Process(context.Background(), earlier.ID, client.ProcessOptions{})
-	if err != nil {
-		t.Fatal(err)
+	for id, code := range earlier {
+		kept, err := restarted.Client.Process(context.Background(), id, client.ProcessOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireExited(t, kept, code)
+		if kept.ID != id || kept.FinishedAt == nil || kept.InterruptReason != "" {
+			t.Errorf("unexpected settlement for %s: %+v", id, kept)
+		}
 	}
-	requireExited(t, kept, 5)
 }
 
 // A process whose runner is alive is not interrupted, whatever the boot

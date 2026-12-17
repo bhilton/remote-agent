@@ -1,13 +1,15 @@
 # Orderly reboot with a running Ubuntu ARM64 command
 
+## M7.9 measurement
+
 On 2026-12-16 the host ran `TestUbuntuGracefulReboot` once on Ubuntu
 24.04.5 ARM64 with systemd 255 under Lima VZ in plain mode. The controller,
 agent and helper came from `46b1914041bf763203ac46cc651eed17a0c80314`.
 The measurement completed. **REL-2 failed.** The original runner recorded
-`exited` with code 143. The [reboot case](../adr/0047-disruptive-reboot-controller.md)
-requires `interrupted` with reason `reboot` for these boot identities.
+`exited` with code 143. The case at that revision required
+`interrupted` with reason `reboot` for these boot identities.
 
-## Evidence
+### Evidence
 
 The agent ran as an ordinary user under a transient system unit with
 `KillMode=process` and `Restart=no`. Over pinned mutual TLS the host
@@ -47,7 +49,34 @@ SIGTERM. The number alone cannot prove the cause. This run establishes
 entry into orderly shutdown and one possible ordering of events. It
 cannot establish the frequency of that ordering or the behavior of the
 shipped service. The [forced restart](2026-12-ubuntu-rel2.md) exercised
-a different path. Q88 tracks the discrepancy.
+a different path.
+
+## Q88 rerun
+
+On 2026-12-16 the host repeated the case once on the same Ubuntu ARM64
+guest with the controller, agent and helper built from
+`89106a875f105e98050c1f5ee4966b58b6541c5a`. **The measurement completed
+and REL-2 passed.** The agent again reported `exited` with code 143.
+[Q88](../adr/0003-single-process-no-resume.md) preserves a recorded
+outcome during recovery. The production agent code was unchanged.
+
+The guest acknowledged one reboot request. The original boot's journal
+recorded PID 1 stopping `multi-user.target` successfully 139 ms after
+the final probe sample. At 159 ms systemd reported both the runner and
+helper still running as the agent unit stopped.
+
+About 8.53 seconds after recording intent the host confirmed the pinned
+SSH key, matching marker and changed kernel UUID. It launched one recovery
+agent and verified a changed agent boot ID. The authenticated lookup
+returned the original process and request IDs, a completion time and
+no interruption reason. The controller marked the reason `not_applicable`,
+stopped the recovery unit and removed the credentials and run directory.
+
+The [orderly reboot case](../adr/0047-disruptive-reboot-controller.md)
+checks which outcomes are plausible for the gated helper. Separate
+simulated reboot checks compare the public API results before and after
+recovery for known exits of 0, 5 and 143. The real run did not exercise
+exit 137 or establish which signal ended the command.
 
 ## Repeat
 

@@ -194,10 +194,11 @@ The design is in `docs/design.md`, and decisions are recorded in
   do not add one that compares process IDs. The agent writes an outcome for a
   process only while it holds that lock itself, and it does so at start and
   whenever it reads a process it did not start.
-- A process whose runner is gone is `interrupted`, whether or not a start is
-  on record (`verdictForLostRunner` in `internal/tracker/settle.go`,
-  ADR 0029). Do not take a missing start record for a command that did not
-  run: the runner records the start after it starts the command.
+- Preserve a recorded final outcome across reboot (ADR 0003). A process
+  whose runner is gone without a final outcome is `interrupted`, even
+  without a start record (`internal/tracker/settle.go`, ADR 0029).
+  A missing start record cannot rule out execution because the runner
+  records the start after it starts the command.
 - The agent asks a runner to act by writing a file into `control/` of the
   process directory; the runner polls for it. The first request stands.
 - A process reports a stop from the stop request on record, whether or not

@@ -66,16 +66,39 @@ func TestUbuntuController(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Lima uses Unix sockets in /tmp")
 	}
-	for scenario, want := range map[string]string{
+	scenarios := map[string]string{
 		"graceful no outcome":  "failed",
 		"graceful interrupted": "passed", "graceful nonzero": "passed", "graceful lost": "passed", "graceful rejected": "infrastructure_error",
 		"graceful no journal": "infrastructure_error", "graceful inactive": "infrastructure_error", "graceful clock": "infrastructure_error",
-		"graceful trust": "infrastructure_error", "graceful exited": "failed", "graceful no code": "failed", "graceful missing": "inconclusive", "graceful missing exited": "failed",
+		"graceful trust": "infrastructure_error", "graceful no code": "failed", "graceful missing": "inconclusive",
 		"graceful stale": "inconclusive", "graceful wrong boot": "inconclusive", "graceful malformed": "inconclusive", "graceful wrong PID": "inconclusive", "graceful failed job": "inconclusive",
 		"initial 500": "inconclusive", "lost POST": "inconclusive",
 		"pending": "passed", "lost launch": "passed", "missing": "inconclusive", "no return": "inconclusive", "old kernel": "inconclusive", "continuity": "inconclusive",
 		"schema and cleanup": "failed", "pin": "infrastructure_error", "marker": "infrastructure_error", "stop": "infrastructure_error", "rejected": "infrastructure_error", "probe": "infrastructure_error", "lifetime": "infrastructure_error",
-	} {
+	}
+	exits := map[string]struct {
+		code    int
+		verdict string
+		extra   string
+	}{
+		"graceful exited":               {143, "passed", `,"detail":"terminated"`},
+		"graceful missing exited":       {143, "inconclusive", `,"detail":"terminated"`},
+		"graceful missing invalid":      {6, "failed", ""},
+		"graceful no detail":            {143, "passed", ""},
+		"graceful killed":               {137, "passed", ""},
+		"graceful success":              {0, "failed", ""},
+		"graceful gate released":        {6, "failed", ""},
+		"graceful other exit":           {5, "failed", ""},
+		"graceful contradictory reason": {143, "failed", `,"interrupt_reason":"reboot"`},
+		"graceful continuity":           {143, "inconclusive", ""},
+		"graceful unchanged boot":       {143, "failed", ""},
+		"forced exit":                   {143, "failed", ""},
+	}
+	for name, exit := range exits {
+		scenarios[name] = exit.verdict
+	}
+	for scenario, want := range scenarios {
+		exit, recorded := exits[scenario]
 		t.Run(scenario, func(t *testing.T) {
 			s := provision(t)
 			r := newRehearsal(t, s, "fixture")
@@ -115,7 +138,9 @@ func TestUbuntuController(t *testing.T) {
 						}
 						boot := "before"
 						if recovered {
-							boot = "after"
+							if scenario != "graceful unchanged boot" {
+								boot = "after"
+							}
 							if scenario == "pin" {
 								t.Error("HTTP reached unpinned agent")
 							}
@@ -136,20 +161,23 @@ func TestUbuntuController(t *testing.T) {
 							t.Error("early lookup")
 						}
 						lookups.Add(1)
+						finished := strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1) + `"state":"finished","finished_at":"2026-01-01T00:00:03Z"`
+						if recorded {
+							fmt.Fprintf(w, `%s,"outcome":"exited","exit_code":%d%s}`, finished, exit.code, exit.extra)
+							return
+						}
 						switch scenario {
 						case "graceful no outcome":
-							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z"}`)
+							fmt.Fprint(w, finished+"}")
 						case "graceful no code":
-							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"exited"}`)
-						case "graceful exited", "graceful missing exited":
-							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"exited","exit_code":143,"detail":"terminated"}`)
+							fmt.Fprint(w, finished+`,"outcome":"exited"}`)
 						case "missing":
 							w.WriteHeader(404)
 							fmt.Fprint(w, `{"error":{"code":"process_not_found","message":"missing"}}`)
 						case "schema and cleanup":
 							fmt.Fprint(w, `{}`)
 						default:
-							fmt.Fprint(w, strings.Replace(rebootProcessPrefix, "request-1", r.workload.RequestID, 1)+`"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"interrupted","detail":"lost","interrupt_reason":"reboot"}`)
+							fmt.Fprint(w, finished+`,"outcome":"interrupted","detail":"lost","interrupt_reason":"reboot"}`)
 						}
 					default:
 						t.Error("unexpected request", q.URL)
@@ -210,6 +238,9 @@ echo observed
 					data, e := os.ReadFile(r.file.Name())
 					if !r.graceful || !persistent || !probed || posts.Load() != 1 || closed != 1 || strings.Count(script, "sudo -n systemctl reboot") != 1 || e != nil || !strings.Contains(string(data), `"monotonic_us":100`) || !strings.Contains(string(data), `"action":"sudo -n systemctl reboot"`) {
 						t.Fatal("unsafe reboot", script)
+					}
+					if !strings.Contains(string(data), "interrupted or exited with code 143 or 137") {
+						t.Error("missing graceful outcome expectations")
 					}
 					switch scenario {
 					case "graceful lost":
@@ -291,7 +322,7 @@ echo observed
 					queried = true
 					entry := `{"_BOOT_ID":"` + boot + `","__MONOTONIC_TIMESTAMP":"101","_PID":"1","UNIT":"multi-user.target","JOB_TYPE":"stop","JOB_RESULT":"done"}`
 					switch scenario {
-					case "graceful missing", "graceful missing exited":
+					case "graceful missing", "graceful missing exited", "graceful missing invalid":
 						return "", io.EOF
 					case "graceful stale":
 						entry = strings.Replace(entry, "101", "100", 1)
@@ -375,7 +406,7 @@ echo observed
 				case strings.Contains(script, "rm -rf"):
 					removed = true
 				case strings.Contains(script, "ActiveState"):
-					if scenario == "continuity" && lookups.Load() > 0 {
+					if (scenario == "continuity" || scenario == "graceful continuity") && lookups.Load() > 0 {
 						return "", errors.New("unit changed")
 					}
 				default:
@@ -410,12 +441,19 @@ echo observed
 			}
 			if r.graceful {
 				data, e := os.ReadFile(r.file.Name())
-				complete := want == "passed" || scenario == "graceful exited"
+				// Missing shutdown evidence cannot erase an observed violation.
+				complete := want == "passed" || (recorded && want == "failed" && scenario != "graceful missing invalid")
+				if recorded && (r.result.reason != "not_applicable" || !strings.Contains(string(data), fmt.Sprintf(`"exit_code":%d`, exit.code)) || !strings.Contains(string(data), `"reason":"not_applicable"`)) {
+					t.Errorf("missing exit findings %s", data)
+				}
+				if scenario == "graceful unchanged boot" && (r.result.identity != "failed" || r.result.process != "passed") {
+					t.Errorf("expected only boot identity to fail: %+v", r.result)
+				}
 				if queried != confirmed || (r.measurement == "complete") != complete || e != nil || !strings.Contains(string(data), `"measurement":"`+r.measurement+`"`) || !strings.Contains(string(data), `"classification":"`+want+`"`) {
 					t.Errorf("wrong measurement %s %v", data, e)
 				}
-				if strings.HasSuffix(scenario, "exited") && (r.result.process != "failed" || !strings.Contains(string(data), `"exit_code":143`) || !strings.Contains(string(data), `"detail":"terminated"`)) {
-					t.Errorf("missing failed process %s", data)
+				if strings.HasSuffix(scenario, "exited") && (r.result.process != "passed" || !strings.Contains(string(data), `"detail":"terminated"`)) {
+					t.Errorf("missing recorded exit %s", data)
 				}
 				if scenario == "graceful missing" && r.result.process != "passed" {
 					t.Fatal("lost process verdict")

@@ -148,8 +148,9 @@ by `GET /v1/agent` and changes nothing else.
 it stops an agent that was started without `--dev`.
 
 **`developer.boot_id`** makes a restart of the agent look like a restart of
-the system, for tests: an agent that starts with another value than the one
-before reports the processes that have no runner as interrupted by a reboot.
+the system for tests. When the value changes, the agent reports unfinished
+processes with no runner as interrupted by a reboot. Recorded final
+outcomes stand.
 The value is any text that is not empty, and is reported as it is. A process
 whose runner is alive is kept whatever the value says.
 
