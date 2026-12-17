@@ -226,6 +226,61 @@ the controller cannot establish whether the machine rebooted, the case
 is inconclusive. After a confirmed reboot, reporting a previously running
 process as still running violates REL-2.
 
+**Guest non-return (M7.10).** Judge the external controller separately
+from the unavailable process. Require independent confirmation that the
+assigned guest stopped, no observed return through the recovery deadline,
+bounded expiry and a complete, readable host journal. Only then can the
+controller case pass. Record the process outcome as unverified and REL-2
+as inconclusive. An unexpected return, uncertain assignment or missing
+evidence prevents a pass. This case establishes neither a hard hang nor
+the durability of data on the guest.
+
+Run the host case `TestUbuntuNonReturn` with `-force-stop-instance NAME`,
+`-reboot-bundle DIR` and `-reboot-evidence FILE`. Reject partial or mixed
+selections before guest access. Use the exclusively assigned disposable
+Ubuntu guest and the preparation and trust checks of
+[ADR 0047](0047-disruptive-reboot-controller.md).
+After verifying the running workload and recording intent
+on the host, issue `limactl stop --force NAME` once. This can lose guest
+data. Never repeat an uncertain stop or start the guest during the
+observation window. The stop command's exit status alone cannot confirm
+the outage.
+
+Observe the assigned instance through Lima independently of the stop
+command. Require repeated observations of `Stopped` and continue checking
+on the reboot controller's bounded retry schedule through the recovery
+deadline. Record every attempt and error on the host. Require at least
+two observations of `Stopped`. If Lima reports `Broken` or a temporary
+management failure prevents an observation, retry within the same budget
+while assignment remains certain. A later `Stopped` clears the gap.
+If the deadline expires with only one confirmation or an unresolved gap,
+the controller result is inconclusive.
+
+`Stopping` is transitional. Lost connectivity alone cannot confirm a
+stop. Once the guest has been observed stopped, a return to `Running`
+prevents a pass even if it stops again. Stop guest operations immediately
+on loss of assignment. A brief return between observations can escape
+detection.
+
+Use the existing `-recovery-timeout` setting (default 5m). Run the
+Ubuntu experiment with `-recovery-timeout=30s` to exercise repeated
+observations and the backoff ceiling. Start one monotonic deadline
+immediately before recording stop intent. The stop request, observations
+and pauses share that budget. Confirming the stop never resets the clock.
+Earlier cancellation or expiry of a shorter parent deadline cannot count
+as observing the full window.
+
+Finalize the controller verdict and close the host journal while the
+guest is still offline. Record which resources may remain. The case
+must be able to finish even if restoration is impossible.
+
+Restore the guest separately after checking the journal and confirming
+the assignment. Start the assigned guest, authenticate it against the
+original SSH key and verify the persistent run marker before removing
+this run's credentials and temporary directory. Leave unrelated runs
+untouched. Return the VM to its original state. Report any restoration
+failure and remaining resources separately without revising the verdict.
+
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
   ARM64) and on Windows, and cross-builds every target.
@@ -240,6 +295,13 @@ process as still running violates REL-2.
   exercised in stage 2, on virtual machines (M7).
 
 ## Alternatives considered
+
+- An orderly stop gives the guest time to prepare for shutdown. A forced
+  stop tests the evidence the host already holds when the guest vanishes.
+  Network isolation leaves the guest running and tests a different event.
+- Failing the non-return test whenever the process outcome is unknown
+  would require manual inspection to distinguish correct handling of
+  guest loss from a controller that lost its evidence.
 - **Configure each wait separately or share one limit.** Individual
   switches expose implementation details. One limit delays detecting
   unrelated failures when only one kind of operation is slow.

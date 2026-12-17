@@ -195,15 +195,15 @@ func simulatedReboot(t *testing.T, h http.Handler) rebootCase {
 	return rebootCase{url: srv.URL, tls: s.config(t), revision: "fixture-revision", target: "assigned-target", evidence: filepath.Join(t.TempDir(), "case.jsonl"), workload: client.StartRequest{RequestID: "request-1", Argv: []string{"controlled-workload"}}}
 }
 
-func checkRebootJournal(t *testing.T, c rebootCase, result *rebootResult, confirmed bool) {
+func readRebootJournal(t *testing.T, path, countedEvent string) (map[string]map[string]any, string, int) {
 	t.Helper()
-	b, err := os.ReadFile(c.evidence)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := make(map[string]map[string]any)
 	var last string
-	requests := 0
+	count := 0
 	for line := range strings.Lines(string(b)) {
 		var fields map[string]any
 		if err := json.Unmarshal([]byte(line), &fields); err != nil || !strings.HasSuffix(line, "\n") {
@@ -213,11 +213,17 @@ func checkRebootJournal(t *testing.T, c rebootCase, result *rebootResult, confir
 		if last == "" {
 			t.Fatalf("missing event in %q", line)
 		}
-		if last == "request" {
-			requests++
+		if last == countedEvent {
+			count++
 		}
 		events[last] = fields
 	}
+	return events, last, count
+}
+
+func checkRebootJournal(t *testing.T, c rebootCase, result *rebootResult, confirmed bool) {
+	t.Helper()
+	events, last, requests := readRebootJournal(t, c.evidence, "request")
 	check := func(event string, want map[string]any) {
 		t.Helper()
 		for key, v := range want {

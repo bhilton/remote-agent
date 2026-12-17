@@ -34,11 +34,21 @@ func TestGracefulOptIn(t *testing.T) {
 	}
 }
 
+// TestNonReturnOptIn requires an explicit target for the one-way stop.
+func TestNonReturnOptIn(t *testing.T) {
+	covers(t, "QA-1", "ADR 0022")
+	action := flag.Lookup("force-stop-instance")
+	if action == nil || action.DefValue != "" {
+		t.Fatal("missing dedicated force-stop opt-in with no default instance")
+	}
+}
+
 // TestGuestOptIn checks all entry points before any can reach Lima.
 func TestGuestOptIn(t *testing.T) {
-	covers(t, "QA-1", "ADR 0047")
-	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance"}
-	for mask := range 128 {
+	covers(t, "QA-1", "ADR 0022", "ADR 0047")
+	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance", "force-stop-instance"}
+	valid := map[int]string{7: names[0], 56: names[3], 70: names[6], 134: names[7]}
+	for mask := range 1 << len(names) {
 		f := flag.NewFlagSet("guest", flag.ContinueOnError)
 		for i, name := range names {
 			f.String(name, "", "")
@@ -48,12 +58,12 @@ func TestGuestOptIn(t *testing.T) {
 				}
 			}
 		}
-		for expected, restart := range map[int]string{7: names[0], 56: names[3], 70: names[6]} {
+		for expected, restart := range valid {
 			enabled, err := guestOptIn(f, restart)
 			want := mask == expected
-			invalid := mask != 0 && mask != 7 && mask != 56 && mask != 70
+			invalid := mask != 0 && valid[mask] == ""
 			if enabled != want || (err != nil) != invalid {
-				t.Errorf("flags %07b restart %s enabled %t err %v", mask, restart, enabled, err)
+				t.Errorf("flags %08b action %s enabled %t err %v", mask, restart, enabled, err)
 			}
 		}
 	}
@@ -73,7 +83,7 @@ func TestUbuntuController(t *testing.T) {
 		"graceful trust": "infrastructure_error", "graceful no code": "failed", "graceful missing": "inconclusive",
 		"graceful stale": "inconclusive", "graceful wrong boot": "inconclusive", "graceful malformed": "inconclusive", "graceful wrong PID": "inconclusive", "graceful failed job": "inconclusive",
 		"initial 500": "inconclusive", "lost POST": "inconclusive",
-		"pending": "passed", "lost launch": "passed", "missing": "inconclusive", "no return": "inconclusive", "old kernel": "inconclusive", "continuity": "inconclusive",
+		"non-return": "passed", "pending": "passed", "lost launch": "passed", "missing": "inconclusive", "no return": "inconclusive", "old kernel": "inconclusive", "continuity": "inconclusive",
 		"schema and cleanup": "failed", "pin": "infrastructure_error", "marker": "infrastructure_error", "stop": "infrastructure_error", "rejected": "infrastructure_error", "probe": "infrastructure_error", "lifetime": "infrastructure_error",
 	}
 	exits := map[string]struct {
@@ -200,15 +210,29 @@ func TestUbuntuController(t *testing.T) {
 			var synced, probed, confirmed, moved bool
 			var stopped, released, scrubbed, removed bool
 			launches, actions, observations := 0, 0, 0
-			if scenario == "pending" {
+			if scenario == "pending" || scenario == "non-return" {
 				// Only this stand-in can be resolved on PATH. It cannot exit until
-				// the host has independently tried SSH.
+				// the host has independently observed the guest.
 				t.Setenv("PATH", dir)
+				t.Setenv("EXPECTED", "restart")
+				if scenario == "non-return" {
+					r.nonReturn = true
+					r.recovery = 2 * time.Second
+					t.Setenv("EXPECTED", "stop")
+					r.status = func(ctx context.Context) (string, error) {
+						observations++
+						if err := os.WriteFile(filepath.Join(dir, "observed"), nil, 0600); err != nil {
+							t.Fatal(err)
+						}
+						return "Stopped", nil
+					}
+				}
 				t.Setenv("OBSERVED", filepath.Join(dir, "observed"))
 				script := `#!/bin/sh
-test "$*" = "restart --force fixture" || exit 1
+test "$*" = "$EXPECTED --force fixture" || exit 1
 while test ! -f "$OBSERVED"; do /bin/sleep 0.01; done
 echo observed
+if test "$EXPECTED" = stop; then exit 1; fi
 `
 				if err := os.WriteFile(filepath.Join(dir, "limactl"), []byte(script), 0700); err != nil {
 					t.Fatal(err)
@@ -220,8 +244,14 @@ echo observed
 				if !probed || posts.Load() != 1 || closed != 1 || (scenario == "pending" && time.Until(deadline) <= r.request) {
 					t.Fatal("unprepared restart")
 				}
-				if scenario == "pending" {
-					return r.forceRestart(ctx)
+				if scenario == "pending" || scenario == "non-return" {
+					if r.nonReturn {
+						data, e := os.ReadFile(r.file.Name())
+						if e != nil || !strings.Contains(string(data), `"action":"stop --force"`) {
+							t.Fatal("missing stop intent")
+						}
+					}
+					return r.forceAction(ctx)
 				}
 				return scenario == "rejected", io.EOF
 			}
@@ -233,6 +263,9 @@ echo observed
 			const fresh = "22222222-2222-4222-8222-222222222222"
 			const listen = "\n" + `{"address":"127.0.0.1:12345","pid":41,"started_at":"2026-01-01T00:00:00Z"}`
 			r.ssh = func(ctx context.Context, script string, _ io.Reader) (string, error) {
+				if r.nonReturn && actions > 0 {
+					t.Fatal("guest operation after stop", script)
+				}
 				if strings.Contains(script, "systemctl reboot") {
 					actions++
 					data, e := os.ReadFile(r.file.Name())
@@ -419,6 +452,13 @@ echo observed
 			err = r.finishGuest(r.exercise(ctx, ctx, ctx, &delivery{revision: "test"}))
 			if r.result.classification != want || (err == nil) != (want == "passed") {
 				t.Fatalf("result %+v err %v", r.result, err)
+			}
+			if r.nonReturn {
+				if actions != 1 || observations < 2 || opened != 1 || closed != 1 || launches != 1 || posts.Load() != 1 || lookups.Load() != 0 || r.confirmed {
+					t.Fatal("unexpected stop sequence", actions, observations, opened, closed, launches, posts.Load(), lookups.Load())
+				}
+				checkNonReturnJournal(t, r, observations)
+				return
 			}
 			wantPost := scenario != "initial 500"
 			wantAction := wantPost && scenario != "lost POST" && scenario != "probe" && scenario != "lifetime" && scenario != "graceful no journal" && scenario != "graceful inactive" && scenario != "graceful clock"
