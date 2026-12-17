@@ -74,8 +74,10 @@ request is readable but other process records are not (PROC-2, ADR 0027).
 Unreadable request records and version compatibility remain open under Q67.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
-Boot-time service startup, desktop sessions, hard hangs, other disruptions
-and Ubuntu x86-64 and Windows 10 guest runs remain open.
+M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
+of the enabled shipped service across an orderly Ubuntu ARM64 reboot
+(REL-3, OPS-1, REL-2, PROC-2, ADR 0048). Desktop sessions, hard hangs,
+other disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3

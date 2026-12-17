@@ -421,6 +421,14 @@ The guest runs the same REL-4 service case as Linux CI when
 `REMOTE_AGENT_SYSTEMD=1` is set. Ordinary runs skip this privileged case
 ([ADR 0048](adr/0048-headless-linux-service.md)).
 
+The separate Ubuntu service boot case checks REL-3 and OPS-1 with the
+shipped unit enabled. After an orderly reboot the external controller
+observes automatic startup without launching an agent. It verifies the
+owner of the state lock, a completed command and its output, a safe repeat
+with one execution and new work (PROC-2, REL-2,
+[ADR 0048](adr/0048-headless-linux-service.md)). The controller retains
+evidence outside the guest.
+
 Only a confirmed event and observed compliance pass a disruptive case.
 A confirmed event and observed contract violation fail it. Report a known
 environment problem that prevents evaluation as an infrastructure error.

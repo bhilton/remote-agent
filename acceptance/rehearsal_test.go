@@ -103,6 +103,13 @@ func TestUbuntuGracefulReboot(t *testing.T) {
 	runAssignedGuest(t, "graceful-reboot-instance")
 }
 
+// TestUbuntuServiceBoot checks unattended startup of the enabled shipped
+// service after one orderly reboot of a disposable Ubuntu ARM64 guest.
+func TestUbuntuServiceBoot(t *testing.T) {
+	covers(t, "REL-3", "OPS-1", "PROC-2", "REL-2", "QA-1", "PLAT-1", "SEC-8", "ADR 0048", "ADR 0049", "ADR 0027")
+	runAssignedGuest(t, "service-boot-instance")
+}
+
 // TestUbuntuNonReturn leaves the explicitly assigned disposable guest offline.
 func TestUbuntuNonReturn(t *testing.T) {
 	covers(t, "QA-1", "PLAT-1", "ADR 0022", "ADR 0047")
@@ -110,11 +117,12 @@ func TestUbuntuNonReturn(t *testing.T) {
 }
 
 var (
-	stopInstance     = flag.String("force-stop-instance", "", "exclusive disposable Lima guest to forcibly stop and leave offline")
-	gracefulInstance = flag.String("graceful-reboot-instance", "", "exclusive disposable Lima guest to reboot with systemctl")
-	forceInstance    = flag.String("force-restart-instance", "", "exclusive disposable Lima guest to forcibly restart")
-	rebootBundle     = flag.String("reboot-bundle", "", "extracted Linux ARM64 bundle")
-	rebootEvidence   = flag.String("reboot-evidence", "", "new private journal outside checkout")
+	serviceBootInstance = flag.String("service-boot-instance", "", "exclusive disposable Lima guest to enable a service on and reboot")
+	stopInstance        = flag.String("force-stop-instance", "", "exclusive disposable Lima guest to forcibly stop and leave offline")
+	gracefulInstance    = flag.String("graceful-reboot-instance", "", "exclusive disposable Lima guest to reboot with systemctl")
+	forceInstance       = flag.String("force-restart-instance", "", "exclusive disposable Lima guest to forcibly restart")
+	rebootBundle        = flag.String("reboot-bundle", "", "extracted Linux ARM64 bundle")
+	rebootEvidence      = flag.String("reboot-evidence", "", "new private journal outside checkout")
 )
 
 func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
@@ -122,7 +130,7 @@ func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
 	var targets, rehearsal, reboot int
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "force-stop-instance", "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance":
+		case "force-stop-instance", "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance", "service-boot-instance":
 			targets++
 			selected = f.Name
 		case "rehearsal-bundle", "rehearsal-evidence":
@@ -152,6 +160,8 @@ func runAssignedGuest(t *testing.T, action string) {
 		instance, bundle, evidence = *forceInstance, *rebootBundle, *rebootEvidence
 		if action == "graceful-reboot-instance" {
 			instance = *gracefulInstance
+		} else if action == "service-boot-instance" {
+			instance = *serviceBootInstance
 		} else if action == "force-stop-instance" {
 			instance = *stopInstance
 		}
@@ -172,7 +182,13 @@ func runAssignedGuest(t *testing.T, action string) {
 		r.realGuest = true
 		r.lifetime = helperLimit.or(10 * time.Minute)
 		r.recovery = recoveryLimit.or(5 * time.Minute)
-		if action == "graceful-reboot-instance" {
+		if action == "service-boot-instance" {
+			r.enableGraceful()
+			r.bootUnit, err = shippedBootUnit(bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if action == "graceful-reboot-instance" {
 			r.enableGraceful()
 		} else {
 			r.nonReturn = action == "force-stop-instance"
@@ -200,6 +216,7 @@ func runAssignedGuest(t *testing.T, action string) {
 
 type rehearsal struct {
 	*rebootRun
+	bootUnit                                    []byte
 	nonReturn                                   bool
 	status                                      func(context.Context) (string, error)
 	realGuest                                   bool
@@ -269,6 +286,9 @@ func (r *rehearsal) runGuest(setup, ctx, cleanup context.Context, d *delivery) (
 	}
 	r.forward = func(ctx context.Context, address string) (func() error, error) {
 		return vm.Forward(ctx, r.socket, address, r.request)
+	}
+	if r.bootUnit != nil {
+		return r.serviceBoot(setup, ctx, cleanup, d)
 	}
 	return r.exercise(setup, ctx, cleanup, d)
 }

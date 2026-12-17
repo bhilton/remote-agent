@@ -90,15 +90,23 @@ systemctl show %s -p InvocationID --value
 cat "$d/state/agent/listen.json"`, r.dir, r.request.Seconds(), r.unit)
 }
 
-func (r *rehearsal) bindService(ctx context.Context, out string) (ListenFile, error) {
+func serviceIdentity(out string) (ListenFile, string, error) {
 	var listen ListenFile
 	invocation, data, _ := strings.Cut(out, "\n")
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(invocation) || json.Unmarshal([]byte(data), &listen) != nil || listen.PID <= 0 || listen.StartedAt.IsZero() {
-		return listen, errors.New("invalid unit or listen identity")
+		return listen, "", errors.New("invalid unit or listen identity")
 	}
 	address, err := netip.ParseAddrPort(listen.Address)
 	if err != nil || address.Addr().String() != "127.0.0.1" || address.Port() == 0 {
-		return listen, errors.New("invalid guest listener")
+		return listen, "", errors.New("invalid guest listener")
+	}
+	return listen, invocation, nil
+}
+
+func (r *rehearsal) bindService(ctx context.Context, out string) (ListenFile, error) {
+	listen, invocation, err := serviceIdentity(out)
+	if err != nil {
+		return listen, err
 	}
 	r.invocation, r.pid = invocation, listen.PID
 	if r.confirmed {
