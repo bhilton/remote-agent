@@ -139,9 +139,16 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   the installed operating system, from the same persistent volume.
 - **PRIV-1** Must run either as a standard user or as a system account/root.
   The typical deployment grants full permissions because of the tests it runs.
+  The headless Linux system service defaults to root and permits an account
+  override ([ADR 0048](adr/0048-headless-linux-service.md)).
 
 ### 3.8 Operability
 - **OPS-1** May be installed as a service. Must also work without being one.
+  The headless Linux systemd unit can be enabled at boot under
+  `multi-user.target`. It starts after `network.target` and uses
+  `Restart=on-failure` with `RestartSec=5s` to retry failed starts and
+  recover from crashes. An intentional service stop leaves it stopped
+  ([ADR 0048](adr/0048-headless-linux-service.md)).
 - **OPS-2** Must support self-update, including updates initiated by a
   separate host system. The host pushes the new version through the agent's
   API. The agent starts the new version itself and falls back to the previous
@@ -153,6 +160,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   ([ADR 0020](adr/0020-agent-log.md)).
 - **OPS-4** Must be able to run from a volume other than the operating system
   volume, so that the agent survives a reimage of the OS.
+  The headless Linux unit uses conventional local paths. A systemd
+  drop-in can select a persistent binary and configuration and declare
+  their mount dependencies ([ADR 0048](adr/0048-headless-linux-service.md)).
 - **OPS-5** Binaries, configuration with credentials, and state must live in
   separately configurable locations, so that binaries can be updated while
   configuration and credentials carry over
@@ -237,7 +247,8 @@ Settled so far:
   TLS speak one version and what the acceptance suite shows in one holds in
   the other ([ADR 0037](adr/0037-http-1-1-only.md)).
 - On Windows, an optional launcher service starts the agent in the user's
-  desktop session
+  desktop session. The working assumption is that provisioning sets up
+  automatic logon and the system service starts the agent elevated
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Settings come from one JSON file named on the command line. Developer mode
   is a command-line option ([ADR 0019](adr/0019-configuration.md)). The
@@ -264,9 +275,10 @@ Settled so far:
 - Under systemd, the unit file that the project ships carries
   `KillMode=process`, so that a stop or restart of the unit signals the
   agent only and leaves runners and their commands running
-  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)). The
-  [restart experiment](experiments/2026-12-systemd-unit.md) measures REL-4
-  under systemd until the acceptance case runs against that file.
+  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
+  The case installs a uniquely named copy with a test-only `ExecStart`
+  drop-in and checks the shipped start command separately
+  ([ADR 0048](adr/0048-headless-linux-service.md)).
 - A script file is UTF-8, with line ends for the command interpreter on
   Windows, where the runner also switches its console to UTF-8
   ([ADR 0026](adr/0026-script-files.md)).
@@ -396,6 +408,11 @@ outside the guest and determines the result
 ([ADR 0022](adr/0022-acceptance-harness.md)). Stage 2 adds real reboots,
 hard hangs, hibernation, Windows safe mode and the Windows launcher
 with a desktop session.
+
+Linux bundles also carry the shipped systemd unit from the same revision.
+The guest runs the same REL-4 service case as Linux CI when
+`REMOTE_AGENT_SYSTEMD=1` is set. Ordinary runs skip this privileged case
+([ADR 0048](adr/0048-headless-linux-service.md)).
 
 Only a confirmed event and observed compliance pass a disruptive case.
 A confirmed event and observed contract violation fail it. Report a known
@@ -533,36 +550,23 @@ evidence for each.
   an ordinary user under a transient system unit. Both runner and command
   survived the unit stop. The runner recorded `exited` with code 143
   during shutdown (Q88). Still open are operator control
-  after unit stop, the shipped unit, a user unit, a desktop session
+  after unit stop, a user unit, a desktop session
   (PROC-8, Q62) and real hardware. Needed by M7.
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
   ([ADR 0014](adr/0014-stopping-a-process.md)). Does the deadline count that
   time?
-- **Q62** PROC-8 starts the agent inside the desktop session, so as the
-  desktop user. PRIV-1 expects full permissions in the typical deployment,
-  and running a process as another user is a non-goal. Which account runs
-  the agent on a Linux machine with a desktop?
+- **Q62** How should Linux desktop installations support tests that also
+  need privileged operations? Many test devices use a regular account
+  logged into a graphical desktop with passwordless `sudo`. UI tests need
+  access to that live session. PROC-8 places the agent inside the session
+  as the desktop user. Which privileged commands the account may run
+  depends on the device's sudo policy.
 
-  Working assumption, agreed on 2026-12-08 because no real deployment has
-  been described. It is not a decision, and the description of a real test
-  farm replaces it:
-  - **Linux, tests need no desktop:** a systemd system unit runs the agent
-    as root. This is the default, and the deployment that the
-    [experiment](experiments/2026-12-systemd-unit.md) measured (Q66,
-    [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
-  - **Linux, tests need the desktop:** the agent is started inside the
-    desktop session, as the desktop user (PROC-8). This is the documented
-    alternative. The agent then has the rights of that user only, and
-    nothing about this deployment is measured.
-  - **Windows:** the launcher service runs as the system account and starts
-    the agent elevated in the logged-in session
-    ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
-    Provisioning sets up automatic logon.
-
-  M7 and M8 are designed against these three. Still open: a Linux machine
-  whose tests need both the desktop and full permissions.
+  The [headless system service](adr/0048-headless-linux-service.md) is a
+  separate deployment. Setting its account to the desktop user alone
+  does not attach it to the graphical session.
 - **Q75** Short commands. A controller also runs preparation steps that are
   not tests, such as creating a symbolic link. Decided: every command takes
   the same path, a process directory, a detached runner and a record

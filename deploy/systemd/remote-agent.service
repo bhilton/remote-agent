@@ -1,0 +1,14 @@
+[Unit]
+Description=Remote agent for headless testing
+After=network.target
+
+[Service]
+User=root
+ExecStart=/usr/local/bin/remote-agent serve --config /etc/remote-agent/agent.json
+# Tracked commands and their runners must survive an agent restart.
+KillMode=process
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

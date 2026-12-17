@@ -92,14 +92,21 @@ The bundle includes that revision's identifier, `api/openapi.yaml`,
 validation and requirement checks tied to the binaries under test.
 The guest needs neither a source checkout nor Go.
 
+Linux bundles include the shipped systemd unit from that same revision.
+The REL-4 case runs inside the guest because restarting the service
+leaves the test process alive. Use the same case in Linux CI and on the
+guest, with explicit opt-in through `REMOTE_AGENT_SYSTEMD=1`
+([ADR 0048](0048-headless-linux-service.md)). Delivering the unit
+separately could pair the suite with a different revision of the unit.
+
 The build machine checks source imports and dependencies. Functional
 tests of program lookup use a controlled executable on the agent's
 search path so they can exercise lookup without an installed Go command.
 Stage 1 keeps building the programs locally.
 
 **Portable execution (M7.2).** A Go command under `acceptance/bundle`
-runs the import and dependency tests before packaging, including the
-systemd experiment check. Stage 1 also runs these tests. Check for a
+runs the import and dependency tests before packaging.
+Stage 1 also runs these tests. Check for a
 clean Git checkout (including untracked files) and the same HEAD before
 and after building so local edits cannot silently inherit a commit ID.
 Record the full commit in `revision.txt` and in the compiled suite.

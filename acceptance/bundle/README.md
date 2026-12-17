@@ -86,3 +86,21 @@ With a suite deadline, each case sets aside the smaller of 10s and 10%
 of the remaining time for reporting and cleanup. On expiry, check test
 output for the operation, timing and last available observation. Agent
 stderr is limited to its last 16 KiB.
+
+## Linux service restart case
+
+Linux bundles include the matching systemd unit. Ordinary runs skip
+the privileged lifecycle case. On a disposable Ubuntu 24.04 machine
+running systemd with cgroup v2, use a trusted bundle in a directory
+protected from other users. Run only this case as root.
+
+```sh
+sudo env REMOTE_AGENT_SYSTEMD=1 ./suite/acceptance.test -test.v \
+    -test.timeout=5m -test.run='^TestSystemdLifecycle$'
+```
+
+Require passes for `restart`, `stop-start` and `kill-main`. Each case
+loads a temporary copy under a unique name in `/run/systemd/system`,
+overrides the start command for private loopback mutual TLS and state,
+and reloads the system manager. Cleanup stops the unit, clears surviving
+processes in its cgroup and removes the temporary files.

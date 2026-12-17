@@ -45,9 +45,8 @@ const (
 
 // Agent is one running agent started by the suite.
 //
-// startAgent and the methods of Agent are the only place where the suite
-// controls an agent's lifetime, so that a later stage can replace them with
-// ones that drive a virtual machine (ADR 0022).
+// Stop and Kill apply only to agents started directly by the harness.
+// The systemd fixture controls the lifetime of service agents.
 type Agent struct {
 	// ConfigPath is the agent's configuration file.
 	ConfigPath string
@@ -104,10 +103,8 @@ func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...s
 		exited:     make(chan struct{}),
 	}
 	args := []string{"serve", "--config", configPath}
-	scheme := "https://"
 	if cfg == nil {
 		args = append(args, "--dev")
-		scheme = "http://"
 	}
 	a.cmd = exec.Command(agentBinary, args...)
 	a.cmd.Env = env
@@ -126,6 +123,17 @@ func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...s
 	})
 
 	a.Listen = a.waitForListenFile()
+	a.connect(cfg)
+	return a
+}
+
+func (a *Agent) connect(cfg *tls.Config) {
+	t := a.t
+	t.Helper()
+	scheme := "https://"
+	if cfg == nil {
+		scheme = "http://"
+	}
 	a.BaseURL = scheme + reachableAddress(t, a.Listen.Address)
 	a.HTTP = &http.Client{Transport: newCheckedTransport(t, cfg, time.Minute)}
 	c, err := client.New(a.BaseURL, client.WithHTTPClient(a.HTTP))
@@ -134,7 +142,6 @@ func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...s
 	}
 	a.Client = c
 	a.waitForAPI()
-	return a
 }
 
 // waitForListenFile waits until this agent has written listen.json.

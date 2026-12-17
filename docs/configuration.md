@@ -310,3 +310,75 @@ removes it ([ADR 0032](adr/0032-file-access.md)).
 
 Following files writes nothing. What a client has received is recorded in
 the cursor that the client holds ([ADR 0033](adr/0033-following-files.md)).
+
+## Headless Linux service
+
+The [shipped unit](../deploy/systemd/remote-agent.service) runs the agent
+and its commands as root. Every controller trusted by the client CA can
+run arbitrary commands as root. Restrict access to that CA and the
+controller keys. Use a dedicated test machine. Desktop tests need an
+agent started inside the logged-in session.
+
+Start with the JSON example above. Set `state_dir` to
+`/var/lib/remote-agent` and choose a reachable listen address for a
+remote controller. The example binds only to loopback. Provision the
+server certificate for the address the controller will use. Keep the
+certificate, private key and trusted client CA beside `agent.json`.
+From the repository root with the built Linux binary and these files
+available locally, install them as follows.
+
+```sh
+sudo install -m 0755 remote-agent /usr/local/bin/remote-agent
+sudo install -d -m 0700 /etc/remote-agent /var/lib/remote-agent
+sudo install -m 0600 agent.json agent.crt agent.key client-ca.crt /etc/remote-agent/
+sudo install -m 0644 deploy/systemd/remote-agent.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now remote-agent.service
+sudo systemctl status remote-agent.service
+```
+
+Enabling starts the agent at boot under `multi-user.target`.
+Ordering after `network.target` does not guarantee the configured
+address is ready. A bind failure or crash triggers a restart after
+five seconds. Check `journalctl -u remote-agent.service` for failures.
+
+Keep `KillMode=process`. It lets runners and commands survive agent
+restarts and deliberate stops, even when systemd warns about leftover
+processes. A stop leaves the agent down until started explicitly. To
+end tracked commands too, stop them through the API before stopping the
+service. See [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md).
+
+### Account and storage overrides
+
+For a less privileged installation, create a dedicated account and group
+and use `sudo systemctl edit remote-agent.service` before starting it.
+
+```ini
+[Service]
+User=agent
+Group=agent
+```
+
+Grant that account directory traversal, execute access to the binary,
+read access to configuration and credentials, and write access to its
+private state directory. For example, set the configuration directory
+to root:agent mode 0750, its files to root:agent mode 0640, and the state
+directory to agent:agent mode 0700. Keep the binary and unit root-owned.
+
+For reimaging, put the binary and configuration with credentials on the
+persistent volume. Use this drop-in so systemd mounts it before starting
+the agent. Keep state on the OS volume for normal write performance.
+
+```ini
+[Unit]
+RequiresMountsFor=/mnt/persistent/agent
+
+[Service]
+ExecStart=
+ExecStart=/mnt/persistent/agent/bin/remote-agent serve --config /mnt/persistent/agent/config/agent.json
+```
+
+The empty assignment clears the installed command. Restore the unit,
+drop-in, mount configuration and account permissions after reimaging.
+After manual edits, run `sudo systemctl daemon-reload` and
+`sudo systemctl restart remote-agent.service`.

@@ -49,6 +49,16 @@ func loadBundle() error {
 			return fmt.Errorf("%s is not an executable file", path)
 		}
 	}
+	if runtime.GOOS == "linux" {
+		path := filepath.Join(contractRoot, servicePath)
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return fmt.Errorf("%s is not a nonempty unit file", path)
+		}
+	}
 	if _, err := loadAPIDocument(); err != nil {
 		return err
 	}

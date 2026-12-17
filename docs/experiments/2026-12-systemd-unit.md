@@ -366,13 +366,10 @@ What the rows show:
 
 ## 8. Running it again
 
-The "systemd experiment" workflow runs the 18 rows of experiment A for
-default settings, `KillMode=process` and `KillMode=mixed`. It runs on demand
-and on pull requests that change the experiment, the workflow or
-`internal/detach`. It keeps the report and journal even when a row is invalid.
-
-To repeat those rows by hand, use a disposable Linux machine with systemd.
-The program installs a temporary unit under `/run/systemd/system` as root.
+Use a disposable Linux machine with systemd. For the 18 restart rows
+with default settings, `KillMode=process` and `KillMode=mixed`, build at
+commit `85dc9b4`. The program installs a temporary unit under
+`/run/systemd/system` as root.
 
 ```
 go build -o remote-agent ./cmd/remote-agent

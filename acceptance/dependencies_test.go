@@ -70,17 +70,3 @@ func modulesLinkedInto(t *testing.T, pkg, target string) []string {
 	}
 	return modules
 }
-
-// The restart experiment runs the real agent through the client. It needs
-// no extra modules to control the unit (ADR 0040).
-func TestSystemdExperimentNeedsNoExternalModules(t *testing.T) {
-	covers(t, "ADR 0040")
-	t.Parallel()
-	for _, target := range []string{"linux/amd64", "linux/arm64"} {
-		for _, module := range modulesLinkedInto(t, modulePath+"/experiments/systemd", target) {
-			if module != modulePath {
-				t.Errorf("systemd restart experiment links %s", module)
-			}
-		}
-	}
-}

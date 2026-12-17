@@ -31,14 +31,14 @@ tests=(TestAgentDescribesItself TestProgramWithoutDirectoryIsRefusedWhenEnvSetsP
        TestProgramLookupOutsideTheRefusal TestProcessOutlivesTheAgent TestFileIsWrittenReadAndRemoved)
 selection=$(IFS='|'; echo "${tests[*]}")
 if [[ ${2:-} == full ]]; then selection='.*'; fi
-PATH=$guest_path "$suite" -test.timeout=10m -test.v -test.run="^($selection)$" | tee run.log
+PATH=$guest_path REMOTE_AGENT_SYSTEMD=0 "$suite" -test.timeout=10m -test.v -test.run="^($selection)$" | tee run.log
 grep -Fq "$revision" run.log
 # An empty Go test selection succeeds. Require a pass for each named case.
 for test in "${tests[@]}"; do
     grep -Fq -- "--- PASS: $test (" run.log
 done
 PATH=$guest_path "$suite" -test.list='^Test' > cases.log
-if grep -E '^Test(Controller|PerformanceExperiment|TransportMeasurements|SuiteDoesNotImportInternalPackages|ShippedPackagesLinkOnlyAgreedModules|SystemdExperimentNeedsNoExternalModules)$' cases.log; then
+if grep -E '^Test(Controller|PerformanceExperiment|TransportMeasurements|SuiteDoesNotImportInternalPackages|ShippedPackagesLinkOnlyAgreedModules)$' cases.log; then
     echo 'Build-only case in portable suite' >&2
     exit 1
 fi
@@ -90,3 +90,20 @@ check_invalid revision.txt 0000000000000000000000000000000000000000
 check_invalid api/openapi.yaml invalid
 check_invalid docs/design.md invalid
 check_invalid docs/adr
+
+if [[ $(go env GOOS) == linux ]]; then
+    check_invalid deploy/systemd/remote-agent.service
+    PATH=$guest_path REMOTE_AGENT_SYSTEMD=0 "$suite" -test.v -test.run='^TestSystemdLifecycle$' | tee disabled.log
+    grep -Fq -- '--- SKIP: TestSystemdLifecycle (' disabled.log
+    if [[ ${REMOTE_AGENT_SYSTEMD:-} == 1 ]]; then
+        sudo env REMOTE_AGENT_SYSTEMD=1 "$suite" -test.timeout=5m -test.v -test.run='^TestSystemdLifecycle$' | tee service.log
+        for event in restart stop-start kill-main; do
+            grep -Fq -- "--- PASS: TestSystemdLifecycle/$event (" service.log
+        done
+        # Only cleanup stops the service in this case. A short observation
+        # limit must still leave time to remove the root service.
+        sudo env REMOTE_AGENT_SYSTEMD=1 "$suite" -test.timeout=5m -test.v -shutdown-timeout=1ns \
+            -test.run='^TestSystemdLifecycle$/^restart$' | tee cleanup.log
+        grep -Fq -- '--- PASS: TestSystemdLifecycle/restart (' cleanup.log
+    fi
+fi

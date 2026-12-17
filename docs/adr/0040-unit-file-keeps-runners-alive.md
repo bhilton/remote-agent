@@ -45,12 +45,10 @@ environment variable asks for it, as one more step of the Linux jobs in CI.
 Because the case uses the shipped file, a unit file that loses the line
 fails it.
 
-Until that case runs against the shipped unit file, the restart experiment
-and its workflow provide the repeatable measurement of REL-4 under systemd.
-They use the real agent and the Go client without a D-Bus dependency.
-Remove the experiment, its dependency check and the workflow when the case
-runs. Keep the [measurements](../experiments/2026-12-systemd-unit.md) and
-the reference to the complete source (S23).
+[ADR 0048](0048-headless-linux-service.md) defines the installation
+and the isolated test. The [measurements](../experiments/2026-12-systemd-unit.md)
+retain the complete experiment source revision for reproducing the
+comparisons with other unit settings.
 
 **What would reopen this.** A real deployment that cannot use the shipped
 unit file, or a decision to track the process tree on Linux by control
