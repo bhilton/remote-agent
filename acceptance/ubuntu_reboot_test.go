@@ -66,7 +66,7 @@ func (r *rehearsal) forceAction(ctx context.Context) (bool, error) {
 }
 
 func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery, before *client.AgentInfo, id string) (err error) {
-	if time.Until(until) <= r.recovery {
+	if r.bootUnit == nil && time.Until(until) <= r.recovery {
 		return errors.New("helper allowance no longer covers recovery")
 	}
 	expired := errors.New("recovery window elapsed")
@@ -115,7 +115,12 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 		return err
 	}
 	original := r.unit
-	err = r.recoverAgent(ctx, d, before, id)
+	if r.bootUnit != nil {
+		// Starting a recovery agent here would conceal failure to start at boot.
+		_, _, err = r.checkServiceBoot(ctx, before, id)
+	} else {
+		err = r.recoverAgent(ctx, d, before, id)
+	}
 	if r.graceful && !r.untrusted && ctx.Err() == nil && r.result.evidenceErr == nil {
 		err = errors.Join(err, r.observeShutdown(ctx, original))
 	}
@@ -231,12 +236,7 @@ func (r *rehearsal) recoverAgent(ctx context.Context, d *delivery, before *clien
 	}
 	// Move stale evidence before launch. The new listener can have exactly
 	// the same PID, address and timestamp as the one left by the old boot.
-	script := "cd " + r.dir + "\nsha256sum -c --status - <<'SUMS'\n"
-	for _, name := range []string{"remote-agent", "testprog", "agent.json", "agent.crt", "agent.key", "client-ca.crt"} {
-		script += fmt.Sprintf("%s  %s\n", d.sums[name], name)
-	}
-	script += `SUMS
-if test -e state/agent/listen.json; then mv state/agent/listen.json listen.previous; fi`
+	script := "cd " + r.dir + "\n" + d.verifyFiles() + `if test -e state/agent/listen.json; then mv state/agent/listen.json listen.previous; fi`
 	if _, err := r.command(ctx, script, nil); err != nil {
 		if !errors.Is(err, limavm.ErrTransient) {
 			r.result.classification = "infrastructure_error"

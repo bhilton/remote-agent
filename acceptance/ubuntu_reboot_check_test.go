@@ -24,6 +24,16 @@ import (
 	"github.com/bhilton/remote-agent/acceptance/limavm"
 )
 
+// TestServiceBootOptIn keeps automatic boot testing separate from every
+// case that starts its own recovery agent.
+func TestServiceBootOptIn(t *testing.T) {
+	covers(t, "QA-1", "REL-3", "ADR 0048")
+	action := flag.Lookup("service-boot-instance")
+	if action == nil || action.DefValue != "" {
+		t.Fatal("missing dedicated service boot opt-in with no default instance")
+	}
+}
+
 // TestGracefulOptIn requires a dedicated target so the graceful case can
 // never be selected by a forced restart or rehearsal invocation.
 func TestGracefulOptIn(t *testing.T) {
@@ -46,8 +56,8 @@ func TestNonReturnOptIn(t *testing.T) {
 // TestGuestOptIn checks all entry points before any can reach Lima.
 func TestGuestOptIn(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022", "ADR 0047")
-	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance", "force-stop-instance"}
-	valid := map[int]string{7: names[0], 56: names[3], 70: names[6], 134: names[7]}
+	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance", "force-stop-instance", "service-boot-instance"}
+	valid := map[int]string{7: names[0], 56: names[3], 70: names[6], 134: names[7], 262: names[8]}
 	for mask := range 1 << len(names) {
 		f := flag.NewFlagSet("guest", flag.ContinueOnError)
 		for i, name := range names {
@@ -63,7 +73,7 @@ func TestGuestOptIn(t *testing.T) {
 			want := mask == expected
 			invalid := mask != 0 && valid[mask] == ""
 			if enabled != want || (err != nil) != invalid {
-				t.Errorf("flags %08b action %s enabled %t err %v", mask, restart, enabled, err)
+				t.Errorf("flags %09b action %s enabled %t err %v", mask, restart, enabled, err)
 			}
 		}
 	}

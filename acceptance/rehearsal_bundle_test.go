@@ -22,6 +22,14 @@ type delivery struct {
 	archive  bytes.Buffer
 }
 
+func (d *delivery) verifyFiles() string {
+	script := "sha256sum -c --status - <<'SUMS'\n"
+	for _, name := range []string{"remote-agent", "testprog", "agent.json", "agent.crt", "agent.key", "client-ca.crt"} {
+		script += fmt.Sprintf("%s  %s\n", d.sums[name], name)
+	}
+	return script + "SUMS\n"
+}
+
 func cleanCheckout(ctx context.Context) (string, error) {
 	status, err := exec.CommandContext(ctx, "git", "status", "--porcelain", "--untracked-files=all").Output()
 	if err != nil {

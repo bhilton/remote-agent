@@ -83,3 +83,41 @@ tracks a successor during self-update (Q66).
 
 Cleanup must account for surviving runners and commands even on failure.
 Remove only the test's processes, unit, drop-in and private files.
+
+## Unattended boot acceptance (M7.15)
+
+Use a separate host case, `TestUbuntuServiceBoot`, with
+`-service-boot-instance NAME`, `-reboot-bundle DIR` and
+`-reboot-evidence FILE`. Require exclusive assignment of a disposable
+Ubuntu 24.04 ARM64 guest. Keep the opt-in mutually exclusive with
+rehearsal and every other disruption. Use the pinned management and
+mutual TLS connections, off-guest evidence, orderly shutdown proof and
+one recovery deadline of [ADR 0047](0047-disruptive-reboot-controller.md).
+
+Install the matching shipped unit under a unique name, with only a
+private `ExecStart` override. Protect the executable, configuration and
+credentials from modification by other users. Check effective settings,
+enablement and ownership of the state lock by the active service main
+process (ADR 0049). Complete a tracked helper before reboot. Save its
+process and request IDs, exit code, captured output and evidence of one
+execution on the host. This isolates startup (REL-3, OPS-1) from the
+question of which agent settled unfinished work (REL-2).
+
+Request one orderly reboot. Never retry an ambiguous action. Confirm the
+same assignment, persistent marker and a changed kernel session before
+contacting the agent again. Leave discovery files in place and never
+issue a recovery start. Require a fresh invocation of the enabled unit
+on the new boot. Bind the service main PID, lock owner and listener to
+the authenticated agent. Verify continuity through the checks.
+
+Allow the service to become ready after SSH within the recovery budget.
+Stop before disruption or any submission if evidence recording has failed.
+Send each POST only once. After reboot require the retained outcome,
+output and single execution by the original ID before submitting
+anything. Repeat the same request once and require status 200,
+the original ID and still one execution (PROC-2, ADR 0027). Require
+a fresh command to succeed. Record the observations before cleanup.
+Uncertain identity or missing evidence cannot establish a pass. Never
+clean through an untrusted connection or after a possible disruption
+without confirming continuity. Disable and remove only this case's
+installation and private data. Incomplete cleanup prevents a pass.
