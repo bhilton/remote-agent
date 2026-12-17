@@ -100,5 +100,10 @@ if [[ $(go env GOOS) == linux ]]; then
         for event in restart stop-start kill-main; do
             grep -Fq -- "--- PASS: TestSystemdLifecycle/$event (" service.log
         done
+        # Only cleanup stops the service in this case. A short observation
+        # limit must still leave time to remove the root service.
+        sudo env REMOTE_AGENT_SYSTEMD=1 "$suite" -test.timeout=5m -test.v -shutdown-timeout=1ns \
+            -test.run='^TestSystemdLifecycle$/^restart$' | tee cleanup.log
+        grep -Fq -- '--- PASS: TestSystemdLifecycle/restart (' cleanup.log
     fi
 fi

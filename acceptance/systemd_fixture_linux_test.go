@@ -59,7 +59,7 @@ func installTestService(t *testing.T) *testService {
 		if err := os.RemoveAll(dir); err != nil {
 			t.Error(err)
 		}
-		if _, err := systemctl(ctx, "daemon-reload"); err != nil {
+		if _, err := systemctl(ctx, startTimeout, "daemon-reload"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -86,12 +86,11 @@ func installTestService(t *testing.T) *testService {
 	return s
 }
 
-func systemctl(ctx context.Context, args ...string) (string, error) {
-	limit, original := *startup, startTimeout
-	if args[0] == "stop" {
-		limit, original = *shutdown, exitTimeout
-	}
-	w := observeOnce(ctx, limit, original)
+// A case can deliberately request a near-zero observation timeout. Cleanup
+// uses the default budgets under cleanupContext so it can still stop the
+// root service, drain its cgroup and reload the manager.
+func systemctl(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+	w := observeOnce(ctx, 0, timeout)
 	defer w.cancel()
 	out, err := exec.CommandContext(w.ctx, "systemctl", args...).CombinedOutput()
 	if err != nil {
@@ -102,7 +101,11 @@ func systemctl(ctx context.Context, args ...string) (string, error) {
 
 func mustSystemctl(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := systemctl(caseContext(t), args...)
+	timeout := startup.or(startTimeout)
+	if args[0] == "stop" {
+		timeout = shutdown.or(exitTimeout)
+	}
+	out, err := systemctl(caseContext(t), timeout, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,11 +184,11 @@ func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 // KillMode=process can leave a populated cgroup even for an inactive unit.
 // Use only this random unit's cgroup, never a potentially recycled PID.
 func (s *testService) cleanup(t *testing.T, ctx context.Context) {
-	if _, err := systemctl(ctx, "stop", s.name); err != nil {
+	if _, err := systemctl(ctx, exitTimeout, "stop", s.name); err != nil {
 		t.Error(err)
 	}
 	group := filepath.Join("/sys/fs/cgroup/system.slice", s.name)
-	w := observe(ctx, time.Now(), *shutdown, exitTimeout)
+	w := observe(ctx, time.Now(), 0, exitTimeout)
 	defer w.cancel()
 	for w.next() {
 		data, err := os.ReadFile(filepath.Join(group, "cgroup.events"))
