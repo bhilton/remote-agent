@@ -248,6 +248,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   Only the host can retain observations if the guest never returns (ADR 0047).
   Keep forced restart opt-in separate from rehearsal and never retry an
   ambiguous disruption or agent launch. Either may already have taken effect.
+  For guest non-return, finalize the host verdict before any separate
+  restoration so the case can finish without the guest (ADR 0022).
 - `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
   contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
   mypy and pytest. From that directory run `make all` or the portable

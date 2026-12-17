@@ -70,14 +70,32 @@ var ErrTransient = errors.New("guest not ready")
 
 // Inspect checks the assignment and resolves the current SSH port.
 func (x *Guest) Inspect(ctx context.Context) (Instance, error) {
-	g, err := x.inspect(ctx)
+	g, err := x.list(ctx, false)
+	if err == nil {
+		err = checkSSH(g)
+	}
 	if err != nil && !errors.Is(err, ErrTransient) {
 		return g, errors.Join(ErrTrust, err)
 	}
 	return g, err
 }
 
-func (x *Guest) inspect(ctx context.Context) (Instance, error) {
+// Status checks the pinned assignment even when there is no SSH endpoint.
+func (x *Guest) Status(ctx context.Context) (string, error) {
+	if x.guest.Dir == "" || x.guest.Name != x.Name {
+		return "", ErrTrust
+	}
+	g, err := x.list(ctx, true)
+	if err != nil {
+		if errors.Is(err, ErrTransient) {
+			return "", err
+		}
+		return "", errors.Join(ErrTrust, err)
+	}
+	return g.Status, nil
+}
+
+func (x *Guest) list(ctx context.Context, offline bool) (Instance, error) {
 	var g Instance
 	cmd, out, diag := Command(ctx, "limactl", "list", "--format", "json", x.Name)
 	err := cmd.Run()
@@ -85,6 +103,9 @@ func (x *Guest) inspect(ctx context.Context) (Instance, error) {
 		return g, fmt.Errorf("%w: list: %v", ErrTransient, ctx.Err())
 	}
 	if err != nil {
+		if offline && temporarySSH(diag.String()) && out.String() == "" {
+			return g, fmt.Errorf("%w: list: %v: %s", ErrTransient, err, diag)
+		}
 		return g, fmt.Errorf("list: %w: %s", err, diag)
 	}
 	if err := json.Unmarshal([]byte(out.String()), &g); err != nil {
@@ -94,19 +115,24 @@ func (x *Guest) inspect(ctx context.Context) (Instance, error) {
 		return g, errors.New("instance assignment mismatch")
 	}
 	switch g.Status {
-	// Lima 2.3.1 also reports Broken while the host agent socket
-	// is unavailable during restart. Never connect in this state.
-	case "Stopped", "Stopping", "Starting", "Broken":
-		return g, fmt.Errorf("%w: %s", ErrTransient, g.Status)
-	case "Running":
+	case "Running", "Starting", "Stopping", "Stopped", "Broken":
+		return g, nil
 	default:
 		return g, fmt.Errorf("unexpected status %q", g.Status)
 	}
+}
+
+func checkSSH(g Instance) error {
+	// Lima 2.3.1 also reports Broken while the host agent socket
+	// is unavailable during restart. Never connect in this state.
+	if g.Status != "Running" {
+		return fmt.Errorf("%w: %s", ErrTransient, g.Status)
+	}
 	if g.VMType != "vz" || g.Arch != "aarch64" || !g.Config.Plain ||
 		g.SSHAddress != "127.0.0.1" || g.SSHLocalPort < 1 || g.SSHLocalPort > 65535 || g.SSHConfigFile != filepath.Join(g.Dir, "ssh.config") {
-		return g, errors.New("expected a plain VZ ARM64 instance with local SSH")
+		return errors.New("expected a plain VZ ARM64 instance with local SSH")
 	}
-	return g, nil
+	return nil
 }
 
 // Pin snapshots the original SSH key and configuration into a private directory.

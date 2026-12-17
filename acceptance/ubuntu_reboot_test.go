@@ -24,6 +24,9 @@ func (r *rehearsal) finishGuest(err error) error {
 	if r.graceful {
 		r.record("measurement", map[string]any{"measurement": r.measurement})
 	}
+	if r.nonReturn {
+		r.record("findings", map[string]any{"controller": r.result.classification, "rel_2": "inconclusive", "process": r.result.process})
+	}
 	res := r.finish()
 	if res.classification == "passed" {
 		return nil
@@ -31,10 +34,17 @@ func (r *rehearsal) finishGuest(err error) error {
 	return errors.Join(fmt.Errorf("%s (identity %s, process %s, reason %s)", res.classification, res.identity, res.process, res.reason), err, res.evidenceErr)
 }
 
+func (r *rehearsal) forceVerb() string {
+	if r.nonReturn {
+		return "stop"
+	}
+	return "restart"
+}
+
 // Only failure to start rules out disruption. Wait independently so an
-// unresponsive host command cannot consume the time for observing SSH.
-func (r *rehearsal) forceRestart(ctx context.Context) (bool, error) {
-	cmd, out, diag := limavm.Command(ctx, "limactl", "restart", "--force", r.target)
+// unresponsive host command cannot consume the time for independent observations.
+func (r *rehearsal) forceAction(ctx context.Context) (bool, error) {
+	cmd, out, diag := limavm.Command(ctx, "limactl", r.forceVerb(), "--force", r.target)
 	if err := cmd.Start(); err != nil {
 		return true, err
 	}
@@ -59,9 +69,10 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 	if time.Until(until) <= r.recovery {
 		return errors.New("helper allowance no longer covers recovery")
 	}
-	ctx, cancel := context.WithTimeout(parent, r.recovery)
+	expired := errors.New("recovery window elapsed")
+	ctx, cancel := context.WithTimeoutCause(parent, r.recovery, expired)
 	defer cancel()
-	action := "restart --force"
+	action := r.forceVerb() + " --force"
 	if r.graceful {
 		action = gracefulAction
 	}
@@ -75,7 +86,7 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 	rejected, err := r.requestReboot(ctx)
 	if rejected {
 		r.record("action", map[string]any{"reply": "rejected", "error": diagnostic(err)})
-		return fmt.Errorf("restart rejected: %v", err)
+		return fmt.Errorf("%s rejected: %v", action, err)
 	}
 	r.disrupted = true
 	r.releaseNeeded = false
@@ -97,6 +108,9 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 	if !r.record("action", map[string]any{"reply": reply, "error": diagnostic(err)}) {
 		return r.result.evidenceErr
 	}
+	if r.nonReturn {
+		return r.observeStop(ctx, expired)
+	}
 	if err := r.confirmKernel(ctx); err != nil {
 		return err
 	}
@@ -112,6 +126,46 @@ func (r *rehearsal) restart(parent context.Context, until time.Time, d *delivery
 		}
 	}
 	return err
+}
+
+// Only the recovery timer can establish the full window. A shorter parent
+// deadline also returns DeadlineExceeded but has a different cause.
+func (r *rehearsal) observeStop(ctx context.Context, expired error) error {
+	stopped := 0
+	lastStopped := false
+	for delay := time.Second; ctx.Err() == nil; delay = min(10*time.Second, 2*delay) {
+		attempt, cancel := context.WithTimeout(ctx, r.request)
+		status, err := r.status(attempt)
+		if err == nil {
+			err = attempt.Err()
+		}
+		cancel()
+		if !r.record("lima_status", map[string]any{"instance": r.target, "status": status, "error": diagnostic(err)}) {
+			return r.result.evidenceErr
+		}
+		if err != nil && !temporaryManagementError(err) {
+			r.untrusted = errors.Is(err, limavm.ErrTrust)
+			return err
+		}
+		lastStopped = err == nil && status == "Stopped"
+		if lastStopped {
+			stopped++
+		}
+		if stopped > 0 && (status == "Running" || status == "Starting") {
+			return fmt.Errorf("guest returned after stopping: %s", status)
+		}
+		if !rebootPause(ctx, delay) {
+			break
+		}
+	}
+	if context.Cause(ctx) != expired {
+		return context.Cause(ctx)
+	}
+	if stopped < 2 || !lastStopped {
+		return fmt.Errorf("recovery expired with %d stop confirmations, last observation stopped: %t", stopped, lastStopped)
+	}
+	r.result.classification = "passed"
+	return nil
 }
 
 func temporaryManagementError(err error) bool {

@@ -103,7 +103,14 @@ func TestUbuntuGracefulReboot(t *testing.T) {
 	runAssignedGuest(t, "graceful-reboot-instance")
 }
 
+// TestUbuntuNonReturn leaves the explicitly assigned disposable guest offline.
+func TestUbuntuNonReturn(t *testing.T) {
+	covers(t, "QA-1", "PLAT-1", "ADR 0022", "ADR 0047")
+	runAssignedGuest(t, "force-stop-instance")
+}
+
 var (
+	stopInstance     = flag.String("force-stop-instance", "", "exclusive disposable Lima guest to forcibly stop and leave offline")
 	gracefulInstance = flag.String("graceful-reboot-instance", "", "exclusive disposable Lima guest to reboot with systemctl")
 	forceInstance    = flag.String("force-restart-instance", "", "exclusive disposable Lima guest to forcibly restart")
 	rebootBundle     = flag.String("reboot-bundle", "", "extracted Linux ARM64 bundle")
@@ -115,7 +122,7 @@ func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
 	var targets, rehearsal, reboot int
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance":
+		case "force-stop-instance", "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance":
 			targets++
 			selected = f.Name
 		case "rehearsal-bundle", "rehearsal-evidence":
@@ -145,6 +152,8 @@ func runAssignedGuest(t *testing.T, action string) {
 		instance, bundle, evidence = *forceInstance, *rebootBundle, *rebootEvidence
 		if action == "graceful-reboot-instance" {
 			instance = *gracefulInstance
+		} else if action == "force-stop-instance" {
+			instance = *stopInstance
 		}
 	}
 	if err := validateRehearsal(instance, bundle, evidence); err != nil {
@@ -166,7 +175,8 @@ func runAssignedGuest(t *testing.T, action string) {
 		if action == "graceful-reboot-instance" {
 			r.enableGraceful()
 		} else {
-			r.requestReboot = r.forceRestart
+			r.nonReturn = action == "force-stop-instance"
+			r.requestReboot = r.forceAction
 		}
 		r.result.evidence = evidence
 	}
@@ -177,6 +187,9 @@ func runAssignedGuest(t *testing.T, action string) {
 	cleanup, stop := cleanupContext(t)
 	defer stop()
 	err = r.runGuest(ctx, caseContext(t), cleanup, d)
+	if r.nonReturn {
+		t.Logf("%s: non-return controller %s, REL-2 inconclusive, process %s", evidence, r.result.classification, r.result.process)
+	}
 	if r.graceful {
 		t.Logf("%s: orderly reboot measurement %s, verdict %s (identity %s, process %s, reason %s)", evidence, r.measurement, r.result.classification, r.result.identity, r.result.process, r.result.reason)
 	}
@@ -187,6 +200,8 @@ func runAssignedGuest(t *testing.T, action string) {
 
 type rehearsal struct {
 	*rebootRun
+	nonReturn                                   bool
+	status                                      func(context.Context) (string, error)
 	realGuest                                   bool
 	observedProcess                             bool
 	probeUS                                     uint64
@@ -244,6 +259,7 @@ func (r *rehearsal) runGuest(setup, ctx, cleanup context.Context, d *delivery) (
 	if !r.record("assignment", map[string]any{"target": r.target, "key": key, "port": g.SSHLocalPort, "agent_sha256": r.fingerprint}) {
 		return r.result.evidenceErr
 	}
+	r.status = vm.Status
 	r.ssh = func(ctx context.Context, script string, input io.Reader) (string, error) {
 		g, err := vm.Inspect(ctx)
 		if err != nil {
@@ -270,6 +286,10 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 		if r.graceful {
 			fields["expected"] = "finished, interrupted or exited with code 143 or 137 and no interruption reason, boot ID changed when available, orderly shutdown confirmed"
 			fields["case"] = "orderly reboot"
+		}
+		if r.nonReturn {
+			fields["case"] = "guest non-return"
+			fields["expected"] = "repeated Stopped observations through recovery expiry, no observed return"
 		}
 		fields["marker"], fields["helper_timeout"] = r.marker, r.lifetime.String()
 	}

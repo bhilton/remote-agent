@@ -404,6 +404,21 @@ If the evidence is insufficient, report the case as inconclusive.
 Loss of contact alone cannot establish the event. Save the starting
 state off the guest before disruption and record observations as they
 arrive. Each case defines its event evidence and any extra diagnostics.
+
+The guest non-return case (QA-1, PLAT-1) checks whether the external
+controller retains evidence and ends its recovery attempts within budget
+after one opt-in forced stop of the assigned disposable Ubuntu VM.
+The host leaves the guest offline and repeatedly checks for Lima's
+`Stopped` state through the recovery deadline. Require at least two
+confirmations and a fresh confirmation after any temporary observation
+failure. The [Ubuntu experiment](experiments/2026-12-ubuntu-nonreturn.md)
+uses `-recovery-timeout=30s` for the
+stop and all observations together.
+A passing controller result leaves the process outcome unverified and
+REL-2 inconclusive. Finalize the verdict and close the journal before
+restoring the guest and cleaning up the run. Report restoration separately
+([ADR 0022](adr/0022-acceptance-harness.md)).
+
 Stage 2 bounds infrastructure waits and lets them vary with the target.
 Pace retries within a configurable recovery budget. Preserve the timing
 of the contract under test and the Stage 1 defaults.

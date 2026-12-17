@@ -45,3 +45,43 @@ exit 255
 		}
 	}
 }
+
+// TestStatus checks offline observations against the original assignment.
+func TestStatus(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	const script = `#!/bin/sh
+test "$*" = "list --format json fixture" || exit 1
+if test -n "$FAIL"; then echo "$FAIL" >&2; exit 1; fi
+echo "$REPLY"
+`
+	if err := os.WriteFile(filepath.Join(dir, "limactl"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	vm := Guest{Name: "fixture", guest: Instance{Name: "fixture", Dir: "/fixture"}}
+	for _, tc := range []struct {
+		reply, fail, status string
+		want                error
+	}{
+		{`{"name":"fixture","dir":"/fixture","status":"Stopped"}`, "", "Stopped", nil},
+		{`{"name":"fixture","dir":"/fixture","status":"Broken"}`, "", "Broken", nil},
+		{`{"name":"fixture","dir":"/other","status":"Stopped"}`, "", "", ErrTrust},
+		{`{"name":"other","dir":"/fixture","status":"Stopped"}`, "", "", ErrTrust},
+		{`{"name":"fixture","dir":"/fixture","status":"unknown"}`, "", "", ErrTrust},
+		{"{", "", "", ErrTrust},
+		{"", "connection refused", "", ErrTransient},
+		{"", "instance missing", "", ErrTrust},
+	} {
+		t.Setenv("REPLY", tc.reply)
+		t.Setenv("FAIL", tc.fail)
+		status, err := vm.Status(t.Context())
+		if status != tc.status || !errors.Is(err, tc.want) {
+			t.Errorf("%+v: %q %v", tc, status, err)
+		}
+		if status == "Stopped" {
+			if _, err := vm.Inspect(t.Context()); !errors.Is(err, ErrTransient) {
+				t.Fatal("offline SSH", err)
+			}
+		}
+	}
+}
