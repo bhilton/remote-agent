@@ -79,7 +79,7 @@ The third check does not apply:
   match never means a client of the API. It would also accept a page served
   from the agent's address by another program.
 - **Require `application/json` and nothing else.** Stop requests and
-  directory creation take no body, so they have no `Content-Type` to check.
+  directory creation can omit the body and its `Content-Type`.
   A page could still send them.
 - **Check `Host` in every mode.** It would need a setting that lists the
   agent's names, on machines whose names are assigned by the network, to

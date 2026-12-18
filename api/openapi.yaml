@@ -764,8 +764,12 @@ paths:
       summary: Create a directory
       description: >
         Creates the directory together with every missing directory above
-        it. The request is safe to repeat. Its body is left out or is an
-        empty JSON object.
+        it. With no body, an empty object or exclusive set to false, an
+        existing directory keeps its contents and the request can be repeated.
+        With exclusive set to true, the final component is created atomically.
+        Any entry there, including a dangling symbolic link, is left untouched
+        and returns 409 already_exists. After a lost reply, a conflict cannot
+        tell the caller who created the directory. Parents can remain on failure.
       parameters:
         - $ref: "#/components/parameters/FilePath"
       requestBody:
@@ -774,6 +778,11 @@ paths:
           application/json:
             schema:
               type: object
+              properties:
+                exclusive:
+                  type: boolean
+                  default: false
+                  description: Require a fresh directory at the final path.
               additionalProperties: false
       responses:
         "201":
@@ -1684,6 +1693,8 @@ components:
                 directory, where one is needed. On Unix also: the path leads
                 through something that is not a directory. Windows reports
                 that as `file_not_found`.
+                `already_exists`: an exclusive directory creation found an
+                entry at the requested path.
                 `directory_not_empty`: the directory holds something and was
                 to be removed alone.
                 `file_in_use`: another program has the file open in a way

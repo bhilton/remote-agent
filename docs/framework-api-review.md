@@ -7,7 +7,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | Work | Status | Evidence or next action |
 | --- | --- | --- |
 | Test lifecycle | Trial complete | [Workspace, execution, collection and recovery](review-2026-12-framework-api.md#framework-trial) |
-| Directory preparation | Q90 settled, implementation pending | [Directory decision and acceptance cases](#directory-decision-q90) |
+| Directory preparation | Q90 exclusive creation implemented in M7.18, cleanup pending | [Directory decision and acceptance cases](#directory-decision-q90) |
 | Individual file operations | Q91 implemented in M7.17 | [Upload options and failure behavior](#individual-uploads-q91) |
 | Bulk staging | Q92 settled, bulk API deferred | [Transfer options](#bulk-staging-q92) and [120 measured samples](experiments/2026-12-framework-staging.md#results) |
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |
@@ -51,7 +51,7 @@ Keep cleanup outside the upload retry loop.
 
 | Proposed call or option | Implementation and failure behavior | Recommendation |
 | --- | --- | --- |
-| `mkdir(path)` | Return metadata and the created flag. Parents are always created as needed. Existing contents survive. | Expose directly. A `parents=False` precheck would race. Exclusive creation needs server support. |
+| `mkdir(path)` | Return metadata and the created flag. Parents are always created as needed. Existing contents survive. | Expose directly. A `parents=False` precheck would race. Use `exclusive=True` to detect a stale workspace. |
 | `remove(path, recursive=False, missing_ok=False)` | Return success for a missing path only on explicit opt-in and the specific `file_not_found` code. On Windows an intermediate regular file can produce this code too. | Keep strict defaults. If parent structure matters, verify it separately. Never suppress permission or sharing failures. |
 | `mkdir(path, clean=True)` | Create missing directories or remove children in place under controller ownership. | One explicit setup request. Keep upload retries independent. |
 | `upload(source, path, mode=None)` | Stream a PUT and expose metadata, digest and creation status. Preserve the distinction between omitted mode and zero. | Start with existing-parent semantics. Q91 allows opt-in parent creation in the same PUT. It may leave directories after failure. |
@@ -158,9 +158,9 @@ or an automatic resend (Q83).
 ### Directory decision (Q90)
 
 [ADR 0032](adr/0032-file-access.md) records the agreed extension to
-`POST /v1/files/mkdir?path=/tests/run` for FILE-5. The two options await
-implementation. All three variants create missing parents and return the
-existing file metadata shape.
+`POST /v1/files/mkdir?path=/tests/run` for FILE-5. M7.18 implements
+`exclusive`. The agent rejects `clean` until M7.20. All three variants
+create missing parents and return the existing file metadata shape.
 
 | Intent | Python sketch | JSON body | Missing directory | Existing directory |
 | --- | --- | --- | --- | --- |
@@ -219,15 +219,17 @@ Defer a strict existing-only operation until a workload requires that
 failure. Ordinary mkdir remains repeatable after staging. Clean requests
 must never be replayed after staging begins.
 
-**Acceptance cases for a future slice**
+**Verified in M7.18.** Two requests from one controller race to create the
+same directory with missing parents. Exactly one succeeds. Conflicts leave
+files, directories, symlinks and dangling links untouched. Ordinary mkdir
+keeps existing contents.
+
+**Acceptance cases for cleanup**
 
 - Run the same clean request first with missing parents, then with stale
   content and again on the empty directory. Expect 201, 200 and 200.
   Check that contradictory flags fail before parent creation and a clean
   request over a regular file leaves its bytes untouched.
-- Race two exclusive creates with missing parents. Exactly one wins.
-  Preserve a pre-existing file, directory, symlink and dangling link on
-  conflict. Confirm ordinary mkdir still keeps contents.
 - Compare directory identity and permissions before and after removing
   hidden files, read-only fixtures where removable, nested directories and
   empty directories. Verify effective access and ACLs on Windows.

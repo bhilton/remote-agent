@@ -306,6 +306,14 @@ See [ADR 0032](adr/0032-file-access.md).
 | `POST /v1/files/mkdir?path=` | Create a directory, with every missing one above it |
 | `DELETE /v1/files?path=&recursive=` | Remove a file, an empty directory or, with `recursive=true`, a directory tree |
 
+Directory creation accepts an optional JSON body. Omit it or send `{}`
+to keep an existing directory and its contents (200). Send
+`{"exclusive":true}` to require a new directory (201). If any entry
+occupies the final name, even a dangling link, exclusive creation returns
+409 `already_exists`. A controller can use this to detect stale workspaces.
+After a lost response, a conflict cannot identify the creator. Parents
+created along the way can remain after failure.
+
 Writing ([ADR 0032](adr/0032-file-access.md)):
 - An upload to a path that is a symbolic link replaces the link with the
   uploaded file, as a file that is moved to the path would. The file that

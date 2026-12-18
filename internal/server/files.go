@@ -73,6 +73,8 @@ func (a *api) failFile(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, codeNotAFile, err.Error())
 	case files.KindNotADirectory:
 		writeError(w, http.StatusConflict, codeNotADirectory, err.Error())
+	case files.KindAlreadyExists:
+		writeError(w, http.StatusConflict, codeAlreadyExists, err.Error())
 	case files.KindNotEmpty:
 		writeError(w, http.StatusConflict, codeDirectoryNotEmpty, err.Error())
 	case files.KindInUse:
@@ -138,19 +140,58 @@ func (a *api) checksumFile(w http.ResponseWriter, r *http.Request) {
 // directory was created and 200 when it was there already.
 func (a *api) makeDirectory(w http.ResponseWriter, r *http.Request) {
 	_, path, err := fileRequest(r)
-	if err == nil {
-		err = decodeNoParameters(w, r)
-	}
 	if err != nil {
 		a.failFile(w, err)
 		return
 	}
-	info, created, err := files.MakeDirectory(path)
+	exclusive, err := directoryExclusive(w, r)
+	if err != nil {
+		a.failFile(w, err)
+		return
+	}
+	info, created, err := files.MakeDirectory(path, exclusive)
 	if err != nil {
 		a.failFile(w, err)
 		return
 	}
 	writeJSON(w, createdOrOK(created), fileBodyOf(info))
+}
+
+func directoryExclusive(w http.ResponseWriter, r *http.Request) (bool, error) {
+	if r.ContentLength == 0 {
+		return false, nil
+	}
+	if err := requireJSON(r); err != nil {
+		// A chunked request can be empty and need no Content-Type.
+		if r.ContentLength < 0 {
+			var first [1]byte
+			if _, readErr := io.ReadFull(r.Body, first[:]); readErr == io.EOF {
+				return false, nil
+			}
+		}
+		return false, err
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
+	if err != nil {
+		return false, invalidRequest("reading directory options: %v", err)
+	}
+	if len(data) == 0 {
+		return false, nil
+	}
+	// A map keeps names case-sensitive. Reject null explicitly, both for
+	// the object and the boolean, so it cannot silently select reuse.
+	var options map[string]*bool
+	if err := json.Unmarshal(data, &options); err != nil || options == nil {
+		return false, invalidRequest("the body must be a JSON object of boolean directory options")
+	}
+	if len(options) == 0 {
+		return false, nil
+	}
+	exclusive := options["exclusive"]
+	if len(options) != 1 || exclusive == nil {
+		return false, invalidRequest("the only directory option is exclusive, which must be true or false")
+	}
+	return *exclusive, nil
 }
 
 func createdOrOK(created bool) int {

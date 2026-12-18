@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -236,5 +238,94 @@ func directoryIsDownloadedAsOneArchive(t *testing.T, mode agentMode) {
 		if stored, found := got[name]; !found || stored != content {
 			t.Errorf("%s: in the archive: %v, with %d bytes; want %d bytes", name, found, len(stored), len(content))
 		}
+	}
+}
+
+// Two requests can share missing parents, but only one may claim the leaf.
+func TestExclusiveDirectory(t *testing.T) {
+	covers(t, "FILE-5", "ADR 0032", "ADR 0034")
+	t.Parallel()
+	bothModes(t, exclusiveDirectory)
+}
+
+func exclusiveDirectory(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	path := filepath.Join(root, "parent", "runs", "attempt")
+	opts := client.MakeDirectoryOptions{Exclusive: true}
+	type result struct {
+		info    *client.FileInfo
+		created bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			<-start
+			info, created, err := agent.Client.MakeDirectoryWithOptions(ctx, path, opts)
+			results <- result{info, created, err}
+		}()
+	}
+	close(start)
+	winner, loser := <-results, <-results
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	if winner.err != nil || !winner.created || winner.info == nil || winner.info.Path != path || winner.info.Type != client.FileTypeDirectory {
+		t.Fatalf("wanted one new directory, got %+v (created %v, %v) and %+v (created %v, %v)",
+			winner.info, winner.created, winner.err, loser.info, loser.created, loser.err)
+	}
+	requireErrorCode(t, loser.err, http.StatusConflict, "already_exists")
+
+	file := filepath.Join(path, "keep")
+	writeLocal(t, file, "original")
+	for _, occupied := range []string{path, file} {
+		_, _, err := agent.Client.MakeDirectoryWithOptions(ctx, occupied, opts)
+		requireErrorCode(t, err, http.StatusConflict, "already_exists")
+	}
+	_, _, err := agent.Client.MakeDirectoryWithOptions(ctx, filepath.Join(file, "child"), opts)
+	requireFileOnTheWayError(t, err)
+	target := "/v1/files/mkdir?path=" + url.QueryEscape(path)
+	for _, body := range []string{"", "{}", `{"exclusive":false}`} {
+		if status, _ := sendRaw(t, agent, http.MethodPost, target, body); status != http.StatusOK {
+			t.Errorf("ordinary mkdir with body %q returned %d, want 200", body, status)
+		}
+	}
+	requireLocal(t, file, "original")
+
+	t.Run("links", func(t *testing.T) {
+		missing := filepath.Join(root, "missing")
+		for _, dest := range []string{path, missing} {
+			link := filepath.Join(root, filepath.Base(dest)+"-link")
+			makeLink(t, dest, link)
+			_, _, err := agent.Client.MakeDirectoryWithOptions(ctx, link, opts)
+			requireErrorCode(t, err, http.StatusConflict, "already_exists")
+			requireLink(t, link)
+		}
+		if _, err := os.Lstat(missing); !os.IsNotExist(err) {
+			t.Errorf("dangling link target should remain absent, got %v", err)
+		}
+		requireLocal(t, file, "original")
+	})
+}
+
+func TestRefusedDirectoryOptions(t *testing.T) {
+	covers(t, "FILE-5", "ADR 0032", "ADR 0034")
+	t.Parallel()
+	agent := startAgent(t)
+	root := t.TempDir()
+	target := "/v1/files/mkdir?path=" + url.QueryEscape(filepath.Join(root, "parent", "leaf"))
+	for _, body := range []string{
+		`{"clean":true}`, `{"clean":false}`, `{"exclusive":true,"clean":true}`,
+		`{"Exclusive":true}`, `{"exclusive":"true"}`, `{"exclusive":null}`, "null", "{} {}",
+	} {
+		if status, code := sendRaw(t, agent, http.MethodPost, target, body); status != http.StatusBadRequest || code != "invalid_request" {
+			t.Errorf("body %q returned %d %q, want 400 invalid_request", body, status, code)
+		}
+	}
+	if names := namesIn(t, root); len(names) != 0 {
+		t.Errorf("refused requests created %q", names)
 	}
 }

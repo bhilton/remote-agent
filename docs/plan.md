@@ -83,11 +83,14 @@ create a runner lock or save a verdict (PROC-2, Q61, ADRs 0012 and 0029).
 M7.17 adds optional parent creation to file uploads in one PUT
 (`create_parents=true`, Q91, FILE-1, FILE-2, ADR 0032). The Go client
 exposes `WriteFileOptions.CreateParents`. By default parents must exist.
+M7.18 adds exclusive directory creation through `MakeDirectoryWithOptions`
+(Q89, Q90, FILE-5, ADR 0032). An occupied final name returns 409
+`already_exists`. In-place cleanup remains open for M7.19 and M7.20.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.18, exclusive directory creation. The [review tracker](framework-api-review.md) records
+with M7.19, the safe traversal experiment. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -225,12 +228,12 @@ jobs for each change. Use both transports for distinct transport behavior
   false options retain the missing-parent error and mode affects only
   the file. Test explicit zero mode on the wire. Preserve the public Go
   client's existing zero-value behavior.
-- [ ] **M7.18 — Exclusive directory creation** (Q89, Q90, FILE-5,
+- [x] **M7.18 — Exclusive directory creation** (Q89, Q90, FILE-5,
   ADRs 0032 and 0034). Extend mkdir with `exclusive` while preserving
   requests without a body, `{}`, JSON validation and browser protection.
-  Race two creators with absent parents. Expect one 201 and one 409
-  `already_exists`. Check files, directories and dangling links. Keep
-  unsupported options rejected until their behavior is implemented.
+  Race two requests from one controller with missing parents. Expect
+  one 201 and one 409 `already_exists`. Check files, directories and
+  dangling links. Keep unsupported options rejected until implemented.
 - [ ] **M7.19 — Spike first for in-place cleanup** (Q90, FILE-5,
   PLAT-1, PLAT-2). Record in [experiments](experiments/) how each target
   detects roots, intermediate redirects, child links, junctions and mount

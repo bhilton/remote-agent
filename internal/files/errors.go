@@ -17,6 +17,8 @@ var (
 	// ErrNotADirectory means the path, or a part of it that must be a
 	// directory, names something else.
 	ErrNotADirectory = errors.New("not a directory")
+	// ErrAlreadyExists means the final name in an exclusive mkdir was occupied.
+	ErrAlreadyExists = errors.New("the path already exists")
 	// ErrNotEmpty means a directory was to be removed alone and holds
 	// something.
 	ErrNotEmpty = errors.New("the directory is not empty")
@@ -58,6 +60,8 @@ const (
 	KindNotAFile
 	// KindNotADirectory: the path, or a part of it, is not a directory.
 	KindNotADirectory
+	// KindAlreadyExists: exclusive creation found an existing entry.
+	KindAlreadyExists
 	// KindNotEmpty: the directory holds something.
 	KindNotEmpty
 	// KindInUse: another program has the file open in a way that forbids
@@ -76,6 +80,8 @@ func KindOf(err error) Kind {
 		return KindNotAFile
 	case errors.Is(err, ErrNotADirectory), fileOnTheWay(err):
 		return KindNotADirectory
+	case errors.Is(err, ErrAlreadyExists):
+		return KindAlreadyExists
 	case errors.Is(err, ErrNotEmpty):
 		return KindNotEmpty
 	case inUse(err):

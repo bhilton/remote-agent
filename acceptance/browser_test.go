@@ -62,6 +62,7 @@ func requestsFromAWebPageAreRefused(t *testing.T, mode agentMode) {
 			}
 		}
 	}
+	asText := func(request *http.Request) { request.Header.Set("Content-Type", "text/plain") }
 	cases := map[string]struct {
 		method, path, body string
 		prepare            func(*http.Request)
@@ -87,17 +88,23 @@ func requestsFromAWebPageAreRefused(t *testing.T, mode agentMode) {
 		},
 		// The same start request with nothing that names a page.
 		"start sent as text": {
-			http.MethodPost, "/v1/processes", startBody(t, marks),
-			func(request *http.Request) { request.Header.Set("Content-Type", "text/plain") },
+			http.MethodPost, "/v1/processes", startBody(t, marks), asText,
 			http.StatusUnsupportedMediaType, "unsupported_media_type",
 		},
 		"start sent as nothing": {
 			http.MethodPost, "/v1/processes", startBody(t, marks), func(*http.Request) {},
 			http.StatusUnsupportedMediaType, "unsupported_media_type",
 		},
+		"exclusive mkdir from a page": {
+			http.MethodPost, mkdir, `{"exclusive":true}`, fromPage("application/json"),
+			http.StatusForbidden, "origin_not_allowed",
+		},
+		"exclusive mkdir sent as text": {
+			http.MethodPost, mkdir, `{"exclusive":true}`, asText,
+			http.StatusUnsupportedMediaType, "unsupported_media_type",
+		},
 		"a body without parameters sent as text": {
-			http.MethodPost, mkdir, "{}",
-			func(request *http.Request) { request.Header.Set("Content-Type", "text/plain") },
+			http.MethodPost, mkdir, "{}", asText,
 			http.StatusUnsupportedMediaType, "unsupported_media_type",
 		},
 	}

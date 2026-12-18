@@ -214,9 +214,25 @@ func writePartial(path string, content io.Reader, mode fs.FileMode, replaced fs.
 }
 
 // MakeDirectory creates the directory at path together with every missing
-// directory above it. A directory that is already there is not an error;
-// created is then false.
-func MakeDirectory(path string) (info Info, created bool, err error) {
+// directory above it. Unless exclusive is set, an existing directory is
+// reused and created is false.
+func MakeDirectory(path string, exclusive bool) (info Info, created bool, err error) {
+	if exclusive {
+		// Parents may be shared by concurrent creators. Only Mkdir on the
+		// final component can decide which request created it.
+		if err := os.MkdirAll(filepath.Dir(path), directoryMode); err != nil {
+			return Info{}, false, err
+		}
+		if err := os.Mkdir(path, directoryMode); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				return Info{}, false, fmt.Errorf("%s: %w", path, ErrAlreadyExists)
+			}
+			return Info{}, false, err
+		}
+		info, err = Stat(path)
+		return info, true, err
+	}
+
 	existing, err := os.Stat(path)
 	switch {
 	case err == nil && !existing.IsDir():

@@ -29,6 +29,7 @@ const (
 	codePermissionDenied  = "permission_denied"
 	codeNotAFile          = "not_a_file"
 	codeNotADirectory     = "not_a_directory"
+	codeAlreadyExists     = "already_exists"
 	codeDirectoryNotEmpty = "directory_not_empty"
 	codeFileInUse         = "file_in_use"
 	codeInvalidCursor     = "invalid_cursor"

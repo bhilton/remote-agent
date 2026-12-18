@@ -219,8 +219,26 @@ func (c *Client) ArchiveDirectory(ctx context.Context, path string) (io.ReadClos
 // above it (POST /v1/files/mkdir). created is false when the directory was
 // there already.
 func (c *Client) MakeDirectory(ctx context.Context, path string) (info *FileInfo, created bool, err error) {
+	return c.MakeDirectoryWithOptions(ctx, path, MakeDirectoryOptions{})
+}
+
+// MakeDirectoryOptions selects how to create the final directory.
+type MakeDirectoryOptions struct {
+	// Exclusive requires a fresh name. Any existing entry, even a dangling
+	// symbolic link, causes a 409 already_exists error.
+	Exclusive bool `json:"exclusive,omitempty"`
+}
+
+// MakeDirectoryWithOptions creates missing parents and returns directory
+// metadata and whether the directory was created. After a lost reply to
+// an exclusive request, a conflict cannot identify the original creator.
+func (c *Client) MakeDirectoryWithOptions(ctx context.Context, path string, options MakeDirectoryOptions) (info *FileInfo, created bool, err error) {
 	info = &FileInfo{}
-	status, err := c.doJSON(ctx, http.MethodPost, "/v1/files/mkdir", filePath(path), nil, info)
+	var body any
+	if options.Exclusive {
+		body = options
+	}
+	status, err := c.doJSON(ctx, http.MethodPost, "/v1/files/mkdir", filePath(path), body, info)
 	if err != nil {
 		return nil, false, err
 	}
