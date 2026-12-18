@@ -85,12 +85,16 @@ M7.17 adds optional parent creation to file uploads in one PUT
 exposes `WriteFileOptions.CreateParents`. By default parents must exist.
 M7.18 adds exclusive directory creation through `MakeDirectoryWithOptions`
 (Q89, Q90, FILE-5, ADR 0032). An occupied final name returns 409
-`already_exists`. In-place cleanup remains open for M7.19 and M7.20.
+`already_exists`.
+M7.19 [tested directory traversal](experiments/2026-12-directory-traversal.md)
+(Q90, FILE-5, PLAT-1, PLAT-2). Linux refused a same-device bind mount
+and a tmpfs in the Ubuntu ARM64 guest. Hold M7.20 until Windows 10
+fixtures establish safe handling of junctions and mounted folders.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.19, the safe traversal experiment. The [review tracker](framework-api-review.md) records
+with M7.21, the end cursor. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -234,7 +238,7 @@ jobs for each change. Use both transports for distinct transport behavior
   Race two requests from one controller with missing parents. Expect
   one 201 and one 409 `already_exists`. Check files, directories and
   dangling links. Keep unsupported options rejected until implemented.
-- [ ] **M7.19 — Spike first for in-place cleanup** (Q90, FILE-5,
+- [x] **M7.19 — Spike first for in-place cleanup** (Q90, FILE-5,
   PLAT-1, PLAT-2). Record in [experiments](experiments/) how each target
   detects roots, intermediate redirects, child links, junctions and mount
   crossings, including mounts on the same device. Use isolated disposable
@@ -251,11 +255,11 @@ jobs for each change. Use both transports for distinct transport behavior
   preserve external sentinels and report the first removal failure even
   after partial progress. Verify no automatic replay after a lost reply.
 
-If M7.19 leaves a safety guarantee unresolved, hold M7.20 and continue
-with M7.21. M7.21 through M7.24 can each be verified independently.
-Record the blocker and the specific target check needed. Do not substitute
-delete and recreate. The controller excludes writers
-throughout preparation.
+M7.20 is on hold. Compare junctions and mounted volumes on Windows 10
+using the [target checks](experiments/2026-12-directory-traversal.md#windows-x86-64).
+Keep unsupported traversal paths closed to cleanup. Do not substitute
+delete and recreate. The controller excludes writers throughout preparation.
+M7.21 through M7.24 can each be verified independently.
 
 #### Observe and collect
 

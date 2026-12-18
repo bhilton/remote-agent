@@ -745,7 +745,8 @@ evidence for each.
   `mkdir(exclusive=True)` to require a fresh final component. Both default
   to false and cannot be true together. No separate empty operation.
   [ADR 0032](adr/0032-file-access.md) records the decision for FILE-5.
-  M7.18 implements `exclusive`. In-place cleanup awaits M7.19 and M7.20.
+  M7.18 implements `exclusive`. The [M7.19 experiment](experiments/2026-12-directory-traversal.md)
+  leaves `clean` on hold pending Windows 10 mount and junction checks.
 - **Q89** Support both fresh directories and clearing a provisioned
   directory while preserving its permissions (FILE-5). The controller
   owns exclusive access during preparation ([ADR 0032](adr/0032-file-access.md)).
