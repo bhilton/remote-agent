@@ -221,6 +221,34 @@ func quoted(text string) string {
 	return string(encoded)
 }
 
+func TestDirectoryOptions(t *testing.T) {
+	api := newTestAPI(t)
+	root := t.TempDir()
+	at := target("/v1/files/mkdir", filepath.Join(root, "parent", "leaf"))
+	body := `{"exclusive":true}`
+	atLimit := body + strings.Repeat(" ", 1024-len(body))
+	for name, invalid := range map[string]string{
+		"null object":    "null",
+		"null option":    `{"exclusive":null}`,
+		"wrong case":     `{"EXCLUSIVE":false}`,
+		"unsupported":    `{"exclusive":false,"clean":false}`,
+		"wrong type":     `{"exclusive":1}`,
+		"malformed":      `{"exclusive":`,
+		"whitespace":     " ",
+		"trailing value": body + "{}",
+		"too large":      atLimit + " ",
+	} {
+		requireError(t, name, api.do(http.MethodPost, at, invalid), http.StatusBadRequest, codeInvalidRequest)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("after invalid requests, root contains %v (%v)", entries, err)
+	}
+	if response := api.do(http.MethodPost, at, atLimit); response.Code != http.StatusCreated {
+		t.Fatalf("at limit: status %d, body %s", response.Code, response.Body)
+	}
+	requireError(t, "occupied", api.do(http.MethodPost, at, body), http.StatusConflict, "already_exists")
+}
+
 func TestMakeListAndDelete(t *testing.T) {
 	api := newTestAPI(t)
 	root := filepath.Join(t.TempDir(), "a")
@@ -328,5 +356,17 @@ func TestFollowOnce(t *testing.T) {
 	frames = readFrames(t, bytes.NewReader(response.Body.Bytes()))
 	if len(frames) != 2 || frames[0]["event"] != "found" || frames[0]["offset"] != float64(len(content)) || frames[1]["event"] != "cursor" {
 		t.Errorf("from the cursor on came %v, want the file found at its end and a cursor", frames)
+	}
+}
+
+// A chunked request can have no body without declaring its length.
+func TestDirectoryEmptyChunkedRequest(t *testing.T) {
+	api := newTestAPI(t)
+	at := target("/v1/files/mkdir", t.TempDir())
+	request := httptest.NewRequest(http.MethodPost, at, io.NopCloser(strings.NewReader("")))
+	recorder := httptest.NewRecorder()
+	api.handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Errorf("empty request: status %d, body %s", recorder.Code, recorder.Body)
 	}
 }

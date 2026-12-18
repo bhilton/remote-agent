@@ -103,6 +103,20 @@ func TestListFilesRefusesAListingThatBrokeOff(t *testing.T) {
 	}
 }
 
+func TestExclusiveDirectoryConflict(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusConflict, `{"error":{"code":"already_exists","message":"occupied"}}`)
+	info, created, err := c.MakeDirectoryWithOptions(t.Context(), "/d", MakeDirectoryOptions{Exclusive: true})
+	var response *Error
+	if info != nil || created || !errors.As(err, &response) || response.StatusCode != http.StatusConflict || response.Code != "already_exists" {
+		t.Fatalf("got %+v, created %v (%v), want already_exists", info, created, err)
+	}
+	request := <-seen
+	if request.method != http.MethodPost || request.path != "/v1/files/mkdir" || request.query != "path=%2Fd" ||
+		request.contentType != "application/json" || request.body != `{"exclusive":true}` {
+		t.Errorf("the request was %+v", request)
+	}
+}
+
 func TestMakeDirectory(t *testing.T) {
 	for status, wantCreated := range map[int]bool{http.StatusCreated: true, http.StatusOK: false} {
 		c, seen := serverRecording(t, status, `{"path":"/d","type":"directory","size":0,"modified_at":"2026-12-07T10:15:00Z"}`)

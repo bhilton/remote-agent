@@ -132,7 +132,7 @@ func TestKindOfANameTheFileSystemRefuses(t *testing.T) {
 	if _, err := Write(path, strings.NewReader("x"), WriteOptions{}); KindOf(err) != KindInvalid {
 		t.Errorf("write: got %v (kind %d), want kind %d", err, KindOf(err), KindInvalid)
 	}
-	if _, _, err := MakeDirectory(path); KindOf(err) != KindInvalid {
+	if _, _, err := MakeDirectory(path, false); KindOf(err) != KindInvalid {
 		t.Errorf("mkdir: got %v (kind %d), want kind %d", err, KindOf(err), KindInvalid)
 	}
 }
@@ -357,16 +357,16 @@ func TestListingReportsADirectoryItCannotRead(t *testing.T) {
 func TestMakeDirectory(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "a", "b", "c")
-	info, created, err := MakeDirectory(path)
+	info, created, err := MakeDirectory(path, false)
 	if err != nil || !created || info.Type != TypeDirectory {
 		t.Fatalf("MakeDirectory = %+v, %v (%v), want a created directory", info, created, err)
 	}
-	if _, created, err = MakeDirectory(path); err != nil || created {
+	if _, created, err = MakeDirectory(path, false); err != nil || created {
 		t.Errorf("a second MakeDirectory: created %v (%v), want it to find the directory", created, err)
 	}
 	file := filepath.Join(root, "file")
 	writeFile(t, file, "x")
-	if _, _, err := MakeDirectory(file); KindOf(err) != KindNotADirectory {
+	if _, _, err := MakeDirectory(file, false); KindOf(err) != KindNotADirectory {
 		t.Errorf("a directory where a file is: got %v, want ErrNotADirectory", err)
 	}
 }
@@ -430,5 +430,16 @@ func TestCleanPath(t *testing.T) {
 		if _, err := CleanPath(wrong); KindOf(err) != KindInvalid {
 			t.Errorf("CleanPath(%q): got %v, want the path refused", wrong, err)
 		}
+	}
+}
+
+// MkdirAll can itself return ErrExist when a dangling link blocks a
+// parent. Only the final mkdir can report an occupied destination.
+func TestExclusiveDirectoryBlockedParent(t *testing.T) {
+	root := t.TempDir()
+	link := filepath.Join(root, "parent")
+	symlink(t, filepath.Join(root, "absent"), link)
+	if _, created, err := MakeDirectory(filepath.Join(link, "leaf"), true); err == nil || created || KindOf(err) == KindAlreadyExists {
+		t.Errorf("blocked parent: created %v (%v), want a parent error", created, err)
 	}
 }
