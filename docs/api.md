@@ -298,7 +298,7 @@ See [ADR 0032](adr/0032-file-access.md).
 | Request | Purpose |
 |---|---|
 | `GET /v1/files/content?path=` | The bytes of a regular file from `offset` on. `follow=true` keeps the response open and sends bytes as they are appended. |
-| `PUT /v1/files/content?path=` | Create or replace a file with the request body. Optional `mode=`. |
+| `PUT /v1/files/content?path=` | Create or replace a file with the request body. Optional `mode` and `create_parents`. |
 | `GET /v1/files/stat?path=` | Type, size, modification time and permission bits. Follows symbolic links. |
 | `GET /v1/files/list?path=&recursive=` | Directory listing |
 | `GET /v1/files/checksum?path=` | SHA-256 of a file, computed on request |
@@ -338,15 +338,18 @@ Writing:
   A metadata error or lost reply can follow a successful rename. Retry
   with identical bytes and options only while controlling the destination.
 - A body that ends before all of it arrived, because the client stopped
-  sending or the connection broke, is refused with `invalid_request`, and
-  nothing is written.
+  sending or the connection broke, is refused with `invalid_request`. The
+  destination file stays unchanged.
 - `mode` is the permission bits as an octal number, such as `0755`. Without
   it a replaced file keeps its bits and a new file gets `0644`. It has no
   effect on Windows.
 - The answer is status 201 for a new file and 200 for a replaced one, and
   holds the description of the file with its `sha256`. To verify the
   upload, compare that value with the checksum of the bytes sent.
-- The directory of the file must exist.
+- The parent directory must exist unless `create_parents=true`. This creates
+  missing directories as ordinary mkdir does. The mode applies only to the
+  file. A failed upload can leave directories behind because other uploads
+  may already be using them.
 
 Listing:
 - An entry holds `path`, `type` (`file`, `directory`, `symlink`, `other`),

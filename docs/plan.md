@@ -80,11 +80,14 @@ of the enabled shipped service across an orderly Ubuntu ARM64 reboot
 M7.16 verified [full-volume recovery and upload failure](experiments/2026-12-ubuntu-full-state.md)
 on Ubuntu ARM64. Requests report `disk_full` when the agent cannot
 create a runner lock or save a verdict (PROC-2, Q61, ADRs 0012 and 0029).
+M7.17 adds optional parent creation to file uploads in one PUT
+(`create_parents=true`, Q91, FILE-1, FILE-2, ADR 0032). The Go client
+exposes `WriteFileOptions.CreateParents`. By default parents must exist.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
-After M7.16, start the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.17. The [review tracker](framework-api-review.md) records
+Continue the [framework API changes](#framework-api-changes-before-windows-10)
+with M7.18, exclusive directory creation. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -212,7 +215,7 @@ jobs for each change. Use both transports for distinct transport behavior
 
 #### Prepare the workspace
 
-- [ ] **M7.17 — Upload with missing parents** (Q91, FILE-1, FILE-2,
+- [x] **M7.17 — Upload with missing parents** (Q91, FILE-1, FILE-2,
   [ADR 0032](adr/0032-file-access.md)). Add `create_parents=true` to
   `PUT /v1/files/content`. Validate the path, boolean and mode before
   creating directories. Exercise one PUT to a nested path, empty files,

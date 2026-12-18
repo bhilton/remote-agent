@@ -87,6 +87,9 @@ type WriteFileOptions struct {
 	// 0777. Without it a file that is replaced keeps its bits and a new
 	// file gets 0644. It has no effect when the agent runs on Windows.
 	Mode fs.FileMode
+	// CreateParents creates missing parent directories. Mode applies only
+	// to the file. Created directories can remain after a failed upload.
+	CreateParents bool
 }
 
 // WrittenFile describes a file after an upload.
@@ -101,9 +104,10 @@ type WrittenFile struct {
 // (PUT /v1/files/content). created is false when it replaced a file.
 //
 // A reader on the agent's machine finds the old file or the new one, never
-// a partial upload. The directory must exist. An error can occur after
-// replacement, including when the agent reads back metadata. Retry only
-// with identical content and options while controlling the destination.
+// a partial upload. The directory must exist unless CreateParents is set.
+// An error can occur after replacement, including when the agent reads
+// back metadata. Retry only with identical content and options while
+// controlling the destination.
 // A retry can return created false even if the first call created the file.
 //
 // An upload replaces a symbolic link and leaves its target unchanged.
@@ -114,6 +118,9 @@ type WrittenFile struct {
 // the code "not_a_file".
 func (c *Client) WriteFile(ctx context.Context, path string, content io.Reader, opts WriteFileOptions) (written *WrittenFile, created bool, err error) {
 	query := filePath(path)
+	if opts.CreateParents {
+		query.Set("create_parents", "true")
+	}
 	if opts.Mode != 0 {
 		query.Set("mode", fmt.Sprintf("%04o", opts.Mode.Perm()))
 	}

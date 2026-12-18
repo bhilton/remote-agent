@@ -8,7 +8,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | --- | --- | --- |
 | Test lifecycle | Trial complete | [Workspace, execution, collection and recovery](review-2026-12-framework-api.md#framework-trial) |
 | Directory preparation | Q90 settled, implementation pending | [Directory decision and acceptance cases](#directory-decision-q90) |
-| Individual file operations | Q91 settled, implementation pending | [Upload options and failure behavior](#individual-uploads-q91) |
+| Individual file operations | Q91 implemented in M7.17 | [Upload options and failure behavior](#individual-uploads-q91) |
 | Bulk staging | Q92 settled, bulk API deferred | [Transfer options](#bulk-staging-q92) and [120 measured samples](experiments/2026-12-framework-staging.md#results) |
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |
 | Live logs | Q94 settled, implementation pending | [Baseline cost and stale readiness](#log-starting-position-q94) |
@@ -64,9 +64,8 @@ Keep cleanup outside the upload retry loop.
 
 **Decision.** Use ordinary file uploads for occasional directory
 trees. The framework can enumerate the inputs, preserve their relative
-paths and explicitly create empty directories. With Q91 implemented,
-`create_parents=True` will cover missing parents for each file. Until then,
-create the required directories with ordinary mkdir before uploading.
+paths and explicitly create empty directories. Use `create_parents=true`
+for each file that needs missing parent directories.
 Keep cleanup separate from transfer retries and block launch after any
 incomplete upload.
 
@@ -100,7 +99,8 @@ runner_info = agent.upload(runner, attempt / "runner", mode=0o755)
 ```
 
 **Decision.** [ADR 0032](adr/0032-file-access.md) specifies an optional
-boolean query parameter for uploads. Implementation is pending.
+boolean query parameter for uploads. M7.17 implements it in the agent
+and the Go client through `WriteFileOptions.CreateParents`.
 The Python client would send one request with the file bytes as its body.
 
 ```http
@@ -113,7 +113,7 @@ that can expose a misspelled workspace. The current [query parser](../internal/s
 rejects unknown parameters, so even sending an explicit false would break
 ordinary uploads to an agent without the extension.
 
-| Situation | Proposed behavior |
+| Situation | Behavior |
 | --- | --- |
 | Option omitted or false | Require an existing parent. |
 | True, missing ancestors | Create missing directories using ordinary mkdir rules, then write the file. |
@@ -129,7 +129,7 @@ be using them. Return 201 for file creation or 200 for replacement, with
 the existing metadata and digest.
 
 A controller that needs empty directories or a clean workspace still calls
-mkdir explicitly. For a single nested file the proposed option saves one
+mkdir explicitly. For a single nested file the option saves one
 round trip compared with always calling mkdir first. It needs no preliminary
 stat and avoids repeating the upload body after a missing-parent failure.
 
@@ -148,7 +148,7 @@ as `0000`. Windows ignores mode. Defer conditional creation and skipping
 unchanged content until a workload needs them. A stat cannot enforce a
 no-overwrite guarantee, and comparing content alone misses mode changes.
 
-**Checks for a future slice.** Verify a single PUT creates several missing
+**M7.17 checks.** Verify a single PUT creates several missing
 levels and a zero-byte file. Repeat with a sibling sentinel and concurrent
 uploads sharing a new parent. Check omitted and false options, invalid
 mode before creation, an obstructed parent, interrupted content, Unix
@@ -246,7 +246,7 @@ preserve in a supported client under [ADR 0021](adr/0021-repository-layout-and-c
 
 | Framework task | Client responsibility | Framework responsibility |
 | --- | --- | --- |
-| Inspect the target | Return version, OS, architecture, boot ID and boot mode from `GET /v1/agent`. | Check assignment separately. Use a tracked probe for free space on the actual destination volume and for required tools. A space check cannot reserve space. Handle `disk_full` during staging. |
+| Inspect the target | Return version, OS, architecture, boot ID and boot mode from `GET /v1/agent`. | Check assignment separately. Use the planned M7.24 space query on the destination volume and tracked probes for required tools. A space check cannot reserve space. Handle `disk_full` during staging. |
 | Launch a short probe | Offer start with a bounded wait and optional inline output. Return process state and output completeness. | Check `outcome` and exit code. An HTTP success can carry `start_failed`. |
 | Supervise a suite | Expose command deadline, wait duration and transport timeout independently. Return a still-running process when a wait expires. | Persist request and process IDs. Stop and wait on cancellation. Record the verdict before fetching missing output (Q86). |
 | Wait for a service | Offer process lookup and resumable output and file streams. | Track the helper separately. Race a bounded application probe against early exit. A readiness marker in a shared log can belong to another run. |

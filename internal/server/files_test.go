@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -139,6 +140,7 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 		"mkdir over a file":       {http.MethodPost, target("/v1/files/mkdir", file), 409, codeNotADirectory},
 		"delete of nothing":       {http.MethodDelete, target("/v1/files", missing), 404, codeFileNotFound},
 		"delete of a full folder": {http.MethodDelete, target("/v1/files", full), 409, codeDirectoryNotEmpty},
+		"empty parent flag":       {http.MethodPut, target("/v1/files/content", file, "create_parents", ""), 400, codeInvalidRequest},
 		"upload over a directory": {http.MethodPut, target("/v1/files/content", dir), 409, codeNotAFile},
 		"upload into nothing":     {http.MethodPut, target("/v1/files/content", filepath.Join(missing, "file")), 404, codeFileNotFound},
 		"upload, mode not octal":  {http.MethodPut, target("/v1/files/content", file, "mode", "888"), 400, codeInvalidRequest},
@@ -157,6 +159,32 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 	}
 	if content, _ := os.ReadFile(file); string(content) != "x" {
 		t.Errorf("after the refused uploads the file holds %q, want it unchanged", content)
+	}
+}
+
+func TestUploadParentOptions(t *testing.T) {
+	api := newTestAPI(t)
+	dir := filepath.Join(t.TempDir(), "missing")
+	path := filepath.Join(dir, "file")
+	put := func(options ...string) *httptest.ResponseRecorder {
+		return api.do(http.MethodPut, target("/v1/files/content", path, options...), "data")
+	}
+	requireError(t, "disabled", put("create_parents", "false"), 404, codeFileNotFound)
+	requireError(t, "bad flag", put("create_parents", "yes"), 400, codeInvalidRequest)
+	requireError(t, "repeated flag", put("create_parents", "true", "create_parents", "true"), 400, codeInvalidRequest)
+	requireError(t, "bad mode", put("create_parents", "true", "mode", "888"), 400, codeInvalidRequest)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("refused requests must leave the parent absent, got %v", err)
+	}
+
+	response := put("create_parents", "true", "mode", "0000")
+	if response.Code != http.StatusCreated {
+		t.Fatalf("upload with explicit zero mode: %d %s", response.Code, response.Body)
+	}
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0 {
+			t.Errorf("explicit zero mode: %v (%v)", info, err)
+		}
 	}
 }
 

@@ -16,7 +16,7 @@ const writtenFile = `{"path":"/srv/a.bin","type":"file","size":3,"modified_at":"
 func TestWriteFile(t *testing.T) {
 	for status, wantCreated := range map[int]bool{http.StatusCreated: true, http.StatusOK: false} {
 		c, seen := serverRecording(t, status, writtenFile)
-		written, created, err := c.WriteFile(context.Background(), "/srv/a b.bin", strings.NewReader("abc"), WriteFileOptions{Mode: 0o640})
+		written, created, err := c.WriteFile(context.Background(), "/srv/a b.bin", strings.NewReader("abc"), WriteFileOptions{Mode: 0o640, CreateParents: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -28,7 +28,7 @@ func TestWriteFile(t *testing.T) {
 		if request.method != http.MethodPut || request.path != "/v1/files/content" || request.body != "abc" || request.contentType != "application/octet-stream" {
 			t.Errorf("the request was %+v", request)
 		}
-		if query.Get("path") != "/srv/a b.bin" || query.Get("mode") != "0640" || len(query) != 2 {
+		if query.Get("path") != "/srv/a b.bin" || query.Get("mode") != "0640" || query.Get("create_parents") != "true" || len(query) != 3 {
 			t.Errorf("the query was %q", request.query)
 		}
 	}

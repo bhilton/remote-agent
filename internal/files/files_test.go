@@ -59,6 +59,21 @@ func TestWriteCreatesAndReplaces(t *testing.T) {
 	}
 }
 
+func TestWritesShareMissingParents(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "suite", "input")
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(dir, name)
+			written, err := Write(path, strings.NewReader(name), WriteOptions{CreateParents: true})
+			if err != nil || !written.Created {
+				t.Fatalf("write %s: created %v (%v)", name, written.Created, err)
+			}
+			requireContent(t, path, name)
+		})
+	}
+}
+
 // failingReader delivers some content and then fails, as an upload does
 // whose connection breaks.
 type failingReader struct {

@@ -182,7 +182,7 @@ func (a *api) deleteFile(w http.ResponseWriter, r *http.Request) {
 // putFileContent is PUT /v1/files/content. The body is the content. The
 // status is 201 when the file is new and 200 when it replaced one.
 func (a *api) putFileContent(w http.ResponseWriter, r *http.Request) {
-	query, path, err := fileRequest(r, "mode")
+	query, path, err := fileRequest(r, "mode", "create_parents")
 	if err != nil {
 		a.failFile(w, err)
 		return
@@ -230,7 +230,16 @@ func (b *receivedBody) Read(buffer []byte) (int, error) {
 
 // writeOptionsOf reads the optional parameters of an upload.
 func writeOptionsOf(query url.Values) (files.WriteOptions, error) {
-	var opts files.WriteOptions
+	// booleanParameter treats an empty value as false. A malformed
+	// option must not allow an upload to replace an existing file.
+	if query.Has("create_parents") && query.Get("create_parents") == "" {
+		return files.WriteOptions{}, invalidRequest("create_parents must be true or false")
+	}
+	parents, err := booleanParameter(query, "create_parents")
+	if err != nil {
+		return files.WriteOptions{}, err
+	}
+	opts := files.WriteOptions{CreateParents: parents}
 	mode, given, err := single(query, "mode")
 	if err != nil || !given {
 		return opts, err

@@ -325,9 +325,10 @@ Settled so far:
 - A start request sets the deadline, the grace period and what happens to
   leftover processes; a stop request has no parameters
   ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
-- Files are named by absolute paths, and the agent refuses none of them
-  except the removal of a file-system root. Content is read by offset like
-  captured output, and also by a `Range` header. An upload replaces a file
+- Files are named by absolute paths. Removal refuses filesystem roots.
+  The Q90 cleanup contract also refuses linked roots and unsafe traversal.
+  Content is read by offset like captured output, and also by a `Range`
+  header. An upload replaces a file
   in one step. A directory is delivered as one tar stream. The controller
   owns exclusive access to the workspace during preparation. The agent
   keeps no persistent workspace locks or leases
@@ -739,7 +740,7 @@ evidence for each.
 - **Q91** `PUT /v1/files/content` accepts `create_parents=true` to create
   missing parents in the upload request. The default requires an existing
   parent. [ADR 0032](adr/0032-file-access.md) records the decision for
-  FILE-1. Implementation is pending.
+  FILE-1. Implemented in M7.17.
 - **Q90** Use `mkdir(clean=True)` to create or empty in place and
   `mkdir(exclusive=True)` to require a fresh final component. Both default
   to false and cannot be true together. No separate empty operation.
