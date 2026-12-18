@@ -7,7 +7,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | Work | Status | Evidence or next action |
 | --- | --- | --- |
 | Test lifecycle | Trial complete | [Workspace, execution, collection and recovery](review-2026-12-framework-api.md#framework-trial) |
-| Directory preparation | Q90 exclusive creation implemented in M7.18, cleanup pending | [Directory decision and acceptance cases](#directory-decision-q90) |
+| Directory preparation | Q90 exclusive creation implemented in M7.18, cleanup on hold | [M7.19 traversal results and Windows 10 checks](experiments/2026-12-directory-traversal.md) |
 | Individual file operations | Q91 implemented in M7.17 | [Upload options and failure behavior](#individual-uploads-q91) |
 | Bulk staging | Q92 settled, bulk API deferred | [Transfer options](#bulk-staging-q92) and [120 measured samples](experiments/2026-12-framework-staging.md#results) |
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |

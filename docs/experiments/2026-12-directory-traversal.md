@@ -1,0 +1,139 @@
+# Directory traversal before in-place cleanup
+
+M7.19, 2026-12-18. FILE-5, PLAT-1 and PLAT-2. See
+[ADR 0032](../adr/0032-file-access.md) and [Q90](../framework-api-review.md#directory-decision-q90).
+
+**Hold M7.20.** The Linux probe recognized both mount fixtures. A Windows
+junction and a mounted folder can present the same reparse tag. The
+probe stops at either. Removing a junction while protecting a mounted
+volume still needs evidence on Windows 10. Continue with M7.21.
+The agent rejects `clean` throughout this experiment.
+
+## What was tested
+
+The [test fixture](../../internal/files/traversal_test.go) models one
+controller with a stable workspace. It uses fixed names below a trusted
+temporary parent. A sibling holds a sentinel. The negative control on
+macOS used `os.Stat` and `IsDir` at each step. It accepted a linked
+workspace, a path through that link to a real directory and a child link.
+A dangling link looked absent. Treating that result as permission to
+create a directory would lose the distinction between a link and a free name.
+
+The probes allow a real nested directory and stop at the first unresolved
+component, file or redirect. The fixture checks each child symlink with
+`Lstat`, removes just that link and verifies the external sentinel. A
+linked workspace remains untouched. Windows can skip symlink creation
+when the account lacks the privilege. Its junction case runs separately.
+
+Root tests run only `CleanPath` and `isRoot`. They include a path
+ending in `..` that cleans to a root and, on Windows, drive, UNC share,
+extended and volume GUID spellings. No removal routine receives a live
+root. This check alone cannot see a filesystem mounted on a subdirectory.
+
+## Ubuntu 24.04.5 ARM64
+
+Three consecutive runs as an ordinary user in a plain Lima guest with kernel
+`6.8.0-147-generic` passed. The [Linux probe](../../internal/files/traversal_linux_test.go)
+opens each directory relative to its parent with
+[`openat2`](https://man7.org/linux/man-pages/man2/openat2.2.html).
+`RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV` constrains
+lookup. A separate `statx` observation checks the reported mount ID,
+device and inode to establish what the fixture actually mounted.
+
+| Entry | Device | Mount ID | Inode | Result |
+| --- | --- | --- | --- | --- |
+| Workspace | 253:1 | 60 | 262681 | Parent |
+| External source | 253:1 | 60 | 262695 | Sentinel kept |
+| Bind of external source | 253:1 | 369 | 262695 | `EXDEV` |
+| tmpfs | 0:45 | 370 | 1 | `EXDEV` |
+
+Comparing device numbers would have admitted the bind mount. Both opens
+failed before listing entries. Removing only `RESOLVE_NO_XDEV` in a
+temporary build allowed both opens and failed both assertions. Neither
+build enumerated the mounted trees. The mounts disappeared with the private
+namespace. The outer process verified the sentinel again and removed the
+empty mount directories. The privileged mount fixture has not run on x86-64.
+
+### Reproduction
+
+Run `go test -count=1 -v ./internal/files -run '^TestTraversal'` on each
+target for the ordinary cases. For the mount case, build from the checkout
+root. Adjust `GOARCH` for x86-64.
+
+```sh
+build=$(mktemp -d)
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o "$build/files.test" ./internal/files
+```
+
+Copy `$build/files.test` to a disposable guest. In the guest, from the directory containing
+`files.test`, run as a non-root user with sudo access. Only the mount
+setup needs elevated privileges.
+
+```sh
+set -eu
+base=$(mktemp -d /var/tmp/m719.XXXXXXXX)
+install -m 700 ./files.test "$base/files.test"
+mkdir -p "$base/work/bind" "$base/work/tmpfs" "$base/outside"
+printf keep > "$base/outside/sentinel"
+sudo unshare --mount --propagation private sh -eu -c '
+  base=$1
+  mount --bind "$base/outside" "$base/work/bind"
+  mount -t tmpfs -o size=1m tmpfs "$base/work/tmpfs"
+  exec setpriv --reuid="$2" --regid="$3" --clear-groups \
+    env M719_MOUNT_FIXTURE="$base" "$base/files.test" \
+    -test.v -test.count=3 -test.run "^TestTraversal"
+' sh "$base" "$(id -u)" "$(id -g)"
+test "$(cat "$base/outside/sentinel")" = keep
+rmdir "$base/work/bind" "$base/work/tmpfs" "$base/work"
+unlink "$base/outside/sentinel"
+unlink "$base/files.test"
+rmdir "$base/outside" "$base"
+```
+
+## macOS ARM64
+
+On macOS 27.3 the [Darwin probe](../../internal/files/traversal_darwin_test.go)
+uses `openat` with `O_DIRECTORY | O_NOFOLLOW` and compares `fstatfs`
+filesystem IDs before reading entries. Ordinary directories and the link
+cases passed. Read-only observations with BSD `stat -f '%d'` and GNU
+`stat -f -c '%i'` showed the same device number for `/`, `/private`
+and `/System/Volumes/Data`. The filesystem ID for `/` differed from the
+other two. A strict walk from the root could refuse ordinary temporary
+paths. Equal IDs do not establish that every same-filesystem redirect
+is safe. This best-effort target has no verified fallback for that case.
+
+## Windows x86-64
+
+The [Windows probe](../../internal/files/traversal_windows_test.go) uses
+[FindFirstFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew)
+on literal fixture names without trailing separators. It checks
+`FILE_ATTRIBUTE_REPARSE_POINT` before accepting the directory bit.
+A real `mklink /J` fixture must report `IO_REPARSE_TAG_MOUNT_POINT`
+and stop the walk at the junction. Fixture teardown removes only the
+known junction and checks the outside sentinel. Microsoft also documents
+[this tag for mounted folders](https://learn.microsoft.com/en-us/windows/win32/fileio/determining-whether-a-directory-is-a-volume-mount-point).
+The tag alone cannot authorize unlinking. An unknown tag or failed
+lookup must stop the walk too.
+
+On a disposable Windows 10 system, compare an ordinary junction,
+a dangling junction and a separately mounted test volume under the same
+parent. Test each as the requested directory, an ancestor and a child.
+Verify the association with the volume independently before and after.
+Require positive identification before removing a child junction.
+A failed volume query cannot establish that it is a junction. Include
+real drive and share aliases, unsupported reparse points, restricted
+accounts and the service account. Use only the pure root predicate on
+live roots. Hosted Windows CI cannot settle these target checks.
+
+## Boundary of the result
+
+The test walk reopens names under stationary fixtures. It gives no
+protection against replacement between checks. Before enabling cleanup,
+walk every existing prefix of the cleaned absolute path from a known
+anchor, including prefixes of missing destinations. Stop before any
+creation or descent through a redirect, mount or uncertain lookup.
+Keep the verified parent for subsequent operations where the OS supports
+it. Never fall back to recursive removal when a check is unavailable.
+The controller still excludes writers throughout preparation. This
+experiment does not measure recursive deletion, ACL preservation or
+recovery after a lost response.
