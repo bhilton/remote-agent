@@ -547,7 +547,8 @@ paths:
         with the checksum of the bytes sent.
 
 
-        The directory of the file must exist. The body has no size limit.
+        The parent directory must exist unless `create_parents=true`.
+        The body has no size limit.
         An agent that is killed during an upload leaves the file with the
         other name behind.
 
@@ -570,9 +571,19 @@ paths:
 
         A body that ends before all of it arrived, because the client
         stopped sending or the connection broke, is refused with status 400
-        and the code `invalid_request`. Nothing is written.
+        and the code `invalid_request`. The destination file is unchanged.
       parameters:
         - $ref: "#/components/parameters/FilePath"
+        - name: create_parents
+          in: query
+          description: >
+            Create missing parent directories as for ordinary mkdir. Existing
+            directories keep their contents and permissions. The mode applies
+            only to the file. Created directories can remain after a failed
+            upload. The response status describes the file alone.
+          schema:
+            type: boolean
+            default: false
         - name: mode
           in: query
           description: >

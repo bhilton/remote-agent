@@ -19,6 +19,9 @@ import (
 // naming one.
 const defaultFileMode fs.FileMode = 0o644
 
+// Directory creation uses the same permissions for mkdir and upload parents.
+const directoryMode fs.FileMode = 0o755
+
 // OpenRegular opens the regular file at path for reading and returns it
 // with its size now. The caller closes the file. A directory, a device or
 // anything else that is not a regular file is refused with ErrNotAFile:
@@ -76,6 +79,8 @@ func Checksum(ctx context.Context, path string) (size int64, sum string, err err
 
 // WriteOptions say how an uploaded file is written.
 type WriteOptions struct {
+	// CreateParents creates missing parent directories before writing.
+	CreateParents bool
 	// Mode, when not nil, is the permission bits of the file. Without it a
 	// file that is replaced keeps its bits and a new file gets 0644. It has
 	// no effect on Windows.
@@ -98,8 +103,9 @@ type Written struct {
 // The content goes to a file of another name in the same directory, which
 // takes the name of the target only when all of it has arrived and is
 // flushed to disk. A reader of the path therefore finds the old file or the
-// new one. The directory must exist. A failure before rename leaves the
-// destination unchanged. Stat can fail after the rename has taken effect.
+// new one. The directory must exist unless CreateParents is set. A failure
+// before rename leaves the destination unchanged. Stat can fail after
+// the rename has taken effect.
 //
 // When path is a symbolic link, the link is replaced by the new file and
 // the file it led to is not touched (ADR 0032). The new file takes from the
@@ -111,6 +117,13 @@ func Write(path string, content io.Reader, opts WriteOptions) (Written, error) {
 	replaced, err := existingFile(path)
 	if err != nil {
 		return Written{}, err
+	}
+	if opts.CreateParents && replaced == nil {
+		// Leave created parents in place on failure. Other uploads may
+		// already be using them.
+		if err := os.MkdirAll(filepath.Dir(path), directoryMode); err != nil {
+			return Written{}, err
+		}
 	}
 	partial, sum, err := writePartial(path, content, modeFor(replaced, opts.Mode), replaced)
 	if err != nil {
@@ -213,7 +226,7 @@ func MakeDirectory(path string) (info Info, created bool, err error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return Info{}, false, err
 	}
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	if err := os.MkdirAll(path, directoryMode); err != nil {
 		return Info{}, false, err
 	}
 	info, err = Stat(path)

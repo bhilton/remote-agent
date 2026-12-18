@@ -95,9 +95,8 @@ func errorsInLog(t *testing.T, agent *Agent) []map[string]any {
 	return found
 }
 
-// An upload that ends before all of it arrived is refused as a request. It
-// is not a failure of the agent, changes nothing on disk and is not an error
-// in the agent's log.
+// An incomplete upload leaves the destination unchanged. The agent
+// refuses the request without logging it as an agent failure.
 func TestUploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T) {
 	covers(t, "FILE-1", "OPS-3", "ADR 0032")
 	t.Parallel()
@@ -127,6 +126,14 @@ func uploadCutShortIsRefusedAndNotTheAgentsFailure(t *testing.T, mode agentMode)
 		if got := namesIn(t, dir); len(got) != 1 || got[0] != "data.bin" {
 			t.Errorf("after the upload to %s the directory holds %q, want only data.bin", target, got)
 		}
+	}
+	// Missing parents may be shared with a concurrent upload. Only the
+	// partial file belongs to the failed request.
+	nested := filepath.Join(dir, "new", "input")
+	_, _, err = uploader.WriteFile(caseContext(t), filepath.Join(nested, "file"), strings.NewReader("abc"), client.WriteFileOptions{CreateParents: true})
+	requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
+	if got := namesIn(t, nested); len(got) != 0 {
+		t.Errorf("interrupted upload left %q", got)
 	}
 	if found := errorsInLog(t, agent); len(found) != 0 {
 		t.Errorf("the agent logged errors for a failure of the client: %v", found)

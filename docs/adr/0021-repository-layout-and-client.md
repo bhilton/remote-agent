@@ -70,7 +70,17 @@ the execution model separately. Once the package is available, use it
 in the example and keep exercising the workflows against real agents.
 The example's modules have no public import contract.
 
+### Application readiness (Q93)
+
+The test framework decides when an application is ready. It selects the
+signal, matches application messages, sets the startup deadline and decides
+how to handle early exit. The client exposes process state, waits, output
+offsets and file cursors. A running process can still be initializing.
+
 ## Alternatives considered
+- **Generic readiness checks in the agent or client.** A log message can
+  mean different things across applications or come from a previous run.
+  The framework knows which instance and which signal the test requires.
 - **Document the protocol and maintain only the example for Python.**
   A production backend would have to copy the stream handling, maintain
   another implementation or depend on private example interfaces.

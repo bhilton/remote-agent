@@ -79,6 +79,54 @@ func fileIsWrittenReadAndRemoved(t *testing.T, mode agentMode) {
 	requireErrorCode(t, agent.Client.RemoveFile(ctx, path, false), http.StatusNotFound, "file_not_found")
 }
 
+// TestUploadCreatesParents checks that one upload can populate a new tree
+// without changing the meaning of the creation status on later uploads.
+func TestUploadCreatesParents(t *testing.T) {
+	covers(t, "FILE-1", "FILE-2", "ADR 0032")
+	t.Parallel()
+	bothModes(t, uploadCreatesParents)
+}
+
+func uploadCreatesParents(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "suite", "input")
+	path := filepath.Join(dir, "config")
+	opts := client.WriteFileOptions{CreateParents: true, Mode: 0o600}
+	written, created := upload(t, agent, path, "", opts)
+	if !created || written.Size != 0 || written.SHA256 != sumOf("") {
+		t.Fatalf("empty upload answered %+v (created: %v)", written, created)
+	}
+	requireLocal(t, path, "")
+	if runtime.GOOS != "windows" && written.Mode != "0600" {
+		t.Errorf("uploaded mode %q, want 0600", written.Mode)
+	}
+
+	// Compare with ordinary mkdir so the agent's umask applies to both.
+	ctx := context.Background()
+	want, _, err := agent.Client.MakeDirectory(ctx, filepath.Join(root, "reference"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := agent.Client.StatFile(ctx, dir); err != nil || got.Mode != want.Mode {
+		t.Fatalf("upload parent: %+v (%v), want directory mode %q", got, err, want.Mode)
+	}
+
+	sibling := filepath.Join(dir, "other", "keep")
+	upload(t, agent, sibling, "untouched", client.WriteFileOptions{CreateParents: true})
+	written, created = upload(t, agent, path, "updated", opts)
+	if created || written.SHA256 != sumOf("updated") {
+		t.Fatalf("replacement answered %+v (created: %v)", written, created)
+	}
+	requireLocal(t, path, "updated")
+	requireLocal(t, sibling, "untouched")
+
+	// A file on the way must survive a request to create the parents.
+	_, _, err = agent.Client.WriteFile(ctx, filepath.Join(sibling, "child"), nil, client.WriteFileOptions{CreateParents: true})
+	requireFileOnTheWayError(t, err)
+	requireLocal(t, sibling, "untouched")
+}
+
 // A large download that broke off is resumed from the number of bytes the
 // client has: with the offset parameter, as for captured output, or with a
 // Range header, as an ordinary download tool does.
@@ -181,6 +229,17 @@ func TestUploadSetsThePermissionBits(t *testing.T) {
 	}
 }
 
+// Windows does not distinguish a file in the middle of a path from a
+// missing directory. Unix reports that the file is not a directory.
+func requireFileOnTheWayError(t *testing.T, err error) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		requireErrorCode(t, err, http.StatusNotFound, "file_not_found")
+	} else {
+		requireErrorCode(t, err, http.StatusConflict, "not_a_directory")
+	}
+}
+
 // What the agent refuses, and how it says so.
 func TestFileRequestsThatAreRefused(t *testing.T) {
 	covers(t, "FILE-1", "FILE-3", "ADR 0032")
@@ -210,7 +269,7 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 	requireErrorCode(t, err, http.StatusConflict, "not_a_directory")
 	_, err = agent.Client.ArchiveDirectory(ctx, missing)
 	requireErrorCode(t, err, http.StatusNotFound, "file_not_found")
-	// The directory of an upload must exist, and a directory is not
+	// By default the directory of an upload must exist. A directory is not
 	// replaced by a file.
 	_, _, err = agent.Client.WriteFile(ctx, filepath.Join(missing, "a.txt"), strings.NewReader("x"), client.WriteFileOptions{})
 	requireErrorCode(t, err, http.StatusNotFound, "file_not_found")
@@ -219,14 +278,8 @@ func TestFileRequestsThatAreRefused(t *testing.T) {
 	_, _, err = agent.Client.MakeDirectory(ctx, file)
 	requireErrorCode(t, err, http.StatusConflict, "not_a_directory")
 
-	// A path that leads through a file. Unix says that the file is no
-	// directory; Windows does not tell this from a missing directory.
 	_, err = agent.Client.StatFile(ctx, filepath.Join(file, "below"))
-	if runtime.GOOS == "windows" {
-		requireErrorCode(t, err, http.StatusNotFound, "file_not_found")
-	} else {
-		requireErrorCode(t, err, http.StatusConflict, "not_a_directory")
-	}
+	requireFileOnTheWayError(t, err)
 
 	// A relative path means nothing to a client: the agent's working
 	// directory is not part of the API.

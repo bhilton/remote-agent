@@ -28,9 +28,9 @@ rights. Go's `os.Open` asks for two of them.
 **Paths.** Every file operation takes one query parameter `path`, an absolute
 path in the form of the agent's operating system. A relative path is refused
 with status 400, because the agent's working directory means nothing to a
-client. No absolute path is refused: the agent adds no list of allowed or
-forbidden places. One operation is refused whatever the path: removing the
-root of a file system, which no test needs and a mistyped path can ask for.
+client. There is no configured list of allowed or forbidden paths. Removing or
+emptying a filesystem root is refused because a mistyped workspace path
+could otherwise erase a volume.
 
 Before access, the agent cleans the path lexically using the target's
 rules (Q84). It removes redundant separators and `.`, processes `..` before
@@ -40,6 +40,40 @@ request byte for byte, and a cleaned path does not establish file identity.
 The first controller checks replies against target spellings and saves the
 original request spelling for resume so a change of controller OS cannot
 reinterpret the path.
+
+**Workspace preparation (FILE-5).** The controller owns exclusive access
+to the assigned workspace during preparation. It stops writers and keeps
+other work out until cleanup and staging have finished. The agent keeps no
+persistent workspace locks or leases. A directory creation result establishes
+what happened at creation time and grants no ongoing ownership.
+
+**Directory creation (Q90, FILE-5).** `POST /v1/files/mkdir` creates
+missing parents. Its optional JSON object accepts two booleans, `clean`
+and `exclusive`, both false by default. Reject both true with 400
+`invalid_request` before changing the filesystem. A successful request
+returns directory metadata and status 201 for creation or 200 for reuse.
+
+- With neither option, keep existing contents. An omitted body and `{}`
+  both select this behavior.
+- With `exclusive`, create the final component in one exclusive filesystem
+  operation. Any existing entry there, including a dangling link, causes
+  409 `already_exists`. A preceding existence check cannot decide which
+  concurrent creator wins. After a lost response, a conflict alone cannot
+  establish who created the directory.
+- With `clean`, create a missing directory normally or empty an existing
+  one in place, including hidden entries and nested trees. Preserve the
+  directory object, owner, group, permission bits and access control list.
+  Timestamps can change. Refuse a regular file with 409 `not_a_directory`.
+  Refuse filesystem roots and linked roots. Remove child links without
+  traversing their targets. Refuse unsafe redirections and mount crossings
+  before entering them.
+
+Parent creation and partial removal can survive failure. Stop on the first
+cleanup error and report it. A controller may retry a confirmed failure
+while it still controls the cleanup phase. After a lost response, keep the
+path out of use until the original cleanup is known to have ended. Even
+an empty listing cannot rule out an outstanding removal. Never replay
+cleanup as part of an upload retry.
 
 **Reading.** `GET /v1/files/content` returns the bytes of a regular file from
 `offset` on, as `application/octet-stream`. A client resumes a broken
@@ -77,8 +111,19 @@ The optional `mode` sets the permission bits. Without it a replaced file
 keeps its bits and a
 new file gets 0644. The answer is 201 for a new file and 200 for a replaced
 one, and holds the SHA-256 checksum of what was written. A client can
-compare it with the checksum of the content it sent. The directory must exist;
-`POST /v1/files/mkdir` creates a directory with every missing one above it.
+compare it with the checksum of the content it sent.
+
+**Upload parents (Q91, FILE-1).** By default the destination directory must
+exist. With the boolean query parameter `create_parents=true`, the agent
+creates missing parents in the same PUT using ordinary mkdir semantics.
+Validate the path and options before creating directories. Preserve existing
+directories and their contents. The upload mode applies only to the file.
+The 201 or 200 result describes file creation or replacement, respectively.
+
+A failed upload may leave created directories behind. Removing them could
+interfere with another upload sharing that parent. The file replacement
+guarantee still applies. Clients omit the parameter when false so agents
+without this option continue to accept ordinary uploads.
 
 An upload to a path that is a symbolic link replaces the link with the
 uploaded file, as a file that is moved to the path would. The file that the
@@ -122,13 +167,47 @@ directory. With `recursive=true` it removes a directory with everything in
 it. Without it a directory that holds something is refused with status 409
 and the code `directory_not_empty`.
 
+**Directory uploads (Q92).** The controller composes occasional tree
+uploads from directory creation and individual file uploads. It preserves
+relative paths, creates empty directories explicitly and waits for all
+required transfers to succeed before launch. Defer both a native archive
+upload and a dedicated supported client helper. FILE-3 and FILE-4 cover
+downloads independently.
+
 **Archive.** `GET /v1/files/archive` returns a directory tree as one
 uncompressed tar stream, `application/x-tar`, with names relative to the
 directory. It holds directories, regular files and symbolic links as links;
-owners are left out. An archive is whole or broken: when something cannot be
-read, the agent cuts the connection, and the archive ends short. An archive
-cannot be resumed. A client that needs to resume pulls the tree file by
-file, from a recursive listing (Q33).
+owners are left out. An archive cannot be resumed. A client that needs to
+resume pulls the tree file by file from a recursive listing (Q33).
+
+**Archive selection (Q95, FILE-4).** A controller can collect a logs
+directory, named results and pattern matches in one request. The optional
+query parameters `include` and `exclude` can each occur more than once.
+Omitting both returns the whole tree.
+
+- Match case-sensitive names relative to the archive root, using `/` on
+  every platform. Within a component, `*`, `?` and character classes match
+  as in file globs. A whole `**` component matches zero or more components,
+  so `**/*.log` includes top-level logs.
+- A directory name alone selects its entry. `logs/**` selects the directory
+  and its descendants, including empty directories. Preserve relative
+  paths. Store selected child links as links without traversing them.
+- Any include can select an entry. With no includes, start with all
+  entries. Exclusions win. Prune excluded directories and emit overlapping
+  matches only once. Do not open excluded file contents.
+- Reject empty, malformed, absolute or parent-traversing patterns with
+  400 `invalid_request` before streaming. Match against archive names.
+  Never open a pattern as a filesystem path.
+- A missing root remains 404 `file_not_found`. No matches under an
+  existing directory yields a valid empty tar. A literal include can
+  also match nothing. The framework checks required members because
+  optional artifacts depend on the test outcome.
+
+A read failure for a selected file or a directory needed for selection
+aborts the response. After streaming starts, an incomplete transfer signals
+failure. The archive is not a snapshot. An entry that disappears during
+traversal may be absent even from a complete archive. Finish writing the
+artifacts before collection and verify required names before cleanup.
 
 **Errors.** Nothing at the path is 404 `file_not_found`. What the operating
 system refuses for lack of rights is 403 `permission_denied`. The wrong kind
@@ -143,6 +222,32 @@ sharing rights on Windows (`internal/files.Open`), so that the owner of a
 file can still rename and remove it while the agent delivers it.
 
 ## Alternatives considered
+- **List and download each selected file (Q95).** This allows individual
+  resume, but needs a listing and a request per file for a common mix of
+  logs and results. Filtering the tar keeps a single transfer. Large dumps
+  can still be excluded and fetched by offset.
+- **Native archive ingestion or a supported tree helper (Q92).** Directory
+  uploads are uncommon. The [staging trial](../experiments/2026-12-framework-staging.md)
+  found a large benefit for 1,000 small files using a trusted tar and a
+  tracked system extractor. That option depends on target tools and has
+  different failure semantics. Revisit native ingestion if a real workload
+  exceeds its setup budget without a suitable extractor, or a client helper
+  if callers repeatedly implement the same traversal.
+- **Always issue mkdir before PUT.** Nested destinations with missing
+  parents are common. Handling them in the upload saves a round trip and
+  uses the target's path rules. Keeping creation opt-in also lets callers
+  detect a missing workspace.
+- **A separate empty operation.** The common setup needs an empty directory
+  whether or not the path already exists. A single mkdir request handles
+  both. No workload requires failure when the directory is absent.
+- **Remove and recreate.** This can lose provisioned access permissions
+  and leaves an interval when the directory is absent.
+- **List and delete each child from the controller.** This costs one
+  removal request per child and opening the listing follows a linked root.
+- **Persistent workspace locks or leases.** These would require recovery
+  rules for a disconnected controller and would not exclude local programs
+  writing directly to the directory. The controller already assigns the
+  workspace and coordinates its writers.
 - **Upload request IDs or conditional writes (Q83).** The caller
   reserves the destination and can resend the same bytes. This needs
   neither persistent upload records nor a comparison with the previous
@@ -246,8 +351,9 @@ file can still rename and remove it while the agent delivers it.
   keep the old content.
 - A file that is truncated while it is read plainly makes the response end
   short, which the client sees as a broken response.
-- The archive stops at the first thing it cannot read. A tree with one
-  unreadable file cannot be pulled as an archive, only file by file.
+- A required read failure interrupts the archive. Excluding an unreadable
+  file permits collection of the remaining entries. A broad pattern may
+  still require visiting every directory.
 - On Windows 10 builds where a removed file keeps its name until the last
   handle is closed, a file that the agent is delivering blocks its name for
   as long as the delivery takes. The hosted Windows machine does not behave

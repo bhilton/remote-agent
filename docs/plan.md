@@ -80,8 +80,15 @@ of the enabled shipped service across an orderly Ubuntu ARM64 reboot
 M7.16 verified [full-volume recovery and upload failure](experiments/2026-12-ubuntu-full-state.md)
 on Ubuntu ARM64. Requests report `disk_full` when the agent cannot
 create a runner lock or save a verdict (PROC-2, Q61, ADRs 0012 and 0029).
+M7.17 adds optional parent creation to file uploads in one PUT
+(`create_parents=true`, Q91, FILE-1, FILE-2, ADR 0032). The Go client
+exposes `WriteFileOptions.CreateParents`. By default parents must exist.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
+
+Continue the [framework API changes](#framework-api-changes-before-windows-10)
+with M7.18, exclusive directory creation. The [review tracker](framework-api-review.md) records
+the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
 before more is built on it: the API by a real controller, and what M1 to M3
@@ -187,6 +194,137 @@ Without it the agent cannot be put on a network (SEC-8).
   API (PROC-4, PROC-12, LOG-1, REL-4, ADR 0045).
 
 ## M7. Real machines and the launcher
+
+### Framework API changes before Windows 10
+
+Start with the common setup operations, then cover log observation,
+collection and target inspection. Finish with one portable test of the
+whole workflow. The sequence below is the progress record. Check off each
+item with its merged change or experiment and update the Built summary.
+Record outstanding target checks separately from implementation.
+
+Each code slice follows the repository review process. Deliver the
+[OpenAPI contract](../api/openapi.yaml), agent, public Go client and
+black-box acceptance cases in the same commit. Preserve existing calls
+and wire defaults. Omit unused options and return errors without silently
+retrying weaker requests. Test request validation before side effects.
+Keep strict response checks in the suite and tolerate added fields in
+public clients. Run the normal local checks and hosted Linux and Windows
+jobs for each change. Use both transports for distinct transport behavior
+([ADR 0022](adr/0022-acceptance-harness.md)).
+
+#### Prepare the workspace
+
+- [x] **M7.17 — Upload with missing parents** (Q91, FILE-1, FILE-2,
+  [ADR 0032](adr/0032-file-access.md)). Add `create_parents=true` to
+  `PUT /v1/files/content`. Validate the path, boolean and mode before
+  creating directories. Exercise one PUT to a nested path, empty files,
+  simultaneous uploads sharing parents, an obstructed parent and failure
+  mid-transfer. Existing siblings and the old destination must survive
+  an interrupted body. Created parents may remain. Confirm omitted and
+  false options retain the missing-parent error and mode affects only
+  the file. Test explicit zero mode on the wire. Preserve the public Go
+  client's existing zero-value behavior.
+- [ ] **M7.18 — Exclusive directory creation** (Q89, Q90, FILE-5,
+  ADRs 0032 and 0034). Extend mkdir with `exclusive` while preserving
+  requests without a body, `{}`, JSON validation and browser protection.
+  Race two creators with absent parents. Expect one 201 and one 409
+  `already_exists`. Check files, directories and dangling links. Keep
+  unsupported options rejected until their behavior is implemented.
+- [ ] **M7.19 — Spike first for in-place cleanup** (Q90, FILE-5,
+  PLAT-1, PLAT-2). Record in [experiments](experiments/) how each target
+  detects roots, intermediate redirects, child links, junctions and mount
+  crossings, including mounts on the same device. Use isolated disposable
+  fixtures with an untouched sentinel outside the tree. Test root refusal
+  without ever attempting destructive cleanup on a live filesystem root.
+  Establish how to stop safely before descending when traversal is
+  uncertain. A lexical root check and recursive removal alone are
+  insufficient. Record unverified platform cases for Windows 10.
+- [ ] **M7.20 — Empty in place** (Q89, Q90, FILE-5, ADR 0032). Depends
+  on M7.18 and a safe traversal design from M7.19. Add `clean`. Reject
+  both options true before mutation. Verify 201 for missing and 200 for
+  existing directories. Remove hidden and nested content while keeping
+  root identity, ownership, permissions and ACLs. Refuse unsafe paths,
+  preserve external sentinels and report the first removal failure even
+  after partial progress. Verify no automatic replay after a lost reply.
+
+If M7.19 leaves a safety guarantee unresolved, hold M7.20 and continue
+with M7.21. M7.21 through M7.24 can each be verified independently.
+Record the blocker and the specific target check needed. Do not substitute
+delete and recreate. The controller excludes writers
+throughout preparation.
+
+#### Observe and collect
+
+- [ ] **M7.21 — Establish an end cursor** (Q94, LOG-2 to LOG-4,
+  [ADR 0033](adr/0033-following-files.md)). Complete before freezing
+  cursor fixtures in M7. Accept `start=end` only with `once=true` and
+  no supplied cursor. Reuse file identity and the trailing checksum.
+  Verify bounded reads on a large historical log, no historical data
+  frames, a final cursor even with no matches and visible read errors.
+  Append between checkpoint and resume, restart the agent and verify
+  delivery. Exercise rotation, truncation and late files. Keep ordinary
+  follow and resume behavior unchanged.
+- [ ] **M7.22 — Select archive members** (Q95, FILE-3, FILE-4,
+  ADR 0032). Match repeated `include` and `exclude` against relative
+  slash-separated names with identical case-sensitive behavior across
+  targets. Validate before streaming. Cover zero-depth and nested `**`,
+  character classes, overlapping matches, empty directories, links,
+  excluded unreadable subtrees and an empty tar for no matches. Check
+  that selected read failures interrupt the stream. Clarify the stable
+  source assumption and root versus child link behavior in the contract.
+  Compare unfiltered output with the existing tree cases.
+
+#### Inspect the target
+
+- [ ] **M7.23 — Report startup context** (Q96, OPS-8, PRIV-1,
+  [ADR 0050](adr/0050-target-inspection.md)). Extend `GET /v1/agent`
+  with `os_distribution`, `os_version`, `user`, `elevated`, `cwd`,
+  `state_dir` and `temp_dir`. Keep platform lookups compatible with
+  cgo-disabled builds. Compare a default tracked child's identity and
+  directory with the response. Verify an explicit working directory
+  override, false versus unknown elevation, unavailable OS data and a
+  client decoding a response without the additions.
+- [ ] **M7.24 — Query filesystem space** (Q96, OPS-8, ADR 0050).
+  Query an existing directory at request time through `GET /v1/files/space`.
+  Check total and account-available bytes against the target OS. Cover
+  missing, inaccessible and wrong-type paths. Distinguish zero available
+  bytes from failure. Exercise separate workspace and state volumes,
+  including exhausted state, using the disposable
+  [full-volume fixture](experiments/2026-12-ubuntu-full-state.md).
+  No tracked command should be needed to answer the query.
+
+#### Verify the combined workflow
+
+- [ ] **M7.25 — Portable framework exercise** (FILE-1 to FILE-5,
+  LOG-2 to LOG-4, PROC-2, OPS-8). Use the Go client and
+  `acceptance/testprog` in developer mode and over mutual TLS. Inspect
+  the target, prepare an assigned workspace, upload a nested fixture and
+  establish a cursor on a retained log outside the cleaned tree. Run a
+  tracked command which appends a fresh marker and produces artifacts.
+  Reject a stale match, save the outcome, check exact filtered tar members
+  and resume a separate large file by offset. Verify required evidence
+  before cleanup. If M7.20 is blocked, exercise exclusive creation and
+  leave the clean variant explicitly pending.
+
+Build the [portable bundle](../acceptance/bundle/README.md) from a clean
+commit. Record the revision, executed cases, results and skips. Carry the
+same revision into the Windows 10 run. Check locked children, junctions,
+ACL preservation, case-sensitive archive selection, rotation with open
+handles, account and elevation under service and interactive launches,
+and volume reporting. Resolve any deferred M7.19 safety question before
+exercising clean on that platform. Hosted Windows results do not close
+the Windows 10 checks.
+
+**Scope boundaries.** Q92 leaves occasional tree uploads to the framework
+and Q93 keeps message matching and readiness there. Q97 and Q98 inform
+compatibility checks now. Update handover and direct rollback between
+controller pins remain in M8 after the Q34, Q66 and Q67 work. The supported
+Python package remains in M10 under Q87. The client sketches in the
+review are examples for that decision.
+
+### Remaining machine and launcher work
+
 - Stage 2 acceptance on Windows 10 and Ubuntu 24.04 virtual machines
   (Q68, [ADR 0022](adr/0022-acceptance-harness.md)). Build the portable
   bundle and verify ordinary cases without Go or a checkout in the guest.
@@ -227,7 +365,12 @@ Without it the agent cannot be put on a network (SEC-8).
   the handover as designed does not complete there, and Q66 lists what
   does.
 - Version upload and storage, self-check role.
-- Handover from old agent to new, automatic fallback.
+- Handover to the pinned release in either direction and automatic fallback.
+  Before rolling out pin B, test A → B → A directly with the previous
+  controller pin A, including skipped releases. Run work on B, revert to
+  A and restart. Check that retained outcomes are readable and repeating
+  a retained request returns the same process without executing it again
+  (Q97, Q98, [ADR 0013](adr/0013-self-update.md)).
 - Fixed entry path that starts the current version.
 - **Spike first:** handing over the listening port on Windows.
 
