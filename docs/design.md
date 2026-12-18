@@ -96,6 +96,12 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **FILE-3** Directory listing, recursive delete, and pulling a directory tree
   to the remote system must be supported.
 - **FILE-4** Downloading a directory as a single archive should be supported.
+  A controller can select whole subtrees, individual names and pattern
+  matches together, with optional exclusions ([ADR 0032](adr/0032-file-access.md)).
+- **FILE-5** A controller must be able to start with a fresh directory or
+  empty an existing directory in place while preserving its permissions.
+  This lets a test reuse a provisioned path without inheriting old inputs
+  or losing the access granted to that directory.
 
 ### 3.5 Reliability and recovery
 - **REL-1** If the system hangs or reboots, the agent must preserve as much
@@ -151,8 +157,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   ([ADR 0048](adr/0048-headless-linux-service.md)).
 - **OPS-2** Must support self-update, including updates initiated by a
   separate host system. The host pushes the new version through the agent's
-  API. The agent starts the new version itself and falls back to the previous
-  version automatically if the new one does not come up
+  API. The controller can pin an older or newer release. The agent starts
+  the selected release and automatically restores the previously running
+  version if the selected one does not come up
   ([ADR 0013](adr/0013-self-update.md)). An update may be deferred while
   processes are running.
 - **OPS-3** Must produce clean, flexible structured logs of its own activity,
@@ -176,6 +183,10 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **OPS-7** All settings come from one configuration file that is named on
   the command line, so that whatever starts the agent decides which
   configuration it uses ([ADR 0019](adr/0019-configuration.md)).
+- **OPS-8** A controller must be able to inspect the agent's OS release,
+  execution account, elevation and working, state and temporary directories
+  and query filesystem capacity and available bytes for a directory without
+  launching a command ([ADR 0050](adr/0050-target-inspection.md)).
 
 ### 3.9 Security
 - **SEC-1** Authentication and encryption must be on by default
@@ -317,13 +328,15 @@ Settled so far:
 - Files are named by absolute paths, and the agent refuses none of them
   except the removal of a file-system root. Content is read by offset like
   captured output, and also by a `Range` header. An upload replaces a file
-  in one step. A directory is delivered as one tar stream
+  in one step. A directory is delivered as one tar stream. The controller
+  owns exclusive access to the workspace during preparation. The agent
+  keeps no persistent workspace locks or leases
   ([ADR 0032](adr/0032-file-access.md)).
 - Several files are followed in one request by looking at them at a fixed
   interval, without operating system file notifications. A file is known by
   its identity on disk, and the cursor that the client holds carries all the
-  state. Resume checks the last 256 delivered bytes or all of them if
-  fewer. A read failure is reported once and retried on the next pass
+  state. Resume checks up to 256 bytes immediately before the cursor
+  position. A read failure is reported once and retried on the next pass
   unless the file is ending after rotation or removal
   ([ADR 0033](adr/0033-following-files.md)).
 
@@ -696,6 +709,45 @@ evidence for each.
   distribution and compatibility before implementation (Q20, Q35).
 
 ### Resolved
+- **Q98** Support direct rollback to the immediately preceding controller
+  pin, including when the controller skipped published releases. Validate
+  the actual pin pair in both directions before rollout
+  ([ADR 0013](adr/0013-self-update.md)). Q67 covers state compatibility.
+- **Q97** The controller pins the exact agent release for tests. A reverted
+  pin authorizes a downgrade through the same update API. Keep the calls
+  needed to identify and switch supported versions compatible. Confirm the
+  pin before preparing the workspace ([ADR 0013](adr/0013-self-update.md)).
+- **Q96** Report OS and execution context in `GET /v1/agent`, including
+  `temp_dir` and `elevated`. Query current space by directory through
+  `GET /v1/files/space`. Detailed inventory stays in the framework.
+  [ADR 0050](adr/0050-target-inspection.md) records the OPS-8 decision.
+  Implementation is pending.
+- **Q95** Support repeated `include` and `exclude` patterns on
+  `GET /v1/files/archive`. Exclusions win and unmatched selectors are
+  allowed. The controller verifies required artifacts. [ADR 0032](adr/0032-file-access.md)
+  records the FILE-4 decision. Implementation is pending.
+- **Q94** `GET /v1/follow` with `once=true&start=end` establishes a cursor
+  before a sub-case without transferring historical content. A supplied
+  cursor is incompatible with `start=end`. [ADR 0033](adr/0033-following-files.md)
+  records the decision for LOG-2 to LOG-4. Implementation is pending.
+- **Q93** The test framework owns application readiness, including
+  matching specific log messages. The client supplies process and stream
+  operations ([ADR 0021](adr/0021-repository-layout-and-client.md)).
+- **Q92** Compose occasional directory uploads in the framework using
+  mkdir and individual uploads. Defer native archive ingestion and a
+  supported tree upload helper ([ADR 0032](adr/0032-file-access.md)).
+- **Q91** `PUT /v1/files/content` accepts `create_parents=true` to create
+  missing parents in the upload request. The default requires an existing
+  parent. [ADR 0032](adr/0032-file-access.md) records the decision for
+  FILE-1. Implementation is pending.
+- **Q90** Use `mkdir(clean=True)` to create or empty in place and
+  `mkdir(exclusive=True)` to require a fresh final component. Both default
+  to false and cannot be true together. No separate empty operation.
+  [ADR 0032](adr/0032-file-access.md) records the decision for FILE-5.
+  Implementation is pending.
+- **Q89** Support both fresh directories and clearing a provisioned
+  directory while preserving its permissions (FILE-5). The controller
+  owns exclusive access during preparation ([ADR 0032](adr/0032-file-access.md)).
 - **Q88** A final outcome recorded during shutdown stands. Recovery
   reports interruption when the runner is gone without a final outcome.
   [ADR 0003](adr/0003-single-process-no-resume.md)

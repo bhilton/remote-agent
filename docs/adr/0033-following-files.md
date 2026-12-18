@@ -96,7 +96,7 @@ and referred to by a number afterwards.
 
 **The cursor holds everything.** Frames come in groups, and each group ends
 with a `cursor` frame. The cursor describes every followed file: its path,
-its identity, the offset delivered so far and a checksum of up to 256 bytes
+its identity, the next byte offset and a checksum of up to 256 bytes
 immediately before that offset. It is compressed and encoded for a query
 parameter, and it carries a version. A client treats it as opaque. The
 agent refuses a cursor with more than 256 positions before matching paths,
@@ -133,9 +133,31 @@ The agent then finds the file under its new name and delivers it whole.
 poll after the requested interval (15 seconds by default). This lets a
 client detect a stalled stream. Scheduling and I/O can delay a poll
 ([ADR 0046](0046-live-stream-heartbeats.md)). A follow
-response never ends normally. With `once=true` it delivers what is there and
+response never ends normally. By default `once=true` delivers what is there and
 ends normally, with a cursor; a client can so collect logs at intervals of
 its own choosing, and the same holds for what it receives.
+
+**Starting at the end (Q94, LOG-2 to LOG-4).** A controller can establish
+a position before triggering a sub-case in an application that appends
+to existing logs. Request `GET /v1/follow` with the usual paths,
+`once=true` and `start=end`. Reject `start=end` without `once=true` or
+with a supplied cursor as 400 `invalid_request`. Omitting `start` keeps
+ordinary follow and resume behavior.
+
+Return the normal final cursor without sending historical data frames.
+For each matched file record its identity, observed end and the usual
+checksum of up to 256 bytes immediately before that position. No matches
+is a valid empty baseline. Files are observed individually, so this is
+not a simultaneous snapshot. Surface file errors so the caller can reject
+an incomplete baseline.
+
+Wait for normal completion and check for errors before triggering work.
+Follow the same paths with the returned cursor and omit `start`.
+Appends after the recorded position remain visible even if written
+before resume. Newly discovered files, including replacements after
+rotation, start at zero. The usual rotation, loss and truncation limits
+apply. Reconnect from the last committed cursor. Taking another end
+position could skip the message the controller is waiting for.
 
 **Fairness and bounds (Q85).** One pass takes files in turn and starts
 another read only while it has delivered less than 1 MiB of file data.
@@ -145,6 +167,12 @@ space. A client skipping an unknown event still consumes the raw bytes
 declared by `len` so the next read starts on a frame boundary.
 
 ## Alternatives considered
+- **Consume all history before each independent observation.** This
+  transfers the entire existing log to obtain a cursor. A continuous
+  observer can reuse its cursor, but a new observer may have none.
+- **Start at the end after triggering work.** An application can emit the
+  message before the follow request arrives. Waiting for a one-shot
+  cursor before triggering work avoids that race.
 - **Splitting the final chunk at exactly 1 MiB.** Keeping a full read
   avoids a short read followed by another read for the remainder. The
   bound still lets clients budget for data held until the cursor arrives.
