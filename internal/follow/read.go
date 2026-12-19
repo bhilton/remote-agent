@@ -22,6 +22,10 @@ func (f *Follower) read(send func(Event) error) (more bool, err error) {
 	if count == 0 {
 		return false, nil
 	}
+	// An end checkpoint never needs a delivery buffer.
+	if f.buffer == nil {
+		f.buffer = make([]byte, chunkSize+trailLength)
+	}
 	start := f.next % count
 	var ended []*followed
 	for step := range count {

@@ -59,15 +59,16 @@ func writeFrame(w *bufio.Writer, event follow.Event) error {
 
 // followFiles is GET /v1/follow: what is appended to the files that match
 // the "path" parameters, as a stream of events, from the "cursor" on
-// (ADR 0033). With once=true the response ends when everything that is
-// there was sent. Otherwise it never ends by itself.
+// (ADR 0033). With once=true the response ends after delivering current
+// data or recording each file's end for start=end. Otherwise the response
+// never ends by itself.
 func (a *api) followFiles(w http.ResponseWriter, r *http.Request) {
-	query, err := queryOf(r, "path", "cursor", "once", "heartbeat_seconds")
+	query, err := queryOf(r, "path", "cursor", "once", "start", "heartbeat_seconds")
 	if err != nil {
 		a.failFile(w, err)
 		return
 	}
-	cursor, _, err := single(query, "cursor")
+	cursor, hasCursor, err := single(query, "cursor")
 	if err != nil {
 		a.failFile(w, err)
 		return
@@ -75,6 +76,15 @@ func (a *api) followFiles(w http.ResponseWriter, r *http.Request) {
 	once, err := booleanParameter(query, "once")
 	if err != nil {
 		a.failFile(w, err)
+		return
+	}
+	start, hasStart, err := single(query, "start")
+	if err != nil {
+		a.failFile(w, err)
+		return
+	}
+	if hasStart && (start != "end" || !once || hasCursor) {
+		a.failFile(w, invalidRequest("start must be end and requires once=true without a cursor"))
 		return
 	}
 	interval, err := heartbeatInterval(query, !once, 15)
@@ -104,7 +114,7 @@ func (a *api) followFiles(w http.ResponseWriter, r *http.Request) {
 	if err := flush(); err != nil {
 		panic(http.ErrAbortHandler)
 	}
-	opts := follow.RunOptions{Interval: followInterval, KeepAlive: interval, Once: once}
+	opts := follow.RunOptions{Interval: followInterval, KeepAlive: interval, Once: once, StartAtEnd: hasStart}
 	err = follower.Run(r.Context(), opts, func(event follow.Event) error { return writeFrame(buffered, event) }, flush)
 	if err != nil {
 		// A follow that was not asked to end has no good end. Cutting the

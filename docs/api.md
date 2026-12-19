@@ -440,8 +440,19 @@ names that rotation gives: `app.log*` and not `app.log`.
 
 A cursor frame arrives at least every 15 seconds, so that a client can tell
 quiet files from an agent it no longer reaches. Without `once` the response
-never ends normally. With `once=true` it delivers what is there and ends
-normally, with a cursor as its last frame.
+never ends normally. With `once=true` it ends with a cursor as its last
+frame. By default it delivers what is there.
+
+For a log shared by several test cases, request `once=true&start=end`
+before triggering the next case. Leave out `cursor`. Each `found` carries
+the observed end of that file. No data frames are sent. Even an empty
+match set yields a cursor. The files are observed individually.
+A file that fails during the checkpoint is omitted from the cursor
+without retry. Wildcard expansion can miss a directory that cannot be
+listed. Wait for normal completion without `error` events, then resume with the
+same paths and the cursor, omitting `start`. Repeating `start=end` could
+skip an intervening append. A delayed line from an earlier case can still
+arrive, so the framework must decide which case produced it.
 
 The agent looks at the files four times a second while a client follows
 them. Everything it cannot tell is listed in

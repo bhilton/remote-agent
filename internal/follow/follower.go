@@ -66,7 +66,7 @@ type followed struct {
 // that one stood. The errors are a files.InvalidError for a pattern and
 // ErrCursor.
 func New(patterns []string, cursor string) (*Follower, error) {
-	f := &Follower{problems: map[string]string{}, buffer: make([]byte, chunkSize+trailLength)}
+	f := &Follower{problems: map[string]string{}}
 	if len(patterns) == 0 || len(patterns) > MaxPatterns {
 		return nil, files.Invalid("between 1 and %d paths are needed, and %d were given", MaxPatterns, len(patterns))
 	}

@@ -90,11 +90,14 @@ M7.19 [tested directory traversal](experiments/2026-12-directory-traversal.md)
 (Q90, FILE-5, PLAT-1, PLAT-2). Linux refused a same-device bind mount
 and a tmpfs in the Ubuntu ARM64 guest. Hold M7.20 until Windows 10
 fixtures establish safe handling of junctions and mounted folders.
+M7.21 establishes a cursor at each log's observed end with
+`once=true&start=end` (Q94, LOG-2 to LOG-4, ADR 0033). The Go client
+exposes `FollowOptions.StartAtEnd`. Resume uses the ordinary cursor.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.21, the end cursor. The [review tracker](framework-api-review.md) records
+with M7.22, archive selection. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -263,7 +266,7 @@ M7.21 through M7.24 can each be verified independently.
 
 #### Observe and collect
 
-- [ ] **M7.21 — Establish an end cursor** (Q94, LOG-2 to LOG-4,
+- [x] **M7.21 — Establish an end cursor** (Q94, LOG-2 to LOG-4,
   [ADR 0033](adr/0033-following-files.md)). Complete before freezing
   cursor fixtures in M7. Accept `start=end` only with `once=true` and
   no supplied cursor. Reuse file identity and the trailing checksum.

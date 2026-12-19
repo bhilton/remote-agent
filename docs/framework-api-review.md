@@ -11,7 +11,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | Individual file operations | Q91 implemented in M7.17 | [Upload options and failure behavior](#individual-uploads-q91) |
 | Bulk staging | Q92 settled, bulk API deferred | [Transfer options](#bulk-staging-q92) and [120 measured samples](experiments/2026-12-framework-staging.md#results) |
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |
-| Live logs | Q94 settled, implementation pending | [Baseline cost and stale readiness](#log-starting-position-q94) |
+| Live logs | Q94 implemented in M7.21 | [Baseline cost and stale readiness](#log-starting-position-q94) |
 | Artifact collection and recovery | Q95 settled, implementation pending | [Collection choices and recovery](#artifact-collection-and-recovery-q95) |
 | Target inspection | Q96 settled, implementation pending | [Target facts and pre-test checks](#target-inspection-q96) |
 | Compatibility review | Q97 and Q98 settled, M8 validation pending | [Mixed versions](#mixed-version-compatibility-q97) and [contract clarifications](#compatibility-checks-before-implementation) |
@@ -306,7 +306,7 @@ choices are as follows.
 | --- | --- |
 | Captured stdout or stderr of a new tracked process | Read from offset zero, even if the process emitted the message before the controller connected. |
 | A new log unique to this attempt | Follow from the beginning. The file can appear after following starts. |
-| An existing append-only log | Before launch, consume `GET /v1/follow?path=…&once=true` through normal completion. Save the final cursor, launch, then follow with that cursor and the same paths. |
+| An existing append-only log | Request `once=true&start=end` before launch. Wait for normal completion without errors. Save the final cursor, launch, then follow with that cursor and the same paths. |
 
 A framework matcher should retain partial lines across chunks of the same
 stream and avoid joining fragments from different files or across a
@@ -323,7 +323,7 @@ its cursor and surface loss, truncation and read errors. See
 
 **Decision for LOG-2 to LOG-4.** An initial `once=true` on a 1 GiB
 append-only log transfers 1 GiB plus framing. Q94 adds a one-shot request
-for skipping history. Implementation is pending.
+for skipping history. M7.21 exposes it through `FollowOptions.StartAtEnd`.
 
 ```http
 GET /v1/follow?path=/logs/application.log&once=true&start=end
@@ -340,9 +340,10 @@ GET /v1/follow?path=/logs/application.log&once=true&start=end
   the returned cursor and the same paths. New files, including replacements
   after rotation, start at byte zero. On reconnect use the last committed
   cursor. Repeating `start=end` could discard the message being awaited.
-- Test a stale match already on disk, a write between the baseline and
-  resume, initial absence, rotation and truncation. Include a delayed line
-  from another case to demonstrate why the framework owns attribution.
+- The M7.21 acceptance cases cover an old matching line, a write between
+  the checkpoint and resume, initial absence, rotation, truncation and
+  restart. A delayed line from an earlier case still reaches the observer.
+  The framework owns attribution.
 
 ### Artifact collection and recovery (Q95)
 

@@ -125,7 +125,7 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 			continue
 		}
 		if len(f.files) >= MaxFiles {
-			return f.report(send, limitKey, fmt.Sprintf("%d files are followed, which is as many as one request may; the others that match are not followed", MaxFiles))
+			return f.reportLimit(send)
 		}
 		if err := f.start(send, path); err != nil {
 			return err
@@ -133,6 +133,10 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 	}
 	delete(f.problems, limitKey)
 	return nil
+}
+
+func (f *Follower) reportLimit(send func(Event) error) error {
+	return f.report(send, limitKey, fmt.Sprintf("%d files are followed, which is as many as one request may; the others that match are not followed", MaxFiles))
 }
 
 // start opens the file at path and follows it from its start. A file that

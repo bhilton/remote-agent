@@ -16,6 +16,8 @@ type RunOptions struct {
 	KeepAlive time.Duration
 	// Once ends the run as soon as everything that is there was delivered.
 	Once bool
+	// StartAtEnd records current ends without delivering history. Requires Once and no cursor.
+	StartAtEnd bool
 }
 
 // Run runs passes until ctx is done, and returns the error of ctx then.
@@ -31,6 +33,13 @@ func (f *Follower) Run(ctx context.Context, opts RunOptions, emit func(Event) er
 			return err
 		}
 		return flush()
+	}
+	// A pass would consume appends made after a file's end was recorded.
+	if opts.StartAtEnd {
+		if err := f.checkpoint(emit); err != nil {
+			return err
+		}
+		return sendCursor()
 	}
 	for {
 		progress, more, err := f.Pass(emit)
