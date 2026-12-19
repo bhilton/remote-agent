@@ -376,9 +376,26 @@ Removing:
 To pull a directory tree, a client either lists it recursively and reads each
 file, where every read can resume, or requests the tree as one archive. The
 archive is uncompressed tar with names relative to the directory. It holds
-directories, regular files and symbolic links as links. It is whole or
-broken: when the agent cannot read something, it cuts the connection. An
-archive cannot be resumed.
+directories and regular files. A symlink naming the archive root is
+followed. A selected child symlink is stored as a link without visiting
+its target.
+
+Repeat `include` and `exclude` to match case-sensitive relative names
+with `/` separators on any target. A backslash in a pattern returns
+400 `invalid_request` even on Windows. The root path still uses the
+target's native syntax. Use `*`, `?` and character classes
+within a component. A whole `**` component spans zero or more components.
+For example, `include=logs/**&include=results.xml&exclude=**/*.dmp`
+collects the log tree and a named result while omitting dumps. An include
+of `logs` alone selects just the directory entry. Each matching member
+appears once at its relative path. Omit includes to select everything.
+Exclusions win and prune matching directories.
+
+Finish writing before collection. A disappearing entry may be omitted
+and a selector that matches nothing is valid. Verify required names
+before cleanup. A required read error during streaming interrupts the
+response. Read through HTTP completion and restart a failed transfer
+from the beginning.
 
 ## Following several files
 See [ADR 0033](adr/0033-following-files.md).

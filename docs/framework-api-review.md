@@ -12,7 +12,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | Bulk staging | Q92 settled, bulk API deferred | [Transfer options](#bulk-staging-q92) and [120 measured samples](experiments/2026-12-framework-staging.md#results) |
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |
 | Live logs | Q94 implemented in M7.21 | [Baseline cost and stale readiness](#log-starting-position-q94) |
-| Artifact collection and recovery | Q95 settled, implementation pending | [Collection choices and recovery](#artifact-collection-and-recovery-q95) |
+| Artifact collection and recovery | Q95 implemented in M7.22 | [Collection choices and recovery](#artifact-collection-and-recovery-q95) |
 | Target inspection | Q96 settled, implementation pending | [Target facts and pre-test checks](#target-inspection-q96) |
 | Compatibility review | Q97 and Q98 settled, M8 validation pending | [Mixed versions](#mixed-version-compatibility-q97) and [contract clarifications](#compatibility-checks-before-implementation) |
 | Platform validation | Open | Windows locking, junctions and inherited permissions need target evidence. |
@@ -374,7 +374,8 @@ collection failure before any policy-driven disposal.
 
 **FILE-4 decision.** [ADR 0032](adr/0032-file-access.md) specifies one
 archive root and repeatable query parameters on `GET /v1/files/archive`.
-Implementation is pending. The client sketch combines all three selections.
+M7.22 exposes `ArchiveDirectoryWithOptions` in Go. The Python sketch
+combines all three selections.
 
 ```python
 agent.download_tree(
@@ -388,7 +389,7 @@ agent.download_tree(
 The agent streams one uncompressed tar and keeps relative names. This
 saves a recursive listing and individual GETs for selected files compared
 with client filtering. For example, collecting the log tree and 30 known
-files elsewhere takes 31 requests today using one tar and 30 GETs. A
+files elsewhere takes 31 requests using one tar and 30 GETs. A
 filtered archive takes one. This is a request count, not a timing result.
 A broad wildcard can still require walking the whole tree.
 
@@ -398,7 +399,7 @@ A broad wildcard can still require walking the whole tree.
 | Patterns | Match relative archive names using `/` even on Windows. Use case-sensitive matching against the stored name. Support `*`, `?` and character classes within one component. A whole `**` component matches zero or more components. |
 | Directories | `logs/**` selects the directory and its descendants, including empty directories. Match a directory name alone only as an entry. Keep the parent paths of selected members. |
 | Combination | Any include can select an entry. Without includes start with all entries. Exclusions win and excluded directories prune their subtrees. Emit overlapping matches once. |
-| Invalid input | Reject malformed, empty, absolute and parent-traversing patterns before streaming. A pattern selects archive entries and is never opened as a filesystem path. |
+| Invalid input | Reject malformed, empty, absolute and parent-traversing patterns and backslashes before streaming. A pattern selects archive entries and is never opened as a filesystem path. |
 | Links | Keep existing archive semantics. Store selected child links as links without traversing their targets. |
 | No matches | Return a valid empty tar for an existing root. A missing archive root still fails. Treat a literal include as a selector, with the framework checking required names. |
 
@@ -412,13 +413,13 @@ interrupted archive from the beginning. Fetch large dumps separately by
 offset. Use separate requests for unrelated roots rather than broadening
 the archive root to a filesystem root.
 
-**Checks before implementation.** Compare filtered member names and bytes
-with a stable fixture on both target platforms. Include root-level and
-nested matches, duplicate basenames, overlapping patterns, empty directories,
-links, an excluded unreadable subtree and a missing required verdict.
-Verify that no filters preserve the existing response, that invalid
-patterns fail before the tar starts and that a broken response cannot
-publish a complete result.
+**M7.22 checks.** The acceptance cases compare member names and bytes
+with a stable fixture, including root-level and nested matches, duplicate
+basenames, overlapping patterns, empty directories and links. They check
+unfiltered downloads, missing matches and invalid requests. On Unix an
+ordinary account verifies that excluded unreadable subtrees are skipped
+and required read failures interrupt the transfer. The framework checks
+required verdicts before publishing results.
 
 ### Target inspection (Q96)
 

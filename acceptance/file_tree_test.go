@@ -201,6 +201,23 @@ func directoryIsDownloadedAsOneArchive(t *testing.T, mode agentMode) {
 		t.Fatal(err)
 	}
 	defer archive.Close()
+	got := archiveMembers(t, archive)
+	want := map[string]string{
+		"a.txt": "aa", "b.log": "b", "empty/": "(directory)", "logs/": "(directory)", "logs/large.bin": large,
+		"logs/old/": "(directory)", "logs/old/x.log": "", "logs/run.log": "run",
+	}
+	if len(got) != len(want) {
+		t.Errorf("the archive holds %d entries, want %d", len(got), len(want))
+	}
+	for name, content := range want {
+		if stored, found := got[name]; !found || stored != content {
+			t.Errorf("%s: in the archive: %v, with %d bytes; want %d bytes", name, found, len(stored), len(content))
+		}
+	}
+}
+
+func archiveMembers(t *testing.T, archive io.Reader) map[string]string {
+	t.Helper()
 	got := map[string]string{}
 	reader := tar.NewReader(archive)
 	for {
@@ -211,7 +228,12 @@ func directoryIsDownloadedAsOneArchive(t *testing.T, mode agentMode) {
 		if err != nil {
 			t.Fatalf("reading the archive: %v", err)
 		}
+		if _, duplicate := got[header.Name]; duplicate {
+			t.Fatalf("duplicate archive member %q", header.Name)
+		}
 		switch header.Typeflag {
+		case tar.TypeSymlink:
+			got[header.Name] = "->" + header.Linkname
 		case tar.TypeDir:
 			got[header.Name] = "(directory)"
 		case tar.TypeReg:
@@ -227,18 +249,11 @@ func directoryIsDownloadedAsOneArchive(t *testing.T, mode agentMode) {
 			t.Errorf("%s: owner %q, group %q, time %s; want no owner and a time", header.Name, header.Uname, header.Gname, header.ModTime)
 		}
 	}
-	want := map[string]string{
-		"a.txt": "aa", "b.log": "b", "empty/": "(directory)", "logs/": "(directory)", "logs/large.bin": large,
-		"logs/old/": "(directory)", "logs/old/x.log": "", "logs/run.log": "run",
+	// The tar terminator can precede an HTTP framing error.
+	if _, err := io.Copy(io.Discard, archive); err != nil {
+		t.Fatalf("finishing the archive response: %v", err)
 	}
-	if len(got) != len(want) {
-		t.Errorf("the archive holds %d entries, want %d", len(got), len(want))
-	}
-	for name, content := range want {
-		if stored, found := got[name]; !found || stored != content {
-			t.Errorf("%s: in the archive: %v, with %d bytes; want %d bytes", name, found, len(stored), len(content))
-		}
-	}
+	return got
 }
 
 // Two requests can share missing parents, but only one may claim the leaf.

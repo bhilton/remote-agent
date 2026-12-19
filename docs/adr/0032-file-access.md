@@ -191,12 +191,17 @@ Omitting both returns the whole tree.
   so `**/*.log` includes top-level logs.
 - A directory name alone selects its entry. `logs/**` selects the directory
   and its descendants, including empty directories. Preserve relative
-  paths. Store selected child links as links without traversing them.
+  paths without adding unselected parent headers. Follow a symlink
+  naming the archive root. Store selected child links as links without
+  traversing them.
 - Any include can select an entry. With no includes, start with all
   entries. Exclusions win. Prune excluded directories and emit overlapping
   matches only once. Do not open excluded file contents.
 - Reject empty, malformed, absolute or parent-traversing patterns with
-  400 `invalid_request` before streaming. Match against archive names.
+  400 `invalid_request` before streaming. Reject drive prefixes, NUL,
+  backslashes and empty, `.` or `..` components on all platforms.
+  Treating a backslash as a glob escape could silently turn a Windows
+  separator into a different selector. Match against archive names.
   Never open a pattern as a filesystem path.
 - A missing root remains 404 `file_not_found`. No matches under an
   existing directory yields a valid empty tar. A literal include can

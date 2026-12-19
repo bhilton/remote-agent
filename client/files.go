@@ -207,12 +207,32 @@ func (c *Client) ChecksumFile(ctx context.Context, path string) (*FileChecksum, 
 // (GET /v1/files/archive). The caller closes the returned reader. Names in
 // the archive are relative to the directory.
 //
-// An archive that is complete holds the whole tree: when the agent cannot
-// read something, or the connection breaks, the stream ends with an error
-// and the archive is cut short, which a tar reader reports. An archive
-// cannot be resumed.
+// Collect from a stable tree. A disappearing entry can be omitted.
+// Read through the end of the response to detect transfer errors.
+// An interrupted archive must be requested again from the beginning.
 func (c *Client) ArchiveDirectory(ctx context.Context, path string) (io.ReadCloser, error) {
-	return c.stream(ctx, "/v1/files/archive", filePath(path), nil, "application/x-tar")
+	return c.ArchiveDirectoryWithOptions(ctx, path, ArchiveDirectoryOptions{})
+}
+
+// ArchiveDirectoryOptions selects tar members by case-sensitive names
+// relative to the directory. Use / on every platform. Patterns containing
+// backslashes are invalid. A whole ** component matches zero or more
+// components, so logs/** selects logs and its tree.
+type ArchiveDirectoryOptions struct {
+	// Include selects the union of the patterns. An empty list selects all.
+	Include []string
+	// Exclude overrides Include. An excluded directory prunes its subtree.
+	Exclude []string
+}
+
+// ArchiveDirectoryWithOptions streams selected entries as in ArchiveDirectory.
+// A root symlink is followed. Selected child symlinks are stored as links.
+// No matches produce an empty tar. Check the members required by the caller.
+func (c *Client) ArchiveDirectoryWithOptions(ctx context.Context, path string, opts ArchiveDirectoryOptions) (io.ReadCloser, error) {
+	query := filePath(path)
+	query["include"] = opts.Include
+	query["exclude"] = opts.Exclude
+	return c.stream(ctx, "/v1/files/archive", query, nil, "application/x-tar")
 }
 
 // MakeDirectory creates a directory together with every missing directory

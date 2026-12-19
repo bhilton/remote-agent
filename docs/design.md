@@ -725,8 +725,9 @@ evidence for each.
   Implementation is pending.
 - **Q95** Support repeated `include` and `exclude` patterns on
   `GET /v1/files/archive`. Exclusions win and unmatched selectors are
-  allowed. The controller verifies required artifacts. [ADR 0032](adr/0032-file-access.md)
-  records the FILE-4 decision. Implementation is pending.
+  allowed. Patterns use `/` and reject backslashes on every platform.
+  The controller verifies required artifacts. [ADR 0032](adr/0032-file-access.md)
+  records the FILE-4 decision. Implemented in M7.22.
 - **Q94** `GET /v1/follow` with `once=true&start=end` establishes a cursor
   before a sub-case without transferring historical content. A supplied
   cursor is incompatible with `start=end`. [ADR 0033](adr/0033-following-files.md)

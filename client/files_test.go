@@ -240,3 +240,28 @@ func TestFollowStartAtEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveDirectoryQuery(t *testing.T) {
+	c, seen := serverRecording(t, http.StatusOK, "")
+	body, err := c.ArchiveDirectory(t.Context(), "/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	if got := (<-seen).query; got != "path=%2Fa" {
+		t.Errorf("unfiltered archive sent %q, want the path alone", got)
+	}
+
+	body, err = c.ArchiveDirectoryWithOptions(t.Context(), "/a", ArchiveDirectoryOptions{
+		Include: []string{"**/a b+?.log", "a&b"},
+		Exclude: []string{"x#y", "[a-z]%"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	want := "exclude=x%23y&exclude=%5Ba-z%5D%25&include=%2A%2A%2Fa+b%2B%3F.log&include=a%26b&path=%2Fa"
+	if got := <-seen; got.query != want || got.method != http.MethodGet || got.path != "/v1/files/archive" || got.accept != "application/x-tar" {
+		t.Errorf("archive sent %+v, want GET /v1/files/archive?%s accepting application/x-tar", got, want)
+	}
+}

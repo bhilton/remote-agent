@@ -93,11 +93,14 @@ fixtures establish safe handling of junctions and mounted folders.
 M7.21 establishes a cursor at each log's observed end with
 `once=true&start=end` (Q94, LOG-2 to LOG-4, ADR 0033). The Go client
 exposes `FollowOptions.StartAtEnd`. Resume uses the ordinary cursor.
+M7.22 selects tar members with repeated `include` and `exclude` patterns
+(Q95, FILE-3, FILE-4, ADR 0032). The Go client exposes
+`ArchiveDirectoryWithOptions`. Omitting selectors keeps the whole tree.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.22, archive selection. The [review tracker](framework-api-review.md) records
+with M7.23, startup context. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -275,7 +278,7 @@ M7.21 through M7.24 can each be verified independently.
   Append between checkpoint and resume, restart the agent and verify
   delivery. Exercise rotation, truncation and late files. Keep ordinary
   follow and resume behavior unchanged.
-- [ ] **M7.22 — Select archive members** (Q95, FILE-3, FILE-4,
+- [x] **M7.22 — Select archive members** (Q95, FILE-3, FILE-4,
   ADR 0032). Match repeated `include` and `exclude` against relative
   slash-separated names with identical case-sensitive behavior across
   targets. Validate before streaming. Cover zero-depth and nested `**`,

@@ -42,7 +42,7 @@ func archived(t *testing.T, data []byte) []string {
 
 func archiveOf(t *testing.T, root string) []string {
 	t.Helper()
-	archive, err := OpenArchive(root)
+	archive, err := OpenArchive(root, ArchiveOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,13 +73,13 @@ func TestArchiveStoresLinksAsLinks(t *testing.T) {
 
 func TestArchiveRefusesWhatIsNotADirectory(t *testing.T) {
 	root := tree(t)
-	if _, err := OpenArchive(filepath.Join(root, "readme.txt")); KindOf(err) != KindNotADirectory {
+	if _, err := OpenArchive(filepath.Join(root, "readme.txt"), ArchiveOptions{}); KindOf(err) != KindNotADirectory {
 		t.Errorf("archiving a file: got %v, want ErrNotADirectory", err)
 	}
 }
 
 func TestArchiveStopsForAClientThatIsGone(t *testing.T) {
-	archive, err := OpenArchive(tree(t))
+	archive, err := OpenArchive(tree(t), ArchiveOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

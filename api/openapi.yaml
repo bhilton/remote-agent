@@ -725,21 +725,62 @@ paths:
       operationId: archiveFiles
       summary: Download a directory tree as one archive
       description: >
-        Returns the tree below the directory as a tar archive, without
-        compression. Names in the archive are relative to the directory and
-        use forward slashes. It holds directories, regular files and
-        symbolic links; a link is stored as a link, and anything else is
-        left out. Owners are not recorded.
+        Streams an uncompressed tar of the directory contents. A symbolic
+        link naming the root is followed. Selected child symbolic links
+        are stored as links without traversing their targets. Regular
+        files and directories are stored without owners. Other types are
+        omitted.
 
 
-        A file that grows while the archive is written is stored with the
-        size it had when its turn came. If any file or directory cannot be
-        read, the response ends abnormally and the agent's log says why, so
-        an archive that arrives complete holds the whole tree. An archive
-        cannot be resumed. A client that needs to resume lists the
-        directory and reads each file.
+        Repeat `include` and `exclude` to select entries by case-sensitive
+        names relative to the root, using / on every platform. Within a
+        component, `*` matches zero or more characters, `?` matches one,
+        and classes such as `[a-z]` and `[^0-9]` match one character.
+        A whole `**` component matches zero or more components.
+        `**/*.log` includes top-level logs. Match directories without
+        their trailing slash. `logs` selects only that directory entry,
+        while `logs/**` also selects its descendants. Selected names keep
+        their relative paths without adding unselected parent entries.
+
+
+        An entry matching any include is selected once. Omitting includes
+        selects all entries. Exclusions win and prune entire matching
+        directories. No matches under an existing root yield an empty tar.
+        An empty, malformed, absolute or parent-traversing pattern returns
+        400 `invalid_request` before streaming. Drive prefixes, NUL,
+        backslashes and empty, `.` or `..` components are invalid on every
+        platform. This restriction applies to patterns, not the root path.
+
+
+        Collect from a stable tree and verify required members. Entries
+        that disappear during traversal may be absent. Growing files are
+        stored at the size observed when opened. If a selected file or a
+        directory needed for selection cannot be read after streaming
+        starts, the agent aborts the response and logs the reason.
+        Read through the end of the HTTP response to detect interruption.
+        Restart an interrupted archive from the beginning.
       parameters:
         - $ref: "#/components/parameters/FilePath"
+        - name: include
+          in: query
+          description: Include entries matching any of these patterns.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              minLength: 1
+        - name: exclude
+          in: query
+          description: Exclude matching entries and their subtrees.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              minLength: 1
       responses:
         "200":
           description: The archive.
