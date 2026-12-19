@@ -226,3 +226,17 @@ func TestFollowRefusesFramesItCannotRead(t *testing.T) {
 		_ = stream.Close()
 	}
 }
+
+func TestFollowStartAtEnd(t *testing.T) {
+	for start, want := range map[bool]string{false: "once=true&path=%2Fa", true: "once=true&path=%2Fa&start=end"} {
+		c, seen := serverRecording(t, http.StatusOK, "")
+		stream, err := c.Follow(t.Context(), FollowOptions{Paths: []string{"/a"}, Once: true, StartAtEnd: start})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream.Close()
+		if got := (<-seen).query; got != want {
+			t.Errorf("StartAtEnd=%t sent %q, want %q", start, got, want)
+		}
+	}
+}

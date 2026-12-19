@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -348,4 +349,119 @@ func slicesOf(value string, count int) []string {
 		list[i] = value
 	}
 	return list
+}
+
+// A checkpoint is usable only after normal completion without file errors.
+func endCursor(t *testing.T, agent *Agent, paths []string, events ...string) string {
+	t.Helper()
+	f := follow(t, agent, client.FollowOptions{Paths: paths, Once: true, StartAtEnd: true})
+	defer f.close()
+	if err := f.read(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.data) != 0 {
+		t.Fatal("end checkpoint returned historical data")
+	}
+	f.requireEvents(events...)
+	if err := f.read(); !errors.Is(err, io.EOF) {
+		t.Fatalf("expected normal completion after the checkpoint, got %v", err)
+	}
+	return f.cursor
+}
+
+func TestFollowFromEnd(t *testing.T) {
+	covers(t, "LOG-2", "LOG-3", "LOG-4", "ADR 0033")
+	t.Parallel()
+	bothModes(t, followFromEnd)
+}
+
+func followFromEnd(t *testing.T, mode agentMode) {
+	agent := mode.start(t)
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "*.log")}
+	empty := endCursor(t, agent, paths)
+	app := filepath.Join(dir, "app.log")
+	writeLocal(t, app, "ready\n")
+	late := follow(t, agent, client.FollowOptions{Paths: paths, Cursor: empty, Once: true})
+	late.untilData(1, "ready\n")
+	late.requireEvents("found 1 app.log 0")
+	late.close()
+
+	other := filepath.Join(dir, "other.log")
+	writeLocal(t, other, "previous")
+	cursor := endCursor(t, agent, paths, "found 1 app.log 6", "found 2 other.log 8")
+	// Delayed output from an earlier case can arrive past the checkpoint.
+	// Attribution still belongs to the framework.
+	const appended = "case 1 finished\ncase 2 ready\n"
+	appendLocal(t, app, appended)
+	if err := os.Rename(app, filepath.Join(dir, "app.1")); err != nil {
+		t.Fatal(err)
+	}
+	writeLocal(t, app, "new\n")
+	writeLocal(t, other, "short")
+	agent.Stop()
+	resumed := follow(t, mode.start(t), client.FollowOptions{Paths: paths, Cursor: cursor, Once: true})
+	resumed.untilData(1, appended)
+	resumed.untilData(2, "short")
+	resumed.untilData(3, "new\n")
+	resumed.requireEvents("found 1 app.log 6", "found 2 other.log 8", "truncated 2", "found 3 app.log 0", "rotated 1 35")
+}
+
+func TestEndCursorRequiresOnceAndNoCursor(t *testing.T) {
+	covers(t, "LOG-2", "LOG-3", "ADR 0033")
+	t.Parallel()
+	agent := startAgent(t)
+	path := filepath.Join(t.TempDir(), "app.log")
+	opts := client.FollowOptions{Paths: []string{path}, StartAtEnd: true}
+	_, err := agent.Client.Follow(caseContext(t), opts)
+	requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
+	opts.Once = true
+	opts.Cursor = endCursor(t, agent, opts.Paths)
+	_, err = agent.Client.Follow(caseContext(t), opts)
+	requireErrorCode(t, err, http.StatusBadRequest, "invalid_request")
+	at := "/v1/follow?path=" + url.QueryEscape(path) + "&once=true&start="
+	for _, value := range []string{"", "beginning", "end&start=end", "end&cursor=", "end&cursor=invalid", "end&heartbeat_seconds=1"} {
+		if status, code := sendRaw(t, agent, http.MethodGet, at+value, ""); status != http.StatusBadRequest || code != "invalid_request" {
+			t.Errorf("start=%s: got %d %q, want 400 invalid_request", value, status, code)
+		}
+	}
+}
+
+// An incomplete checkpoint must be distinguishable from an empty match.
+func TestEndCursorReportsUnreadableFile(t *testing.T) {
+	covers(t, "LOG-2", "LOG-3", "ADR 0033")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires Unix permission bits and an ordinary account")
+	}
+	t.Parallel()
+	agent := startAgent(t)
+	dir := t.TempDir()
+	bad, good := filepath.Join(dir, "bad.log"), filepath.Join(dir, "good.log")
+	writeLocal(t, good, "old")
+	writeLocal(t, bad, "hidden")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	opts := client.FollowOptions{Paths: []string{bad, good}, Once: true, StartAtEnd: true}
+	f := follow(t, agent, opts)
+	batch, err := f.stream.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batch.Cursor == "" || len(batch.Events) != 2 || batch.Events[0].Event != client.FollowError ||
+		batch.Events[0].Path != bad || batch.Events[0].Message == "" || batch.Events[1].Event != client.FollowFound {
+		t.Fatalf("want a file error and a checkpoint for the readable file, got %+v", batch)
+	}
+	if err := f.read(); !errors.Is(err, io.EOF) {
+		t.Fatalf("end of checkpoint: %v", err)
+	}
+	if err := os.Chmod(bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Inspect this partial cursor only to verify that the failed file has
+	// no position. A controller should reject it before triggering work.
+	opts.Cursor, opts.StartAtEnd = batch.Cursor, false
+	resumed := follow(t, agent, opts)
+	resumed.untilData(2, "hidden")
+	resumed.requireEvents("found 1 good.log 3", "found 2 bad.log 0")
 }

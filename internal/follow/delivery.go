@@ -51,15 +51,19 @@ func newDelivery(file *os.File, offset int64) *delivery {
 }
 
 // takeTrail keeps the bytes before the offset as the file holds them now,
-// for a delivery that starts where someone else's delivery left off. It
+// for a resume or an initial checkpoint at the end of a file. It
 // returns errRewritten when the file is shorter than the offset, and next
 // reports the same from then on. It keeps nothing then or on another
 // error.
 func (d *delivery) takeTrail() error {
+	return d.readTrail(d.file)
+}
+
+func (d *delivery) readTrail(r io.ReaderAt) error {
 	length := min(d.offset, trailLength)
 	trail := d.kept[:length]
 	d.kept = d.kept[:0]
-	count, err := d.file.ReadAt(trail, d.offset-length)
+	count, err := r.ReadAt(trail, d.offset-length)
 	if int64(count) == length {
 		d.kept = trail
 		return nil

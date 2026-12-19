@@ -730,7 +730,7 @@ evidence for each.
 - **Q94** `GET /v1/follow` with `once=true&start=end` establishes a cursor
   before a sub-case without transferring historical content. A supplied
   cursor is incompatible with `start=end`. [ADR 0033](adr/0033-following-files.md)
-  records the decision for LOG-2 to LOG-4. Implementation is pending.
+  records the decision for LOG-2 to LOG-4. Implemented in M7.21.
 - **Q93** The test framework owns application readiness, including
   matching specific log messages. The client supplies process and stream
   operations ([ADR 0021](adr/0021-repository-layout-and-client.md)).

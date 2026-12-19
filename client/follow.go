@@ -56,11 +56,15 @@ type FollowOptions struct {
 	// wildcards "*", "?" and "[a-z]". At least one is needed.
 	Paths []string
 	// Cursor is the Cursor of the last batch of an earlier stream. Empty
-	// starts every file from its beginning.
+	// starts every file from its beginning unless StartAtEnd is set.
 	Cursor string
-	// Once makes the stream deliver what is there and end, instead of
-	// following.
+	// Once ends the stream after collecting current data or the end cursor.
 	Once bool
+	// StartAtEnd requests start=end. Set Once and leave Cursor empty.
+	// Wait for normal completion without FollowError before triggering work.
+	// Resume with the returned cursor and StartAtEnd false so intervening
+	// appends are delivered. Each file has its own observation time.
+	StartAtEnd bool
 	// HeartbeatSeconds requests a cursor after 1 to 300 quiet seconds.
 	// Zero uses the default (15 seconds). Leave it zero for Once.
 	HeartbeatSeconds int64
@@ -100,8 +104,8 @@ type FollowStream struct {
 	reader *bufio.Reader
 }
 
-// Follow follows the files that match the paths (GET /v1/follow): it
-// delivers what they hold and what is appended to them, through renames,
+// Follow follows the files that match the paths (GET /v1/follow).
+// By default it delivers existing content and appends through renames,
 // rotation, truncation and removal, and picks up files that appear later.
 // The caller closes the stream.
 //
@@ -122,6 +126,9 @@ func (c *Client) Follow(ctx context.Context, opts FollowOptions) (*FollowStream,
 	}
 	if opts.Once {
 		query.Set("once", "true")
+	}
+	if opts.StartAtEnd {
+		query.Set("start", "end")
 	}
 	if opts.HeartbeatSeconds != 0 {
 		query.Set("heartbeat_seconds", strconv.FormatInt(opts.HeartbeatSeconds, 10))

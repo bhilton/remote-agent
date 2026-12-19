@@ -881,7 +881,7 @@ paths:
         and in order, through renames, rotation by renaming and a broken
         connection. Where the agent can tell that this does not hold, it
         says so with `truncated`, `lost` or a read `error`. Resume checks the
-        last 256 delivered bytes (all if fewer). Earlier changes alone
+        last 256 bytes before the cursor (all if fewer). Earlier changes alone
         go undetected.
 
 
@@ -899,8 +899,19 @@ paths:
 
         Without `once` the response never ends normally. It ends abnormally
         when the client closes it or the agent stops. With `once=true` the
-        response delivers everything that is there and then ends normally,
-        with a cursor as its last frame.
+        response ends normally with a cursor as its last frame. By default
+        it delivers everything that is there.
+
+
+        With `once=true&start=end`, record each matched file at its observed
+        end. Send `found` with that offset and no `data` frames. The final
+        cursor is present even when nothing matches. Files are observed
+        individually. An `error` frame means the baseline is incomplete.
+        As in ordinary follow, wildcard expansion can return no matches
+        for a directory that cannot be listed.
+        Wait for normal completion without errors before triggering work.
+        Resume with the same paths and the cursor, omitting `start`. Appends
+        after each position are included and new files start at zero.
 
 
         The agent looks at the files four times a second.
@@ -923,18 +934,27 @@ paths:
         - name: cursor
           in: query
           description: >
-            The last cursor of an earlier response. Without it every file is
-            delivered from its start. An unreadable cursor, one with more
+            The last cursor of an earlier response. Without it or `start=end`,
+            delivery begins at zero. An unreadable cursor, one with more
             than 256 file positions, or one missing the checksum at a
             positive offset is refused with status 400 and the code
             `invalid_cursor`. The limit applies before filtering by path.
           schema:
             type: string
         - $ref: "#/components/parameters/HeartbeatSeconds"
+        - name: start
+          in: query
+          description: >
+            Establish an end cursor without delivering history. Requires
+            `once=true` and no `cursor` parameter, even an empty one.
+            Other combinations return 400 `invalid_request`.
+          schema:
+            type: string
+            enum: [end]
         - name: once
           in: query
           description: >
-            Deliver what is there and end the response, instead of following.
+            End the response after collecting current data or the end cursor.
           schema:
             type: boolean
             default: false
@@ -1577,8 +1597,8 @@ components:
 
         `found`: a file is followed from now on. `file` is its number in
         this response, which the later frames use, `path` its name, and
-        `offset` where its content is delivered from: zero, or where the
-        cursor stood.
+        `offset` where delivery begins, either zero, the resumed position
+        or the observed end for `start=end`.
 
 
         `data`: `len` bytes of the file follow this line. They belong at
@@ -1609,8 +1629,10 @@ components:
 
 
         `error`: the file at `path` matches but cannot be followed, and
-        `message` says why. It is tried again; the same problem is reported
-        once. Without a path, the request follows as many files as it may.
+        `message` says why. With `start=end`, the file is omitted from the
+        cursor without retry and the client should reject the baseline.
+        During continuous following it is tried again and the same problem
+        is reported once. Without a path, the request follows as many files as it may.
         With `file`, a read failed. The agent retries from the delivered
         offset on the next pass. If the file is already ending after
         rotation or removal, the agent gives it up and omits it from the
