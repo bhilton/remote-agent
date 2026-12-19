@@ -353,12 +353,12 @@ func (a *api) breakOff(what, path string, err error) {
 // archiveFiles is GET /v1/files/archive: a directory tree as one tar
 // archive.
 func (a *api) archiveFiles(w http.ResponseWriter, r *http.Request) {
-	_, path, err := fileRequest(r)
+	query, path, err := fileRequest(r, "include", "exclude")
 	if err != nil {
 		a.failFile(w, err)
 		return
 	}
-	archive, err := files.OpenArchive(path)
+	archive, err := files.OpenArchive(path, files.ArchiveOptions{Include: query["include"], Exclude: query["exclude"]})
 	if err != nil {
 		a.failFile(w, err)
 		return

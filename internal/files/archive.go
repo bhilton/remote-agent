@@ -16,20 +16,29 @@ import (
 // archive. Opening and writing are two steps for the same reason as in
 // Listing.
 type Archive struct {
-	root    string
-	entries []fs.DirEntry
+	root             string
+	entries          []fs.DirEntry
+	include, exclude []archivePattern
 }
 
-// OpenArchive reads the directory at path.
-func OpenArchive(path string) (*Archive, error) {
+// OpenArchive validates the selection before reading the directory at path.
+func OpenArchive(path string, opts ArchiveOptions) (*Archive, error) {
+	include, err := archivePatterns(opts.Include)
+	if err != nil {
+		return nil, err
+	}
+	exclude, err := archivePatterns(opts.Exclude)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := readDirectory(path)
 	if err != nil {
 		return nil, err
 	}
-	return &Archive{root: path, entries: entries}, nil
+	return &Archive{root: path, entries: entries, include: include, exclude: exclude}, nil
 }
 
-// WriteTo writes the tree below the directory to w as a tar archive.
+// WriteTo writes selected entries below the directory to w as a tar archive.
 //
 // Names are relative to the directory and use forward slashes. The archive
 // holds directories, regular files and symbolic links; a link is stored as
@@ -37,10 +46,9 @@ func OpenArchive(path string) (*Archive, error) {
 // recorded: they mean nothing on the machine that receives the archive.
 //
 // A file that grows while it is written is stored with the size it had
-// when its turn came. Any file or directory that cannot be read ends the
-// archive with an error, so that an archive which arrives complete holds
-// the whole tree. What was removed since its directory was read is left
-// out.
+// when its turn came. A failure reading a selected file or a directory
+// needed for selection ends the archive with an error. Entries removed
+// since their directory was read may be absent.
 func (a *Archive) WriteTo(ctx context.Context, w io.Writer) error {
 	archive := tar.NewWriter(w)
 	if err := a.add(ctx, archive, a.root, "", a.entries); err != nil {
@@ -54,8 +62,14 @@ func (a *Archive) add(ctx context.Context, archive *tar.Writer, dir, prefix stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		path := filepath.Join(dir, entry.Name())
 		name := prefix + entry.Name()
+		emit, descend := a.selectEntry(name)
+		// A recursive pattern may still match below an unselected directory.
+		// Other unselected entries need no extra metadata lookup.
+		if !emit && (!descend || !entry.IsDir()) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
 		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -63,9 +77,12 @@ func (a *Archive) add(ctx context.Context, archive *tar.Writer, dir, prefix stri
 		if err != nil {
 			return err
 		}
+		if !emit && !info.IsDir() {
+			continue
+		}
 		switch typeOf(info.Mode()) {
 		case TypeDirectory:
-			err = a.addDirectory(ctx, archive, path, name, info)
+			err = a.addDirectory(ctx, archive, path, name, info, emit, descend)
 		case TypeFile:
 			err = addFile(ctx, archive, path, name, info)
 		case TypeSymlink:
@@ -90,13 +107,19 @@ func header(kind byte, name string, info fs.FileInfo) *tar.Header {
 	}
 }
 
-func (a *Archive) addDirectory(ctx context.Context, archive *tar.Writer, path, name string, info fs.FileInfo) error {
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return err
+func (a *Archive) addDirectory(ctx context.Context, archive *tar.Writer, path, name string, info fs.FileInfo, emit, descend bool) error {
+	var entries []fs.DirEntry
+	if descend {
+		var err error
+		entries, err = os.ReadDir(path)
+		if err != nil {
+			return err
+		}
 	}
-	if err := archive.WriteHeader(header(tar.TypeDir, name+"/", info)); err != nil {
-		return err
+	if emit {
+		if err := archive.WriteHeader(header(tar.TypeDir, name+"/", info)); err != nil {
+			return err
+		}
 	}
 	return a.add(ctx, archive, path, name+"/", entries)
 }
