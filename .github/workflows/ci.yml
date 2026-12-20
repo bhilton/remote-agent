@@ -50,6 +50,9 @@ jobs:
           - name: Windows
             runner: windows-latest
             python: "3.15"
+          - name: Windows Server 2022
+            runner: windows-2022
+            python: "3.15"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -94,6 +97,12 @@ jobs:
         run: go test -count=1 -run '^TestController$' ./acceptance
         env:
           CONTROLLER_INTEGRATION: "1"
+      - name: Probe Windows junctions and a mounted volume
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          M719_RUNNER: ${{ runner.environment }}
+        run: ./.github/scripts/traversal.ps1
       # The boot identity must not change when the clock is set (ADR 0023).
       # The test that shows it sets the clock of the machine, so it runs
       # alone, after everything else, and only where it is asked for.

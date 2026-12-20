@@ -115,6 +115,20 @@ known junction and checks the outside sentinel. Microsoft also documents
 The tag alone cannot authorize unlinking. An unknown tag or failed
 lookup must stop the walk too.
 
+### Hosted Windows Server fixture
+
+The [CI script](../../.github/scripts/traversal.ps1) creates ordinary
+and dangling junctions beside a mounted NTFS volume in a fresh runner
+directory. It uses a dedicated expandable 128 MiB VHDX. Before writing
+the volume sentinel and again before unmounting, it compares the volume
+identified through the image with the mount association from `mountvol`.
+The read-only Go test checks both sentinels and the exact component
+where traversal stopped. It logs the volume query result for each
+entry. CI requires the named test to pass because an empty selection
+or a skipped test also exits successfully.
+
+### Windows 10 checks
+
 On a disposable Windows 10 system, compare an ordinary junction,
 a dangling junction and a separately mounted test volume under the same
 parent. Test each as the requested directory, an ancestor and a child.
