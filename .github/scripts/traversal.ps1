@@ -54,6 +54,7 @@ assign mount="$mount"
     $verified = Get-FixtureVolume
     $env:M719_MOUNT_VOLUME = $verified
     Set-Content -LiteralPath "$mount\sentinel" -Value mounted -NoNewline
+    New-Item -ItemType Junction -Path "$work\via-mount" -Target $mount | Out-Null
     $env:M719_MOUNT_FIXTURE = $base
     $output = go test -count=1 -v -run '^TestTraversalMounts$' ./internal/files
     $output
