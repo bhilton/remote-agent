@@ -102,7 +102,8 @@ ADR 0050). Service account and recovery environment checks remain open.
 M7.24 queries filesystem capacity and available bytes for an existing
 directory through `GET /v1/files/space` and the Go client method
 `FilesystemSpace` (Q96, OPS-8, ADR 0050).
-M7.25 combines these operations in `TestFrameworkWorkflow` with exclusive
+M7.25 [verified the workflow on Ubuntu ARM64](experiments/2026-12-framework-workflow.md)
+in `TestFrameworkWorkflow` with exclusive
 workspace creation in both transports. Its in-place cleanup variant
 remains pending with M7.20.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
