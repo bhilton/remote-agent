@@ -115,6 +115,39 @@ known junction and checks the outside sentinel. Microsoft also documents
 The tag alone cannot authorize unlinking. An unknown tag or failed
 lookup must stop the walk too.
 
+### Hosted Windows Server fixture
+
+The [CI script](../../.github/scripts/traversal.ps1) creates ordinary
+and dangling junctions beside a mounted NTFS volume in a fresh runner
+directory. It uses a dedicated expandable 128 MiB VHDX. Before writing
+the volume sentinel and again before unmounting, it compares the volume
+identified through the image with the mount association from `mountvol`.
+The read-only Go test checks both sentinels and the exact component
+where traversal stopped. It logs the volume query result for each
+entry. CI requires the named test to pass because an empty selection
+or a skipped test also exits successfully.
+
+On 2026-12-20, `TestTraversalMounts` passed at `0517e77` on hosted
+[Windows Server 2022](https://github.com/bhilton/remote-agent/actions/runs/50632024670/job/156234082749)
+and [Windows Server 2025](https://github.com/bhilton/remote-agent/actions/runs/50632024670/job/156232761164).
+The first Server 2022 job stopped before this step on the
+[concurrent stop failure](https://github.com/bhilton/remote-agent/issues/77).
+The rerun used the same revision.
+
+| Entry | Attributes | Reparse tag | `GetVolumeNameForVolumeMountPoint` |
+| --- | --- | --- | --- |
+| Junction to an existing directory | `0x410` | `0xa0000003` | Invalid parameter |
+| Dangling junction | `0x410` | `0xa0000003` | Invalid parameter |
+| Mounted NTFS folder | `0x410` | `0xa0000003` | Matched the image volume GUID |
+
+Both runners stopped at the redirect when it was the requested
+directory, an ancestor or a child. Both sentinels and each mount
+association survived. These observations support refusing descent.
+They do not establish a positive way to identify a removable child
+junction when a volume lookup fails.
+
+### Windows 10 checks
+
 On a disposable Windows 10 system, compare an ordinary junction,
 a dangling junction and a separately mounted test volume under the same
 parent. Test each as the requested directory, an ancestor and a child.

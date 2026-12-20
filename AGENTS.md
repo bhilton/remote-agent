@@ -333,13 +333,14 @@ The design is in `docs/design.md`, and decisions are recorded in
 - `go.mod` names the exact Go release, patch level included, and CI installs
   that release. Raise it there when a new release is adopted.
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
-  ARM64) and Windows, once without cgo and once with the race detector, a
+  ARM64) and Windows (windows-2022 and windows-latest), once without cgo
+  and once with the race detector, a
   cross-build of every target with `go fix` checked for each, a check
   that every file is formatted with `gofmt`, and a check that no tracked
   file is a binary or larger than 1 MB. The suite does not run on a
   hosted macOS machine: those are at times unavailable, and a run that fails
   for that hides the runs that fail for a reason. CI builds and vets
   darwin/arm64 only, so run the suite locally on macOS before pushing. The
-  Windows job has one more step, which sets the system clock to show that
-  the boot identity does not follow it; that test is skipped everywhere
-  else.
+  Windows jobs run the disposable mounted-volume probe described in the
+  [M7.19 experiment](docs/experiments/2026-12-directory-traversal.md)
+  and then set the system clock to check that boot identity stays fixed.

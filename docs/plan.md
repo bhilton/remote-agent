@@ -88,7 +88,9 @@ M7.18 adds exclusive directory creation through `MakeDirectoryWithOptions`
 `already_exists`.
 M7.19 [tested directory traversal](experiments/2026-12-directory-traversal.md)
 (Q90, FILE-5, PLAT-1, PLAT-2). Linux refused a same-device bind mount
-and a tmpfs in the Ubuntu ARM64 guest. Hold M7.20 until Windows 10
+and a tmpfs in the Ubuntu ARM64 guest. Hosted CI compares junctions
+and a mounted NTFS volume on Windows Server 2022 and the current Windows
+runner. Hold M7.20 until Windows 10
 fixtures establish safe handling of junctions and mounted folders.
 M7.21 establishes a cursor at each log's observed end with
 `once=true&start=end` (Q94, LOG-2 to LOG-4, ADR 0033). The Go client
