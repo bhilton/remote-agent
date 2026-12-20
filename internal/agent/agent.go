@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/agentlog"
@@ -177,7 +179,12 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		DeveloperMode: cfg.DeveloperMode,
 		BootID:        bootID,
 		BootMode:      bootMode,
+		StateDir:      absoluteDirectory(cfg.StateDir),
+		TempDir:       absoluteDirectory(os.TempDir()),
 	}
+	cwd, _ := os.Getwd()
+	description.Cwd = absoluteDirectory(cwd)
+	platformContext(&description)
 	handler := server.NewHandler(description, processes, log)
 	if cfg.DeveloperMode && onLoopback(listener.Addr()) {
 		// Without authentication, a page in a browser on this machine is
@@ -291,4 +298,37 @@ func shutdown(srv *http.Server) error {
 	// Past the deadline the remaining connections are closed. The agent was
 	// asked to stop, and it must not hang on a client that never finishes.
 	return srv.Close()
+}
+
+// Abs would turn an unavailable directory into the working directory.
+func absoluteDirectory(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		path, err := filepath.Abs(dir)
+		if err != nil {
+			return ""
+		}
+		return path
+	}
+	if !filepath.IsAbs(dir) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return ""
+		}
+		// PWD itself may name a symlink. Join would discard .. too early.
+		dir = strings.TrimSuffix(cwd, "/") + "/" + dir
+	}
+	// Unix follows symlinks before applying .., while the file API cleans
+	// paths first. Resolve only ambiguous paths so a missing temporary
+	// directory can still be reported.
+	if !strings.Contains(dir+"/", "/../") {
+		return filepath.Clean(dir)
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return ""
+	}
+	return resolved
 }

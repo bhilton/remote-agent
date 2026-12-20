@@ -1,10 +1,13 @@
 package acceptance
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -149,5 +152,56 @@ func errorsUseTheDocumentedFormat(t *testing.T, mode agentMode) {
 				t.Errorf("Content-Type = %q, want application/json", got)
 			}
 		})
+	}
+}
+
+// A controller can inspect command defaults before it stages any work.
+func TestAgentStartupContext(t *testing.T) {
+	covers(t, "OPS-8", "PRIV-1", "ADR 0050")
+	t.Parallel()
+	agent := startAgent(t)
+	info, err := agent.Client.Agent(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.OSVersion == "" || (runtime.GOOS == "linux") != (info.OSDistribution != "") {
+		t.Errorf("unexpected release for %s: distribution %q version %q", info.OS, info.OSDistribution, info.OSVersion)
+	}
+	if !filepath.IsAbs(info.StateDir) || !sameFile(t, info.StateDir, agent.StateDir) {
+		t.Errorf("state_dir = %q, want %q", info.StateDir, agent.StateDir)
+	}
+	for _, cwd := range []string{"", t.TempDir()} {
+		started := startProcess(t, agent, client.StartRequest{Argv: []string{helperBinary, "context"}, Cwd: cwd})
+		requireExited(t, waitFinished(t, agent, started.ID), 0)
+		var child struct {
+			User     string
+			Elevated bool
+			Cwd      string
+			TempDir  string `json:"temp_dir"`
+		}
+		stdout := readOutput(t, agent, started.ID, client.Stdout, client.OutputOptions{})
+		if err := json.Unmarshal([]byte(stdout), &child); err != nil {
+			t.Fatal(err)
+		}
+		if info.User == "" || info.User != child.User {
+			t.Errorf("user = %q, child sees %q", info.User, child.User)
+		}
+		if info.Elevated == nil || *info.Elevated != child.Elevated {
+			t.Errorf("missing or incorrect elevation, child sees %t", child.Elevated)
+		}
+		if cwd == "" && (!filepath.IsAbs(info.TempDir) || !sameFile(t, info.TempDir, child.TempDir)) {
+			t.Errorf("temp_dir = %q, child sees %q", info.TempDir, child.TempDir)
+		}
+		wantCwd := cmp.Or(cwd, info.Cwd)
+		if !filepath.IsAbs(wantCwd) || !sameFile(t, wantCwd, child.Cwd) {
+			t.Errorf("child working directory = %q, want %q", child.Cwd, wantCwd)
+		}
+	}
+	again, err := agent.Client.Agent(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(info, again) {
+		t.Error("startup context changed after running commands")
 	}
 }

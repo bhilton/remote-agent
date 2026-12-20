@@ -96,11 +96,14 @@ exposes `FollowOptions.StartAtEnd`. Resume uses the ordinary cursor.
 M7.22 selects tar members with repeated `include` and `exclude` patterns
 (Q95, FILE-3, FILE-4, ADR 0032). The Go client exposes
 `ArchiveDirectoryWithOptions`. Omitting selectors keeps the whole tree.
+M7.23 reports available OS release, account, elevation and directory
+observations at startup through `GET /v1/agent` (Q96, OPS-8, PRIV-1,
+ADR 0050). Service account and recovery environment checks remain open.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.23, startup context. The [review tracker](framework-api-review.md) records
+with M7.24, filesystem space. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -290,7 +293,7 @@ M7.21 through M7.24 can each be verified independently.
 
 #### Inspect the target
 
-- [ ] **M7.23 — Report startup context** (Q96, OPS-8, PRIV-1,
+- [x] **M7.23 — Report startup context** (Q96, OPS-8, PRIV-1,
   [ADR 0050](adr/0050-target-inspection.md)). Extend `GET /v1/agent`
   with `os_distribution`, `os_version`, `user`, `elevated`, `cwd`,
   `state_dir` and `temp_dir`. Keep platform lookups compatible with

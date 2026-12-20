@@ -23,6 +23,20 @@ type AgentInfo struct {
 	BootID string `json:"boot_id"`
 	// BootMode is "normal", "safe" or "recovery".
 	BootMode string `json:"boot_mode"`
+	// OSDistribution is the Linux distribution identifier, such as ubuntu.
+	OSDistribution string `json:"os_distribution,omitempty"`
+	// OSVersion is the Linux distribution release, Windows major.minor.build or macOS product version.
+	OSVersion string `json:"os_version,omitempty"`
+	// User is the effective account name, qualified on Windows when available.
+	User string `json:"user,omitempty"`
+	// Elevated reports whether the Windows process token is elevated or the Unix effective UID is zero.
+	Elevated *bool `json:"elevated,omitempty"`
+	// Cwd is the absolute working directory inherited by commands that omit cwd.
+	Cwd string `json:"cwd,omitempty"`
+	// StateDir is the absolute configured directory for agent state.
+	StateDir string `json:"state_dir,omitempty"`
+	// TempDir is the absolute default temporary directory at startup.
+	TempDir string `json:"temp_dir,omitempty"`
 }
 
 func (a *api) getAgent(w http.ResponseWriter, r *http.Request) {
