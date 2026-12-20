@@ -42,6 +42,11 @@ empty selection. For example, use `-test.run '^TestAgentDescribesItself$'`
 for a developer-mode and TLS check. The suite timeout bounds the run.
 It does not extend individual agent and helper waits.
 
+To exercise workspace preparation, log readiness and artifact recovery
+together, select `-test.run '^TestFrameworkWorkflow$' -test.v`. Check
+that both `dev` and `tls` pass. The tracked helper deliberately exits 7
+so the controller must collect evidence for a failed command.
+
 Use `-test.short` to skip listeners on all interfaces. Leave
 `REMOTE_AGENT_FULL_DISK` unset unless a disposable, already full test
 volume is available. Platform-specific skips still apply. Python and

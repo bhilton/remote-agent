@@ -28,7 +28,8 @@ if PATH=$guest_path command -v go; then
     exit 1
 fi
 tests=(TestAgentDescribesItself TestProgramWithoutDirectoryIsRefusedWhenEnvSetsPath
-       TestProgramLookupOutsideTheRefusal TestProcessOutlivesTheAgent TestFileIsWrittenReadAndRemoved)
+       TestProgramLookupOutsideTheRefusal TestProcessOutlivesTheAgent TestFileIsWrittenReadAndRemoved
+       TestFrameworkWorkflow)
 selection=$(IFS='|'; echo "${tests[*]}")
 if [[ ${2:-} == full ]]; then selection='.*'; fi
 PATH=$guest_path REMOTE_AGENT_SYSTEMD=0 "$suite" -test.timeout=10m -test.v -test.run="^($selection)$" | tee run.log
