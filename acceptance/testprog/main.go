@@ -38,6 +38,7 @@
 //	             missing, and keep it open the way a program keeps its log
 //	put:TEXT     write TEXT to the file that is held; "\n" in TEXT is a
 //	             line feed
+//	repeat:COUNT:PATH  append the bytes at PATH to the held file COUNT times
 //	release:     close the file that is held
 //	move:A>B     rename the file at A to B
 //	remove:PATH  remove the file at PATH
@@ -193,6 +194,8 @@ func carryOut(step string) {
 		hold(value)
 	case "put":
 		put(strings.ReplaceAll(value, `\n`, "\n"))
+	case "repeat":
+		repeat(value)
 	case "release":
 		release()
 	case "move":
@@ -224,6 +227,24 @@ func put(text string) {
 	}
 	_, err := held.WriteString(text)
 	must(err)
+}
+
+func repeat(value string) {
+	// The path can contain a drive letter followed by a colon on Windows.
+	count, path, _ := strings.Cut(value, ":")
+	n, err := strconv.Atoi(count)
+	if err != nil || n <= 0 || path == "" {
+		usage("expected repeat:COUNT:PATH with a positive count")
+	}
+	if held == nil {
+		usage("repeat without a file that is held")
+	}
+	data, err := os.ReadFile(path)
+	must(err)
+	for range n {
+		_, err := held.Write(data)
+		must(err)
+	}
 }
 
 func release() {

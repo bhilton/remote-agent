@@ -102,11 +102,16 @@ ADR 0050). Service account and recovery environment checks remain open.
 M7.24 queries filesystem capacity and available bytes for an existing
 directory through `GET /v1/files/space` and the Go client method
 `FilesystemSpace` (Q96, OPS-8, ADR 0050).
+M7.25 [verified the workflow on Ubuntu ARM64](experiments/2026-12-framework-workflow.md)
+in `TestFrameworkWorkflow` with exclusive
+workspace creation in both transports. Its in-place cleanup variant
+remains pending with M7.20.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
-Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.25, the portable framework exercise. The [review tracker](framework-api-review.md) records
+Continue with the Windows 10 checks in the
+[combined workflow](#verify-the-combined-workflow). Resolve M7.19 before
+implementing M7.20. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -315,7 +320,7 @@ M7.21 through M7.24 can each be verified independently.
 
 #### Verify the combined workflow
 
-- [ ] **M7.25 — Portable framework exercise** (FILE-1 to FILE-5,
+- [x] **M7.25 — Portable framework exercise** (FILE-1 to FILE-5,
   LOG-2 to LOG-4, PROC-2, OPS-8). Use the Go client and
   `acceptance/testprog` in developer mode and over mutual TLS. Inspect
   the target, prepare an assigned workspace, upload a nested fixture and
