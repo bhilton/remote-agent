@@ -8,6 +8,10 @@
 // received them, its working directory, the environment variables whose
 // names start with TESTPROG_, and whether it inherited a PATH.
 //
+//	testprog context
+//
+// prints its account, elevation, working directory and temporary directory as JSON.
+//
 //	testprog steps [-await-timeout=DURATION] STEP...
 //
 // carries out the steps in order. A step is a name, a colon and a value:
@@ -60,6 +64,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -87,6 +92,8 @@ func main() {
 	switch os.Args[1] {
 	case "dump":
 		dump(os.Args[2:])
+	case "context":
+		dumpContext()
 	case "steps":
 		flags := flag.NewFlagSet("steps", flag.ExitOnError)
 		flags.DurationVar(&awaitTimeout, "await-timeout", defaultWait, "maximum wait per gate")
@@ -108,22 +115,37 @@ func usage(problem string) {
 }
 
 func dump(arguments []string) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		usage(err.Error())
-	}
 	environment := map[string]string{}
 	for _, entry := range os.Environ() {
 		if name, value, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "TESTPROG_") {
 			environment[name] = value
 		}
 	}
-	report := map[string]any{
+	printReport(map[string]any{
 		"args":           arguments,
-		"cwd":            cwd,
 		"env":            environment,
 		"inherited_path": os.Getenv("PATH") != "",
+	})
+}
+
+func dumpContext() {
+	account, err := user.Current()
+	if err != nil {
+		usage(err.Error())
 	}
+	printReport(map[string]any{
+		"user":     account.Username,
+		"elevated": elevated(),
+		"temp_dir": os.TempDir(),
+	})
+}
+
+func printReport(report map[string]any) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		usage(err.Error())
+	}
+	report["cwd"] = cwd
 	if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
 		usage(err.Error())
 	}

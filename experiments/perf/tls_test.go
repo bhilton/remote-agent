@@ -75,6 +75,19 @@ func TestConnectionTrace(t *testing.T) {
 	}
 }
 
+func TestAgentElevation(t *testing.T) {
+	ready := client.AgentInfo{StartedAt: time.Now(), OS: runtime.GOOS, Arch: runtime.GOARCH, Elevated: new(bool)}
+	got := ready
+	got.Elevated = new(bool)
+	if err := checkAgent(&got, false, &ready); err != nil {
+		t.Error(err)
+	}
+	*got.Elevated = true
+	if checkAgent(&got, false, &ready) == nil {
+		t.Error("accepted changed elevation")
+	}
+}
+
 func TestAgentIdentity(t *testing.T) {
 	ready := client.AgentInfo{StartedAt: time.Now(), OS: runtime.GOOS, Arch: runtime.GOARCH}
 	for name, alter := range map[string]func(*client.AgentInfo){

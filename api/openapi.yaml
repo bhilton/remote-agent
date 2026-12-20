@@ -76,6 +76,9 @@ paths:
       description: >
         Returns values that are fixed when the agent starts. `started_at`
         changes when the agent restarts, and `boot_id` when the system does.
+        Unavailable startup observations are omitted. An absent `elevated`
+        means unknown. A reported path does not guarantee writability or
+        existence, and elevation does not establish access.
       responses:
         "200":
           description: The agent's description.
@@ -1172,6 +1175,33 @@ components:
             `safe`: Windows was started in safe mode. `recovery`: the agent's
             configuration says that it runs in a recovery environment.
             `normal`: neither.
+        os_distribution:
+          type: string
+          minLength: 1
+          description: Linux distribution identifier, such as ubuntu.
+        os_version:
+          type: string
+          minLength: 1
+          description: Linux distribution release, Windows major.minor.build or macOS product version.
+        user:
+          type: string
+          minLength: 1
+          description: Effective account name, qualified on Windows when available.
+        elevated:
+          type: boolean
+          description: Whether the Windows process token is elevated or the Unix effective UID is zero.
+        cwd:
+          type: string
+          minLength: 1
+          description: Absolute working directory inherited by commands that omit cwd.
+        state_dir:
+          type: string
+          minLength: 1
+          description: Absolute configured directory for agent state.
+        temp_dir:
+          type: string
+          minLength: 1
+          description: Absolute default temporary directory at startup.
     StartRequest:
       type: object
       description: >

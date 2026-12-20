@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"time"
 
@@ -53,7 +54,8 @@ func checkAgent(got *client.AgentInfo, dev bool, ready *client.AgentInfo) error 
 	if got.StartedAt.IsZero() || got.OS != runtime.GOOS || got.Arch != runtime.GOARCH || got.DeveloperMode != dev {
 		return errors.New("unexpected agent start, platform or developer mode")
 	}
-	if ready != nil && *got != *ready {
+	// Each response decodes a known elevation into a fresh pointer.
+	if ready != nil && !reflect.DeepEqual(got, ready) {
 		return errors.New("agent changed after readiness")
 	}
 	return nil

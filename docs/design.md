@@ -722,7 +722,8 @@ evidence for each.
   `temp_dir` and `elevated`. Query current space by directory through
   `GET /v1/files/space`. Detailed inventory stays in the framework.
   [ADR 0050](adr/0050-target-inspection.md) records the OPS-8 decision.
-  Implementation is pending.
+  M7.23 reports startup observations when available. The filesystem
+  space query remains open for M7.24.
 - **Q95** Support repeated `include` and `exclude` patterns on
   `GET /v1/files/archive`. Exclusions win and unmatched selectors are
   allowed. Patterns use `/` and reject backslashes on every platform.

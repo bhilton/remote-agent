@@ -13,7 +13,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |
 | Live logs | Q94 implemented in M7.21 | [Baseline cost and stale readiness](#log-starting-position-q94) |
 | Artifact collection and recovery | Q95 implemented in M7.22 | [Collection choices and recovery](#artifact-collection-and-recovery-q95) |
-| Target inspection | Q96 settled, implementation pending | [Target facts and pre-test checks](#target-inspection-q96) |
+| Target inspection | M7.23 startup context implemented, M7.24 space query pending | [Target facts and pre-test checks](#target-inspection-q96) |
 | Compatibility review | Q97 and Q98 settled, M8 validation pending | [Mixed versions](#mixed-version-compatibility-q97) and [contract clarifications](#compatibility-checks-before-implementation) |
 | Platform validation | Open | Windows locking, junctions and inherited permissions need target evidence. |
 
@@ -248,7 +248,7 @@ preserve in a supported client under [ADR 0021](adr/0021-repository-layout-and-c
 
 | Framework task | Client responsibility | Framework responsibility |
 | --- | --- | --- |
-| Inspect the target | Return version, OS, architecture, boot ID and boot mode from `GET /v1/agent`. | Check assignment separately. Use the planned M7.24 space query on the destination volume and tracked probes for required tools. A space check cannot reserve space. Handle `disk_full` during staging. |
+| Inspect the target | Read version, OS release, architecture, boot ID, boot mode, account, elevation and startup paths from `GET /v1/agent`. | Check assignment separately. Use the planned M7.24 space query on the destination volume and tracked probes for required tools. A space check cannot reserve space. Handle `disk_full` during staging. |
 | Launch a short probe | Offer start with a bounded wait and optional inline output. Return process state and output completeness. | Check `outcome` and exit code. An HTTP success can carry `start_failed`. |
 | Supervise a suite | Expose command deadline, wait duration and transport timeout independently. Return a still-running process when a wait expires. | Persist request and process IDs. Stop and wait on cancellation. Record the verdict before fetching missing output (Q86). |
 | Wait for a service | Offer process lookup and resumable output and file streams. | Track the helper separately. Race a bounded application probe against early exit. A readiness marker in a shared log can belong to another run. |
@@ -424,7 +424,10 @@ required verdicts before publishing results.
 ### Target inspection (Q96)
 
 [ADR 0050](adr/0050-target-inspection.md) records the OPS-8 decision.
-Implementation is pending. Keep detailed inventory in the framework.
+M7.23 reports the startup context. Treat a missing observation as
+unknown, including on older agents. A known `false` for `elevated` means a
+non-elevated Windows token or a nonzero Unix effective UID. Check access
+separately. Keep detailed inventory in the framework.
 
 | Operation | Checks for implementation |
 | --- | --- |
