@@ -65,6 +65,26 @@ agent and the inode test kept it running. A reboot would discard
 that filesystem. The experiment does not cover delayed writeback
 failures or power loss.
 
+## Filesystem space during exhaustion
+
+On 2026-12-20 the portable suite built from
+`bfca350539d2820a5552404548ba3d8badd6ae6c` ran on Ubuntu 24.04.5 ARM64
+with the setup above. `TestFullStateVolume`, `TestFilesystemSpace` and
+`TestFilesystemSpaceErrors` each passed five times without skips (OPS-8,
+[ADR 0050](../adr/0050-target-inspection.md)).
+
+The reported state directory initially had space available. After a
+new process request failed with `disk_full`, the same agent reported
+4,194,304 total bytes and zero available bytes for that directory.
+A link from the ext4 workspace into state gave the same counts.
+The workspace itself matched the OS reading on ext4. The ordinary
+space query passed in developer mode and over mutual TLS. These runs
+did not exercise account quotas.
+
+To repeat only these cases, use the empty mount below and select
+`-test.run '^(TestFullStateVolume|TestFilesystemSpace|TestFilesystemSpaceErrors)$'`
+on the first suite invocation. Stop before filling the upload destination.
+
 ## Repeat
 
 Follow the [ARM64 setup](2026-12-ubuntu-arm64-bundle.md#repeat-the-run)
