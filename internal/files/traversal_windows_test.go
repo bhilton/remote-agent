@@ -43,6 +43,11 @@ func fixtureEntry(path string) (windows.Win32finddata, error) {
 func TestTraversalJunction(t *testing.T) {
 	base := traversalFixture(t)
 
+	target, err := filepath.Abs(filepath.Join(base, "outside"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the temporary directory out of cmd.exe's command line.
 	cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", `work\junction`, "outside")
 	cmd.Dir = base
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -55,6 +60,7 @@ func TestTraversalJunction(t *testing.T) {
 		}
 	})
 	requireMountTag(t, link)
+	requireSubstitute(t, link, `\??\`+target)
 	requireOutsideJunction(t, base, link)
 	if stopped, err := probePath(base, "work/junction/nested"); stopped != "junction" || err != windows.ERROR_REPARSE_POINT_ENCOUNTERED {
 		t.Fatalf("expected reparse point refusal at junction, stopped at %q (%v)", stopped, err)
@@ -71,6 +77,26 @@ func requireMountTag(t *testing.T, link string) {
 	t.Logf("%s attributes=%#x tag=%#x", filepath.Base(link), entry.FileAttributes, entry.Reserved0)
 	if entry.FileAttributes&attrs != attrs || entry.Reserved0 != windows.IO_REPARSE_TAG_MOUNT_POINT {
 		t.Fatalf("unexpected attributes or tag for %s", link)
+	}
+}
+
+func requireSubstitute(t *testing.T, path, want string) {
+	t.Helper()
+	// Read the entry itself even when the junction leads to a mounted folder.
+	h, err := open(path, 0, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer windows.CloseHandle(h)
+	var buf [windows.MAXIMUM_REPARSE_DATA_BUFFER_SIZE]byte
+	var n uint32
+	if err := windows.DeviceIoControl(h, windows.FSCTL_GET_REPARSE_POINT, nil, 0, &buf[0], uint32(len(buf)), &n, nil); err != nil {
+		t.Fatalf("FSCTL_GET_REPARSE_POINT %s: %v", path, err)
+	}
+	got := mountSubstitute(buf[:n])
+	t.Logf("%s substitute=%q", filepath.Base(path), got)
+	if !strings.EqualFold(got, want) {
+		t.Errorf("%s: expected substitute %q", path, want)
 	}
 }
 
@@ -106,8 +132,14 @@ func TestTraversalMounts(t *testing.T) {
 		t.Fatalf("expected dangling junction to have no target, got %v", err)
 	}
 
-	names := []string{"junction", "dangling", "mount"}
-	for _, name := range names {
+	targets := []struct{ name, target string }{
+		{"junction", filepath.Join(base, "outside")},
+		{"dangling", filepath.Join(base, "missing")},
+		{"via-mount", filepath.Join(work, "mount")},
+		{"mount", strings.TrimPrefix(want, `\\?\`)},
+	}
+	for _, entry := range targets {
+		name := entry.name
 		path := filepath.Join(work, name)
 		requireMountTag(t, path)
 		// A failed query does not identify a junction. Only the mounted
@@ -117,15 +149,18 @@ func TestTraversalMounts(t *testing.T) {
 		if name == "mount" && (err != nil || !strings.EqualFold(volume, want)) {
 			t.Fatalf("expected mounted volume %q", want)
 		}
+		requireSubstitute(t, path, `\??\`+entry.target)
 	}
 
 	checkSentinels := func() {
 		requireContent(t, filepath.Join(base, "outside", "sentinel"), "keep")
 		requireContent(t, filepath.Join(work, "mount", "sentinel"), "mounted")
+		requireContent(t, filepath.Join(work, "via-mount", "sentinel"), "mounted")
 	}
 	checkSentinels()
 	t.Cleanup(checkSentinels)
-	for _, name := range names {
+	for _, entry := range targets {
+		name := entry.name
 		for _, path := range []string{"work/" + name, "work/" + name + "/nested"} {
 			if stop, err := probePath(base, path); stop != name || err != windows.ERROR_REPARSE_POINT_ENCOUNTERED {
 				t.Errorf("%s: expected reparse point refusal at %s, stopped at %q (%v)", path, name, stop, err)

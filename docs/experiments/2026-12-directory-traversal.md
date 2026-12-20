@@ -146,11 +146,52 @@ association survived. These observations support refusing descent.
 They do not establish a positive way to identify a removable child
 junction when a volume lookup fails.
 
+### Reading the junction target
+
+Open the final entry with `FILE_FLAG_OPEN_REPARSE_POINT` and
+`FILE_FLAG_BACKUP_SEMANTICS` so the [handle](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+refers to the redirect itself. Use
+[`FSCTL_GET_REPARSE_POINT`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_get_reparse_point)
+to read its [substitute name](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_reparse_data_buffer).
+The display name can differ. The [decoder tests](../../internal/files/junction_probe_test.go)
+cover both name orders, misleading display names, truncated buffers,
+invalid ranges and malformed UTF-16.
+
+Compare each substitute name with the known fixture target, ignoring
+case. A fourth entry, `via-mount`, is a junction to the mounted folder.
+Reading the same sentinel through both names checks that they reach
+the same data. Reading each entry separately tests whether Windows
+preserves the distinction between them.
+
+On 2026-12-20, revision `6d8e5a2` gave the same results on
+[Windows Server 2022](https://github.com/bhilton/remote-agent/actions/runs/50634340015/job/156240089186)
+and [Windows Server 2025](https://github.com/bhilton/remote-agent/actions/runs/50634340015/job/156240089245).
+The table abbreviates the temporary directory and each image's GUID.
+
+| Entry | Substitute name | Volume query |
+| --- | --- | --- |
+| Ordinary junction | `\??\D:\…\outside` | Invalid parameter |
+| Dangling junction | `\??\D:\…\missing` | Invalid parameter |
+| Junction to the mounted folder | `\??\D:\…\work\mount` | Invalid parameter |
+| Mounted folder | `\??\Volume{GUID}\` | Matched the image volume GUID |
+
+All four entries shared tag `0xa0000003`. The walk stopped at each
+entry in all three positions. Both sentinels and the mount association
+survived. The drive path positively distinguished these junctions even
+when the target was missing or led to another volume.
+
+For the next probe, restrict candidates to mount-point entries with
+a drive-absolute substitute naming a directory below the drive root.
+Keep volume names, roots, other namespaces, unreadable records and
+ambiguous forms closed to cleanup. The comparisons here use known
+targets. They do not establish that every drive path is safe to unlink.
+
 ### Windows 10 checks
 
 On a disposable Windows 10 system, compare an ordinary junction,
-a dangling junction and a separately mounted test volume under the same
-parent. Test each as the requested directory, an ancestor and a child.
+a dangling junction, a separately mounted test volume and a junction
+to that mount under the same parent. Compare the raw substitute names.
+Test each as the requested directory, an ancestor and a child.
 Verify the association with the volume independently before and after.
 Require positive identification before removing a child junction.
 A failed volume query cannot establish that it is a junction. Include
