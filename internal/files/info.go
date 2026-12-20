@@ -103,14 +103,21 @@ func OpenListing(path string, opts ListOptions) (*Listing, error) {
 
 // readDirectory returns the entries of a directory, sorted by name.
 func readDirectory(path string) ([]fs.DirEntry, error) {
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := requireDirectory(path); err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("%s: %w", path, ErrNotADirectory)
-	}
 	return os.ReadDir(path)
+}
+
+func requireDirectory(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s: %w", path, ErrNotADirectory)
+	}
+	return nil
 }
 
 // Each calls visit for every entry, a directory before what it holds and

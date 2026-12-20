@@ -35,15 +35,20 @@ Detailed hardware and software inventory stays in the framework.
 
 `GET /v1/files/space?path=...` takes an existing absolute directory under
 the path rules of [ADR 0032](0032-file-access.md). On each call return
-`total_bytes` for the capacity of the filesystem serving that directory
-and `available_bytes` for the bytes available to the agent account, both
-as integers. Use the existing file errors for a missing, inaccessible or
-wrong-type path. Never substitute another directory or zero on error.
+the integer byte counts the OS reports to the agent account for the
+filesystem serving that directory. Follow symbolic links. `total_bytes`
+is the reported capacity and `available_bytes` is the space available to
+the caller. Both may reflect quotas, as on Windows with
+[GetDiskFreeSpaceEx](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw).
+Zero available bytes is a successful observation. Use the existing file errors
+for a missing, inaccessible or wrong-type path. Never substitute another directory or zero on error.
 
 ## Alternatives considered
 
 - **Run a tracked command for each check.** This requires platform-specific
   tools and writable agent state for routine observations.
+- **Require capacity independent of quotas.** The physical volume size
+  can overstate what the account can use and may be unavailable on shares.
 - **Report a single disk figure at startup.** It can be stale before the
   first test and describe a different volume than the destination.
 - **Return full inventory and environment variables.** The framework

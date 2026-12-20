@@ -13,7 +13,7 @@ to requirements, endpoints and client interfaces need separate decisions.
 | Process execution and readiness | Q93 settled, framework owns readiness | [Readiness signals and early exit](#application-readiness-q93) |
 | Live logs | Q94 implemented in M7.21 | [Baseline cost and stale readiness](#log-starting-position-q94) |
 | Artifact collection and recovery | Q95 implemented in M7.22 | [Collection choices and recovery](#artifact-collection-and-recovery-q95) |
-| Target inspection | M7.23 startup context implemented, M7.24 space query pending | [Target facts and pre-test checks](#target-inspection-q96) |
+| Target inspection | Q96 implemented in M7.23 and M7.24 | [Target facts and pre-test checks](#target-inspection-q96) |
 | Compatibility review | Q97 and Q98 settled, M8 validation pending | [Mixed versions](#mixed-version-compatibility-q97) and [contract clarifications](#compatibility-checks-before-implementation) |
 | Platform validation | Open | Windows locking, junctions and inherited permissions need target evidence. |
 
@@ -248,7 +248,7 @@ preserve in a supported client under [ADR 0021](adr/0021-repository-layout-and-c
 
 | Framework task | Client responsibility | Framework responsibility |
 | --- | --- | --- |
-| Inspect the target | Read version, OS release, architecture, boot ID, boot mode, account, elevation and startup paths from `GET /v1/agent`. | Check assignment separately. Use the planned M7.24 space query on the destination volume and tracked probes for required tools. A space check cannot reserve space. Handle `disk_full` during staging. |
+| Inspect the target | Read version, OS release, architecture, boot ID, boot mode, account, elevation and startup paths from `GET /v1/agent`. | Check assignment separately. Use the space query on the destination volume and tracked probes for required tools. A space check cannot reserve space. Handle `disk_full` during staging. |
 | Launch a short probe | Offer start with a bounded wait and optional inline output. Return process state and output completeness. | Check `outcome` and exit code. An HTTP success can carry `start_failed`. |
 | Supervise a suite | Expose command deadline, wait duration and transport timeout independently. Return a still-running process when a wait expires. | Persist request and process IDs. Stop and wait on cancellation. Record the verdict before fetching missing output (Q86). |
 | Wait for a service | Offer process lookup and resumable output and file streams. | Track the helper separately. Race a bounded application probe against early exit. A readiness marker in a shared log can belong to another run. |
@@ -434,9 +434,10 @@ separately. Keep detailed inventory in the framework.
 | `GET /v1/agent` | Compare `user`, `elevated`, `cwd` and `temp_dir` with a tracked child using defaults. Exercise a service account and an explicit command directory. Distinguish false from unavailable elevation. Confirm the OS release describes the running environment during recovery. |
 | `GET /v1/files/space` | Query the workspace and reported `state_dir` on separate volumes. Check current values against the OS under the same account. Distinguish zero available bytes from lookup failure. |
 
-The [full-volume trial](experiments/2026-12-ubuntu-full-state.md) exercised
-state exhaustion and a separate upload destination. Verify the new query
-also works when the agent cannot create a process record.
+M7.24 returns `total_bytes` and `available_bytes` as reported to the agent
+account. Quotas can affect both. A successful zero is distinct from an
+error. The [full-volume fixture](experiments/2026-12-ubuntu-full-state.md)
+checks that the query works when the agent cannot create a process record.
 
 ## Mixed-version compatibility (Q97)
 

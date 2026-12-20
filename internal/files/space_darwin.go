@@ -1,0 +1,7 @@
+package files
+
+import "golang.org/x/sys/unix"
+
+func spaceBlockSize(stat *unix.Statfs_t) int64 {
+	return int64(stat.Bsize)
+}

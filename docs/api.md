@@ -300,6 +300,7 @@ See [ADR 0032](adr/0032-file-access.md).
 | `GET /v1/files/content?path=` | The bytes of a regular file from `offset` on. `follow=true` keeps the response open and sends bytes as they are appended. |
 | `PUT /v1/files/content?path=` | Create or replace a file with the request body. Optional `mode` and `create_parents`. |
 | `GET /v1/files/stat?path=` | Type, size, modification time and permission bits. Follows symbolic links. |
+| `GET /v1/files/space?path=` | Current capacity and available bytes reported to the agent account for an existing directory. Follows symbolic links ([ADR 0050](adr/0050-target-inspection.md)). |
 | `GET /v1/files/list?path=&recursive=` | Directory listing |
 | `GET /v1/files/checksum?path=` | SHA-256 of a file, computed on request |
 | `GET /v1/files/archive?path=` | A directory tree as one tar stream |
