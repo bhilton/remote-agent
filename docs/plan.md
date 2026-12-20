@@ -99,11 +99,14 @@ M7.22 selects tar members with repeated `include` and `exclude` patterns
 M7.23 reports available OS release, account, elevation and directory
 observations at startup through `GET /v1/agent` (Q96, OPS-8, PRIV-1,
 ADR 0050). Service account and recovery environment checks remain open.
+M7.24 queries filesystem capacity and available bytes for an existing
+directory through `GET /v1/files/space` and the Go client method
+`FilesystemSpace` (Q96, OPS-8, ADR 0050).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Continue the [framework API changes](#framework-api-changes-before-windows-10)
-with M7.24, filesystem space. The [review tracker](framework-api-review.md) records
+with M7.25, the portable framework exercise. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -301,7 +304,7 @@ M7.21 through M7.24 can each be verified independently.
   directory with the response. Verify an explicit working directory
   override, false versus unknown elevation, unavailable OS data and a
   client decoding a response without the additions.
-- [ ] **M7.24 — Query filesystem space** (Q96, OPS-8, ADR 0050).
+- [x] **M7.24 — Query filesystem space** (Q96, OPS-8, ADR 0050).
   Query an existing directory at request time through `GET /v1/files/space`.
   Check total and account-available bytes against the target OS. Cover
   missing, inaccessible and wrong-type paths. Distinguish zero available

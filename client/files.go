@@ -139,6 +139,25 @@ func (c *Client) WriteFile(ctx context.Context, path string, content io.Reader, 
 	return written, status == http.StatusCreated, nil
 }
 
+// FilesystemSpace holds current byte counts reported to the agent account.
+// Both counts may reflect quotas.
+type FilesystemSpace struct {
+	// TotalBytes is the reported filesystem capacity.
+	TotalBytes uint64 `json:"total_bytes"`
+	// AvailableBytes is the space available to the agent, possibly zero.
+	AvailableBytes uint64 `json:"available_bytes"`
+}
+
+// FilesystemSpace queries the filesystem serving an existing absolute
+// directory (GET /v1/files/space). It follows links and reserves no space.
+func (c *Client) FilesystemSpace(ctx context.Context, path string) (*FilesystemSpace, error) {
+	var space FilesystemSpace
+	if err := c.getJSON(ctx, "/v1/files/space", filePath(path), &space); err != nil {
+		return nil, err
+	}
+	return &space, nil
+}
+
 // StatFile describes what a path names (GET /v1/files/stat). A symbolic
 // link is followed. Nothing at the path is the error code "file_not_found".
 func (c *Client) StatFile(ctx context.Context, path string) (*FileInfo, error) {

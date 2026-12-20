@@ -19,11 +19,19 @@ import (
 // TestFullStateVolume measures both sides of the last available page.
 // The journal of an already running command has a page. A new one does not.
 func TestFullStateVolume(t *testing.T) {
-	covers(t, "QA-1", "PROC-2", "PROC-3", "PROC-9", "ADR 0005", "ADR 0012", "ADR 0027", "ADR 0029")
+	covers(t, "OPS-8", "ADR 0050", "QA-1", "PROC-2", "PROC-3", "PROC-9", "ADR 0005", "ADR 0012", "ADR 0027", "ADR 0029")
 	scratch := t.TempDir()
 	dir, fsid := stateTmpfs(t, scratch)
 	state := withSetting("state_dir", filepath.Join(dir, "state"))
 	agent := startAgent(t, state)
+	info, err := agent.Client.Agent(caseContext(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := agent.Client.FilesystemSpace(caseContext(t), info.StateDir)
+	if err != nil || initial.TotalBytes != stateTmpfsSize || initial.AvailableBytes == 0 {
+		t.Fatalf("initial state space = %+v, error %v", initial, err)
+	}
 	hold := newGate(t)
 	marks := filepath.Join(scratch, "prior")
 	prior := client.StartRequest{RequestID: "prior", Argv: steps("out:prefix", "mark:"+marks, "await:"+hold.path, "err:late", "exit:6")}
@@ -44,11 +52,22 @@ func TestFullStateVolume(t *testing.T) {
 	blockedMark := filepath.Join(scratch, "blocked")
 	blocked := client.StartRequest{RequestID: "blocked", Argv: steps("mark:"+blockedMark, "exit:8")}
 	ctx := caseContext(t)
-	_, _, err := agent.Client.StartProcess(ctx, blocked, client.ProcessOptions{Wait: true})
+	_, _, err = agent.Client.StartProcess(ctx, blocked, client.ProcessOptions{Wait: true})
 	requireErrorCode(t, err, http.StatusInternalServerError, "disk_full")
 	if !strings.Contains(err.Error(), "request.json") {
 		t.Fatalf("missing request diagnostic: %v", err)
 	}
+	// A controller still needs to diagnose state exhaustion when it cannot
+	// launch a command. The workspace lives on a different filesystem.
+	full, err := agent.Client.FilesystemSpace(ctx, info.StateDir)
+	if err != nil || full.TotalBytes != stateTmpfsSize || full.AvailableBytes != 0 {
+		t.Fatalf("full state space = %+v, error %v", full, err)
+	}
+	checkFilesystemSpace(t, agent, scratch)
+	// Following this link must cross from the workspace to the full volume.
+	link := filepath.Join(scratch, "state-link")
+	makeLink(t, info.StateDir, link)
+	checkFilesystemSpace(t, agent, link)
 	hold.open()
 	requireExited(t, waitFinished(t, agent, first.ID), 6)
 	if got := readOutput(t, agent, first.ID, client.Stderr, client.OutputOptions{}); got != "" {

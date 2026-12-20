@@ -120,6 +120,26 @@ func (a *api) statFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fileBodyOf(info))
 }
 
+type spaceBody struct {
+	TotalBytes     uint64 `json:"total_bytes"`
+	AvailableBytes uint64 `json:"available_bytes"`
+}
+
+// filesystemSpace is GET /v1/files/space.
+func (a *api) filesystemSpace(w http.ResponseWriter, r *http.Request) {
+	_, path, err := fileRequest(r)
+	if err != nil {
+		a.failFile(w, err)
+		return
+	}
+	total, available, err := files.Space(path)
+	if err != nil {
+		a.failFile(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, spaceBody{TotalBytes: total, AvailableBytes: available})
+}
+
 // checksumFile is GET /v1/files/checksum. It reads the whole file, so the
 // answer takes as long as that does.
 func (a *api) checksumFile(w http.ResponseWriter, r *http.Request) {

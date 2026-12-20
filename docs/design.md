@@ -185,8 +185,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   configuration it uses ([ADR 0019](adr/0019-configuration.md)).
 - **OPS-8** A controller must be able to inspect the agent's OS release,
   execution account, elevation and working, state and temporary directories
-  and query filesystem capacity and available bytes for a directory without
-  launching a command ([ADR 0050](adr/0050-target-inspection.md)).
+  and query the capacity and available bytes the OS reports to the agent
+  account for a directory without launching a command
+  ([ADR 0050](adr/0050-target-inspection.md)).
 
 ### 3.9 Security
 - **SEC-1** Authentication and encryption must be on by default
@@ -719,11 +720,12 @@ evidence for each.
   needed to identify and switch supported versions compatible. Confirm the
   pin before preparing the workspace ([ADR 0013](adr/0013-self-update.md)).
 - **Q96** Report OS and execution context in `GET /v1/agent`, including
-  `temp_dir` and `elevated`. Query current space by directory through
-  `GET /v1/files/space`. Detailed inventory stays in the framework.
+  `temp_dir` and `elevated`. Query `GET /v1/files/space` for the current
+  capacity and available space reported to the agent account for a
+  directory. Detailed inventory stays in the framework.
   [ADR 0050](adr/0050-target-inspection.md) records the OPS-8 decision.
-  M7.23 reports startup observations when available. The filesystem
-  space query remains open for M7.24.
+  M7.23 reports startup observations when available. M7.24 queries
+  filesystem space on demand.
 - **Q95** Support repeated `include` and `exclude` patterns on
   `GET /v1/files/archive`. Exclusions win and unmatched selectors are
   allowed. Patterns use `/` and reject backslashes on every platform.

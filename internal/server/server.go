@@ -39,6 +39,7 @@ func NewHandler(info AgentInfo, processes *tracker.Tracker, log *slog.Logger) ht
 	handle(mux, "/v1/files", methods{http.MethodDelete: a.deleteFile})
 	handle(mux, "/v1/files/content", methods{http.MethodGet: a.getFileContent, http.MethodPut: a.putFileContent})
 	handle(mux, "/v1/files/stat", methods{http.MethodGet: a.statFile})
+	handle(mux, "/v1/files/space", methods{http.MethodGet: a.filesystemSpace})
 	handle(mux, "/v1/files/list", methods{http.MethodGet: a.listFiles})
 	handle(mux, "/v1/files/checksum", methods{http.MethodGet: a.checksumFile})
 	handle(mux, "/v1/files/archive", methods{http.MethodGet: a.archiveFiles})

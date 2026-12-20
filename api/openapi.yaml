@@ -658,6 +658,36 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /v1/files/space:
+    get:
+      operationId: filesystemSpace
+      summary: Query filesystem space for an existing directory
+      description: >
+        Follow symbolic links and query the filesystem serving the directory
+        on each request. Both counts reflect what the operating system reports
+        to the agent account and may reflect quotas. A successful query can
+        report zero available bytes. It reserves no space. A missing path
+        returns 404 `file_not_found`, a denied lookup 403 `permission_denied`
+        and a file in place of a directory 409 `not_a_directory`.
+      parameters:
+        - $ref: "#/components/parameters/FilePath"
+      responses:
+        "200":
+          description: Current space reported to the agent account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FilesystemSpace"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /v1/files/list:
     get:
       operationId: listFiles
@@ -1611,6 +1641,18 @@ components:
             Windows.
         sha256:
           $ref: "#/components/schemas/SHA256"
+    FilesystemSpace:
+      type: object
+      required: [total_bytes, available_bytes]
+      properties:
+        total_bytes:
+          type: integer
+          minimum: 0
+          description: Filesystem capacity in bytes reported to the agent account.
+        available_bytes:
+          type: integer
+          minimum: 0
+          description: Bytes available to the agent account.
     FileList:
       type: object
       required: [entries]
