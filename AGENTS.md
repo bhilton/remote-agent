@@ -307,6 +307,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   each kind of wrong response.
 - `client` imports only the standard library and `internal/tlsfiles`, which
   itself imports only the standard library (ADR 0021).
+- Run `go mod tidy -diff` to check module files. Follow the
+  [dependency update guide](docs/dependencies.md) for Renovate PRs.
 - Check and test everything: `go vet ./...` and `go test ./...`. This includes
   the acceptance suite, which builds the agent and starts its own agents.
 - With the race detector: `go test -race ./...`. It needs cgo, which is on by

@@ -33,6 +33,16 @@ not recalled.
 - A library that is still at version 0 is pinned, and its changelog is read
   before the version is raised.
 
+**Updates.** Run Renovate in a scheduled GitHub Actions job for this
+repository. A fine-grained token in a branch-restricted environment
+lets update PRs run CI without a separate GitHub App installation.
+The job also runs on manual dispatch from the default branch. Keep
+shipped dependencies individually reviewable. Group routine indirect Go
+updates so their versions can advance without waiting for a direct
+dependency to raise its minimum. Pin workflow actions by commit with
+a release comment so that CI runs reviewed code and the version stays
+visible. The [maintainer guide](../dependencies.md) describes the checks.
+
 **Command line.** The command line is parsed with `github.com/alecthomas/kong`.
 No option is bound to an environment variable, because settings never come
 from the environment (ADR 0019).
@@ -50,6 +60,11 @@ reasoning says that the project avoids dependencies, this record is the
 current rule.
 
 ## Alternatives considered
+- **Hosted Renovate app.** It manages its own credentials, but installing
+  an external app may require approval after a repository transfer.
+- **Built-in workflow token.** Updating workflow files needs workflow
+  write access. CI for PRs opened with the built-in token can also
+  require manual approval.
 - **Standard library only, with each exception argued separately.** It keeps
   the dependency list short, but it makes the project write and maintain code
   that a well-kept library already provides, such as checking a response
@@ -65,6 +80,9 @@ current rule.
   and the binaries would no longer be static.
 
 ## Consequences
+- The token owner must rotate the credential and replace it after a
+  transfer. The destination must permit the action, image and token.
+  The update policy stays in the repository.
 - `go.mod` lists dependencies, and reviewing one happens where it is added to
   the list in the acceptance suite.
 - An upgrade of a version 0 library can change behavior. For the OpenAPI
