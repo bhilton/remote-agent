@@ -96,11 +96,14 @@ func New(opts Options) (*Tracker, error) {
 		byRequestID:   map[string]string{},
 		listBound:     maxListedRecords,
 	}
+	t.store.RemoveAbandoned(func(name string, err error) {
+		t.log.Warn("could not clean abandoned process creation", "directory", name, "error", err.Error())
+	})
 	ids, err := t.store.IDs()
 	if err != nil {
 		return nil, err
 	}
-	// Even incomplete or unreadable directories count for ordering. A
+	// Even directories with missing records count for ordering. A
 	// clock set back must not put new processes behind a list cursor (ADR 0039).
 	if len(ids) > 0 {
 		t.ids.StartAfter(ids[len(ids)-1])
@@ -114,18 +117,16 @@ func New(opts Options) (*Tracker, error) {
 func (t *Tracker) recoverProcess(id string) {
 	dir := t.store.Dir(id)
 	request, err := dir.ReadRequest()
-	if errors.Is(err, process.ErrNotFound) {
-		// The directory was never completed.
-		return
+	// A command may have run even if the execution details or journal
+	// cannot be read. Reserve any verified identity first (ADR 0027).
+	if request != nil && request.RequestID != "" {
+		t.byRequestID[request.RequestID] = id
 	}
 	if err != nil {
-		t.reportUnreadable(id, err)
+		if !errors.Is(err, process.ErrNotFound) {
+			t.reportUnreadable(id, err)
+		}
 		return
-	}
-	// An unreadable journal can still belong to a command that ran.
-	// Reserve the ID before reading any other record (ADR 0027).
-	if request.RequestID != "" {
-		t.byRequestID[request.RequestID] = id
 	}
 	p, err := dir.LoadFromRequest(request)
 	if err != nil {

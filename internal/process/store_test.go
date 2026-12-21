@@ -9,8 +9,8 @@ import (
 )
 
 // The IDs of a store are the names of its directories that have the form of
-// an ID, sorted, whether or not their records can be read. A directory that
-// is being removed, a file and a name of another form are not among them.
+// an ID, sorted, whether or not their records can be read. Staging and
+// removal directories, files and unrelated names are not among them.
 func TestStoreIDs(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "processes")
 	store := NewStore(root)
@@ -28,10 +28,11 @@ func TestStoreIDs(t *testing.T) {
 	if _, err := store.Create(complete, request, now, ""); err != nil {
 		t.Fatal(err)
 	}
-	incomplete := generator.Next(now)
+	missing := generator.Next(now)
+	staged := generator.Next(now) + creatingMark
 	removing := generator.Next(now)
 	file := generator.Next(now)
-	for _, dir := range []string{incomplete, removing + removingMark, "not-an-id"} {
+	for _, dir := range []string{missing, staged, removing + removingMark, "not-an-id"} {
 		if err := os.Mkdir(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +45,7 @@ func TestStoreIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{complete, incomplete}; !slices.Equal(ids, want) {
+	if want := []string{complete, missing}; !slices.Equal(ids, want) {
 		t.Errorf("the store has the IDs %v, want %v", ids, want)
 	}
 }

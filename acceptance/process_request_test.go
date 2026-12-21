@@ -2,6 +2,8 @@ package acceptance
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,6 +57,75 @@ func startIsSafeToRepeat(t *testing.T, mode agentMode) {
 	}
 }
 
+// A crash before publication can leave a complete request in staging.
+// That request must neither reserve its ID nor survive startup cleanup.
+func TestAbandonedProcessCreation(t *testing.T) {
+	covers(t, "PROC-2", "ADR 0027")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir))
+	request := client.StartRequest{RequestID: "staged", Argv: steps("exit:4")}
+	first := startProcess(t, agent, request)
+	requireExited(t, waitFinished(t, agent, first.ID), 4)
+	agent.Stop()
+
+	// Reuse only the request bytes to reconstruct the pre-publication state.
+	dir := filepath.Join(agent.StateDir, "processes", first.ID)
+	staged := dir + ".creating"
+	if err := os.Mkdir(staged, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "request.json"), filepath.Join(staged, "request.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	restarted := startAgent(t, inConfigDir(configDir))
+	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("abandoned creation still present: %v", err)
+	}
+	next := startProcess(t, restarted, request)
+	requireExited(t, waitFinished(t, restarted, next.ID), 4)
+}
+
+// An invalid execution field cannot erase the request identity at restart.
+func TestRetryWithDamagedRequestDetails(t *testing.T) {
+	covers(t, "PROC-2", "ADR 0027")
+	t.Parallel()
+	configDir := t.TempDir()
+	agent := startAgent(t, inConfigDir(configDir))
+	marks := filepath.Join(t.TempDir(), "marks")
+	request := client.StartRequest{RequestID: "retained", Argv: steps("mark:"+marks, "exit:4")}
+	first := startProcess(t, agent, request)
+	requireExited(t, waitFinished(t, agent, first.ID), 4)
+	agent.Stop()
+
+	path := filepath.Join(agent.StateDir, "processes", first.ID, "request.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal(data, &record); err != nil {
+		t.Fatal(err)
+	}
+	record["argv"] = json.RawMessage("42")
+	data, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLocal(t, path, string(data))
+	restarted := startAgent(t, inConfigDir(configDir))
+	opts := client.ProcessOptions{Wait: true}
+	_, _, retryErr := restarted.Client.StartProcess(t.Context(), request, opts)
+	requireLocal(t, marks, "run\n")
+	requireErrorCode(t, retryErr, http.StatusInternalServerError, "internal")
+	request.Argv = steps("exit:5")
+	_, _, conflictErr := restarted.Client.StartProcess(t.Context(), request, opts)
+	requireErrorCode(t, conflictErr, http.StatusConflict, "request_id_reused")
+}
+
 // A journal the agent cannot decode can still belong to a command that ran.
 // The request record alone must prevent another launch after restart.
 func TestRetryWithUnreadableJournal(t *testing.T) {
@@ -70,7 +141,7 @@ func TestRetryWithUnreadableJournal(t *testing.T) {
 
 	// Simulate an unsupported complete record. A torn line is ignored.
 	journal := filepath.Join(agent.StateDir, "processes", first.ID, "runner.ndjson")
-	appendLocal(t, journal, `{"format":2,"event":"extra"}`+"\n")
+	appendLocal(t, journal, `{"format":3,"event":"extra"}`+"\n")
 	restarted := startAgent(t, inConfigDir(configDir))
 	// Wait so an accidental second run leaves its mark before we count.
 	opts := client.ProcessOptions{Wait: true}

@@ -60,11 +60,18 @@ func now() time.Time {
 func (t *Tracker) repeated(id string, request *process.Request) (*process.Process, error) {
 	dir := t.store.Dir(id)
 	earlier, err := dir.ReadRequest()
-	if err != nil {
+	if earlier == nil {
 		return nil, err
 	}
-	if earlier.Fingerprint != request.Fingerprint() {
+	// A changed identity cannot establish either a match or a conflict.
+	if earlier.RequestID != request.RequestID {
+		return nil, fmt.Errorf("process %s: request ID changed", id)
+	}
+	if earlier.Fingerprint != "" && earlier.Fingerprint != request.Fingerprint() {
 		return nil, ErrRequestIDReused
+	}
+	if err != nil {
+		return nil, err
 	}
 	p, err := dir.LoadFromRequest(earlier)
 	if err != nil {

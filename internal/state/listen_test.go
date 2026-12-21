@@ -1,6 +1,7 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,13 +53,23 @@ func TestWriteListenFileReplacesStaleFile(t *testing.T) {
 	}
 }
 
+func TestDurableWriteRequiresParent(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	if err := WriteFileDurable(filepath.Join(dir, "record.json"), nil); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing directory: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("parent was recreated: %v", err)
+	}
+}
+
 // Records are written whole or not at all: a reader never finds half a file
 // under the record's name, and nothing temporary stays behind.
 func TestWriteFile(t *testing.T) {
 	writers := map[string]func(string, []byte) error{"atomic": WriteFileAtomic, "durable": WriteFileDurable}
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "made", "on", "demand")
+			dir := t.TempDir()
 			path := filepath.Join(dir, "record.json")
 			for _, content := range []string{"first", "the second is longer", ""} {
 				if err := write(path, []byte(content)); err != nil {

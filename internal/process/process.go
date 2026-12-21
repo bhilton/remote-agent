@@ -92,7 +92,7 @@ func (p *Process) Finished() bool {
 }
 
 // Load reads the records in dir and returns the state they describe. It
-// returns ErrNotFound when the directory holds no request.
+// returns ErrNotFound when the process directory is absent.
 func (d Dir) Load() (*Process, error) {
 	request, err := d.ReadRequest()
 	if err != nil {
