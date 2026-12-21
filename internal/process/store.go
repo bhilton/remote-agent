@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bhilton/remote-agent/internal/buildinfo"
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
@@ -41,6 +42,9 @@ func (s *Store) Create(id string, request *Request, acceptedAt time.Time, bootID
 	if !ValidID(id) {
 		return "", fmt.Errorf("invalid process ID")
 	}
+	if buildinfo.Version == "" {
+		return "", fmt.Errorf("missing runner build version")
+	}
 	if err := os.MkdirAll(s.root, state.DirMode); err != nil {
 		return "", err
 	}
@@ -62,17 +66,18 @@ func (s *Store) Create(id string, request *Request, acceptedAt time.Time, bootID
 
 func (dir Dir) prepare(id string, request *Request, acceptedAt time.Time, bootID string) error {
 	record := RequestRecord{
-		Format:      formatVersion,
-		ID:          id,
-		RequestID:   request.RequestID,
-		Fingerprint: request.Fingerprint(),
-		AcceptedAt:  acceptedAt,
-		Argv:        request.Argv,
-		Cwd:         request.Cwd,
-		Env:         request.Env,
-		Capture:     request.Capture,
-		Labels:      request.Labels,
-		BootID:      bootID,
+		Format:        formatVersion,
+		ID:            id,
+		RequestID:     request.RequestID,
+		Fingerprint:   request.Fingerprint(),
+		AcceptedAt:    acceptedAt,
+		Argv:          request.Argv,
+		Cwd:           request.Cwd,
+		Env:           request.Env,
+		Capture:       request.Capture,
+		Labels:        request.Labels,
+		BootID:        bootID,
+		RunnerVersion: buildinfo.Version,
 		// The record holds every value spelled out, so that what a process
 		// was started with does not depend on the defaults of whichever
 		// version reads the record later.

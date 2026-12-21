@@ -235,6 +235,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   test binary plays them itself (an environment variable selects the part).
   A test that leaves a process behind waits for it with
   `internal/testproc`, or Windows cannot remove the test binary afterwards.
+- Only the runner compares `runner_version` with its own build. A
+  replacement agent must manage runners of another release and recognize
+  repeats across release changes (ADR 0009).
 - The runner is the same binary, started as `remote-agent runner
   --process-dir <dir>`. Until the first deployed version the records may
   change freely (ADR 0021). From then on they are a contract between

@@ -21,7 +21,36 @@ a second mode. The runner:
 The agent reads process state from the records on disk and asks runners to
 act. It does not hold process state only in memory.
 
+### Runner release (Q67.4)
+
+Before publishing a process directory, the agent writes its nonempty
+build version as `runner_version` in `request.json`. An empty build version
+prevents publication and launch. The field identifies the
+release selected to run the command. It is internal metadata, independent
+of the record format and excluded from the request fingerprint. A retry
+across an upgrade or rollback still refers to the original command.
+
+The runner honors an existing verdict and an early stop as usual. Before
+starting a command it requires a nonempty selected version exactly equal
+to its own build version. Otherwise it records `start_failed` without
+executing the command. Use a diagnostic that does not include either
+version. Ordinary journal failure rules still apply (ADR 0029).
+
+An agent reading a process never compares the selection to its own
+release. Missing, empty, null or non-string attribution means unknown.
+It does not invalidate an otherwise readable process, free its request ID
+or disable unrelated starts. A selected version alone cannot establish
+that a runner started, verified the selection or remains alive. Use the
+runner lock for liveness (ADR 0029).
+
 ## Alternatives considered
+- **Record the release in the command start event.** That event follows
+  execution and a full disk can leave the journal empty. A separate
+  initialization event adds another write and flush and still leaves a
+  gap after launch. The published request already precedes launch.
+- **Trust the executable path alone.** A misplaced binary could execute
+  under the wrong release. The runner already reads the selected version
+  before executing, so it can verify the selection without another write.
 - **No runner.** Processes picked up after an agent restart would end as
   "exited, status unknown", and deadlines would not be enforced while the
   agent is down.

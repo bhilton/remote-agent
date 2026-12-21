@@ -77,8 +77,10 @@ after request damage and settled the admission policy in
 directory by rename and records identity explicitly in format 2. An
 unreadable execution field or fingerprint no longer frees a readable
 request ID. Q67.3 (PROC-2, REL-2, REL-4) blocks new commands after incomplete recovery and
-protects unresolved records until repair and restart. Runner attribution
-and version compatibility remain open.
+protects unresolved records until repair and restart. Q67.4 records the
+selected runner release before publication and checks it before command
+execution (PROC-2, REL-4, OPS-2, [ADR 0009](adr/0009-per-process-runner.md)).
+The format freeze and release fixtures remain open.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
@@ -387,9 +389,8 @@ review are examples for that decision.
   environment (Q44).
 - **Before an agent is put on a machine whose state has to outlive that
   version:** the formats of the records, of a stored start request and of
-  the follow cursor are frozen, the version of the binary goes into a
-  runner's records, and a state directory and a cursor written by that
-  version are kept as test fixtures (Q67,
+  the follow cursor are frozen. A state directory and a cursor written by that
+  version are kept as test fixtures (Q67.5,
   [ADR 0021](adr/0021-repository-layout-and-client.md)). Until this step
   the formats may change freely.
 

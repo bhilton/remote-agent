@@ -63,7 +63,11 @@ SUT's recovery environment.
 - The old agent is the guard for the new one, so no extra component is needed.
 - Runners started by the old version keep running from the old version's
   files. A version is removed only when no runner uses it and it is not the
-  fallback.
+  fallback. Release identifiers must name immutable builds. The selected
+  `runner_version` (ADR 0009) is independent of the serving agent. Account
+  for runners still initializing or exiting. If attribution or liveness is
+  uncertain, preserve every release that might be in use. Historical
+  records alone do not keep a release in use after its runners exit.
 - Whatever starts the agent after a reboot must find the current version
   (Q34).
 - The outcome of the last update is reported through the API and in the

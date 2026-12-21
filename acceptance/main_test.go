@@ -43,8 +43,9 @@ func runSuite(m *testing.M) int {
 
 // build builds a program for the machine the suite runs on, the same way a
 // release is built: without cgo (ADR 0011).
-func build(output, pkg string) error {
-	build := exec.Command("go", "build", "-o", output, pkg)
+func build(output, pkg string, flags ...string) error {
+	args := append([]string{"build", "-o", output}, flags...)
+	build := exec.Command("go", append(args, pkg)...)
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	build.Stdout = os.Stderr
 	build.Stderr = os.Stderr

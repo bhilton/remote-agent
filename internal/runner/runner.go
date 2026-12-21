@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/bhilton/remote-agent/internal/buildinfo"
 	"github.com/bhilton/remote-agent/internal/process"
 )
 
@@ -106,6 +107,9 @@ func (r *run) outcome() process.Event {
 	if r.dir.StopRequested() {
 		r.record(process.Stopping(r.stopRequestedAt(), process.StopClient))
 		return process.Stopped(now(), process.StopClient, nil)
+	}
+	if r.request.RunnerVersion == "" || r.request.RunnerVersion != buildinfo.Version {
+		return process.StartFailed(now(), "runner version is missing or does not match the selected release")
 	}
 	cmd, tree, err := start(r.dir, r.request)
 	if err != nil {

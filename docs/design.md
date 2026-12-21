@@ -318,6 +318,10 @@ Settled so far:
   records against deletion and expiry. Keep diagnostics,
   management of readable processes and unambiguous repeats available
   ([ADR 0027](adr/0027-start-requests.md#incomplete-request-recovery-q671)).
+- **Q67.4.** Publish the selected release in `request.json` and require
+  the runner to verify it before executing. Keep attribution internal
+  and independent of request identity and liveness (PROC-2, REL-4, OPS-2,
+  [ADR 0009](adr/0009-per-process-runner.md#runner-release-q674)).
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
@@ -709,11 +713,11 @@ evidence for each.
   ([ADR 0009](adr/0009-per-process-runner.md)). Q67.1 settles admission
   during incomplete recovery. Q67.2 defines publication and identity.
   Q67.3 enforces admission and reports incomplete recovery.
-  How does the agent read newer records
-  and identify the binary versions of live runners? Until the first
+  Q67.4 records and verifies the selected runner release.
+  How does the agent read newer records after rollback? Until the first
   deployed version the formats may change freely
-  ([ADR 0021](adr/0021-repository-layout-and-client.md)). Settle these
-  questions before M7 freezes the formats.
+  ([ADR 0021](adr/0021-repository-layout-and-client.md)). Settle this
+  question before M7 freezes the formats.
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
