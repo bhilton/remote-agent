@@ -18,6 +18,8 @@ type AgentInfo struct {
 	StartedAt time.Time `json:"started_at"`
 	// DeveloperMode is true when authentication and encryption are off.
 	DeveloperMode bool `json:"developer_mode"`
+	// RequestIndexComplete reports whether startup recovered all request identities.
+	RequestIndexComplete bool `json:"request_index_complete"`
 	// BootID identifies the running session of the operating system
 	// (ADR 0023). It is empty when the agent could not read it.
 	BootID string `json:"boot_id"`

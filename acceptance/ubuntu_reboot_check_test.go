@@ -165,7 +165,7 @@ func TestUbuntuController(t *testing.T) {
 								t.Error("HTTP reached unpinned agent")
 							}
 						}
-						fmt.Fprintf(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"boot_id":%q,"boot_mode":"normal"}`, boot)
+						fmt.Fprintf(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"boot_id":%q,"boot_mode":"normal"}`, boot)
 					case "POST /v1/processes":
 						if recovered {
 							t.Error("resubmission")

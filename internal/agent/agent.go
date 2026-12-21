@@ -172,15 +172,16 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		})
 	}
 	description := server.AgentInfo{
-		Version:       buildinfo.Version,
-		OS:            runtime.GOOS,
-		Arch:          runtime.GOARCH,
-		StartedAt:     started,
-		DeveloperMode: cfg.DeveloperMode,
-		BootID:        bootID,
-		BootMode:      bootMode,
-		StateDir:      absoluteDirectory(cfg.StateDir),
-		TempDir:       absoluteDirectory(os.TempDir()),
+		Version:              buildinfo.Version,
+		OS:                   runtime.GOOS,
+		Arch:                 runtime.GOARCH,
+		StartedAt:            started,
+		DeveloperMode:        cfg.DeveloperMode,
+		RequestIndexComplete: processes.RequestIndexComplete(),
+		BootID:               bootID,
+		BootMode:             bootMode,
+		StateDir:             absoluteDirectory(cfg.StateDir),
+		TempDir:              absoluteDirectory(os.TempDir()),
 	}
 	cwd, _ := os.Getwd()
 	description.Cwd = absoluteDirectory(cwd)

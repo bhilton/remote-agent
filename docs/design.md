@@ -311,9 +311,11 @@ Settled so far:
   `<id>.creating` directory to `<id>`. Every stored request explicitly
   records its ID or anonymity. Retain known IDs even when other request
   fields cannot be decoded ([ADR 0027](adr/0027-start-requests.md#publishing-a-request-q672)).
-- **Q67.1 policy, enforcement pending in Q67.3.** If recovery cannot account for every
+- **Q67.3.** If recovery cannot account for every
   published request identity, refuse all new commands, including anonymous
-  starts, until repair and a complete index rebuild. Keep diagnostics,
+  starts, with 503 `request_index_incomplete` until repair and restart.
+  Report `request_index_complete` in agent information. Preserve affected
+  records against deletion and expiry. Keep diagnostics,
   management of readable processes and unambiguous repeats available
   ([ADR 0027](adr/0027-start-requests.md#incomplete-request-recovery-q671)).
 - Captured output is read and followed by byte offset, and a waiting client
@@ -706,8 +708,8 @@ evidence for each.
 - **Q67** Records across versions
   ([ADR 0009](adr/0009-per-process-runner.md)). Q67.1 settles admission
   during incomplete recovery. Q67.2 defines publication and identity.
-  Which identity fields can the agent trust after fallback, and how
-  does it report a refusal to controllers? How does it read newer records
+  Q67.3 enforces admission and reports incomplete recovery.
+  How does the agent read newer records
   and identify the binary versions of live runners? Until the first
   deployed version the formats may change freely
   ([ADR 0021](adr/0021-repository-layout-and-client.md)). Settle these

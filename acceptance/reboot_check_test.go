@@ -22,7 +22,7 @@ import (
 // TestRebootSequence checks the one submission and the identity of each lookup.
 func TestRebootSequence(t *testing.T) {
 	covers(t, "QA-1", "REL-2", "ADR 0047")
-	const info = `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"boot_mode":"normal"`
+	const info = `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"boot_mode":"normal"`
 	const finished = rebootProcessPrefix + `"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"interrupted","detail":"lost","interrupt_reason":"reboot"}`
 	for _, tc := range []struct {
 		name           string

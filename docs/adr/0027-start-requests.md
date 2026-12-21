@@ -35,7 +35,7 @@ on a repeat.
 **Repeating.** A request may carry a `request_id` chosen by the client.
 - With a complete request index, the first request with a `request_id`
   starts a process and is answered with status 201.
-- A later request with the same `request_id` and the same content starts
+- A later request with the same unambiguous `request_id` and the same content starts
   nothing and is answered with status 200 and the process of the first
   request, as it is now. If the request record is readable but the process
   cannot be loaded, the answer is 500 `internal` with the read error.
@@ -43,7 +43,7 @@ on a repeat.
   (ADR 0029). If a full volume prevents writing the verdict, the answer
   is 500 `disk_full`. Check the fingerprint before attempting this write
   so a conflict can still be reported.
-- A later request with the same `request_id` and different content is refused
+- A later request with the same unambiguous `request_id` and different content is refused
   with status 409 and the code `request_id_reused`.
 - The `request_id` is part of the request record, so this also holds after an
   agent restart, for as long as the record exists. The agent reserves the
@@ -114,7 +114,7 @@ identities remain unresolved. There is no migration of development state
 
 ### Incomplete request recovery (Q67.1)
 
-**Accepted policy, pending enforcement.** The
+The
 [restart experiment](../experiments/2026-12-request-recovery.md) shows
 that an absent index entry can mean the command already ran. The agent
 may admit new commands only after it has accounted for the identity of
@@ -141,6 +141,29 @@ that ID ambiguous.
 This covers detectable damage to retained state. Normal removal and
 expiry release IDs. Entirely lost state and undetectable changes to a
 valid record remain outside the guarantee.
+
+### Reporting and repairing incomplete recovery (Q67.3)
+
+Decide once at startup, before expiry or serving requests. Even a
+transient failure to establish a retained identity leaves the index
+incomplete for this run. Rebuilding while serving would have to coordinate
+with starts, removals and live runners. Restart already provides an
+exclusive rebuild and leaves runners alive.
+
+Report `request_index_complete` on `GET /v1/agent`. This describes
+identity recovery only. Log the affected process IDs and reasons locally.
+After normal validation, refuse any start that would launch work and
+any claim on a duplicate ID with 503 `request_index_incomplete`, even
+when the fingerprints agree. There is no predictable retry interval.
+Controllers must surface the refusal and reconcile earlier submissions.
+
+Protect every affected directory, including every claimant of a duplicate
+ID, even if a later read succeeds. Otherwise the first expiry pass could
+erase the evidence before an operator can inspect it. Skip these records
+during expiry and refuse process deletion with 409
+`process_record_unresolved` before loading the process. Normal removal
+and expiry continue for other processes. This protection applies to process
+management. File access remains available for diagnosis and repair.
 
 ### Read-only recovery after a lost reply (Q81)
 

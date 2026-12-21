@@ -57,8 +57,11 @@ func (t *Tracker) requestStop(id string) error {
 }
 
 // Delete removes the records and the captured output of a finished process.
-// The errors are process.ErrNotFound and ErrNotFinished.
+// Startup protections take precedence over errors loading the records.
 func (t *Tracker) Delete(id string) error {
+	if t.protected[id] {
+		return ErrProcessRecordUnresolved
+	}
 	p, err := t.current(id)
 	if err != nil {
 		return err
@@ -167,7 +170,7 @@ func (t *Tracker) RemoveExpired(now time.Time) {
 		return
 	}
 	for _, p := range all {
-		if !p.Finished() || now.Sub(p.FinishedAt) <= t.maxAge {
+		if t.protected[p.ID] || !p.Finished() || now.Sub(p.FinishedAt) <= t.maxAge {
 			continue
 		}
 		if err := t.remove(p); err != nil && !errors.Is(err, process.ErrNotFound) {

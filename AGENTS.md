@@ -127,9 +127,10 @@ The design is in `docs/design.md`, and decisions are recorded in
   does with processes: start, repeat, list, wait, output, stop, settle,
   remove). The agent keeps no process state in memory; `tracker` reads the
   records on every request.
-- The one thing `tracker` does keep in memory is which process a
-  `request_id` belongs to. Whenever `Tracker.mu` is free, every entry names
-  a process that is in the store: change the store and the entry in one step
+- Track unambiguous request IDs and keep startup recovery protections
+  fixed for the life of the tracker. A successful reread at expiry cannot
+  establish that removal is safe (ADR 0027). Whenever `Tracker.mu` is free,
+  every indexed ID names a stored process. Change both in one step
   under that lock, as `withdraw` does for a removal.
 - Reserve a readable request ID even when other fields or records prevent
   loading the process. Clean abandoned `.creating` directories only at

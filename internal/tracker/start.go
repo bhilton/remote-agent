@@ -29,6 +29,9 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 		p, err := t.repeated(id, request)
 		return p, false, err
 	}
+	if !t.RequestIndexComplete() {
+		return nil, false, ErrRequestIndexIncomplete
+	}
 	accepted := now()
 	id := t.ids.Next(accepted)
 	// The process is this agent's own from before its records exist. From

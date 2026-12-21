@@ -2,10 +2,9 @@
 // request, starts the runner that owns the process (ADR 0009), and answers
 // questions about processes from their records on disk.
 //
-// The tracker holds no process state of its own. What it keeps in memory can
-// be rebuilt from the records at any time: which request IDs were used, and
-// which runners this agent started and is therefore told about when they
-// end.
+// The tracker reads process state from disk. It remembers the request ID
+// index, records protected by startup recovery and which runners this
+// agent started and is therefore told about when they end.
 //
 // The one thing a restart can lose is where the ID generator stands. A new
 // tracker starts it after the newest process directory, so it is behind the
@@ -32,6 +31,12 @@ import (
 // ErrRequestIDReused means a start request carried the request ID of an
 // earlier request with different content.
 var ErrRequestIDReused = errors.New("the request ID was already used for a different request")
+
+// ErrRequestIndexIncomplete prevents launching work that may already have run.
+var ErrRequestIndexIncomplete = errors.New("request index incomplete")
+
+// ErrProcessRecordUnresolved protects evidence needed to reconcile earlier starts.
+var ErrProcessRecordUnresolved = errors.New("unresolved process record")
 
 // Options are what a Tracker is built from.
 type Options struct {
@@ -62,6 +67,10 @@ type Tracker struct {
 	changes       *changes
 	warnAboutJob  sync.Once
 	warnAboutLock sync.Once
+
+	// Fixed at startup. A successful reread cannot repair the index or
+	// make it safe to discard evidence of an earlier launch (ADR 0027).
+	protected map[string]bool
 
 	// stopMu makes asking for a stop one step: looking whether a request
 	// is there and writing one.
@@ -94,6 +103,7 @@ func New(opts Options) (*Tracker, error) {
 		maxAge:        opts.MaxAge,
 		changes:       newChanges(),
 		byRequestID:   map[string]string{},
+		protected:     map[string]bool{},
 		listBound:     maxListedRecords,
 	}
 	t.store.RemoveAbandoned(func(name string, err error) {
@@ -108,24 +118,47 @@ func New(opts Options) (*Tracker, error) {
 	if len(ids) > 0 {
 		t.ids.StartAfter(ids[len(ids)-1])
 	}
+	ambiguous := map[string]bool{}
 	for _, id := range ids {
-		t.recoverProcess(id)
+		t.recoverProcess(id, ambiguous)
+	}
+	if !t.RequestIndexComplete() {
+		t.log.Error("new commands disabled until request records are repaired and the agent restarts", "protected_processes", len(t.protected))
 	}
 	return t, nil
 }
 
-func (t *Tracker) recoverProcess(id string) {
+// RequestIndexComplete reports whether startup accounted for every request identity.
+func (t *Tracker) RequestIndexComplete() bool {
+	return len(t.protected) == 0
+}
+
+func (t *Tracker) recoverProcess(id string, ambiguous map[string]bool) {
 	dir := t.store.Dir(id)
 	request, err := dir.ReadRequest()
 	// A command may have run even if the execution details or journal
 	// cannot be read. Reserve any verified identity first (ADR 0027).
-	if request != nil && request.RequestID != "" {
-		t.byRequestID[request.RequestID] = id
+	if request == nil {
+		t.protected[id] = true
+		// Operators need the cause of disabled starts even at error level.
+		t.log.Error("the records of a process cannot be read", "process_id", id, "error", err.Error())
+		return
+	}
+	if key := request.RequestID; key != "" {
+		if first, found := t.byRequestID[key]; found {
+			t.protectDuplicate(first)
+			delete(t.byRequestID, key)
+			// A third claimant must not put this ID back in the index.
+			ambiguous[key] = true
+		}
+		if ambiguous[key] {
+			t.protectDuplicate(id)
+		} else {
+			t.byRequestID[key] = id
+		}
 	}
 	if err != nil {
-		if !errors.Is(err, process.ErrNotFound) {
-			t.reportUnreadable(id, err)
-		}
+		t.reportUnreadable(id, err)
 		return
 	}
 	p, err := dir.LoadFromRequest(request)
@@ -134,6 +167,11 @@ func (t *Tracker) recoverProcess(id string) {
 		return
 	}
 	t.pickUp(p)
+}
+
+func (t *Tracker) protectDuplicate(id string) {
+	t.protected[id] = true
+	t.log.Error("duplicate request ID", "process_id", id)
 }
 
 func (t *Tracker) reportUnreadable(id string, err error) {

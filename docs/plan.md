@@ -76,7 +76,9 @@ after request damage and settled the admission policy in
 [ADR 0027](adr/0027-start-requests.md). Q67.2 publishes the prepared
 directory by rename and records identity explicitly in format 2. An
 unreadable execution field or fingerprint no longer frees a readable
-request ID. Q67.3 enforcement and version compatibility remain open.
+request ID. Q67.3 (PROC-2, REL-2, REL-4) blocks new commands after incomplete recovery and
+protects unresolved records until repair and restart. Runner attribution
+and version compatibility remain open.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
@@ -358,16 +360,6 @@ Python package remains in M10 under Q87. The client sketches in the
 review are examples for that decision.
 
 ### Remaining machine and launcher work
-
-- **Q67.3, incomplete recovery (PROC-2, REL-2, REL-4).** Implement
-  [ADR 0027](adr/0027-start-requests.md#incomplete-request-recovery-q671)
-  with the status and error contract, client handling and repair guidance.
-  Turn the Q67.1 cases into regression tests. Cover transient read errors,
-  duplicate IDs and concurrent submissions with matching, fresh and absent
-  IDs. Verify that refusals leave no new directory or execution mark,
-  a healthy live process can still be inspected and stopped, and repair
-  plus restart restores admission without repeating work. Check that
-  removal and expiry still release healthy IDs.
 
 - Stage 2 acceptance on Windows 10 and Ubuntu 24.04 virtual machines
   (Q68, [ADR 0022](adr/0022-acceptance-harness.md)). Build the portable

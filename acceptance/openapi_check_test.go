@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true,` +
+	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true,"request_index_complete":true,` +
 		`"boot_id":"linux:6f1c3c0e","boot_mode":"normal"}`
 	notFound  = `{"error":{"code":"not_found","message":"no such endpoint"}}`
 	wrongVerb = `{"error":{"code":"method_not_allowed","message":"not supported"}}`

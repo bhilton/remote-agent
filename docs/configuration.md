@@ -304,9 +304,8 @@ itself writes the two output files
   directory missing its request is damaged and must be preserved.
 - The stored request always has a `request_id` string. An empty string
   records an anonymous request. On the wire, omit the field for an
-  anonymous start. If the stored identity cannot be recovered, avoid
-  resubmitting work. The agent does not yet block new starts in this case
-  ([Q67.3](plan.md#remaining-machine-and-launcher-work)).
+  anonymous start. A missing or ambiguous identity requires
+  [repair and restart](#incomplete-request-recovery).
 - `request.json`, `runner.ndjson`, `control/stop.json` and `verdict.json` are
   read through the API (`GET /v1/processes/{id}`). Their content is a
   contract between versions of the agent, not with other programs: read a
@@ -407,3 +406,26 @@ The empty assignment clears the installed command. Restore the unit,
 drop-in, mount configuration and account permissions after reimaging.
 After manual edits, run `sudo systemctl daemon-reload` and
 `sudo systemctl restart remote-agent.service`.
+
+## Incomplete request recovery
+
+If `GET /v1/agent` reports `request_index_complete: false`, the agent
+cannot rule out repeating an earlier command. New starts and ambiguous
+request IDs receive 503 `request_index_incomplete`. Unambiguous repeats,
+diagnostics and management of readable processes remain available.
+Expiry skips affected directories and process deletion returns
+409 `process_record_unresolved` for them.
+
+1. Pause submissions. Check the agent log for affected process IDs and
+   causes. Inspect surviving processes and reconcile command effects
+   with the controller. A refusal says nothing about an earlier attempt.
+2. Preserve the affected state. Stop the agent before repairing records.
+   Runners can outlive it, so account for them before changing files.
+3. Resolve read failures or restore records from a trustworthy copy.
+   If records disagree, investigate every claimant. Deleting evidence
+   or inventing an ID can cause duplicate execution. If recovery is
+   impossible, reconcile the work before deciding whether to discard state.
+4. Restart even if the read failure was temporary. Verify that
+   `request_index_complete` is true. Before resuming submissions, check
+   that the intended target still retains the relevant records. Removal,
+   expiry and lost state can all release IDs.
