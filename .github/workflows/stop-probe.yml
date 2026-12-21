@@ -1,0 +1,25 @@
+name: Stop publication experiment
+on:
+  push:
+    branches: [codex/verify-record-reads]
+permissions:
+  contents: read
+env:
+  CGO_ENABLED: "0"
+jobs:
+  measure:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Read published records
+        run: go test -count=1 -v -run '^(TestStopDuringRecordPublication|TestPublishedRecordsWithRenameHandle)$' ./internal/runner ./acceptance
