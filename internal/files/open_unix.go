@@ -8,14 +8,6 @@ import (
 	"syscall"
 )
 
-// Open opens the file at path for reading, in a way that leaves every other
-// program free to write to it, rename it and remove it.
-//
-// On Linux and macOS every open file is like that.
-func Open(path string) (*os.File, error) {
-	return os.Open(path)
-}
-
 // Inspect describes an open file. It asks the operating system about the
 // file itself and not about a name, so the answer is about this file even
 // after it was renamed or removed.

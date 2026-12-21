@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/bhilton/remote-agent/internal/fileio"
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
@@ -21,6 +22,11 @@ const defaultFileMode fs.FileMode = 0o644
 
 // Directory creation uses the same permissions for mkdir and upload parents.
 const directoryMode fs.FileMode = 0o755
+
+// Open opens a file for reading without preventing its owner from rotating it.
+func Open(path string) (*os.File, error) {
+	return fileio.Open(path)
+}
 
 // OpenRegular opens the regular file at path for reading and returns it
 // with its size now. The caller closes the file. A directory, a device or

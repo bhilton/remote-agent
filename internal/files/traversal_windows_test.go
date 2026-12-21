@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bhilton/remote-agent/internal/fileio"
 	"golang.org/x/sys/windows"
 )
 
@@ -83,7 +84,7 @@ func requireMountTag(t *testing.T, link string) {
 func requireSubstitute(t *testing.T, path, want string) string {
 	t.Helper()
 	// Read the entry itself even when the junction leads to a mounted folder.
-	h, err := open(path, 0, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
+	h, err := fileio.OpenHandle(path, 0, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
