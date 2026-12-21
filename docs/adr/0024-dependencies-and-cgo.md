@@ -33,6 +33,13 @@ not recalled.
 - A library that is still at version 0 is pinned, and its changelog is read
   before the version is raised.
 
+**Updates.** Hosted Renovate proposes changes for manual review. Keep
+shipped dependencies individually reviewable. Group routine indirect Go
+updates so their versions can advance without waiting for a direct
+dependency to raise its minimum. Pin workflow actions by commit with
+a release comment so that CI runs reviewed code and the version stays
+visible. The [maintainer guide](../dependencies.md) describes the checks.
+
 **Command line.** The command line is parsed with `github.com/alecthomas/kong`.
 No option is bound to an environment variable, because settings never come
 from the environment (ADR 0019).
@@ -50,6 +57,9 @@ reasoning says that the project avoids dependencies, this record is the
 current rule.
 
 ## Alternatives considered
+- **Self-host the updater.** Running a separate service would add credentials
+  and an upgrade cycle for the service itself. The hosted app can run the
+  required managers with access limited to this repository.
 - **Standard library only, with each exception argued separately.** It keeps
   the dependency list short, but it makes the project write and maintain code
   that a well-kept library already provides, such as checking a response

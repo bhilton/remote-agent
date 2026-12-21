@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":approveMajorUpdates",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "ignorePresets": [":ignoreModulesAndTests"],
+  "timezone": "America/Los_Angeles",
+  "schedule": ["* * * * 1"],
+  "prConcurrentLimit": 3,
+  "automerge": false,
+  "gomod": {
+    "postUpdateOptions": ["gomodTidy"]
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["require", "indirect"],
+      "constraintsFiltering": "strict"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Go indirect dependencies"
+    },
+    {
+      "description": "CI installs the exact Go version in go.mod.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump",
+      "separateMinorPatch": true
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "matchUpdateTypes": ["minor"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "matchUpdateTypes": ["digest", "pinDigest", "minor", "patch"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Runner images are deliberate platform coverage.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["pep621"],
+      "matchDepTypes": ["requires-python"],
+      "enabled": false
+    }
+  ],
+  "pep621": {
+    "lockFileMaintenance": {
+      "enabled": true,
+      "schedule": ["* * * * 1"]
+    }
+  }
+}
