@@ -1,0 +1,31 @@
+name: Stop publication experiment
+on:
+  push:
+    branches: [codex/stop-sharing-probe]
+permissions:
+  contents: read
+env:
+  CGO_ENABLED: "0"
+jobs:
+  measure:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Isolate record access
+        run: go test -count=1 -v -run '^(TestPublication|TestHandle)$' ./internal/process
+      - name: Concurrent tracker stops
+        if: ${{ !cancelled() }}
+        run: go test -count=100 -run '^TestStopFromSeveralRequestsAtOnce$' ./internal/tracker
+      - name: Concurrent HTTP stops
+        if: ${{ !cancelled() }}
+        run: go test -count=100 -run '^TestStopRequestsAtTheSameMoment$' ./acceptance
