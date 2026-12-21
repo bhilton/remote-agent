@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bhilton/remote-agent/internal/buildinfo"
 )
 
 // Even an empty published directory may be evidence of an accepted request.
@@ -103,5 +105,38 @@ func TestRequestStopWithExistingControlDirectory(t *testing.T) {
 	}
 	if !dir.StopRequested() {
 		t.Error("no stop request")
+	}
+}
+
+func TestPublishRunnerVersion(t *testing.T) {
+	for _, request := range []Request{{Argv: []string{"prog"}}, {Script: "echo ok"}} {
+		_, dir := created(t, request)
+		record, err := dir.ReadRequest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.RunnerVersion != buildinfo.Version {
+			t.Errorf("runner version %q, want %q", record.RunnerVersion, buildinfo.Version)
+		}
+		if _, err := os.Stat(dir.runnerFile()); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("unexpected journal at publication: %v", err)
+		}
+	}
+}
+
+func TestEmptyRunnerVersionPreventsPublication(t *testing.T) {
+	version := buildinfo.Version
+	defer func() { buildinfo.Version = version }()
+	buildinfo.Version = ""
+	store := NewStore(t.TempDir())
+	request := Request{Argv: []string{"prog"}}
+	if err := request.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(testID, &request, acceptedAt, ""); err == nil {
+		t.Error("accepted empty version")
+	}
+	if ids, err := store.IDs(); err != nil || len(ids) != 0 {
+		t.Errorf("published %v (%v)", ids, err)
 	}
 }

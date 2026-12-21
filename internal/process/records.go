@@ -103,6 +103,9 @@ type RequestRecord struct {
 	// accepted (ADR 0023). A record written before boot identities existed
 	// has none.
 	BootID string `json:"boot_id,omitempty"`
+	// RunnerVersion is the selected release, empty when unknown.
+	// Only the runner checks it against its own build (ADR 0009).
+	RunnerVersion string `json:"runner_version"`
 	// TimeoutSeconds is how long the command may run. Zero means it has no
 	// deadline.
 	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`

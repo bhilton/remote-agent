@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bhilton/remote-agent/internal/buildinfo"
 	"github.com/bhilton/remote-agent/internal/detach"
 	"github.com/bhilton/remote-agent/internal/process"
 	"github.com/bhilton/remote-agent/internal/testproc"
@@ -458,7 +459,10 @@ func TestRunRecordsACommandThatCannotBeStarted(t *testing.T) {
 	}
 	for name, request := range cases {
 		t.Run(name, func(t *testing.T) {
-			p, _ := ran(t, request)
+			p, dir := ran(t, request)
+			if record, err := dir.ReadRequest(); err != nil || record.RunnerVersion != buildinfo.Version {
+				t.Error("failed start lost runner version")
+			}
 			if p.Outcome != process.OutcomeStartFailed || p.Detail == "" || p.ExitCode != nil {
 				t.Errorf("outcome %q, detail %q, exit code %s; want start_failed with a detail", p.Outcome, p.Detail, describe(p.ExitCode))
 			}
@@ -497,5 +501,77 @@ func TestCommand(t *testing.T) {
 	want := []string{"/opt/agent/remote-agent", "runner", "--process-dir", "/state/processes/X"}
 	if !reflect.DeepEqual(cmd.Args, want) {
 		t.Errorf("got %q, want %q", cmd.Args, want)
+	}
+}
+
+func setRunnerVersion(t *testing.T, dir process.Dir, value string) {
+	t.Helper()
+	path := filepath.Join(string(dir), "request.json")
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(content(t, path)), &record); err != nil {
+		t.Fatal(err)
+	}
+	if value == "" {
+		delete(record, "runner_version")
+	} else {
+		record["runner_version"] = json.RawMessage(value)
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRefuseUnverifiedRunnerVersion(t *testing.T) {
+	for name, value := range map[string]string{"mismatch": `"other-release"`, "missing": "", "empty": `""`, "null": "null", "wrong type": "42"} {
+		t.Run(name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "ran")
+			request := standIn("touch:" + marker)
+			request.RequestID = "repeat"
+			dir := recorded(t, request)
+			before, err := dir.ReadRequest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			setRunnerVersion(t, dir, value)
+			r := startRunner(t, dir)
+			p := r.finish()
+			if r.exists(marker) || p.PID != 0 || !p.StartedAt.IsZero() {
+				t.Error("command ran")
+			}
+			if p.Outcome != process.OutcomeStartFailed || p.Detail == "" || strings.Contains(p.Detail, "other-release") || strings.Contains(p.Detail, buildinfo.Version) {
+				t.Errorf("unexpected outcome %q (%q)", p.Outcome, p.Detail)
+			}
+			after, err := dir.ReadRequest()
+			if err != nil || after.Fingerprint != before.Fingerprint || p.RequestID != request.RequestID || !reflect.DeepEqual(p.Argv, request.Argv) {
+				t.Errorf("lost request details: %+v (%v)", p, err)
+			}
+		})
+	}
+}
+
+func TestRunnerVersionMismatchRespectsStopAndVerdict(t *testing.T) {
+	for _, prior := range []string{"stop", "verdict"} {
+		t.Run(prior, func(t *testing.T) {
+			dir := recorded(t, standIn("exit:1"))
+			setRunnerVersion(t, dir, `"other-release"`)
+			if prior == "stop" {
+				if err := dir.RequestStop(time.Now().UTC()); err != nil {
+					t.Fatal(err)
+				}
+				requireStopped(t, startRunner(t, dir).finish(), process.OutcomeStopped, process.StopClient, false)
+				return
+			}
+			if err := dir.WriteVerdict(process.Verdict{Time: time.Now().UTC(), Outcome: process.OutcomeInterrupted}); err != nil {
+				t.Fatal(err)
+			}
+			r := startRunner(t, dir)
+			if p := r.finish(); p.Outcome != process.OutcomeInterrupted || r.exists(filepath.Join(string(dir), "runner.ndjson")) {
+				t.Errorf("runner acted despite verdict: %+v", p)
+			}
+		})
 	}
 }

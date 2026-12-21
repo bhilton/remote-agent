@@ -25,6 +25,8 @@ func (d Dir) ReadRequest() (*RequestRecord, error) {
 	var wire struct {
 		RequestRecord
 		RequestID *string `json:"request_id"`
+		// Unusable attribution must not hide a process or free its request ID.
+		RunnerVersion jsontext.Value `json:"runner_version"`
 	}
 	if json.Unmarshal(data, &wire) != nil {
 		// A type error can stop decoding before the identity fields. Retry just
@@ -44,6 +46,8 @@ func (d Dir) ReadRequest() (*RequestRecord, error) {
 			wire.Fingerprint = ""
 		}
 		err = fmt.Errorf("%s: invalid request details", path)
+	} else if json.Unmarshal(wire.RunnerVersion, &wire.RequestRecord.RunnerVersion) != nil {
+		wire.RequestRecord.RunnerVersion = ""
 	}
 	if wire.Format != formatVersion {
 		return nil, fmt.Errorf("%s: record format %d is not supported", path, wire.Format)

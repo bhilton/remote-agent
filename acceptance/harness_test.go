@@ -88,10 +88,10 @@ func startAgent(t *testing.T, opts ...setupOption) *Agent {
 // startWithCredentials uses developer mode only when the case supplies no TLS client.
 func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *Agent {
 	t.Helper()
-	return startWithEnvironment(t, cfg, nil, opts...)
+	return startBinary(t, agentBinary, cfg, nil, opts...)
 }
 
-func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
+func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
 	t.Helper()
 	caseContext(t)
 	configPath, stateDir := writeConfig(t, opts...)
@@ -106,7 +106,7 @@ func startWithEnvironment(t *testing.T, cfg *tls.Config, env []string, opts ...s
 	if cfg == nil {
 		args = append(args, "--dev")
 	}
-	a.cmd = exec.Command(agentBinary, args...)
+	a.cmd = exec.Command(executable, args...)
 	a.cmd.Env = env
 	a.cmd.Stderr = a.stderr
 	if err := a.cmd.Start(); err != nil {

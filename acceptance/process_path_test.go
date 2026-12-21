@@ -43,7 +43,7 @@ func startLookupAgent(t *testing.T) (*Agent, []string) {
 		}
 		path += string(os.PathListSeparator) + filepath.Dir(bash)
 	}
-	return startWithEnvironment(t, nil, append(os.Environ(), "PATH="+path)), helperSteps("lookup-program", *helperLimit, "exit:13")
+	return startBinary(t, agentBinary, nil, append(os.Environ(), "PATH="+path)), helperSteps("lookup-program", *helperLimit, "exit:13")
 }
 
 // helperByName returns the helper program's directory, which is not in the
