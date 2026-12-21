@@ -53,13 +53,15 @@ func TestStopFromSeveralRequestsAtOnce(t *testing.T) {
 	p := f.start(standIn(f.gate().await()))
 	f.waitRunning(p.ID)
 
-	const requests = 8
+	const requests = 32
 	var group sync.WaitGroup
 	times := make(chan time.Time, requests)
 	release := make(chan struct{})
-	for range requests {
+	for i := range requests {
 		group.Go(func() {
 			<-release
+			// Spread arrivals across the first publication without delaying the writer.
+			time.Sleep(time.Duration(i) * 250 * time.Microsecond)
 			stopping, _, err := f.Stop(p.ID)
 			switch {
 			case err != nil:

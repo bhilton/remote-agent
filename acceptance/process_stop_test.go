@@ -245,11 +245,13 @@ func TestStopRequestsAtTheSameMoment(t *testing.T) {
 	})
 	waitRunning(t, agent, started.ID)
 
-	const requests = 8
+	const requests = 32
 	var group sync.WaitGroup
 	times := make(chan time.Time, requests)
-	for range requests {
+	for i := range requests {
 		group.Go(func() {
+			// Spread arrivals across the first publication without delaying the writer.
+			time.Sleep(time.Duration(i) * 250 * time.Microsecond)
 			p, _, err := agent.Client.StopProcess(context.Background(), started.ID)
 			switch {
 			case err != nil:

@@ -23,3 +23,12 @@ jobs:
           go-version-file: go.mod
       - name: Read published records
         run: go test -count=1 -v -run '^(TestStopDuringRecordPublication|TestPublishedRecordsWithRenameHandle)$' ./internal/runner ./acceptance
+      - name: Concurrent removal
+        if: ${{ !cancelled() }}
+        run: go test -v -count=1 -run '^(TestReaderDuringDelete|TestStartWhileTheProcessOfItsRequestIDIsRemoved)$' ./internal/tracker
+      - name: Concurrent tracker stops
+        if: ${{ !cancelled() }}
+        run: go test -count=50 -run '^TestStopFromSeveralRequestsAtOnce$' ./internal/tracker
+      - name: Concurrent HTTP stops
+        if: ${{ !cancelled() }}
+        run: go test -count=50 -run '^TestStopRequestsAtTheSameMoment$' ./acceptance
