@@ -33,8 +33,8 @@ query options affect only the answer and are excluded from the comparison
 on a repeat.
 
 **Repeating.** A request may carry a `request_id` chosen by the client.
-- The first request with a `request_id` starts a process and is answered with
-  status 201.
+- With a complete request index, the first request with a `request_id`
+  starts a process and is answered with status 201.
 - A later request with the same `request_id` and the same content starts
   nothing and is answered with status 200 and the process of the first
   request, as it is now. If the request record is readable but the process
@@ -51,7 +51,8 @@ on a repeat.
   Comparing the stored fingerprint first lets it reject different content
   even when those other records are unreadable. A read failure cannot
   establish that the command never ran or that it needs a verdict (ADR 0029).
-- A request without a `request_id` always starts a process.
+- With a complete request index, each valid request without a `request_id`
+  starts a separate process.
 
 **Strictness.** A field in the request body that the agent does not know is
 refused with status 400 and the code `invalid_request`. So is a query
@@ -84,6 +85,36 @@ agent chooses the shell, not the request.
 of, oldest first, and can be narrowed by `state` and by `label=name=value`.
 It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
 
+### Incomplete request recovery (Q67.1)
+
+**Accepted policy, pending enforcement.** The
+[restart experiment](../experiments/2026-12-request-recovery.md) shows
+that an absent index entry can mean the command already ran. The agent
+may admit new commands only after it has accounted for the identity of
+every retained, published request. Each must be known to be anonymous or
+have a trustworthy request ID. Two records claiming the same ID leave
+that ID ambiguous.
+
+- If any identity is unresolved, refuse **all new starts**, including
+  requests with fresh IDs and requests without IDs. Refuse before
+  creating a process record or launching a runner. Never choose between
+  conflicting records by directory order.
+- Keep serving status, diagnostics, file access and process management
+  for readable processes. Report the degraded state and identify the
+  affected directories in the log. Leave existing runners alone.
+- A repeat that can be answered unambiguously without launching work
+  still follows the rules above. Preserve a trustworthy ID even if the
+  rest of the process cannot be read. An unreadable journal alone does
+  not block unrelated starts.
+- Preserve unresolved records for investigation. Resume admission only
+  after repair and a complete, unambiguous rebuild. Restoring a file
+  alone cannot repair the in-memory index. A refusal says nothing about
+  whether an earlier attempt executed.
+
+This covers detectable damage to retained state. Normal removal and
+expiry release IDs. Entirely lost state and undetectable changes to a
+valid record remain outside the guarantee.
+
 ### Read-only recovery after a lost reply (Q81)
 
 When the caller no longer wants to start work, it can look for a unique
@@ -94,6 +125,11 @@ or a record may be unreadable, removed or lost. Never infer permission
 to submit again from a miss.
 
 ## Alternatives considered
+- **Skip an unresolved request and keep accepting work.** An apparently
+  new ID can belong to the missing entry. Allowing anonymous starts
+  would let a caller bypass the refusal by dropping the ID.
+- **Abort startup on a damaged request.** This also takes away remote
+  diagnostics and control of unrelated live processes during recovery.
 - **Indexed lookup by request ID.** The agent already has the index.
   A lookup would avoid enumerating directories and loading unrelated
   records, but a miss would still be inconclusive. Keep the existing
