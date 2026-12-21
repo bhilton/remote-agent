@@ -254,9 +254,12 @@ func (opts ProcessOptions) query() (url.Values, error) {
 // StartProcess starts a tracked command (POST /v1/processes). Without Wait
 // it normally returns before the command runs. A failed launch is reported
 // as OutcomeStartFailed. A repeat with the same RequestID and command returns
-// the original process with created false while its record remains on
+// the original process with created false while its unique record remains on
 // the target. If only the request can be read, the repeat returns an
 // error and starts nothing. Once the record is gone, a repeat can start new work.
+//
+// A 503 "request_index_incomplete" refuses new commands and ambiguous IDs.
+// An earlier attempt may have executed. Reconcile it before retrying.
 func (c *Client) StartProcess(ctx context.Context, request StartRequest, opts ProcessOptions) (p *Process, created bool, err error) {
 	query, err := opts.query()
 	if err != nil {
@@ -402,7 +405,8 @@ func (c *Client) StopProcess(ctx context.Context, id string) (p *Process, reques
 // and its RequestID can be used for a new process.
 //
 // A process that has not finished is refused with the code
-// "process_not_finished".
+// "process_not_finished". Records protected during incomplete recovery
+// return "process_record_unresolved" even if unreadable.
 func (c *Client) DeleteProcess(ctx context.Context, id string) error {
 	_, err := c.doJSON(ctx, http.MethodDelete, "/v1/processes/"+url.PathEscape(id), nil, nil, nil)
 	return err

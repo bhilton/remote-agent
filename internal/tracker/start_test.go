@@ -210,7 +210,22 @@ func TestNewIDSortsAfterTheStoreWhenTheClockIsBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	newest := ids.Next(ahead)
-	if err := os.Mkdir(filepath.Join(root, newest), 0o755); err != nil {
+	if _, err := store.Create(newest, request, ahead, ""); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, newest, "request.json")
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	// The missing request prevents launches but still counts for ID ordering.
+	degraded := fixtureAt(t, root, "")
+	if next := degraded.nextID(time.Now()); next <= newest {
+		t.Errorf("next ID %s does not follow %s", next, newest)
+	}
+	if _, created, err := degraded.Start(standIn("exit:0")); created || !errors.Is(err, ErrRequestIndexIncomplete) {
+		t.Fatalf("start with missing request: created %v, error %v", created, err)
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
 		t.Fatal(err)
 	}
 

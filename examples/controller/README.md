@@ -66,11 +66,16 @@ Retain process records through recovery. Cleanup, state loss or target
 replacement can allow a retry to run the command again. Running the
 controller again creates a fresh request.
 
+A 503 `request_index_incomplete` stops submission retries. An earlier
+attempt may have executed. Follow the [agent recovery procedure](../../docs/configuration.md#incomplete-request-recovery)
+before submitting more work.
+
 To investigate a lost reply without starting work, use an authenticated
 API client on the same target. List `GET /v1/processes` without filters.
 Look for the reported `request_id`, passing each page's `next` as `after`
-even on an empty page. Stop at a match or when there is no `next`.
-Use the matching `id` with `GET /v1/processes/{id}`. A miss cannot tell
+even on an empty page. Continue until there is no `next`.
+If several records match, investigate all of them. For a unique match,
+use its `id` with `GET /v1/processes/{id}`. A miss cannot tell
 you whether the command ran. The example avoids an automatic scan because
 it may require reading every retained record.
 

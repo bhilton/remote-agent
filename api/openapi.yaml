@@ -103,6 +103,14 @@ paths:
         of this request. The process finishes with the outcome `start_failed`.
 
 
+        When startup could not recover every request identity, the agent
+        returns 503 `request_index_incomplete` for new starts (including
+        anonymous starts) and ambiguous IDs. Unambiguous repeats and conflicts
+        still work. This attempt launched nothing. An earlier attempt may
+        have executed. Investigate before retrying, keeping the same ID
+        and request content.
+
+
         A request that is not valid is refused with status 400 and the code
         `invalid_request`. It is not recorded and starts nothing, and its
         `request_id` stays free. One such request names the program of
@@ -111,7 +119,7 @@ paths:
         in the one the request sets.
 
 
-        While the intended target retains the process record, repeating
+        While the intended target retains a unique process for the ID, repeating
         the same request with its `request_id` starts nothing. The agent
         returns the recorded process with status 200. If it can read the
         request record but cannot load the process, it returns status 500
@@ -123,7 +131,7 @@ paths:
         submission can execute the command again.
         After removal, expiry or state loss, the same request can start
         new work.
-        If a request uses a retained ID but its content differs from
+        If a request uses an unambiguous retained ID but its content differs from
         the earlier request, the answer is status 409 with the code
         `request_id_reused`. Query options affect only the response and may
         change on a repeat. A repeat can wait for the original process.
@@ -169,6 +177,8 @@ paths:
         "415":
           $ref: "#/components/responses/Error"
         "500":
+          $ref: "#/components/responses/Error"
+        "503":
           $ref: "#/components/responses/Error"
     get:
       operationId: listProcesses
@@ -285,7 +295,12 @@ paths:
         new process.
 
 
-        A process that has not finished is not removed: the answer is status
+        Records with unresolved or duplicate identities at startup are
+        exempt from expiry. Deleting one returns 409
+        `process_record_unresolved` even if the record is unreadable.
+
+
+        For other unfinished processes the answer is status
         409 with the code `process_not_finished`. Stop it and wait for it
         first.
 
@@ -1164,7 +1179,7 @@ components:
   schemas:
     Agent:
       type: object
-      required: [version, os, arch, started_at, developer_mode, boot_id, boot_mode]
+      required: [version, os, arch, started_at, developer_mode, request_index_complete, boot_id, boot_mode]
       properties:
         version:
           type: string
@@ -1184,6 +1199,11 @@ components:
           format: date-time
           description: When this agent process started, in UTC.
           example: "2026-12-07T10:15:00.123Z"
+        request_index_complete:
+          type: boolean
+          description: >
+            Startup accounted for every retained request identity.
+            When false, new commands are disabled until repair and restart.
         developer_mode:
           type: boolean
           description: >
@@ -1812,6 +1832,10 @@ components:
                 16 MiB.
                 `request_id_reused`: the `request_id` was used before for a
                 request with different content.
+                `request_index_incomplete`: incomplete recovery prevents
+                starting work or resolving a duplicate request ID.
+                `process_record_unresolved`: recovery protects this record
+                from deletion.
                 `process_not_found`: there is no process with this ID.
                 `process_not_finished`: the process has not finished, and
                 the request is only possible for one that has.

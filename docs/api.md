@@ -35,6 +35,7 @@
   | 404 | `process_not_found` | The agent has no record of a process with this ID. |
   | 404 | `output_not_captured` | The stream of this process is not captured in a file of its own. |
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
+  | 409 | `process_record_unresolved` | Startup recovery protects this process from removal. |
   | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
   | 409 | `not_a_file` | The operation needs a regular file, and the path names something else. |
   | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. On Unix also: the path leads through something that is not a directory. Windows reports that as `file_not_found`. |
@@ -45,6 +46,7 @@
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
   | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own. |
   | 500 | `disk_full` | The operating system reported a full disk while the agent handled the request. |
+  | 503 | `request_index_incomplete` | The agent cannot launch new work or resolve a duplicate request ID. |
 
 - For `disk_full` and `internal` the agent logs the error and returns
   its text in `message`. It can include paths inside the state location.
@@ -91,12 +93,18 @@ Agent description:
   "os": "linux",
   "arch": "amd64",
   "started_at": "2026-12-07T10:15:00.123Z",
-  "developer_mode": false
+  "developer_mode": false,
+  "request_index_complete": true,
+  "boot_id": "linux:6f1d",
+  "boot_mode": "normal"
 }
 ```
 - `os` is `linux`, `windows` or `darwin`. `arch` is `amd64` or `arm64`.
 - `started_at` is when this agent process started. It changes when the agent
   restarts, and `state/agent/listen.json` holds the same value.
+- When `request_index_complete` is false, new starts and ambiguous IDs
+  receive 503 `request_index_incomplete` until [repair and restart](configuration.md#incomplete-request-recovery).
+  An earlier submission may have run. Unambiguous repeats still work.
 
 ## Processes
 | Request | Purpose |
@@ -131,7 +139,9 @@ Removing ([ADR 0030](adr/0030-removing-processes.md)):
 - `DELETE /v1/processes/{id}` removes the records and the captured output of
   a finished process and answers with status 204. The process is unknown
   afterwards, and its `request_id` is free.
-- A process that has not finished is refused with status 409 and the code
+- Expiry skips records with unresolved or duplicate identities at startup.
+  Deleting one returns 409 `process_record_unresolved`.
+- Other unfinished processes are refused with status 409 and the code
   `process_not_finished`.
 - The agent removes finished processes by itself once they are older than
   its age limit, 30 days unless the configuration says otherwise.
@@ -180,7 +190,7 @@ Start request:
 }
 ```
 - `request_id` makes the request safe to repeat while the intended target
-  retains the process record. If the client did not see the
+  retains a unique record for the ID. If the client did not see the
   response and sends the same request again, it gets the process that was
   already started, with status 200 where the first answer had 201. The same
   `request_id` with different content is refused with `request_id_reused`

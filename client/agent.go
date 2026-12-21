@@ -21,6 +21,9 @@ type AgentInfo struct {
 	// DeveloperMode is true when the agent serves without authentication
 	// and encryption.
 	DeveloperMode bool `json:"developer_mode"`
+	// RequestIndexComplete reports whether startup accounted for every retained
+	// request identity. When false, the agent cannot launch new commands.
+	RequestIndexComplete bool `json:"request_index_complete"`
 	// BootID identifies the running session of the operating system. It
 	// changes when the system is restarted and stays the same across sleep,
 	// hibernation and a restart of the agent alone. Compare two values for

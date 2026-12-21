@@ -158,6 +158,21 @@ def test_lost_start_and_waits(
             ],
             "HTTP 404",
         ),
+        (
+            [
+                ReadTimeoutError(MagicMock(), "/", "lost"),
+                _response(
+                    {
+                        "error": {
+                            "code": "request_index_incomplete",
+                            "message": "repair",
+                        }
+                    },
+                    503,
+                ),
+            ],
+            "HTTP 503: request_index_incomplete: repair",
+        ),
         ([ProtocolError("Connection aborted.", BadStatusLine("not HTTP"))], "not HTTP"),
         ([SSLError("bad certificate")], "TLS"),
         (

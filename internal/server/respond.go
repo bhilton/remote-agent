@@ -14,25 +14,27 @@ import (
 // Error codes. A code is part of the contract: clients test for it, and
 // codes are only ever added (docs/api.md).
 const (
-	codeNotFound          = "not_found"
-	codeMethodNotAllowed  = "method_not_allowed"
-	codeInternal          = "internal"
-	codeDiskFull          = "disk_full"
-	codeInvalidRequest    = "invalid_request"
-	codeRequestTooLarge   = "request_too_large"
-	codeRequestIDReused   = "request_id_reused"
-	codeProcessNotFound   = "process_not_found"
-	codeOutputNotCaptured = "output_not_captured"
-	codeOffsetOutOfRange  = "offset_out_of_range"
-	codeNotFinished       = "process_not_finished"
-	codeFileNotFound      = "file_not_found"
-	codePermissionDenied  = "permission_denied"
-	codeNotAFile          = "not_a_file"
-	codeNotADirectory     = "not_a_directory"
-	codeAlreadyExists     = "already_exists"
-	codeDirectoryNotEmpty = "directory_not_empty"
-	codeFileInUse         = "file_in_use"
-	codeInvalidCursor     = "invalid_cursor"
+	codeNotFound                = "not_found"
+	codeMethodNotAllowed        = "method_not_allowed"
+	codeInternal                = "internal"
+	codeDiskFull                = "disk_full"
+	codeInvalidRequest          = "invalid_request"
+	codeRequestTooLarge         = "request_too_large"
+	codeRequestIndexIncomplete  = "request_index_incomplete"
+	codeProcessRecordUnresolved = "process_record_unresolved"
+	codeRequestIDReused         = "request_id_reused"
+	codeProcessNotFound         = "process_not_found"
+	codeOutputNotCaptured       = "output_not_captured"
+	codeOffsetOutOfRange        = "offset_out_of_range"
+	codeNotFinished             = "process_not_finished"
+	codeFileNotFound            = "file_not_found"
+	codePermissionDenied        = "permission_denied"
+	codeNotAFile                = "not_a_file"
+	codeNotADirectory           = "not_a_directory"
+	codeAlreadyExists           = "already_exists"
+	codeDirectoryNotEmpty       = "directory_not_empty"
+	codeFileInUse               = "file_in_use"
+	codeInvalidCursor           = "invalid_cursor"
 
 	codeOriginNotAllowed     = "origin_not_allowed"
 	codeHostNotAllowed       = "host_not_allowed"
@@ -104,6 +106,10 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, codeOutputNotCaptured, "this stream of the process is not captured in a file of its own")
 	case errors.Is(err, tracker.ErrNotFinished):
 		writeError(w, http.StatusConflict, codeNotFinished, "the process has not finished; stop it first")
+	case errors.Is(err, tracker.ErrRequestIndexIncomplete):
+		writeError(w, http.StatusServiceUnavailable, codeRequestIndexIncomplete, "Request recovery is incomplete. Reconcile earlier attempts, repair the records and restart the agent.")
+	case errors.Is(err, tracker.ErrProcessRecordUnresolved):
+		writeError(w, http.StatusConflict, codeProcessRecordUnresolved, "Startup could not establish a unique request identity for this process.")
 	case errors.Is(err, tracker.ErrRequestIDReused):
 		writeError(w, http.StatusConflict, codeRequestIDReused, "the request_id was already used for a different request")
 	default:
