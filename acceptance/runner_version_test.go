@@ -12,7 +12,8 @@ import (
 )
 
 // Two builds of the same sources isolate release attribution from format
-// compatibility. A runner can outlive a switch in either direction.
+// compatibility. Directly restarting a different build exercises recovery
+// defensively. The M8 update flow requires idle before switching (ADR 0013).
 func TestRunnerVersionAcrossRestarts(t *testing.T) {
 	covers(t, "PROC-2", "REL-4", "OPS-2", "ADR 0009", "ADR 0013")
 	t.Parallel()

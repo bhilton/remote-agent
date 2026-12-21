@@ -1,0 +1,4 @@
+{"format":2,"event":"started","time":"2026-12-21T21:08:48.049Z","pid":79334,"runner_pid":79333}
+{"format":2,"event":"stopping","time":"2026-12-21T21:08:48.062Z","reason":"client"}
+{"format":2,"event":"killed","time":"2026-12-21T21:08:48.324Z"}
+{"format":2,"event":"finished","time":"2026-12-21T21:08:48.356Z","outcome":"stopped"}

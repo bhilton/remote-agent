@@ -15,8 +15,8 @@
 // Every file has exactly one writer. The agent holds no process state in
 // memory: whatever it reports is read from these files, so a restarted agent
 // sees the same as the one before it. The records are a contract between
-// versions, because a runner started by one version of the agent can be
-// served by another after an update. A reader therefore ignores fields and
+// versions because upgrades and rollbacks must preserve outcomes and
+// request IDs (ADR 0021). A reader therefore ignores fields and
 // events it does not know, and names inside a record are relative to the
 // process directory, which can be mounted at a different path in each
 // environment (ADR 0010).

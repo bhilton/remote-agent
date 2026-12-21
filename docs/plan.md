@@ -80,7 +80,9 @@ request ID. Q67.3 (PROC-2, REL-2, REL-4) blocks new commands after incomplete re
 protects unresolved records until repair and restart. Q67.4 records the
 selected runner release before publication and checks it before command
 execution (PROC-2, REL-4, OPS-2, [ADR 0009](adr/0009-per-process-runner.md)).
-The format freeze and release fixtures remain open.
+Q67.5a checks process records and request fingerprints against a
+[development baseline](../acceptance/testdata/processes/README.md).
+Cursor fixtures and the deployment freeze remain open.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
@@ -387,10 +389,12 @@ review are examples for that decision.
 - Linux session start, documented (PROC-8).
 - The process tree on Linux (Q51) and the script interpreter in a recovery
   environment (Q44).
-- **Before an agent is put on a machine whose state has to outlive that
+- **Q67.5b.** Keep historical follow cursors and check resume across
+  idle release switches on the same files (LOG-2 to LOG-4, ADR 0033).
+- **Q67.5c. Before an agent is put on a machine whose state has to outlive that
   version:** the formats of the records, of a stored start request and of
   the follow cursor are frozen. A state directory and a cursor written by that
-  version are kept as test fixtures (Q67.5,
+  version are kept as test fixtures (Q67,
   [ADR 0021](adr/0021-repository-layout-and-client.md)). Until this step
   the formats may change freely.
 
@@ -402,9 +406,12 @@ review are examples for that decision.
   the handover as designed does not complete there, and Q66 lists what
   does.
 - Version upload and storage, self-check role.
-- Handover to the pinned release in either direction and automatic fallback.
+- Switch to the pinned release between jobs. Test busy refusal in both
+  directions for active or uncertain work, including a start racing the
+  idle check. Verify no switch is queued and no new command can slip into
+  handover or automatic fallback.
   Before rolling out pin B, test A → B → A directly with the previous
-  controller pin A, including skipped releases. Run work on B, revert to
+  controller pin A, including skipped releases. Finish work on B, revert to
   A and restart. Check that retained outcomes are readable and repeating
   a retained request returns the same process without executing it again
   (Q97, Q98, [ADR 0013](adr/0013-self-update.md)).

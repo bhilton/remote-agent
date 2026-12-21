@@ -44,6 +44,29 @@ docs/
   fields (ADR 0009, ADR 0033), and fixtures written by each such version
   are kept as tests.
 
+### Process compatibility (Q67.5a)
+
+Use process format 2 as the development baseline. Preserve directory and
+publication rules, field types and meanings, defaults, stop requests,
+final outcomes and the precedence of runner outcomes over agent verdicts.
+New fields and events must be safe for an older reader to ignore. For
+example, an extra event cannot replace `finished`. An older reader could
+otherwise report an interrupted command after it had already finished.
+
+Keep the stored fingerprint stable for every previously accepted request.
+Normalization, omitted defaults, JSON field order and encoding affect
+that fingerprint (ADR 0027). An older agent can reject unsupported request
+options. It must still reserve retained IDs and preserve outcomes. Never
+drop an unsupported option to make a retry executable.
+
+Keep [process fixtures](../../acceptance/testdata/processes/README.md)
+from an identified producer, with original requests and expected results.
+Ordinary tests read private copies. Generating records in those tests would
+let a reader and writer change together undetected. A reviewed change may
+replace the development baseline before the first deployment. Keep deployed
+fixtures immutable. Reading them checks only one direction. Verify both
+directions with the actual controller pins before rollout (ADR 0013).
+
 ### Supported Python client (Q35)
 
 Ship a small, installable Python client alongside the Go client. A planned

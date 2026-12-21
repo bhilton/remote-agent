@@ -1,0 +1,175 @@
+{
+  "revision": "84bef381a414ff5fdb4d2b1afece4377ad73dd90",
+  "version": "0.0.0-dev",
+  "platform": "darwin/arm64",
+  "cases": [
+    {
+      "name": "argv",
+      "id": "01MAD6YZDND8BN2DMWD6S4DT03",
+      "request": {
+        "request_id": "fixture-argv",
+        "argv": [
+          "testprog",
+          "steps",
+          "out:answer",
+          "err:diagnostic",
+          "exit:7"
+        ]
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "file"
+      },
+      "grace_seconds": 10,
+      "leftover_children": "stop",
+      "outcome": "exited",
+      "finished_at": "2026-12-21T21:08:47.903Z",
+      "exit_code": 7,
+      "stdout": "answer",
+      "stderr": "diagnostic"
+    },
+    {
+      "name": "script",
+      "id": "01MAD6YZN5ACKHAWDX6T2JZGGS",
+      "request": {
+        "request_id": "fixture-script",
+        "script": "echo fixture"
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "file"
+      },
+      "grace_seconds": 10,
+      "leftover_children": "stop",
+      "outcome": "exited",
+      "finished_at": "2026-12-21T21:08:47.947Z",
+      "exit_code": 0,
+      "stdout": "fixture\n"
+    },
+    {
+      "name": "options",
+      "id": "01MAD6YZPHAQJ6C322RTK5J8MZ",
+      "request": {
+        "request_id": "fixture-options",
+        "argv": [
+          "testprog",
+          "steps",
+          "err:merged",
+          "exit:0"
+        ],
+        "env": {
+          "EMPTY": "",
+          "FIXTURE": "a\u0026b"
+        },
+        "capture": {
+          "stdout": "file",
+          "stderr": "stdout"
+        },
+        "labels": {
+          "group": "one",
+          "task": "sample"
+        },
+        "timeout_seconds": 60,
+        "grace_seconds": 3,
+        "leftover_children": "keep"
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "stdout"
+      },
+      "grace_seconds": 3,
+      "leftover_children": "keep",
+      "outcome": "exited",
+      "finished_at": "2026-12-21T21:08:47.984Z",
+      "exit_code": 0,
+      "stdout": "merged"
+    },
+    {
+      "name": "failed",
+      "id": "01MAD6YZQYS0VF2TQ8Q5GSP5EG",
+      "request": {
+        "request_id": "fixture-failed",
+        "argv": [
+          "fixture-missing-program"
+        ]
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "file"
+      },
+      "grace_seconds": 10,
+      "leftover_children": "stop",
+      "outcome": "start_failed",
+      "finished_at": "2026-12-21T21:08:48.013Z"
+    },
+    {
+      "name": "stopped",
+      "id": "01MAD6YZRTHQQV1XT7EMMEJKCC",
+      "request": {
+        "request_id": "fixture-stopped",
+        "argv": [
+          "testprog",
+          "steps",
+          "await:fixture-absent"
+        ],
+        "grace_seconds": 0
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "file"
+      },
+      "grace_seconds": 0,
+      "leftover_children": "stop",
+      "outcome": "stopped",
+      "finished_at": "2026-12-21T21:08:48.356Z",
+      "stop": {
+        "reason": "client",
+        "requested_at": "2026-12-21T21:08:48.062Z",
+        "forced": true
+      }
+    },
+    {
+      "name": "interrupted",
+      "id": "01MAD6Z03RQP6Q6H39JARA5HE6",
+      "request": {
+        "request_id": "fixture-interrupted",
+        "argv": [
+          "testprog",
+          "steps",
+          "out:before",
+          "exit:0"
+        ]
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "file"
+      },
+      "grace_seconds": 10,
+      "leftover_children": "stop",
+      "outcome": "interrupted",
+      "finished_at": "2026-12-21T21:08:48.476Z",
+      "interrupt_reason": "reboot",
+      "stdout": "before"
+    },
+    {
+      "name": "anonymous",
+      "id": "01MAD6Z050G6XA89PS2XX307K9",
+      "request": {
+        "argv": [
+          "testprog",
+          "steps",
+          "exit:0"
+        ]
+      },
+      "capture": {
+        "stdout": "file",
+        "stderr": "file"
+      },
+      "grace_seconds": 10,
+      "leftover_children": "stop",
+      "outcome": "exited",
+      "finished_at": "2026-12-21T21:08:48.454Z",
+      "exit_code": 0
+    }
+  ]
+}
