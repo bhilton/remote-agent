@@ -236,8 +236,10 @@ The design is in `docs/design.md`, and decisions are recorded in
   A test that leaves a process behind waits for it with
   `internal/testproc`, or Windows cannot remove the test binary afterwards.
 - Only the runner compares `runner_version` with its own build. A
-  replacement agent must manage runners of another release and recognize
-  repeats across release changes (ADR 0009).
+  replacement agent must read retained records and recognize repeats
+  across release changes (ADR 0009). Run compatibility tests against
+  [saved fixtures](acceptance/testdata/processes/README.md) so writer
+  changes cannot hide reader regressions (ADR 0021).
 - The runner is the same binary, started as `remote-agent runner
   --process-dir <dir>`. Until the first deployed version the records may
   change freely (ADR 0021). From then on they are a contract between

@@ -60,10 +60,10 @@ runner lock for liveness (ADR 0029).
 ## Consequences
 - One extra small process per tracked process.
 - The runner must stay minimal. Features belong in the agent.
-- The process record format and the agent-to-runner control channel are a
-  contract between versions, because a runner started by an old agent may be
-  served by a newer one after an update.
-- A self-update no longer has to wait for running processes, provided the old
-  binary stays on disk while its runners live (Q18).
+- Process records, including stored stop requests, are a contract between
+  releases. A new agent must recover earlier outcomes and the fallback
+  must be able to read records written before rollback (ADR 0021).
+- Runner independence protects work during an agent restart (REL-4).
+  A planned release switch requires all runners to exit (ADR 0013).
 - If the runner itself is killed, the agent reports the process as
   interrupted.

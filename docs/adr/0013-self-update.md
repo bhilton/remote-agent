@@ -10,35 +10,46 @@ update leaves the SUT unreachable, and the same binaries may also serve the
 SUT's recovery environment.
 
 ## Decision
-- The controller pins the exact agent release for a test (Q97). A pin
-  change authorizes a switch in either direction. Reverting the pin
-  requests the previous pin even when the current agent is healthy
-  enough to serve requests. No separate downgrade flag is required.
+- The controller checks the pinned release before preparing the workspace
+  for each job of one or more tests (Q97). A pin change authorizes a
+  switch in either direction. Reverting the pin requests the previous pin
+  even when the current agent is healthy enough to serve requests.
+  No separate downgrade flag is required.
 - For a controller pin change from A to B, support direct A to B upgrade
   and B to A rollback (Q98). A is the controller's immediately preceding
   pin, even when several published releases lie between A and B. Neither
   direction requires installing intermediate releases. Arbitrary historical
   downgrades are outside the guarantee.
 - Keep identification, upload with checksum, switch and outcome reporting
-  compatible across supported release pairs. The controller verifies the
-  running release before preparing a workspace. It does not need the
-  target to support the full test API to request a switch.
+  compatible across supported release pairs. The controller can request
+  a switch even if the target lacks the full test API.
 - The host uploads the selected version through the agent's API, with a checksum.
 - Versions are stored side by side. The previous version is kept.
-- When the host requests the switch, the running agent:
-  1. verifies the checksum,
-  2. runs the new binary in a self-check mode,
-  3. starts the new version and stops serving,
-  4. waits for the new version to report that it is serving.
+- The controller can stage a binary during a job. It requests a switch
+  between jobs. Upgrades and rollbacks require an idle agent. If tracked
+  commands or runners are active or the agent cannot establish that they
+  are gone, return busy. Leave the work running and queue nothing. The
+  controller reconciles outstanding work and decides when to try again.
+- When switching, the running agent verifies the checksum and runs the
+  selected binary in self-check mode. Serialize the final idle check with
+  command admission, including launches in progress and runners still
+  exiting. Keep new work blocked across handover until the switch commits
+  or fallback restores the serving agent. The self-check and handover
+  themselves run outside the tracked command API.
+- The running agent stops serving, transfers exclusive state ownership
+  and waits for the selected release to report readiness.
 - If the new version reports in, the old agent exits and the new version
   becomes current.
 - If it does not report in within a time limit, the old agent stops it,
   resumes serving and records the failed update. This is the automatic
   fallback.
-- The host may ask for the switch to happen immediately or when no processes
-  are running.
 
 ## Alternatives considered
+- **Switch with active commands.** The controller selects the release at
+  the job boundary. Managing live runners across releases would add a
+  compatibility obligation without serving that workflow.
+- **Queue a switch until idle.** A delayed switch could change the release
+  during a later job after the controller had already checked its pin.
 - **Rollback to the previous published release.** A controller can skip
   releases. That target could be a build the team has never deployed.
 - **Allow upgrades only.** A regression may affect test execution while
@@ -61,8 +72,9 @@ SUT's recovery environment.
   release must not lose retained outcomes or execute a retained request
   again. Q67 covers record compatibility and Q98 covers release pairs.
 - The old agent is the guard for the new one, so no extra component is needed.
-- Runners started by the old version keep running from the old version's
-  files. A version is removed only when no runner uses it and it is not the
+- A long-running command can delay a switch. Ordinary restarts still
+  preserve running processes (REL-4).
+- A version is removed only when no runner uses it and it is not the
   fallback. Release identifiers must name immutable builds. The selected
   `runner_version` (ADR 0009) is independent of the serving agent. Account
   for runners still initializing or exiting. If attribution or liveness is

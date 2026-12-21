@@ -162,7 +162,9 @@ bin/
 ```
 
 The fixed entry starts the version named in `current`. `current` is changed
-only after a new version has reported that it is serving.
+only after the selected release reports readiness. Check for idle before
+handover and keep command admission closed until the switch commits or
+fallback restores the original release (ADR 0013).
 
 ## 8. To validate in a prototype
 - Detaching runners from the agent on Windows 10 and when the operating

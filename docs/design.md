@@ -160,8 +160,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   API. The controller can pin an older or newer release. The agent starts
   the selected release and automatically restores the previously running
   version if the selected one does not come up
-  ([ADR 0013](adr/0013-self-update.md)). An update may be deferred while
-  processes are running.
+  ([ADR 0013](adr/0013-self-update.md)). The controller verifies the pin before
+  each job. Upgrades and rollbacks require an idle agent. If tracked work
+  is active or its liveness is uncertain, return busy without queuing a switch.
 - **OPS-3** Must produce clean, flexible structured logs of its own activity,
   suitable for external log analytics services
   ([ADR 0020](adr/0020-agent-log.md)).
@@ -322,6 +323,10 @@ Settled so far:
   the runner to verify it before executing. Keep attribution internal
   and independent of request identity and liveness (PROC-2, REL-4, OPS-2,
   [ADR 0009](adr/0009-per-process-runner.md#runner-release-q674)).
+- **Q67.5a.** Check retained process records and request fingerprints
+  against real producer fixtures. Preserve field and event semantics
+  across release changes (PROC-2, REL-2, REL-4, OPS-2,
+  [ADR 0021](adr/0021-repository-layout-and-client.md#process-compatibility-q675a)).
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
@@ -697,10 +702,10 @@ evidence for each.
     guards the new one, so the fallback of ADR 0013 moves into whatever the
     unit starts (the fixed entry path of Q34). ADR 0013 rejected a switch
     by the service manager because none is guaranteed, so the agent would
-    keep its own handover for that case and have two ways to update. It
-    also needs the unit file of
-    [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md), or every update
-    ends every tracked process.
+    keep its own handover for that case and have two ways to update.
+    Ordinary service restarts can still happen during a job and require
+    [the shipped unit](adr/0040-unit-file-keeps-runners-alive.md) to
+    preserve runners.
 
   Whichever is chosen: systemd does start a second agent beside a running
   one. [ADR 0049](adr/0049-state-ownership.md) requires exclusive state
@@ -714,10 +719,9 @@ evidence for each.
   during incomplete recovery. Q67.2 defines publication and identity.
   Q67.3 enforces admission and reports incomplete recovery.
   Q67.4 records and verifies the selected runner release.
-  How does the agent read newer records after rollback? Until the first
-  deployed version the formats may change freely
-  ([ADR 0021](adr/0021-repository-layout-and-client.md)). Settle this
-  question before M7 freezes the formats.
+  Q67.5a establishes the process compatibility baseline. How do we
+  check saved follow cursors across switches and qualify the first
+  deployed formats ([ADR 0021](adr/0021-repository-layout-and-client.md))?
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
@@ -858,7 +862,7 @@ evidence for each.
 - **Q11** Interactive input: not needed (non-goal).
 - **Q13** Concurrency: a few processes at once; no resource limits (non-goal).
 - **Q15** File access: FILE-2, FILE-3, FILE-4.
-- **Q18** Self-update: pushed by the host, automatic fallback.
+- **Q18** Self-update: pushed by the host, idle-only switch, automatic fallback.
   [ADR 0013](adr/0013-self-update.md)
 - **Q24** Running as another user: not needed (non-goal).
 - **Q25** Linux desktop session: the agent is started inside the session

@@ -84,7 +84,7 @@
 | `GET /v1/agent/versions` | Installed versions, which is current, which is the fallback |
 | `PUT /v1/agent/versions/{version}?sha256=...` | Upload a version. The body is the binary. |
 | `DELETE /v1/agent/versions/{version}` | Remove a version that is not in use |
-| `POST /v1/agent/update` | Switch to an uploaded version, now or when idle |
+| `POST /v1/agent/update` | Switch while idle. Return busy without queuing if work is active or liveness is uncertain. |
 
 Agent description:
 ```json

@@ -152,3 +152,33 @@ func TestFingerprintOfTheFirstRecordsIsKept(t *testing.T) {
 		t.Errorf("the fingerprint is %s, want %s as the first records have it", got, first)
 	}
 }
+
+// Pin the script encoding and the non-default options to the request
+// records written by 84bef38 in acceptance/testdata/processes/baseline.
+func TestBaselineFingerprints(t *testing.T) {
+	for _, tc := range []struct {
+		request Request
+		want    string
+	}{
+		{
+			Request{RequestID: "fixture-script", Script: "echo fixture"},
+			"6caa01f724a092c325cbc8a5bb1ce05270d5ff3ff7157c53e07410098d367b67",
+		},
+		{
+			Request{
+				RequestID: "fixture-options", Argv: []string{"testprog", "steps", "err:merged", "exit:0"},
+				Env: map[string]string{"FIXTURE": "a&b", "EMPTY": ""}, Labels: map[string]string{"task": "sample", "group": "one"},
+				TimeoutSeconds: 60, GraceSeconds: seconds(3), LeftoverChildren: LeftoverKeep,
+				Capture: Capture{Stdout: CaptureFile, Stderr: CaptureStdout},
+			},
+			"b7517935d75e2a69d9c748ae3973f7663eae70ff9f758d0fc742fe965699d2db",
+		},
+	} {
+		if err := tc.request.Normalize(); err != nil {
+			t.Fatal(err)
+		}
+		if got := tc.request.Fingerprint(); got != tc.want {
+			t.Errorf("%s fingerprint = %s, want %s", tc.request.RequestID, got, tc.want)
+		}
+	}
+}

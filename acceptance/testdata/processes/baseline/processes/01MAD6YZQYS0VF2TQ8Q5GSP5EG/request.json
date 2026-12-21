@@ -1,0 +1,1 @@
+{"format":2,"id":"01MAD6YZQYS0VF2TQ8Q5GSP5EG","request_id":"fixture-failed","fingerprint":"7be279277a90bd1d2417546d3a9877f0194e5aa5c5c37f82756acd5b4425a8de","accepted_at":"2026-12-21T21:08:47.998Z","argv":["fixture-missing-program"],"capture":{"stdout":"file","stderr":"file"},"boot_id":"fixture-before","runner_version":"0.0.0-dev","grace_seconds":10,"leftover_children":"stop"}

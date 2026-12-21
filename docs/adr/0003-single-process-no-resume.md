@@ -21,7 +21,7 @@ define what happens to tracked processes in each case.
   not kill its child processes when it exits unexpectedly.
 - Starting the agent again is the job of the host's startup mechanism (a
   service, a cron `@reboot` entry or similar).
-- A self-update may be deferred while processes are running.
+- Release switches require an idle agent (ADR 0013).
 
 ## Alternatives considered
 - **Classify every command running at shutdown as interrupted.** The

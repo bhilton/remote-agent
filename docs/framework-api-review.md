@@ -491,11 +491,12 @@ a new capabilities field to update releases that predate it.
    [development version](../internal/buildinfo/buildinfo.go) is shared.
 2. For a supported mismatch in either direction, supply the pinned
    binary with its checksum and request the switch when idle. Keep new
-   work off that target until the transition completes. A reverted pin
-   needs no per-target approval or separate downgrade request.
+   work off that target until the transition completes. A busy reply means
+   no switch was queued. Reconcile outstanding work before trying again.
+   A reverted pin needs no per-target approval or separate downgrade request.
 3. If the connection drops, reconnect within the controller's recovery
    budget. Check the running version and update outcome before deciding
-   what happened. The original version can mean a pending switch, fallback or
+   what happened. The original version can mean handover in progress, fallback or
    a request that never arrived. Do not blindly resubmit the switch.
 4. Proceed only on the confirmed pin. Report fallback or an unresolved
    update separately from test failure. If the installed agent predates

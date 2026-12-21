@@ -1,0 +1,1 @@
+{"format":2,"id":"01MAD6YZN5ACKHAWDX6T2JZGGS","request_id":"fixture-script","fingerprint":"6caa01f724a092c325cbc8a5bb1ce05270d5ff3ff7157c53e07410098d367b67","accepted_at":"2026-12-21T21:08:47.909Z","script_file":"script.sh","capture":{"stdout":"file","stderr":"file"},"boot_id":"fixture-before","runner_version":"0.0.0-dev","grace_seconds":10,"leftover_children":"stop"}

@@ -306,7 +306,7 @@ itself writes the two output files
   acceptance. The runner checks that it matches its build before starting
   the command. A missing or mismatched selection prevents execution and
   the runner reports `start_failed` if it can write the outcome. A different
-  agent release can still manage the process after a restart.
+  agent release can still inspect retained results after a restart.
 - The stored request always has a `request_id` string. An empty string
   records an anonymous request. On the wire, omit the field for an
   anonymous start. A missing or ambiguous identity requires
