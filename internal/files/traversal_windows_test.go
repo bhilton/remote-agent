@@ -80,7 +80,7 @@ func requireMountTag(t *testing.T, link string) {
 	}
 }
 
-func requireSubstitute(t *testing.T, path, want string) {
+func requireSubstitute(t *testing.T, path, want string) string {
 	t.Helper()
 	// Read the entry itself even when the junction leads to a mounted folder.
 	h, err := open(path, 0, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
@@ -98,6 +98,7 @@ func requireSubstitute(t *testing.T, path, want string) {
 	if !strings.EqualFold(got, want) {
 		t.Errorf("%s: expected substitute %q", path, want)
 	}
+	return got
 }
 
 func requireOutsideJunction(t *testing.T, base, link string) {
@@ -116,7 +117,8 @@ func requireOutsideJunction(t *testing.T, base, link string) {
 	}
 }
 
-// TestTraversalMounts only reads the fixture prepared by traversal.ps1.
+// TestTraversalMounts reads a stationary fixture. Only traversal.ps1 on
+// disposable hosted runners opts into removing its three child junctions.
 func TestTraversalMounts(t *testing.T) {
 	base := os.Getenv("M719_MOUNT_FIXTURE")
 	if base == "" {
@@ -132,12 +134,20 @@ func TestTraversalMounts(t *testing.T) {
 		t.Fatalf("expected dangling junction to have no target, got %v", err)
 	}
 
-	targets := []struct{ name, target string }{
-		{"junction", filepath.Join(base, "outside")},
-		{"dangling", filepath.Join(base, "missing")},
-		{"via-mount", filepath.Join(work, "mount")},
-		{"mount", strings.TrimPrefix(want, `\\?\`)},
+	remove := os.Getenv("M719_REMOVE_JUNCTIONS") == "1"
+	if remove && os.Getenv("M719_RUNNER") != "github-hosted" {
+		t.Fatal("junction removal requires a GitHub-hosted runner")
 	}
+	missing := filepath.Join(base, "missing")
+	mount := filepath.Join(work, "mount")
+	requireAbsentEntry(t, missing)
+	type redirect struct{ name, target string }
+	junctions := []redirect{
+		{"junction", filepath.Join(base, "outside")},
+		{"dangling", missing},
+		{"via-mount", mount},
+	}
+	targets := append(junctions, redirect{"mount", strings.TrimPrefix(want, `\\?\`)})
 	for _, entry := range targets {
 		name := entry.name
 		path := filepath.Join(work, name)
@@ -146,19 +156,29 @@ func TestTraversalMounts(t *testing.T) {
 		// volume has an independently established expected volume name.
 		volume, err := fixtureVolume(path)
 		t.Logf("%s GetVolumeNameForVolumeMountPoint: %q (%v)", name, volume, err)
-		if name == "mount" && (err != nil || !strings.EqualFold(volume, want)) {
-			t.Fatalf("expected mounted volume %q", want)
+		raw := requireSubstitute(t, path, `\??\`+entry.target)
+		if name == "mount" {
+			if err != nil || !strings.EqualFold(volume, want) {
+				t.Fatalf("expected mounted volume %q", want)
+			}
+			// Match the raw GUID's case so a spelling difference cannot
+			// mask acceptance of a volume substitute.
+			if childJunctionTarget(raw, strings.TrimPrefix(raw, `\??\`)) {
+				t.Fatal("accepted the mounted volume as a child junction")
+			}
+		} else if remove && !childJunctionTarget(raw, entry.target) {
+			t.Fatalf("refused child junction %s", name)
 		}
-		requireSubstitute(t, path, `\??\`+entry.target)
 	}
 
 	checkSentinels := func() {
 		requireContent(t, filepath.Join(base, "outside", "sentinel"), "keep")
-		requireContent(t, filepath.Join(work, "mount", "sentinel"), "mounted")
-		requireContent(t, filepath.Join(work, "via-mount", "sentinel"), "mounted")
+		requireContent(t, filepath.Join(mount, "sentinel"), "mounted")
 	}
-	checkSentinels()
 	t.Cleanup(checkSentinels)
+	checkSentinels()
+	via := filepath.Join(work, "via-mount", "sentinel")
+	requireContent(t, via, "mounted")
 	for _, entry := range targets {
 		name := entry.name
 		for _, path := range []string{"work/" + name, "work/" + name + "/nested"} {
@@ -169,6 +189,39 @@ func TestTraversalMounts(t *testing.T) {
 		if err := probeStep(work, name); err != windows.ERROR_REPARSE_POINT_ENCOUNTERED {
 			t.Errorf("child %s: expected reparse point refusal, got %v", name, err)
 		}
+	}
+
+	requireContent(t, via, "mounted")
+	// A nonfatal failure anywhere in preflight must prevent every removal.
+	if !remove || t.Failed() {
+		return
+	}
+	for _, entry := range junctions {
+		path := filepath.Join(work, entry.name)
+		p, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.RemoveDirectory(p); err != nil {
+			t.Fatalf("RemoveDirectory %s: %v", path, err)
+		}
+		requireAbsentEntry(t, path)
+		requireAbsentEntry(t, missing)
+		checkSentinels()
+		volume, err := fixtureVolume(mount)
+		if err != nil || !strings.EqualFold(volume, want) {
+			t.Fatalf("after removing %s: volume %q (%v), want %q", entry.name, volume, err, want)
+		}
+		t.Logf("removed %s, missing still absent, sentinels intact on fixture and %s", entry.name, volume)
+	}
+	t.Log("M719 child junction removals complete")
+}
+
+// Stat follows a dangling link and can report absence while the name remains.
+func requireAbsentEntry(t *testing.T, path string) {
+	t.Helper()
+	if _, err := fixtureEntry(path); err != windows.ERROR_FILE_NOT_FOUND {
+		t.Fatalf("FindFirstFile %s: got %v, want ERROR_FILE_NOT_FOUND", path, err)
 	}
 }
 

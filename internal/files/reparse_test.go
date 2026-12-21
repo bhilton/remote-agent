@@ -2,6 +2,7 @@ package files
 
 import (
 	"encoding/binary"
+	"regexp"
 	"slices"
 	"unicode/utf16"
 )
@@ -40,4 +41,12 @@ func mountSubstitute(record []byte) string {
 		return ""
 	}
 	return string(name)
+}
+
+// Only the hosted fixture's simple drive paths qualify. Reject ambiguous
+// components instead of cleaning the substitute into an expected name.
+var fixtureDrivePath = regexp.MustCompile(`^[A-Za-z]:(\\[A-Za-z0-9_-]+)+$`)
+
+func childJunctionTarget(raw, expected string) bool {
+	return raw == `\??\`+expected && fixtureDrivePath.MatchString(expected)
 }
