@@ -1,5 +1,5 @@
-# M7.19 needs an elevated, disposable Windows host. Leave the files and
-# junctions to runner disposal so teardown never walks a redirected tree.
+# M7.19 needs an elevated, disposable Windows host. Leave any remaining
+# files and junctions to runner disposal so teardown never walks a redirected tree.
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:M719_RUNNER -ne 'github-hosted') {
     throw 'Requires a GitHub-hosted Windows runner'
@@ -56,10 +56,12 @@ assign mount="$mount"
     Set-Content -LiteralPath "$mount\sentinel" -Value mounted -NoNewline
     New-Item -ItemType Junction -Path "$work\via-mount" -Target $mount | Out-Null
     $env:M719_MOUNT_FIXTURE = $base
+    $env:M719_REMOVE_JUNCTIONS = '1'
     $output = go test -count=1 -v -run '^TestTraversalMounts$' ./internal/files
     $output
-    if ($LASTEXITCODE -ne 0 -or !($output -match '^--- PASS: TestTraversalMounts \(')) {
-        throw 'TestTraversalMounts did not pass'
+    if ($LASTEXITCODE -ne 0 -or !($output -match '^--- PASS: TestTraversalMounts \(') -or
+            !($output -match 'M719 child junction removals complete$')) {
+        throw 'TestTraversalMounts did not complete the junction removal probe'
     }
 } finally {
     if ([IO.File]::Exists($image) -and (Get-DiskImage -ImagePath $image).Attached) {

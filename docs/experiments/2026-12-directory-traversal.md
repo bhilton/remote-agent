@@ -122,7 +122,7 @@ and dangling junctions beside a mounted NTFS volume in a fresh runner
 directory. It uses a dedicated expandable 128 MiB VHDX. Before writing
 the volume sentinel and again before unmounting, it compares the volume
 identified through the image with the mount association from `mountvol`.
-The read-only Go test checks both sentinels and the exact component
+The Go test checks both sentinels and the exact component
 where traversal stopped. It logs the volume query result for each
 entry. CI requires the named test to pass because an empty selection
 or a skipped test also exits successfully.
@@ -180,11 +180,38 @@ entry in all three positions. Both sentinels and the mount association
 survived. The drive path positively distinguished these junctions even
 when the target was missing or led to another volume.
 
-For the next probe, restrict candidates to mount-point entries with
-a drive-absolute substitute naming a directory below the drive root.
-Keep volume names, roots, other namespaces, unreadable records and
-ambiguous forms closed to cleanup. The comparisons here use known
-targets. They do not establish that every drive path is safe to unlink.
+### Removing known child junctions
+
+The hosted script sets `M719_REMOVE_JUNCTIONS=1` and requires both a
+completion message and a passing test. Without that opt-in the probe
+only reads the fixture. Removal also requires `M719_RUNNER=github-hosted`.
+
+Before the first removal, all traversal and target checks must pass.
+Each of the three known child junctions must have the directory and
+reparse attributes, the mount-point tag and an exact, case-sensitive
+match to the expected native substitute. The fixture accepts only drive
+paths below the root with letters, digits, underscores and hyphens in
+each component. The mounted folder's own substitute must fail this test.
+The mounted folder is also excluded from the list of removal calls.
+
+Call [`RemoveDirectoryW`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-removedirectoryw)
+once on each child name. After each call, require `FindFirstFile` to
+report `ERROR_FILE_NOT_FOUND` for that entry and the missing target.
+Following the dangling junction would report absence even before removal.
+Check both sentinels through their direct paths and compare the mounted
+volume GUID with the image volume before continuing. Stop at the first
+failure. The script checks the mount association again before teardown.
+
+On 2026-12-21 UTC, revision `b4fab00` passed on
+[Windows Server 2022](https://github.com/bhilton/remote-agent/actions/runs/50734938087/job/156557032072)
+and [Windows Server 2025](https://github.com/bhilton/remote-agent/actions/runs/50734938087/job/156557032115).
+Both runners removed the ordinary junction, the dangling junction and
+the junction to the mounted folder in that order. After each removal
+the child name was gone, the missing target remained absent, both
+sentinels retained their contents and the same volume remained mounted.
+The script independently confirmed that association before teardown.
+This supports single-entry removal for these known junctions. Identifying
+an arbitrary child without advance knowledge of its target remains open.
 
 ### Windows 10 checks
 

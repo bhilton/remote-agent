@@ -63,3 +63,29 @@ func TestMountSubstitute(t *testing.T) {
 		}
 	}
 }
+
+// TestChildJunctionTarget limits removal to the known local fixture targets.
+func TestChildJunctionTarget(t *testing.T) {
+	const target = `D:\runner\work\mount`
+	if !childJunctionTarget(`\??\D:\runner\work\mount`, target) {
+		t.Fatal("refused the exact drive-qualified junction target")
+	}
+	if childJunctionTarget(`\??\D:\runner\work\other`, target) {
+		t.Fatal("accepted an unexpected directory")
+	}
+	for _, path := range []string{
+		"", `D:\`, `D:relative`, `1:\dir`, `D:\..\dir`, `D:\.\dir`,
+		`D:\dir\`, `D:\\dir`, `D:/dir`, `D:\dir:stream`,
+		`Volume{12345678-1234-1234-1234-123456789abc}\`,
+		`UNC\server\share\dir`, `\Device\HarddiskVolume1\dir`,
+	} {
+		if childJunctionTarget(`\??\`+path, path) {
+			t.Errorf("accepted %q", path)
+		}
+	}
+	for _, raw := range []string{"", target, `\\?\` + target} {
+		if childJunctionTarget(raw, target) {
+			t.Errorf("accepted substitute %q", raw)
+		}
+	}
+}
