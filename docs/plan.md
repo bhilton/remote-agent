@@ -91,8 +91,10 @@ M7.19 [tested directory traversal](experiments/2026-12-directory-traversal.md)
 and a tmpfs in the Ubuntu ARM64 guest. On Windows Server 2022 and 2025,
 raw substitute names distinguished ordinary and dangling junctions
 and a junction to a mounted folder from the mounted volume itself.
-Hold M7.20 until Windows 10
-fixtures establish safe handling of junctions and mounted folders.
+Both runners removed all three known child junctions while preserving
+the external data and mount association. Identification without known
+targets and Windows 10 validation remain open. Hold M7.20 until these
+checks establish safe handling of junctions and mounted folders.
 M7.21 establishes a cursor at each log's observed end with
 `once=true&start=end` (Q94, LOG-2 to LOG-4, ADR 0033). The Go client
 exposes `FollowOptions.StartAtEnd`. Resume uses the ordinary cursor.

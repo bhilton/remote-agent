@@ -202,6 +202,17 @@ Check both sentinels through their direct paths and compare the mounted
 volume GUID with the image volume before continuing. Stop at the first
 failure. The script checks the mount association again before teardown.
 
+On 2026-12-21 UTC, revision `b4fab00` passed on
+[Windows Server 2022](https://github.com/bhilton/remote-agent/actions/runs/50734938087/job/156557032072)
+and [Windows Server 2025](https://github.com/bhilton/remote-agent/actions/runs/50734938087/job/156557032115).
+Both runners removed the ordinary junction, the dangling junction and
+the junction to the mounted folder in that order. After each removal
+the child name was gone, the missing target remained absent, both
+sentinels retained their contents and the same volume remained mounted.
+The script independently confirmed that association before teardown.
+This supports single-entry removal for these known junctions. Identifying
+an arbitrary child without advance knowledge of its target remains open.
+
 ### Windows 10 checks
 
 On a disposable Windows 10 system, compare an ordinary junction,
