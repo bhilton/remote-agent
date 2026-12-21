@@ -162,6 +162,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   removing it for as long as the agent has it open, which breaks log
   rotation. Captured output in a process directory is the agent's own and
   is opened the plain way.
+- Use `fileio.ReadFile` for process JSON records and `listen.json` because
+  a Windows rename can expose the new name while it still holds delete
+  access ([measurement](docs/experiments/2026-12-stop-publication.md)).
 - Rename the completed upload over the requested path, even for a symbolic
   link. Follow the link only to check the file type and inherit permission
   bits, owner and group where permitted (`files.Write`, ADR 0032).

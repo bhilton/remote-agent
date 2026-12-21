@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/bhilton/remote-agent/internal/fileio"
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
@@ -142,7 +143,7 @@ func (d Dir) readEvents() ([]Event, error) {
 // readRecord reads one JSON record. format points at the field of record
 // that receives the record's format version.
 func readRecord(path string, record any, format *int) error {
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err != nil {
 		return err
 	}
