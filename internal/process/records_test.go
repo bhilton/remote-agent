@@ -115,7 +115,7 @@ func TestLoadReportsAFailedStart(t *testing.T) {
 func TestLoadIgnoresALineThatIsNotComplete(t *testing.T) {
 	_, dir := created(t, Request{Argv: []string{"prog"}})
 	appendEvents(t, dir, Started(startedAt, 4312, 4300))
-	appendRaw(t, dir, `{"format":1,"event":"finished","time":"2026-12-07T10:15:03Z","outco`)
+	appendRaw(t, dir, `{"format":2,"event":"finished","time":"2026-12-07T10:15:03Z","outco`)
 
 	p := load(t, dir)
 	if p.State != StateRunning || p.PID != 4312 {
@@ -130,8 +130,8 @@ func TestLoadIgnoresALineThatIsNotComplete(t *testing.T) {
 // The agent that serves its records must still read the rest.
 func TestLoadIgnoresEventsAndFieldsItDoesNotKnow(t *testing.T) {
 	_, dir := created(t, Request{Argv: []string{"prog"}})
-	appendRaw(t, dir, `{"format":1,"event":"started","time":"2026-12-07T10:15:00.02Z","pid":4312,"runner_pid":4300,"added_later":true}`+"\n")
-	appendRaw(t, dir, `{"format":1,"event":"stop_received","time":"2026-12-07T10:15:01Z"}`+"\n")
+	appendRaw(t, dir, `{"format":2,"event":"started","time":"2026-12-07T10:15:00.02Z","pid":4312,"runner_pid":4300,"added_later":true}`+"\n")
+	appendRaw(t, dir, `{"format":2,"event":"stop_received","time":"2026-12-07T10:15:01Z"}`+"\n")
 
 	p := load(t, dir)
 	if p.State != StateRunning || p.PID != 4312 {
@@ -142,8 +142,8 @@ func TestLoadIgnoresEventsAndFieldsItDoesNotKnow(t *testing.T) {
 // A record in a format this version cannot read is refused, not guessed at.
 func TestLoadRefusesAnotherRecordFormat(t *testing.T) {
 	_, dir := created(t, Request{Argv: []string{"prog"}})
-	appendRaw(t, dir, `{"format":2,"event":"started","time":"2026-12-07T10:15:00.02Z"}`+"\n")
-	if _, err := dir.Load(); err == nil || !strings.Contains(err.Error(), "format 2") {
+	appendRaw(t, dir, `{"format":3,"event":"started","time":"2026-12-07T10:15:00.02Z"}`+"\n")
+	if _, err := dir.Load(); err == nil || !strings.Contains(err.Error(), "format 3") {
 		t.Errorf("error = %v, want one that names the format", err)
 	}
 }
@@ -251,7 +251,7 @@ func TestStoreLoad(t *testing.T) {
 	}
 }
 
-// One damaged or half-made directory must not hide the other processes.
+// One damaged or missing request must not hide the other processes.
 func TestStoreAll(t *testing.T) {
 	store := NewStore(filepath.Join(t.TempDir(), "processes"))
 	if all, err := store.All(nil); err != nil || len(all) != 0 {
@@ -268,10 +268,10 @@ func TestStoreAll(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A directory whose request never got written, a damaged one, and
+	// A missing request, a malformed request, and
 	// things that are not process directories at all.
-	const halfMade, damaged = "01ARYZ6S410000000000000004", "01ARYZ6S410000000000000005"
-	for _, id := range []string{halfMade, damaged, "notes"} {
+	const missing, damaged = "01ARYZ6S410000000000000004", "01ARYZ6S410000000000000005"
+	for _, id := range []string{missing, damaged, "notes"} {
 		if err := os.MkdirAll(string(store.Dir(id)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +296,7 @@ func TestStoreAll(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("All() = %v, want %s", got, want)
 	}
-	if len(unreadable) != 1 || unreadable[0] != damaged {
-		t.Errorf("reported as unreadable: %v, want only %s", unreadable, damaged)
+	if len(unreadable) != 2 || unreadable[0] != missing || unreadable[1] != damaged {
+		t.Errorf("reported as unreadable: %v, want %s and %s", unreadable, missing, damaged)
 	}
 }

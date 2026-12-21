@@ -45,19 +45,6 @@ func (d Dir) lockFile() string    { return d.file("runner.lock") }
 // the runner to do, one file for each request.
 func (d Dir) stopFile() string { return filepath.Join(string(d), "control", "stop.json") }
 
-// ReadRequest reads request.json. It returns ErrNotFound when there is none,
-// which is also the case for a directory that was never completed.
-func (d Dir) ReadRequest() (*RequestRecord, error) {
-	var record RequestRecord
-	if err := readRecord(d.requestFile(), &record, &record.Format); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	return &record, nil
-}
-
 // WriteVerdict writes verdict.json.
 func (d Dir) WriteVerdict(verdict Verdict) error {
 	verdict.Format = formatVersion
@@ -78,7 +65,25 @@ func (d Dir) RequestStop(at time.Time) error {
 	if d.StopRequested() {
 		return nil
 	}
-	return writeRecord(d.stopFile(), StopRequest{Format: formatVersion, Time: at})
+	// Create only the control directory. A stop that races withdrawal
+	// must not recreate the process directory under its published name.
+	path := d.stopFile()
+	err := os.Mkdir(filepath.Dir(path), state.DirMode)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		err = writeRecord(path, StopRequest{Format: formatVersion, Time: at})
+	}
+	return d.recordError(err)
+}
+
+// A missing file can mean damage to a retained process. Only a missing
+// directory makes the process unknown, including after withdrawal.
+func (d Dir) recordError(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, statErr := os.Lstat(string(d)); errors.Is(statErr, fs.ErrNotExist) {
+			return ErrNotFound
+		}
+	}
+	return err
 }
 
 // StopRequested reports whether the runner has been asked to stop the

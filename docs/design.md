@@ -307,7 +307,11 @@ Settled so far:
   cannot be read. In that case an identical retry returns 500 `internal`
   and different content still returns 409 `request_id_reused`
   ([ADR 0027](adr/0027-start-requests.md)).
-- **Q67.1, pending implementation.** If recovery cannot account for every
+- **Q67.2.** Publish a prepared process by renaming its sibling
+  `<id>.creating` directory to `<id>`. Every stored request explicitly
+  records its ID or anonymity. Retain known IDs even when other request
+  fields cannot be decoded ([ADR 0027](adr/0027-start-requests.md#publishing-a-request-q672)).
+- **Q67.1 policy, enforcement pending in Q67.3.** If recovery cannot account for every
   published request identity, refuse all new commands, including anonymous
   starts, until repair and a complete index rebuild. Keep diagnostics,
   management of readable processes and unambiguous repeats available
@@ -701,9 +705,8 @@ evidence for each.
   on Windows. To settle together with Q34, before M8.
 - **Q67** Records across versions
   ([ADR 0009](adr/0009-per-process-runner.md)). Q67.1 settles admission
-  during incomplete recovery. How does the agent distinguish an abandoned
-  creation from a lost request and a genuinely anonymous request from a
-  missing ID? Which identity fields can it trust after fallback, and how
+  during incomplete recovery. Q67.2 defines publication and identity.
+  Which identity fields can the agent trust after fallback, and how
   does it report a refusal to controllers? How does it read newer records
   and identify the binary versions of live runners? Until the first
   deployed version the formats may change freely

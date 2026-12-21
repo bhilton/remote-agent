@@ -29,18 +29,38 @@ func (s *Store) Dir(id string) Dir {
 	return Dir(filepath.Join(s.root, id))
 }
 
+const creatingMark = ".creating"
+
 // Create writes the records of a newly accepted process and returns its
 // directory. request must have been normalized. bootID is the boot identity
 // of the system now (ADR 0023).
 //
-// request.json is written last and under a temporary name first. A
-// directory without it was never completed and is not a process, so a crash
-// in the middle leaves nothing that could be mistaken for one.
+// Only publication makes the request eligible to launch. An interrupted
+// preparation must never look like a published process that lost its request.
 func (s *Store) Create(id string, request *Request, acceptedAt time.Time, bootID string) (Dir, error) {
-	dir := s.Dir(id)
-	if err := os.MkdirAll(string(dir), state.DirMode); err != nil {
+	if !ValidID(id) {
+		return "", fmt.Errorf("invalid process ID")
+	}
+	if err := os.MkdirAll(s.root, state.DirMode); err != nil {
 		return "", err
 	}
+	dir := s.Dir(id)
+	staged := Dir(string(dir) + creatingMark)
+	if err := os.Mkdir(string(staged), state.DirMode); err != nil {
+		return "", err
+	}
+	if err := staged.prepare(id, request, acceptedAt, bootID); err != nil {
+		_ = os.RemoveAll(string(staged))
+		return "", err
+	}
+	if err := state.RenameReplacing(string(staged), string(dir)); err != nil {
+		_ = os.RemoveAll(string(staged))
+		return "", fmt.Errorf("publishing process %s: %w", id, err)
+	}
+	return dir, nil
+}
+
+func (dir Dir) prepare(id string, request *Request, acceptedAt time.Time, bootID string) error {
 	record := RequestRecord{
 		Format:      formatVersion,
 		ID:          id,
@@ -66,14 +86,29 @@ func (s *Store) Create(id string, request *Request, acceptedAt time.Time, bootID
 	if request.Script != "" {
 		name, content := ScriptFileFor(request.Script)
 		if err := state.WriteFileDurable(dir.ScriptFile(name), content); err != nil {
-			return "", fmt.Errorf("script file: %w", err)
+			return fmt.Errorf("script file: %w", err)
 		}
 		record.ScriptFile = name
 	}
-	if err := writeRecord(dir.requestFile(), record); err != nil {
-		return "", err
+	return writeRecord(dir.requestFile(), record)
+}
+
+// RemoveAbandoned discards preparations left by an earlier agent. Call only
+// under exclusive state ownership at startup, before any new writer can run.
+func (s *Store) RemoveAbandoned(failed func(name string, err error)) {
+	entries, err := os.ReadDir(s.root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		failed(s.root, err)
 	}
-	return dir, nil
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), creatingMark)
+		if !ok || !ValidID(id) || !entry.IsDir() {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(s.root, entry.Name())); err != nil {
+			failed(entry.Name(), err)
+		}
+	}
 }
 
 func graceOf(request *Request) *int64 {
@@ -94,7 +129,7 @@ func (s *Store) Load(id string) (*Process, error) {
 
 // IDs returns the IDs of the process directories, oldest first. Every
 // directory whose name has the form of an ID is one, whether or not its
-// records can be read; a directory that was never completed is among them.
+// records can be read. Unpublished preparations are excluded.
 // Only the names are read, which is far cheaper than the records.
 func (s *Store) IDs() ([]string, error) {
 	// ReadDir returns the names sorted, and IDs sort by the time they were
@@ -127,7 +162,7 @@ func (s *Store) All(unreadable func(id string, err error)) ([]*Process, error) {
 		process, err := s.Dir(id).Load()
 		switch {
 		case errors.Is(err, ErrNotFound):
-			// A directory that was never completed.
+			// The process was withdrawn after enumeration.
 		case err != nil:
 			unreadable(id, err)
 		default:

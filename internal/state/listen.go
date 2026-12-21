@@ -51,14 +51,15 @@ func WriteListenFile(layout Layout, info ListenInfo) error {
 // state location for a moment during an update (ADR 0013), and a number
 // that this process uses once.
 func WriteFileAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), DirMode); err != nil {
+		return err
+	}
 	return writeFile(path, data, false)
 }
 
-// WriteFileDurable is WriteFileAtomic for a record that must survive a crash
-// of the machine right after it was written: the content is flushed to disk
-// before the file gets its name. The records of a process are written this
-// way; they are a handful of small files per process, so the cost is small
-// (ADR 0004 leaves only captured output unflushed).
+// WriteFileDurable flushes the temporary file's contents before renaming
+// it to path. The parent directory must already exist. A delayed record
+// write must never recreate a process directory after withdrawal.
 func WriteFileDurable(path string, data []byte) error {
 	return writeFile(path, data, true)
 }
@@ -67,9 +68,6 @@ func WriteFileDurable(path string, data []byte) error {
 var temporaryFiles atomic.Uint64
 
 func writeFile(path string, data []byte, flush bool) error {
-	if err := os.MkdirAll(filepath.Dir(path), DirMode); err != nil {
-		return err
-	}
 	// The number keeps two writers in this process apart. With the process
 	// ID alone they shared one temporary file: their content mixed, and the
 	// one that renamed second found the file gone and failed.

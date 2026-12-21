@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -52,10 +53,23 @@ func TestFullStateVolume(t *testing.T) {
 	blockedMark := filepath.Join(scratch, "blocked")
 	blocked := client.StartRequest{RequestID: "blocked", Argv: steps("mark:"+blockedMark, "exit:8")}
 	ctx := caseContext(t)
+	processes := filepath.Join(agent.StateDir, "processes")
+	before := namesIn(t, processes)
 	_, _, err = agent.Client.StartProcess(ctx, blocked, client.ProcessOptions{Wait: true})
 	requireErrorCode(t, err, http.StatusInternalServerError, "disk_full")
 	if !strings.Contains(err.Error(), "request.json") {
 		t.Fatalf("missing request diagnostic: %v", err)
+	}
+	// A script needs space before the request itself. Neither failure may
+	// leave a published directory that looks like a damaged acceptance.
+	script := client.StartRequest{RequestID: "blocked-script", Script: "echo run >> \"$MARK\"", Env: map[string]string{"MARK": blockedMark}}
+	_, _, err = agent.Client.StartProcess(ctx, script, client.ProcessOptions{Wait: true})
+	requireErrorCode(t, err, http.StatusInternalServerError, "disk_full")
+	if !strings.Contains(err.Error(), "script file") {
+		t.Fatalf("missing script diagnostic: %v", err)
+	}
+	if after := namesIn(t, processes); !slices.Equal(before, after) {
+		t.Fatalf("failed preparations changed process directories from %v to %v", before, after)
 	}
 	// A controller still needs to diagnose state exhaustion when it cannot
 	// launch a command. The workspace lives on a different filesystem.

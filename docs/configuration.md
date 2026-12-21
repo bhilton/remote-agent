@@ -225,6 +225,13 @@ agent then answers whatever the `Host` header names, because other machines
 address it by names it does not know.
 
 ## What the agent writes
+
+**Development state.** Use a fresh state location for process record
+format 2. There is no migration from format 1. Finish outstanding work
+and stop the old agent before switching. Preserve any evidence you need
+and do not retry outstanding requests against an empty state location.
+It has no record of what already ran.
+
 In the state location:
 ```
 agent/
@@ -232,7 +239,8 @@ agent/
   listen.json        where this agent is serving
   log/               the agent's own log, JSON lines
 processes/
-  <process ID>/      one directory per process that was started
+  <process ID>.creating/   a request being prepared
+  <process ID>/      one directory per accepted process
     request.json     what was asked for
     script.sh|.bat   the command text, when it was given as a script
     runner.lock      locked by the runner for as long as it lives; empty
@@ -290,6 +298,15 @@ itself writes the two output files
 - The script file holds the text of the start request in UTF-8. On Windows
   its line ends are a carriage return and a line feed
   ([ADR 0026](adr/0026-script-files.md)).
+- The agent prepares the request and any script under `<process ID>.creating`.
+  It publishes them by renaming the directory to the process ID before
+  launching a runner. Startup cleans up abandoned creations. A published
+  directory missing its request is damaged and must be preserved.
+- The stored request always has a `request_id` string. An empty string
+  records an anonymous request. On the wire, omit the field for an
+  anonymous start. If the stored identity cannot be recovered, avoid
+  resubmitting work. The agent does not yet block new starts in this case
+  ([Q67.3](plan.md#remaining-machine-and-launcher-work)).
 - `request.json`, `runner.ndjson`, `control/stop.json` and `verdict.json` are
   read through the API (`GET /v1/processes/{id}`). Their content is a
   contract between versions of the agent, not with other programs: read a

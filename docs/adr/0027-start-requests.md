@@ -85,6 +85,33 @@ agent chooses the shell, not the request.
 of, oldest first, and can be narrowed by `state` and by `label=name=value`.
 It answers in pages ([ADR 0039](0039-process-list-in-pages.md)).
 
+### Publishing a request (Q67.2)
+
+Prepare the optional script and `request.json` in a new sibling directory
+named `<id>.creating`. Flush and close the files before renaming that
+directory to `<id>`. Publication is the point of acceptance. Only the
+published path can be passed to a runner. A crash after publication can
+leave no evidence of launch, so the ordinary lost-runner rules apply.
+A published directory missing its request is damaged. A directory that
+has been withdrawn is absent.
+
+Discard a failed preparation when possible. Clean abandoned creations
+only at startup under exclusive state ownership. A periodic sweep could
+race a writer. Never replace an existing process or reuse a staging
+directory. An error publishing a request must not launch a runner.
+This boundary concerns agent crashes. Flushing file contents alone
+does not guarantee that a directory rename survives power loss.
+
+Process record format 2 requires an explicit `request_id` string in
+`request.json`. Only the empty string means anonymous. The record must
+match the directory ID. Recover identity independently of execution
+details. A readable ID still reserves that ID when the fingerprint is
+unusable, but then no content comparison is possible. Compare only a
+well-formed fingerprint after verifying that the record still names
+the requested ID. Unknown formats and missing or ambiguous
+identities remain unresolved. There is no migration of development state
+([ADR 0021](0021-repository-layout-and-client.md)).
+
 ### Incomplete request recovery (Q67.1)
 
 **Accepted policy, pending enforcement.** The
@@ -125,6 +152,10 @@ or a record may be unreadable, removed or lost. Never infer permission
 to submit again from a miss.
 
 ## Alternatives considered
+- **Infer acceptance from a journal or output.** A full disk can leave
+  neither even when the command ran. A separate acceptance marker would
+  cost another inode and could itself be lost. The directory name already
+  distinguishes published processes from withdrawals.
 - **Skip an unresolved request and keep accepting work.** An apparently
   new ID can belong to the missing entry. Allowing anonymous starts
   would let a caller bypass the refusal by dropping the ID.

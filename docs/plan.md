@@ -73,8 +73,10 @@ M7.13 protects retained request IDs across agent restarts when the
 request is readable but other process records are not (PROC-2, ADR 0027).
 Q67.1 [reproduced duplicate execution](experiments/2026-12-request-recovery.md)
 after request damage and settled the admission policy in
-[ADR 0027](adr/0027-start-requests.md). Enforcement and version
-compatibility remain open.
+[ADR 0027](adr/0027-start-requests.md). Q67.2 publishes the prepared
+directory by rename and records identity explicitly in format 2. An
+unreadable execution field or fingerprint no longer frees a readable
+request ID. Q67.3 enforcement and version compatibility remain open.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
@@ -357,10 +359,6 @@ review are examples for that decision.
 
 ### Remaining machine and launcher work
 
-- **Q67.2, process publication.** Distinguish interrupted creation from
-  loss of a published request, and explicit anonymity from missing
-  identity. Exercise failures before and after publication, including
-  full storage. An abandoned creation must neither run nor block starts.
 - **Q67.3, incomplete recovery (PROC-2, REL-2, REL-4).** Implement
   [ADR 0027](adr/0027-start-requests.md#incomplete-request-recovery-q671)
   with the status and error contract, client handling and repair guidance.

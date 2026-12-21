@@ -179,16 +179,15 @@ func TestListNextAtTheEdges(t *testing.T) {
 	requirePage(t, "after a name", f.page(Filter{}, ids[1], 1), ids[2], ids[2])
 }
 
-// A directory whose records cannot be read, and one that was never
-// completed, are left out of a page but count as looked at, and the walk
-// goes on past them.
+// Both missing and malformed requests count toward the scan bound.
+// Neither prevents the walk from reaching the next readable process.
 func TestListGoesOnPastWhatIsNoProcess(t *testing.T) {
 	root := storeRoot(t)
 	ids := recordsIn(t, root, 3)
 	var generator process.IDs
 	generator.StartAfter(ids[2])
-	incomplete := generator.Next(time.Now())
-	if err := os.Mkdir(filepath.Join(root, incomplete), 0o755); err != nil {
+	missing := generator.Next(time.Now())
+	if err := os.Mkdir(filepath.Join(root, missing), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	last := recordsIn(t, root, 1)[0]
@@ -197,12 +196,12 @@ func TestListGoesOnPastWhatIsNoProcess(t *testing.T) {
 	f.listBound = 3
 
 	requirePage(t, "with a damaged record", f.page(Filter{}, "", 10), ids[2], ids[0], ids[2])
-	requirePage(t, "with a directory never completed", f.page(Filter{}, ids[2], 10), "", last)
+	requirePage(t, "with a missing request", f.page(Filter{}, ids[2], 10), "", last)
 	if !reportedUnreadable(f.log.String(), ids[1]) {
 		t.Errorf("the damaged record is not reported:\n%s", f.log)
 	}
-	if reportedUnreadable(f.log.String(), incomplete) {
-		t.Errorf("the directory that was never completed is reported as damaged:\n%s", f.log)
+	if !reportedUnreadable(f.log.String(), missing) {
+		t.Errorf("the missing request is not reported as damaged:\n%s", f.log)
 	}
 }
 

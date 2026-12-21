@@ -92,12 +92,10 @@ func firstAfter(ids []string, after string) int {
 }
 
 // listed returns the process with the given ID, settled, or nil when it is
-// no process to list. A directory that was never completed, or that was
-// removed since its name was read, is left out without a word. One whose
-// records cannot be read is reported and left out, so that one damaged
-// directory does not hide the others. Both still count as looked at in
-// List: reading them is work, and a store full of them must not make one
-// request look further than the bound.
+// no process to list. A directory removed since its name was read is
+// left out without a word. One whose records cannot be read is reported
+// and left out, so that one damaged directory does not hide the others.
+// Both count toward the scan bound because reading them is work.
 func (t *Tracker) listed(id string) (*process.Process, error) {
 	p, err := t.store.Load(id)
 	switch {

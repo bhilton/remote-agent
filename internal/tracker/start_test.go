@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -196,8 +197,7 @@ func TestRunnerLostWhileTheCommandRuns(t *testing.T) {
 func TestNewIDSortsAfterTheStoreWhenTheClockIsBehind(t *testing.T) {
 	root := storeRoot(t)
 	// What an agent left that ran while the clock was a day ahead: a
-	// process, and after it a directory that was never completed. The
-	// second is no process, but its name is still the newest ID.
+	// process, and after it a directory whose request was lost.
 	store := process.NewStore(root)
 	ahead := time.Now().Add(24 * time.Hour)
 	var ids process.IDs
@@ -261,5 +261,75 @@ func TestNewIDFollowsTheClockWhenItIsAhead(t *testing.T) {
 		if want := timeOf(reference.Next(now)); timeOf(id) != want {
 			t.Errorf("%s: the new ID %s has the time part %s, want the clock's, %s", name, id, timeOf(id), want)
 		}
+	}
+}
+
+func TestRetryRequiresMatchingIdentityAndValidFingerprint(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, replacement string
+	}{
+		{"changed ID", "request_id", `"r2"`},
+		{"malformed fingerprint", "fingerprint", `"bad"`},
+		{"non-string fingerprint", "fingerprint", `42`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			p := f.finishedWithRequestID("r1")
+			path := filepath.Join(f.root, p.ID, "request.json")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record map[string]json.RawMessage
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
+			}
+			record[tc.field] = json.RawMessage(tc.replacement)
+			data, err = json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// A changed ID disagrees with the existing index. A damaged
+			// fingerprint must retain the ID even across an index rebuild.
+			if tc.field == "fingerprint" {
+				f = fixtureAt(t, f.root, "")
+			}
+			for _, step := range []string{"exit:0", "exit:1"} {
+				r := standIn(step)
+				r.RequestID = "r1"
+				again, created, err := f.Start(r)
+				if created {
+					f.started = append(f.started, again.ID)
+				}
+				if created || err == nil || errors.Is(err, ErrRequestIDReused) {
+					t.Errorf("%s: created %v, error %v, want read error", step, created, err)
+				}
+			}
+		})
+	}
+}
+
+func TestOnlyStartupDiscardsAbandonedCreations(t *testing.T) {
+	f := newFixture(t)
+	staged := filepath.Join(f.root, leftID+".creating")
+	other := filepath.Join(f.root, "notes.creating")
+	for _, dir := range []string{staged, other} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.RemoveExpired(time.Now())
+	if _, err := os.Stat(staged); err != nil {
+		t.Fatal(err)
+	}
+	fixtureAt(t, f.root, "")
+	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("abandoned creation: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal(err)
 	}
 }

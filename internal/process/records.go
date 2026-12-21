@@ -5,7 +5,7 @@ import "time"
 // formatVersion is written into every record. It changes only when a record
 // can no longer be read by the rules in the package comment, which lets a
 // reader refuse a record instead of misreading it.
-const formatVersion = 1
+const formatVersion = 2
 
 // States of a process.
 const (
@@ -86,7 +86,7 @@ type RequestRecord struct {
 	ID     string `json:"id"`
 	// RequestID and Fingerprint let a repeated request be recognized after
 	// an agent restart.
-	RequestID   string    `json:"request_id,omitempty"`
+	RequestID   string    `json:"request_id"`
 	Fingerprint string    `json:"fingerprint"`
 	AcceptedAt  time.Time `json:"accepted_at"`
 	// Argv is the command as an argument list. It is empty when the command
