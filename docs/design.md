@@ -282,7 +282,9 @@ Settled so far:
 - A boot is identified by its kernel session
   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
 - Third-party libraries are used when they are robust, and everything that
-  ships is built without cgo. Dependency updates are reviewed before merge
+  ships is built without cgo. Dependency updates are reviewed before merge.
+  CI checks the agent and client for reachable known Go vulnerabilities
+  on each target. Daily scans cover all Go packages and their tests
   ([ADR 0024](adr/0024-dependencies-and-cgo.md)).
 - The agent starts each runner detached: in a session of its own on Unix, and
   on Windows with a console of its own and outside the agent's job object

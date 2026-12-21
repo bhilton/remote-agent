@@ -43,6 +43,23 @@ dependency to raise its minimum. Pin workflow actions by commit with
 a release comment so that CI runs reviewed code and the version stays
 visible. The [maintainer guide](../dependencies.md) describes the checks.
 
+**Go vulnerabilities (PLAT-1, PLAT-2).** Run govulncheck in source mode
+on the agent and public client for every target without cgo on pull requests
+and pushes to main. A reachable finding fails the check. Run it again
+daily because advisories can appear without a code change. Daily and
+manual runs also scan all packages including tests, so a test-only
+finding gets attention without blocking an unrelated pull request.
+Treat an incomplete scan as a failure. Use the project's exact Go release
+and a separately pinned scanner with the live Go vulnerability database.
+Renovate maintains the scanner pin outside the project's module graph.
+
+Include the agent and runner packages as entry points because command
+dispatch uses reflection. In a synthetic check, scanning just the command
+and client missed a Windows boot query. Also scan the compiled acceptance
+test on daily and manual runs. With govulncheck v1.11.0, even a source
+scan with `-test` omitted kin-openapi, which only test files import.
+The binary scan found the synthetic advisory for `openapi3.NewLoader`.
+
 **Command line.** The command line is parsed with `github.com/alecthomas/kong`.
 No option is bound to an environment variable, because settings never come
 from the environment (ADR 0019).
@@ -60,6 +77,9 @@ reasoning says that the project avoids dependencies, this record is the
 current rule.
 
 ## Alternatives considered
+- **Block on every affected module version.** A module may contain
+  packages or functions we never use. Source analysis gives reviewers
+  call paths to investigate, though it can miss calls through reflection.
 - **Hosted Renovate app.** It manages its own credentials, but installing
   an external app may require approval after a repository transfer.
 - **Built-in workflow token.** Updating workflow files needs workflow

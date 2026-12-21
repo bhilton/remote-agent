@@ -11,6 +11,15 @@
   "prHourlyLimit": 3,
   "prConcurrentLimit": 3,
   "automerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/govulncheck\\.yml$/"],
+      "matchStrings": ["go install golang\\.org/x/vuln/cmd/govulncheck@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "go",
+      "depNameTemplate": "golang.org/x/vuln"
+    }
+  ],
   "gomod": {
     "postUpdateOptions": ["gomodTidy"]
   },
