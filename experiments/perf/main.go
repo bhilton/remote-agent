@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/bhilton/remote-agent/client"
+	"github.com/bhilton/remote-agent/internal/fileio"
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
@@ -190,7 +191,7 @@ func (e *experiment) runAgent(ctx context.Context, secure bool, measure func(con
 	a.pid = cmd.Process.Pid
 	deadline := time.After(time.Minute)
 	for {
-		data, err := os.ReadFile(a.layout.ListenFile())
+		data, err := fileio.ReadFile(a.layout.ListenFile())
 		if err == nil {
 			var info state.ListenInfo
 			if err := json.Unmarshal(data, &info); err != nil {
