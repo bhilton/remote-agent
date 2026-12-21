@@ -307,6 +307,11 @@ Settled so far:
   cannot be read. In that case an identical retry returns 500 `internal`
   and different content still returns 409 `request_id_reused`
   ([ADR 0027](adr/0027-start-requests.md)).
+- **Q67.1, pending implementation.** If recovery cannot account for every
+  published request identity, refuse all new commands, including anonymous
+  starts, until repair and a complete index rebuild. Keep diagnostics,
+  management of readable processes and unambiguous repeats available
+  ([ADR 0027](adr/0027-start-requests.md#incomplete-request-recovery-q671)).
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
@@ -695,14 +700,15 @@ evidence for each.
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
   on Windows. To settle together with Q34, before M8.
 - **Q67** Records across versions
-  ([ADR 0009](adr/0009-per-process-runner.md)). No record says which version
-  of the binary a runner is, and a record in a format the agent does not
-  know hides its process. What does an agent do with records of a newer
-  format after a fallback, including an unreadable `request.json`?
-  How does it know which versions still have runners? Until the first
+  ([ADR 0009](adr/0009-per-process-runner.md)). Q67.1 settles admission
+  during incomplete recovery. How does the agent distinguish an abandoned
+  creation from a lost request and a genuinely anonymous request from a
+  missing ID? Which identity fields can it trust after fallback, and how
+  does it report a refusal to controllers? How does it read newer records
+  and identify the binary versions of live runners? Until the first
   deployed version the formats may change freely
-  ([ADR 0021](adr/0021-repository-layout-and-client.md)); this is needed
-  by the step of M7 that freezes them.
+  ([ADR 0021](adr/0021-repository-layout-and-client.md)). Settle these
+  questions before M7 freezes the formats.
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
