@@ -1,7 +1,8 @@
 # Reviewing dependency updates
 
 [Renovate](../renovate.json) opens routine PRs on Mondays, Pacific time,
-with up to three open at once. Use the Dependency Dashboard issue to see
+with up to three open at once. The hourly limit matches the open PR limit
+so one scheduled run can fill all three slots. Use the dashboard to see
 deferred updates and request a PR for a major upgrade or a new Go minor
 release. Dashboard approval creates a proposal. Every merge still needs
 owner approval.
@@ -20,9 +21,9 @@ owner approval.
   still reject invalid responses.
 - **Indirect Go modules.** Renovate updates explicit `// indirect` entries
   and runs `go mod tidy` for routine updates. Review the resolved diff
-  even on a minor or patch PR. A module can require a new major version of another module,
-  even when Renovate needs dashboard approval to propose that major
-  directly. Use `go mod why -m <module>` to trace an unexpected dependency.
+  even on a minor or patch PR. A module can require a new major version
+  of another module even when a direct proposal needs dashboard approval.
+  Use `go mod why -m <module>` to trace an unexpected dependency.
   Run `go mod tidy -diff` to check the result. Investigate a
   [shipped dependency check](../acceptance/dependencies_test.go) failure
   before changing the allowlist.
@@ -34,15 +35,37 @@ owner approval.
   Keep the version comment beside the pin. The runner images define
   platform coverage and change separately.
 
-## Maintaining the integration
+## Setting up the scheduled job
 
-Give the hosted Renovate app access to this repository only. Enable the
-GitHub dependency graph and Dependabot alerts, and check that the app can
-read alerts and update workflows. Leave Dependabot security PRs off to
-avoid duplicate fixes. Renovate can propose security fixes outside the
-weekly window and routine PR limit. Review alerts even if no PR appears.
+The [workflow](../.github/workflows/renovate.yml) runs daily and on manual
+dispatch from the default branch. It checks one repository and requires
+its Renovate configuration. Daily runs let security fixes bypass the Monday
+window and routine PR limit. Keep the dependency graph and Dependabot
+alerts enabled. Leave Dependabot security PRs off to avoid duplicates.
+
+1. In repository settings, create an environment named `renovate`. Under
+   deployment branches and tags, allow only the default branch. A required
+   reviewer would pause every scheduled run.
+2. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
+   for the repository owner. Select only this repository, choose an expiry
+   and grant the [Renovate permissions](https://docs.renovatebot.com/modules/platform/github/#running-using-a-fine-grained-token).
+   Give **Commit statuses**, **Contents**, **Issues**, **Pull requests** and
+   **Workflows** read and write access. Give **Dependabot alerts** read
+   access. For an organization owner, also grant **Members** read access
+   and check whether approval is required.
+3. In that environment, add the token as the secret `RENOVATE_TOKEN`.
+   Keep it out of repository-wide secrets so other branches cannot use
+   the credential. Use a dedicated automation account where available.
+4. Once the workflow is on the default branch, choose **Actions → Renovate
+   → Run workflow** on that branch. Manual runs still respect the schedule.
+   Check the Dependency Dashboard for all three workflows, `go.mod` and
+   `examples/controller/pyproject.toml`. Check that CI starts on an update PR.
+
+Before expiry, replace the environment secret, run the workflow and revoke
+the old token after verifying success. After a transfer, confirm the
+destination allows the action, container image and token. Check the
+environment restriction and issue a token for the new owner.
 
 After changing the policy, run `renovate-config-validator --strict` from
-the repository root. Check the dashboard for both workflows, `go.mod` and
-`examples/controller/pyproject.toml`. The recommended preset normally
-ignores examples, so the configuration excludes that preset rule.
+the repository root. The recommended preset normally ignores examples,
+so the configuration excludes that preset rule.

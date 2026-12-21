@@ -8,6 +8,7 @@
   "ignorePresets": [":ignoreModulesAndTests"],
   "timezone": "America/Los_Angeles",
   "schedule": ["* * * * 1"],
+  "prHourlyLimit": 3,
   "prConcurrentLimit": 3,
   "automerge": false,
   "gomod": {
