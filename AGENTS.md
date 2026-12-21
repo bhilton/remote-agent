@@ -337,6 +337,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   like it with `new(int64(n))` at every call.
 - `go.mod` names the exact Go release, patch level included, and CI installs
   that release. Raise it there when a new release is adopted.
+- Keep the govulncheck targets aligned with the CI cross-build matrix.
+  Include new command entry points reached through reflection in the
+  shipped scan ([ADR 0024](docs/adr/0024-dependencies-and-cgo.md)).
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
   ARM64) and Windows (windows-2022 and windows-latest), once without cgo
   and once with the race detector, a

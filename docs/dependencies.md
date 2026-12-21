@@ -35,7 +35,46 @@ owner approval.
   Keep the version comment beside the pin. The runner images define
   platform coverage and change separately.
 
-## Setting up the scheduled job
+## Checking Go vulnerabilities
+
+The [govulncheck workflow](../.github/workflows/govulncheck.yml) scans the
+agent and client on pull requests and pushes to `main`. It runs again
+daily at 14:37 UTC so a new advisory can surface between commits. Daily
+and manual runs also check the Go tests. Use **Actions → govulncheck →
+Run workflow** for a full check. Each target has its own result.
+
+To reproduce a result, use the Go release in `go.mod` and run the
+workflow's pinned `go install` command on the host. Put the Go binary
+directory on your PATH. Then run these commands from the repository
+root in a POSIX shell, substituting the affected target. This example
+stops at the first failure. Hosted full scans report each step separately.
+
+```sh
+(
+  set -e
+  export GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=windows GOARCH=amd64
+  govulncheck ./cmd/remote-agent ./client ./internal/agent ./internal/runner
+  govulncheck -test ./...
+  tmp=$(mktemp -d)
+  go test -c -o "$tmp/acceptance.test" ./acceptance
+  govulncheck -mode=binary "$tmp/acceptance.test"
+)
+```
+
+The first scan names the entry points reached through command dispatch.
+The last scan checks linked symbols in the acceptance test because the
+source scan can miss dependencies imported only by tests
+([ADR 0024](adr/0024-dependencies-and-cgo.md)).
+
+For a finding, check the advisory, target and call path. Binary results
+identify symbols without a call path. Check whether the affected code
+ships or is used only in tests. Update the affected module or the Go
+patch in `go.mod` for a standard library fix, then rerun the scan.
+If no fix exists, document the exposure and agree on a mitigation.
+For a scanner or database error, restore access or fix the build and
+rerun the check. A failed scan leaves coverage unknown.
+
+## Setting up Renovate
 
 The [workflow](../.github/workflows/renovate.yml) runs daily and on manual
 dispatch from the default branch. It checks one repository and requires
@@ -58,7 +97,8 @@ alerts enabled. Leave Dependabot security PRs off to avoid duplicates.
    the credential. Use a dedicated automation account where available.
 4. Once the workflow is on the default branch, choose **Actions → Renovate
    → Run workflow** on that branch. Manual runs still respect the schedule.
-   Check the Dependency Dashboard for all three workflows, `go.mod` and
+   Check the Dependency Dashboard for the workflows, the
+   `golang.org/x/vuln` scanner pin, `go.mod` and
    `examples/controller/pyproject.toml`. Check that CI starts on an update PR.
 
 Before expiry, replace the environment secret, run the workflow and revoke

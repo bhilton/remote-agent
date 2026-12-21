@@ -1,0 +1,66 @@
+name: govulncheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '37 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A push to main must not cancel the daily scan of test dependencies.
+concurrency:
+  group: govulncheck-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CGO_ENABLED: "0"
+  GOTOOLCHAIN: local
+
+jobs:
+  scan:
+    name: govulncheck ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Build the scanner for the runner. Only the code it scans uses the target.
+      - name: Install govulncheck
+        id: install
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      # Kong dispatches commands through reflection, so include both entry points.
+      - name: Scan the agent and client
+        run: govulncheck ./cmd/remote-agent ./client ./internal/agent ./internal/runner
+        env: &target
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+      - name: Scan all packages including tests
+        if: &full-scan >-
+          !cancelled() && steps.install.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: govulncheck -test ./...
+        env: *target
+      # The source scan with -test misses kin-openapi (ADR 0024).
+      - name: Scan the acceptance test binary
+        if: *full-scan
+        run: |
+          go test -c -o "$RUNNER_TEMP/acceptance.test" ./acceptance
+          govulncheck -mode=binary "$RUNNER_TEMP/acceptance.test"
+        env: *target
