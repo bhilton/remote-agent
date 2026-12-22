@@ -131,7 +131,9 @@ Q51 [reproduced surviving children on Ubuntu ARM64](experiments/2026-12-linux-pr
 after stop, deadline and ordinary exit (PROC-5, PROC-6, PROC-11).
 Q51.1 [tested a private cgroup per command](experiments/2026-12-linux-command-cgroups.md)
 under delegated services as root and an ordinary user, including restart
-(REL-4, PRIV-1). Production containment remains open.
+(REL-4, PRIV-1). Q51.2 settled [Linux containment policy](adr/0051-linux-command-containment.md)
+and the admission contract. The shipped runner still uses process groups
+on Linux. Implementation starts with Q51.3a.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -176,7 +178,7 @@ before an agent is put on a network.
 - **Spike first:** detaching the runner from the agent on Windows.
 
 ## M2. Stop, deadlines and restarts
-- Stop with grace period and forced kill of the whole tree.
+- Stop with grace period and forced kill of the tracked tree (ADR 0014).
 - Leftover child processes stopped when the command exits (PROC-11).
 - Deadlines enforced by the runner.
 - Agent killed and restarted while a process runs: process is picked up.
@@ -397,10 +399,19 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.2. Decide first** how to contain Linux commands and what to do
-  where placement is unavailable. Before shipping, verify stop, deadlines,
-  retention, cleanup after runner loss and service restart with children
-  that inherit the group, change groups or start a new session.
+- **Q51.3a** Implement private cgroup placement, graceful signaling,
+  escalation and empty-group removal in the Linux runner (ADR 0051).
+- **Q51.3b** Integrate selection, startup checks, admission, the shipped
+  unit and controller visibility. Land configuration and operator docs,
+  OpenAPI, the Go client and acceptance cases with the behavior. Exercise
+  both defaults and explicit overrides. Account for ordinary-user reboot
+  services (ADR 0047), portable runs and the Python controller.
+- **Q51.4** Resolve runner loss, intentional retention, abandoned groups
+  and uncertain cleanup before relying on completion for idle checks.
+- **Q51.5** Require delegated Linux CI coverage. Verify concurrent work,
+  service restarts, stop, deadlines and retention under both accounts
+  with children that inherit the group, change groups or start a session.
+  Check standalone, desktop and recovery launches separately.
 - The script interpreter in a recovery environment (Q44).
 - [ ] **First deployment with retained state** (Q67.5c, ADR 0021).
   Complete the [state compatibility checklist](state-compatibility.md)

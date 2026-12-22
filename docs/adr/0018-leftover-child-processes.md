@@ -10,15 +10,17 @@ devices and ports, and can disturb the next test. Some commands leave a
 process behind on purpose.
 
 ## Decision
-- The runner always tracks the whole process tree of a command. It needs to
-  for stopping anyway (ADR 0014).
+- The runner uses the same containment boundary for leftover cleanup as
+  for client stop and deadline (ADR 0014, [ADR 0051](0051-linux-command-containment.md)).
 - When the command exits, the runner stops whatever is left of the tree: a
   graceful request, then a forced kill after the process's grace period.
 - The process is reported as finished once the tree is gone. Its exit code is
   that of the command itself.
 - The record says how many leftover processes were stopped.
 - A start request may set `leftover_children` to `keep`. The runner then
-  leaves them running and stops tracking them.
+  leaves them running and stops tracking them. This applies only on
+  ordinary exit. A stop or deadline while the command runs still ends
+  the tracked tree. Reclaim a retained cgroup only after it empties.
 
 ## Alternatives considered
 - **Always leave them.** Matches what a plain shell does, but lets one test
@@ -26,14 +28,15 @@ process behind on purpose.
 - **Always stop them.** No way to start a helper that is meant to stay.
 
 ## Consequences
-- "Finished" means nothing from that command is still running, unless the
-  client asked otherwise.
+- With process-group tracking, a finished command can have surviving
+  children outside the group even when the client requested cleanup.
+  Those children are absent from the leftover count.
 - With no leftovers, which is the usual case, nothing is delayed. With
   leftovers, the finished report can be delayed by up to the grace period.
 - A setup command that starts a helper and exits must ask for `keep`, or start
   the helper as its own tracked process.
 - Tracking has limits. On Windows, a job object holds every descendant, but
   not processes started through a service, the task scheduler or similar. On
-  Linux, a control group holds every descendant but needs the privileges to
-  create one; without it the runner falls back to the process group, which a
-  process can leave. Processes that escape tracking are not stopped.
+  Linux, changing groups or sessions does not escape a private cgroup.
+  If the selected cgroup cannot be established, refuse execution. Never
+  fall back to a process group.

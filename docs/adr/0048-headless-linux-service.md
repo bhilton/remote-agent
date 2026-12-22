@@ -19,6 +19,11 @@ agent crash. Keep `KillMode=process` as specified in
 [ADR 0040](0040-unit-file-keeps-runners-alive.md) so the replacement
 agent can pick up running commands (REL-4).
 
+When integrating [ADR 0051](0051-linux-command-containment.md), enable
+`Delegate=yes` for command containment with either account. Check the
+effective setting in the shipped-unit test without adding it in the test
+override. Keep the runner outside the group it may need to kill.
+
 Use `WantedBy=multi-user.target` so the installer can enable startup
 at boot (REL-3). Order the service after `network.target` and set
 `RestartSec=5s`. If the configured address is unavailable, the agent

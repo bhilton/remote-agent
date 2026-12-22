@@ -50,9 +50,11 @@ and the isolated test. The [measurements](../experiments/2026-12-systemd-unit.md
 retain the complete experiment source revision for reproducing the
 comparisons with other unit settings.
 
-**What would reopen this.** A real deployment that cannot use the shipped
-unit file, or a decision to track the process tree on Linux by control
-group (Q51), for which a scope per runner would be the group.
+**Command containment (Q51.2).** Keep `KillMode=process` for runner
+survival. [ADR 0051](0051-linux-command-containment.md) calls for `Delegate=yes` so
+the runner can create a private cgroup for each command without asking
+systemd for a scope. The two settings serve different purposes. Delegation
+alone cannot contain commands that share the service group.
 
 ## Alternatives considered
 - **A scope per runner, requested over D-Bus (ADR 0036).** REL-4 would also
@@ -82,7 +84,7 @@ group (Q51), for which a scope per runner would be the group.
 - The manual of systemd advises against the setting, and the journal gets a
   warning at each stop and start of the unit, because processes are left in
   the unit's control group.
-- Runners and commands stay in the control group of the agent's unit.
+- Runners and commands stay within the unit's cgroup subtree.
   In [one orderly Ubuntu reboot](../experiments/2026-12-ubuntu-graceful.md)
   both survived the transient unit stop and the runner recorded an exit
   during shutdown. Operator control after the unit stops remains open
@@ -91,4 +93,3 @@ group (Q51), for which a scope per runner would be the group.
   unit, and with `Restart=always` systemd starts a second agent beside it
   (measured, Q66). The prototype of M8 has to settle that; this record does
   not.
-- Q51 stays open without the answer a scope would have given it.

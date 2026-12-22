@@ -5,7 +5,7 @@
 
 ## Context
 An interrupt or a passed deadline asks the process to stop gracefully, then
-force-kills the whole process tree after a per-process grace period (PROC-5,
+force-kills the tracked tree after a per-process grace period (PROC-5,
 PROC-6). Linux has termination signals. Windows has no single equivalent.
 
 ## Decision
@@ -16,8 +16,11 @@ jump when the system clock is set. A deadline therefore applies while the
 agent is down.
 
 **Keeping track of the tree.**
-- Linux and macOS: the runner starts the command in a process group of its
-  own. Everything the command starts is in that group unless it leaves it.
+- Linux with `cgroup` selected: start the command in a private cgroup v2
+  subtree. Changing process groups or starting a session leaves it inside
+  that subtree. [ADR 0051](0051-linux-command-containment.md) defines the policy and rollout.
+- Linux with `process_group` selected and macOS: start the command in its
+  own process group. Only processes that remain in the group are tracked.
 - Windows: the runner creates the command suspended, puts it into a job
   object of its own and then lets it run, so that the command starts nothing
   outside the job. A process cannot leave the job. The job is not set to end
@@ -25,7 +28,8 @@ agent is down.
   kept ([ADR 0018](0018-leftover-child-processes.md)).
 
 **Graceful stop request.**
-- Linux and macOS: `SIGTERM` to the process group.
+- Linux cgroup: send `SIGTERM` to members, guarding against PID reuse.
+- Process group: send `SIGTERM` to the group.
 - Windows, to console programs: a break event (`CTRL_BREAK_EVENT`) to every
   process on the runner's console. The runner has a console of its own
   without a window ([ADR 0025](0025-detaching-the-runner.md)), and the tree
@@ -37,7 +41,9 @@ agent is down.
   every top-level window that belongs to a process in the job.
 
 **Forced kill after the grace period.**
-- Linux and macOS: `SIGKILL` to the process group.
+- Linux cgroup: use `cgroup.kill` on the command subtree and check
+  `populated` in `cgroup.events` for completion.
+- Process group: send `SIGKILL` to the group.
 - Windows: terminate the job object.
 
 A grace period of zero skips the graceful request. After a kill the runner
@@ -79,9 +85,6 @@ machine, where every process is in a job object that nothing may leave:
 - **Ending the job when the runner closes it** (`KILL_ON_JOB_CLOSE`). It
   would end the tree even when the runner crashes, but also the processes
   that a request asks to keep.
-- **A control group on Linux**, which a process cannot leave. It needs the
-  privileges to create one, or a delegated one from the service manager, and
-  a fallback for where there is neither. Not built; see the consequences.
 
 ## Consequences
 - The process record says whether the process stopped within the grace period
@@ -93,9 +96,8 @@ machine, where every process is in a job object that nothing may leave:
   runs until it ends or the grace period has passed. A client that needs a
   script to stop at once uses a grace period of zero, or starts the program
   with `argv` instead (Q50).
-- On Linux and macOS, a process that leaves the process group, as a daemon
-  does when it starts a session of its own, is not stopped and not counted
-  as a leftover (Q51).
+- With process-group tracking, a child that leaves the group escapes
+  stop, deadline and leftover cleanup (Q51).
 - On Windows, a program that was given a console of its own does not receive
   the break event, and a process that something else started for the command,
   such as a service, is not in the job.
