@@ -380,6 +380,11 @@ Settled so far:
   with process history. An unconfirmed disposition may resolve after
   the outcome. Waiting for an outcome never waits for cleanup (PROC-2,
   PROC-9, PROC-11, REL-4, OPS-6, ADR 0052).
+- **Q51.4d.2** Report `process_cleanup_ready` on each agent query and
+  recheck before accepting new work. Refuse new execution with 503
+  `cleanup_unconfirmed` while abandoned Linux cgroup work might remain.
+  Allow concurrent healthy commands, retained repeats and management
+  (PROC-2, PROC-9, PROC-11, REL-4, OPS-2, OPS-6, OPS-8, ADR 0052).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -623,9 +628,7 @@ evidence for each.
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
   admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
   support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
-  Q51.4d.2 will expose dynamic
-  `process_cleanup_ready` and refuse new execution with 503
-  `cleanup_unconfirmed` while abandoned work might remain.
+  Required delegated Linux CI coverage remains open (Q51.5).
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, programs with windows in an interactive desktop session, a standard

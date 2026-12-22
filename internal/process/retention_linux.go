@@ -25,7 +25,7 @@ func (d Dir) Recovery(keep bool, grace time.Duration) (release, killed bool, err
 		req.KeepsLeftovers() != keep || req.Grace() != grace {
 		return false, false, errors.New("invalid or changed cgroup recovery policy")
 	}
-	data, err := d.recoveryJournal()
+	data, err := readOutcomeFile(d.runnerFile())
 	if err != nil {
 		return false, false, err
 	}
@@ -58,10 +58,11 @@ func (d Dir) Recovery(keep bool, grace time.Duration) (release, killed bool, err
 	return keep && evidence.outcome == OutcomeExited, evidence.killed, nil
 }
 
-// A symlink to an empty file can hide a recorded exit that protects kept
-// children. Verify the open file, without waiting on a substituted FIFO.
-func (d Dir) recoveryJournal() ([]byte, error) {
-	file, err := os.OpenFile(d.runnerFile(), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+// A symlink can hide a recorded outcome. A substituted FIFO can block
+// admission and recovery while the agent checks completion under lock.
+// Verify and read the same descriptor so a replacement cannot race us.
+func readOutcomeFile(path string) ([]byte, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +72,7 @@ func (d Dir) recoveryJournal() ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("expected regular runner journal")
+		return nil, &os.PathError{Op: "read", Path: path, Err: errors.New("expected regular process record")}
 	}
 	return io.ReadAll(file)
 }

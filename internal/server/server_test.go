@@ -17,6 +17,7 @@ var testInfo = AgentInfo{
 	RequestIndexComplete:        true,
 	ProcessContainment:          "process_group",
 	ProcessContainmentAvailable: true,
+	ProcessCleanupReady:         true,
 	BootID:                      "linux:6f1d",
 	BootMode:                    "normal",
 }
@@ -30,7 +31,7 @@ func TestResponses(t *testing.T) {
 	}{
 		"agent": {
 			http.MethodGet, "/v1/agent", http.StatusOK, "",
-			`{"version":"1.2.3","os":"linux","arch":"arm64","started_at":"2026-12-07T10:15:00Z","developer_mode":true,"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,"boot_id":"linux:6f1d","boot_mode":"normal"}`,
+			`{"version":"1.2.3","os":"linux","arch":"arm64","started_at":"2026-12-07T10:15:00Z","developer_mode":true,"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,"process_cleanup_ready":true,"boot_id":"linux:6f1d","boot_mode":"normal"}`,
 		},
 		"wrong method": {
 			http.MethodPost, "/v1/agent", http.StatusMethodNotAllowed, "GET",

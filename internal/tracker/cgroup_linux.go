@@ -22,6 +22,9 @@ const (
 func (t *Tracker) collectCgroups(startup []string) {
 	// Check for missing owners at startup too. Later passes only need the
 	// outstanding owners. Both removal paths independently check the marker.
+	if t.cleanup.candidates == nil {
+		t.cleanup.candidates = make(map[string]bool)
+	}
 	for _, id := range startup {
 		t.reconcileCgroup(id)
 	}
@@ -47,6 +50,10 @@ func (t *Tracker) reconcileCgroup(id string) {
 	} else if !errors.Is(err, process.ErrLocked) {
 		t.log.Warn("cannot reconcile cgroup", "process_id", id, "error", err.Error())
 	}
+	// Even unreadable history may have a runner about to publish ownership.
+	t.cgroupMu.Lock()
+	t.assess(id)
+	t.cgroupMu.Unlock()
 }
 
 // checkCgroup serializes release and reclamation with withdrawal. It returns

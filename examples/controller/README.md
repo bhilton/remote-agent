@@ -22,8 +22,9 @@ machine, and collected evidence could mix data from different machines.
 
 Before preparing a production workspace, have the orchestrator read
 `GET /v1/agent`. Require the pinned `version`, `request_index_complete: true`,
-the expected `process_containment` (for example, `cgroup` on Linux) and
-`process_containment_available: true`. Reject missing fields. The example
+the expected `process_containment` (for example, `cgroup` on Linux),
+`process_containment_available: true` and
+`process_cleanup_ready: true`. Reject missing fields. The example
 leaves this check to the orchestrator. Do not gate recovery of an earlier
 submission on current readiness. It describes new launches only.
 
@@ -83,6 +84,11 @@ controller again creates a fresh request.
 A 503 `request_index_incomplete` stops submission retries. An earlier
 attempt may have executed. Follow the [agent recovery procedure](../../docs/configuration.md#incomplete-request-recovery)
 before submitting more work.
+
+A 503 `cleanup_unconfirmed` stops retries. Leave the workspace intact.
+The orchestrator can recheck readiness within a bounded interval and
+quarantine a machine that stays blocked. Keep collecting evidence and
+resolving earlier submissions even when new work is disabled.
 
 A 503 `containment_unavailable` also stops retries. Repair containment and
 restart the agent before retrying the same request with the same ID. Preserve

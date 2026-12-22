@@ -188,6 +188,21 @@ def test_lost_start_and_waits(
             ],
             "HTTP 503: containment_unavailable: repair",
         ),
+        (
+            [
+                ReadTimeoutError(MagicMock(), "/", "lost"),
+                _response(
+                    {
+                        "error": {
+                            "code": "cleanup_unconfirmed",
+                            "message": "repair",
+                        }
+                    },
+                    503,
+                ),
+            ],
+            "HTTP 503: cleanup_unconfirmed: repair",
+        ),
         ([ProtocolError("Connection aborted.", BadStatusLine("not HTTP"))], "not HTTP"),
         ([SSLError("bad certificate")], "TLS"),
         (

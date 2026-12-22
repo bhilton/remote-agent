@@ -106,6 +106,8 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, codeProcessNotFound, "there is no process with this ID")
 	case errors.Is(err, tracker.ErrNotCaptured):
 		writeError(w, http.StatusNotFound, codeOutputNotCaptured, "this stream of the process is not captured in a file of its own")
+	case errors.Is(err, tracker.ErrCleanupBlocked):
+		writeError(w, http.StatusServiceUnavailable, codeCleanupUnconfirmed, "New commands are disabled until process cleanup is confirmed.")
 	case errors.Is(err, tracker.ErrCleanupUnconfirmed):
 		writeError(w, http.StatusConflict, codeCleanupUnconfirmed, "Cannot remove the process until cgroup cleanup or release is confirmed.")
 	case errors.Is(err, tracker.ErrNotFinished):

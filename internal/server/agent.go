@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// AgentInfo is the body of GET /v1/agent. The values are fixed at start.
+// AgentInfo is the body of GET /v1/agent.
 type AgentInfo struct {
 	// Version is the agent's version.
 	Version string `json:"version"`
@@ -24,6 +24,8 @@ type AgentInfo struct {
 	ProcessContainment string `json:"process_containment"`
 	// ProcessContainmentAvailable records the startup check for that mechanism.
 	ProcessContainmentAvailable bool `json:"process_containment_available"`
+	// ProcessCleanupReady reports whether outstanding work permits new commands.
+	ProcessCleanupReady bool `json:"process_cleanup_ready"`
 	// BootID identifies the running session of the operating system
 	// (ADR 0023). It is empty when the agent could not read it.
 	BootID string `json:"boot_id"`
@@ -50,5 +52,9 @@ func (a *api) getAgent(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.info)
+	info := a.info
+	if a.processes != nil {
+		info.ProcessCleanupReady = a.processes.CleanupReady()
+	}
+	writeJSON(w, http.StatusOK, info)
 }

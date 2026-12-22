@@ -69,7 +69,8 @@ Process groups and job objects have no separate delegation prerequisite.
 Report them as available and enforce creation when launching a command.
 
 Before preparing a workspace, the controller checks the pinned version,
-`request_index_complete`, the selected mechanism and its availability.
+`request_index_complete`, the selected mechanism, its availability and
+`process_cleanup_ready` (ADR 0052).
 A controller requiring cgroups must reject a weaker selection or
 missing evidence even when the agent accepts commands. These fields
 describe new launches. A surviving runner retains its own policy.

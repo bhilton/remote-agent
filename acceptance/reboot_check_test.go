@@ -22,7 +22,7 @@ import (
 // TestRebootSequence checks the one submission and the identity of each lookup.
 func TestRebootSequence(t *testing.T) {
 	covers(t, "QA-1", "REL-2", "ADR 0047")
-	const info = `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"boot_mode":"normal"`
+	const info = `{"version":"0.0.0-dev","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"process_cleanup_ready":true,"boot_mode":"normal"`
 	const finished = rebootProcessPrefix + `"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"interrupted","detail":"lost","interrupt_reason":"reboot"}`
 	for _, tc := range []struct {
 		name           string
@@ -32,6 +32,9 @@ func TestRebootSequence(t *testing.T) {
 		{"unknown assignment", 0, 0, "inconclusive"},
 		{"no request ID", 0, 0, "infrastructure_error"},
 		{"missing boot ID", 1, 0, "inconclusive"},
+		{"missing cleanup", 1, 0, "inconclusive"},
+		{"cleanup blocked", 1, 0, "infrastructure_error"},
+		{"wrong version", 1, 0, "infrastructure_error"},
 		{"redirect", 2, 0, "inconclusive"},
 		{"duplicate", 2, 0, "infrastructure_error"},
 		{"stale request", 2, 0, "infrastructure_error"},
@@ -62,7 +65,16 @@ func TestRebootSequence(t *testing.T) {
 						fmt.Fprint(w, info+"}")
 						return
 					}
-					fmt.Fprint(w, info+`,"boot_id":"a"}`)
+					body := info
+					switch tc.name {
+					case "missing cleanup":
+						body = strings.Replace(body, `"process_cleanup_ready":true,`, "", 1)
+					case "cleanup blocked":
+						body = strings.Replace(body, `"process_cleanup_ready":true`, `"process_cleanup_ready":false`, 1)
+					case "wrong version":
+						body = strings.Replace(body, "0.0.0-dev", "other", 1)
+					}
+					fmt.Fprint(w, body+`,"boot_id":"a"}`)
 				case 2:
 					if tc.name == "redirect" {
 						http.Redirect(w, r, "/v1/processes", 307)

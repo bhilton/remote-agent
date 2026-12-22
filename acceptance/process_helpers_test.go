@@ -369,3 +369,9 @@ func killRunner(t *testing.T, pidFile string) {
 	}
 	_ = runner.Release()
 }
+
+func requireRetainedConflict(t *testing.T, a *Agent, id string) {
+	t.Helper()
+	_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{RequestID: id, Argv: []string{"fixture-conflict"}}, client.ProcessOptions{})
+	requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
+}

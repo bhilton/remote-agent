@@ -146,7 +146,10 @@ after agent restart. Q51.4d.1 reports cleanup separately from each
 outcome and preserves the disposition through owner reclamation.
 [Completion measurements](experiments/2026-12-linux-cgroup-cleanup.md)
 cover response time, throughput and marker publication.
-Agent readiness, admission and required delegated coverage remain below.
+Q51.4d.2 checks outstanding cleanup before new work and reports dynamic
+readiness to controllers. [Admission measurements](experiments/2026-12-linux-cgroup-admission.md)
+cover active commands, released helpers and retained history.
+Required delegated coverage remains below.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -412,9 +415,6 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.4d.2** Report cleanup readiness, refuse new work on unresolved
-  cleanup and verify deletion, expiry, controller and idle prerequisites
-  (ADR 0052). Update OpenAPI, clients and acceptance coverage together.
 - **Q51.5** Require delegated Linux CI coverage. Verify concurrent work,
   service restarts, stop, deadlines and retention under both accounts
   with children that inherit the group, change groups or start a session.

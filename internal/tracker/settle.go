@@ -50,7 +50,7 @@ func (t *Tracker) settled(p *process.Process) (*process.Process, error) {
 // Public reads can still return the last readable state in either case.
 func (t *Tracker) settle(p *process.Process, recovery bool) (*process.Process, error) {
 	dir := t.store.Dir(p.ID)
-	unlock, err := settlementLock(dir)
+	unlock, err := t.lockForSettlement(dir)
 	if recovery && err != nil {
 		return nil, err
 	}

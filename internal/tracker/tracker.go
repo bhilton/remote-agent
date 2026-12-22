@@ -44,6 +44,9 @@ var ErrProcessRecordUnresolved = errors.New("unresolved process record")
 // ErrCleanupUnconfirmed protects evidence until cgroup work has ended or been released.
 var ErrCleanupUnconfirmed = errors.New("cgroup cleanup or release is unconfirmed")
 
+// ErrCleanupBlocked refuses new work while abandoned commands may remain.
+var ErrCleanupBlocked = errors.New("process cleanup is unconfirmed")
+
 // Options are what a Tracker is built from.
 type Options struct {
 	// Store holds the records.
@@ -85,9 +88,11 @@ type Tracker struct {
 	// is there and writing one.
 	stopMu sync.Mutex
 
-	// Keep cgroup filesystem work outside mu so it cannot stall admission.
+	// Take mu first when both are needed. Exclude agent-held runner locks
+	// from liveness probes, including settlement and withdrawal.
 	cgroupMu sync.Mutex
 	recovery recoveryQueue
+	cleanup  cleanupState
 
 	// mu makes starting a process one step: looking up the request ID,
 	// making the next ID and recording the request. Taking a process out

@@ -6,7 +6,7 @@ import (
 )
 
 // AgentInfo describes a running agent, as reported by GET /v1/agent.
-// Missing startup observations decode as empty strings or nil.
+// Missing readiness flags decode as false.
 type AgentInfo struct {
 	// Version is the agent's version.
 	Version string `json:"version"`
@@ -29,6 +29,9 @@ type AgentInfo struct {
 	// ProcessContainmentAvailable reports startup readiness, not a guarantee
 	// that placement will succeed for a particular command.
 	ProcessContainmentAvailable bool `json:"process_containment_available"`
+	// ProcessCleanupReady reports whether outstanding Linux command groups
+	// permit new work now. Healthy running commands can coexist with true.
+	ProcessCleanupReady bool `json:"process_cleanup_ready"`
 	// BootID identifies the running session of the operating system. It
 	// changes when the system is restarted and stays the same across sleep,
 	// hibernation and a restart of the agent alone. Compare two values for
