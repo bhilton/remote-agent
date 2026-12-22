@@ -259,6 +259,7 @@ func (opts ProcessOptions) query() (url.Values, error) {
 // error and starts nothing. Once the record is gone, a repeat can start new work.
 //
 // A 503 "request_index_incomplete" refuses new commands and ambiguous IDs.
+// A 503 "containment_unavailable" refuses new commands without reserving an ID.
 // An earlier attempt may have executed. Reconcile it before retrying.
 func (c *Client) StartProcess(ctx context.Context, request StartRequest, opts ProcessOptions) (p *Process, created bool, err error) {
 	query, err := opts.query()

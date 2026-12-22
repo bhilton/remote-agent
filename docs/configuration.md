@@ -30,9 +30,9 @@ Exit codes:
 Outside developer mode the agent starts only when mutual TLS is completely
 configured (SEC-8). It checks the files before creating state or listening.
 
-The binary has a second command, which the agent runs itself:
+The agent starts each runner with an internal command line.
 ```
-remote-agent runner --process-dir <path>
+remote-agent runner --process-dir <path> --containment <mechanism>
 ```
 It is the runner of one tracked process
 ([ADR 0009](adr/0009-per-process-runner.md)). It reads the request from the
@@ -85,6 +85,7 @@ all of them. An environment that needs different settings gets its own file.
 | `tls.private_key` | PEM file with the matching unencrypted private key | Required outside developer mode |
 | `tls.client_ca` | PEM file with one or more trusted client CA certificates | Required outside developer mode |
 | `log.level` | The lowest level that is logged: `debug`, `info`, `warn` or `error` | `info` |
+| `processes.containment` | Linux only. Select `cgroup` or `process_group` for new commands. See [command containment](#command-containment). | `cgroup` in normal mode, `process_group` with `--dev` |
 | `processes.max_age_seconds` | Age at which the agent removes a finished process by itself. A whole number of seconds from 0 to 9223372036; 0 means never. | `2592000`, 30 days |
 | `connections.idle_timeout_seconds` | Time after which the agent closes a connection that has no request in progress. A whole number of seconds from 1 to 86400. | `120` |
 | `boot_mode` | States the boot mode that the agent reports: `normal`, `safe` or `recovery` | Detected: `safe` on Windows in safe mode, otherwise `normal` |
@@ -373,6 +374,11 @@ Ordering after `network.target` does not guarantee the configured
 address is ready. A bind failure or crash triggers a restart after
 five seconds. Check `journalctl -u remote-agent.service` for failures.
 
+Keep `Delegate=yes` for both root and ordinary accounts. It lets the
+runner create a private command cgroup. Verify the installed unit with
+`systemctl show remote-agent.service -p Delegate -p KillMode` and check
+[containment readiness](#command-containment) through the API.
+
 Keep `KillMode=process`. It lets runners and commands survive agent
 restarts and deliberate stops, even when systemd warns about leftover
 processes. A stop leaves the agent down until started explicitly. To
@@ -413,6 +419,45 @@ The empty assignment clears the installed command. Restore the unit,
 drop-in, mount configuration and account permissions after reimaging.
 After manual edits, run `sudo systemctl daemon-reload` and
 `sudo systemctl restart remote-agent.service`.
+
+## Command containment
+
+On Linux, use a delegated cgroup v2 subtree. Each command starts in its
+own group. A child that changes process group or starts a session stays
+within reach of stop, deadline and leftover cleanup. This assumes trusted
+commands. A program with permission to move itself outside the subtree
+can escape. The agent does not yet reclaim groups left by retained
+children or lost runners. See [ADR 0051](adr/0051-linux-command-containment.md).
+
+For a developer launch with delegation, set
+`"processes": {"containment": "cgroup"}` to exercise production behavior.
+For Linux installations without delegation, explicitly selecting
+`"process_group"` accepts weaker cleanup. This is also the developer
+default on Linux. The agent warns because children leaving the group
+can keep running after a reported stop or exit and escape the leftover
+count. macOS uses process groups and Windows uses job objects. Omit the
+setting on both platforms.
+
+Before preparing a job workspace, call `GET /v1/agent` and verify the
+pinned version, `request_index_complete: true`, the required
+`process_containment` (`cgroup`, `process_group` or `job_object`) and
+`process_containment_available: true`. Reject missing evidence or a
+weaker selection. These fields describe new commands. Existing runners
+keep their selection across restarts.
+
+At startup the Linux cgroup probe launches a short-lived internal helper
+as the serving account and checks placement, signaling and cleanup.
+If it fails, inspect the agent log and check delegation, the cgroup v2
+mount and permissions. The agent never switches mechanisms on failure.
+Diagnostics, files and management of existing commands remain available.
+With a complete request index, new starts return 503
+`containment_unavailable` without reserving an ID. Repair the installation,
+restart the agent and recheck readiness. Retry with the same request ID
+and content, since an earlier submission could have succeeded.
+
+Placement can still fail after acceptance. In that case the recorded
+`start_failed` result keeps the request ID. A matching retry returns the
+same process.
 
 ## Incomplete request recovery
 

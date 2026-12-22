@@ -129,7 +129,7 @@ func TestRehearsalController(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch q.Method + " " + q.URL.Path {
 				case "GET /v1/agent":
-					fmt.Fprint(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"boot_id":"boot-a","boot_mode":"normal"}`)
+					fmt.Fprint(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"boot_id":"boot-a","boot_mode":"normal"}`)
 				case "POST /v1/processes":
 					posts.Add(1)
 					var req client.StartRequest
@@ -196,6 +196,9 @@ func TestRehearsalController(t *testing.T) {
 						t.Fatal("unverified delivery")
 					}
 				case strings.Contains(script, "systemd-run"):
+					if !strings.Contains(script, "--property=Delegate=yes") {
+						t.Fatal("ordinary account lacks delegation")
+					}
 					if scenario == "lost launch" {
 						return "", io.EOF
 					}
@@ -224,6 +227,9 @@ func TestRehearsalController(t *testing.T) {
 				case strings.Contains(script, "systemctl stop"):
 					if !strings.Contains(script, "Description") || !strings.Contains(script, r.unit) {
 						t.Error("unverified unit stop")
+					}
+					if strings.Contains(script, "cgroup.procs") && !strings.Contains(script, bootDrain) {
+						t.Fatal("cleanup ignores nested command groups")
 					}
 					stopped = true
 					if scenario == "stop failed" {

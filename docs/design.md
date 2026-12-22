@@ -296,8 +296,8 @@ Settled so far:
   where that job permits it
   ([ADR 0025](adr/0025-detaching-the-runner.md)).
 - Under systemd, the unit file that the project ships carries
-  `KillMode=process`, so that a stop or restart of the unit signals the
-  agent only and leaves runners and their commands running
+  `Delegate=yes` for command cgroups and `KillMode=process`, so that
+  a stop or restart of the unit signals the agent only and leaves runners and their commands running
   ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
   The case installs a uniquely named copy with a test-only `ExecStart`
   drop-in and checks the shipped start command separately
@@ -344,11 +344,12 @@ Settled so far:
   heartbeats are requested and repeats the cursor for quiet logs. Clients
   allow for scheduling delays when choosing their own read timeouts
   ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
-- **Q51.2** ([ADR 0051](adr/0051-linux-command-containment.md), implementation pending).
+- **Q51.3b** ([ADR 0051](adr/0051-linux-command-containment.md)).
   On Linux, `processes.containment` defaults to `cgroup` in normal mode
   and `process_group` with `--dev`. Explicit configuration wins. Warn
   when using process groups. Never downgrade on failure. Keep job objects
   on Windows and process groups on macOS ([ADR 0014](adr/0014-stopping-a-process.md)).
+  Check cgroup readiness with a bounded helper in a private group.
   Report `process_containment` and `process_containment_available` at
   `GET /v1/agent`. A failed startup check blocks new execution with
   503 `containment_unavailable` until repair and restart. Preserve

@@ -35,6 +35,9 @@ var ErrRequestIDReused = errors.New("the request ID was already used for a diffe
 // ErrRequestIndexIncomplete prevents launching work that may already have run.
 var ErrRequestIndexIncomplete = errors.New("request index incomplete")
 
+// ErrContainmentUnavailable prevents new launches after a failed startup check.
+var ErrContainmentUnavailable = errors.New("process containment unavailable")
+
 // ErrProcessRecordUnresolved protects evidence needed to reconcile earlier starts.
 var ErrProcessRecordUnresolved = errors.New("unresolved process record")
 
@@ -47,6 +50,8 @@ type Options struct {
 	// RunnerCommand returns the command that runs the runner role for the
 	// process in dir. It is called once for each attempt to start a runner.
 	RunnerCommand func(dir process.Dir) *exec.Cmd
+	// ContainmentAvailable records the startup check for new launches (ADR 0051).
+	ContainmentAvailable bool
 	// BootID is the boot identity of the system now (ADR 0023). It may be
 	// empty when it could not be read; a restart of the system is then
 	// reported like a lost runner.
@@ -59,14 +64,15 @@ type Options struct {
 // Tracker starts processes and reports on them. It is safe for use by
 // several goroutines.
 type Tracker struct {
-	store         *process.Store
-	log           *slog.Logger
-	runnerCommand func(process.Dir) *exec.Cmd
-	bootID        string
-	maxAge        time.Duration
-	changes       *changes
-	warnAboutJob  sync.Once
-	warnAboutLock sync.Once
+	store                *process.Store
+	log                  *slog.Logger
+	runnerCommand        func(process.Dir) *exec.Cmd
+	containmentAvailable bool
+	bootID               string
+	maxAge               time.Duration
+	changes              *changes
+	warnAboutJob         sync.Once
+	warnAboutLock        sync.Once
 
 	// Fixed at startup. A successful reread cannot repair the index or
 	// make it safe to discard evidence of an earlier launch (ADR 0027).
@@ -96,15 +102,16 @@ type Tracker struct {
 // the others an outcome.
 func New(opts Options) (*Tracker, error) {
 	t := &Tracker{
-		store:         opts.Store,
-		log:           opts.Log,
-		runnerCommand: opts.RunnerCommand,
-		bootID:        opts.BootID,
-		maxAge:        opts.MaxAge,
-		changes:       newChanges(),
-		byRequestID:   map[string]string{},
-		protected:     map[string]bool{},
-		listBound:     maxListedRecords,
+		store:                opts.Store,
+		log:                  opts.Log,
+		runnerCommand:        opts.RunnerCommand,
+		containmentAvailable: opts.ContainmentAvailable,
+		bootID:               opts.BootID,
+		maxAge:               opts.MaxAge,
+		changes:              newChanges(),
+		byRequestID:          map[string]string{},
+		protected:            map[string]bool{},
+		listBound:            maxListedRecords,
 	}
 	t.store.RemoveAbandoned(func(name string, err error) {
 		t.log.Warn("could not clean abandoned process creation", "directory", name, "error", err.Error())
@@ -127,6 +134,9 @@ func New(opts Options) (*Tracker, error) {
 	}
 	return t, nil
 }
+
+// ContainmentAvailable reports whether the startup check passed.
+func (t *Tracker) ContainmentAvailable() bool { return t.containmentAvailable }
 
 // RequestIndexComplete reports whether startup accounted for every request identity.
 func (t *Tracker) RequestIndexComplete() bool {

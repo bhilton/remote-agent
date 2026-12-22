@@ -54,6 +54,8 @@ type Config struct {
 	// BootMode is the boot mode the file names, or empty when the agent is
 	// to detect it (ADR 0023).
 	BootMode string
+	// ProcessContainment selects how runners contain new commands (ADR 0051).
+	ProcessContainment string
 	// ProcessMaxAge is how long the records and the captured output of a
 	// finished process are kept (OPS-6). Zero keeps them until a client
 	// removes them.
@@ -173,6 +175,9 @@ func build(settings *fileSettings, baseDir string, dev bool) (*Config, error) {
 		return nil, err
 	}
 	if cfg.BootMode, err = bootModeOf(settings.bootMode); err != nil {
+		return nil, err
+	}
+	if cfg.ProcessContainment, err = processContainmentOf(settings.processes, dev); err != nil {
 		return nil, err
 	}
 	if cfg.ProcessMaxAge, err = processMaxAgeOf(settings.processes); err != nil {

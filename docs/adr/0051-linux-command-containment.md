@@ -16,7 +16,7 @@ Standalone, desktop and recovery launches must remain possible (OPS-1,
 PROC-8, PLAT-4, PRIV-1). An ordinary account may lack delegation.
 Developers need a local launch without provisioning (ADR 0019).
 Q51.2 settles the design. The [plan](../plan.md) tracks implementation
-and verification. The serving agent still selects process groups on Linux.
+and verification. Recovery of abandoned groups remains open in Q51.4.
 
 ## Decision
 
@@ -60,6 +60,14 @@ placement, signaling, forced termination and observing completion.
 Elevation alone cannot establish this. Log the cause of failure. Keep
 the result until restart so a repair takes effect at a known boundary.
 
+Use a bounded helper from the same binary in a fresh private cgroup.
+Verify placement, population, delivery of a graceful request, forced
+termination, exit and removal. The helper has its own lifetime limit
+in case the agent disappears. The probe creates no tracked request.
+Checking permissions alone could miss a denied placement or signal.
+Process groups and job objects have no separate delegation prerequisite.
+Report them as available and enforce creation when launching a command.
+
 Before preparing a workspace, the controller checks the pinned version,
 `request_index_complete`, the selected mechanism and its availability.
 A controller requiring cgroups must reject a weaker selection or
@@ -85,7 +93,7 @@ Preserve the [start and retry rules](0027-start-requests.md) in this order.
 ### Ownership
 
 For cgroup containment the installation provides a delegated subtree.
-The shipped systemd unit will enable `Delegate=yes` and keep
+The shipped systemd unit enables `Delegate=yes` and keeps
 `KillMode=process` (ADR 0040).
 The agent passes its selection in the internal runner invocation. Keep it
 out of the client request and its fingerprint. The runner reads no agent
@@ -98,7 +106,7 @@ checking for survivors and removing its empty group, including on a
 failed launch. Never target the entire service group.
 
 After ordinary exit with `leftover_children: keep`, leave the retained
-children running. The agent reclaims their group after it empties.
+children running. Reclamation after the group empties is pending Q51.4.
 A client stop or deadline while the command runs overrides `keep`.
 The runner lock remains the only liveness test for the runner. A populated
 group can outlive its runner. Recovery must distinguish intentional

@@ -20,6 +20,10 @@ type AgentInfo struct {
 	DeveloperMode bool `json:"developer_mode"`
 	// RequestIndexComplete reports whether startup recovered all request identities.
 	RequestIndexComplete bool `json:"request_index_complete"`
+	// ProcessContainment names the mechanism selected for new commands.
+	ProcessContainment string `json:"process_containment"`
+	// ProcessContainmentAvailable records the startup check for that mechanism.
+	ProcessContainmentAvailable bool `json:"process_containment_available"`
 	// BootID identifies the running session of the operating system
 	// (ADR 0023). It is empty when the agent could not read it.
 	BootID string `json:"boot_id"`

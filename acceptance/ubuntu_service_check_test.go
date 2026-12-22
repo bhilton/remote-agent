@@ -49,8 +49,8 @@ func TestBootServiceDiscovery(t *testing.T) {
 
 // TestBootSubmissionSafety exercises failure paths without ever selecting a guest.
 func TestBootSubmissionSafety(t *testing.T) {
-	covers(t, "QA-1", "PROC-2", "ADR 0048")
-	for _, scenario := range []string{"missing", "ambiguous", "journal", "trust", "unconfirmed"} {
+	covers(t, "QA-1", "PROC-2", "ADR 0048", "ADR 0051")
+	for _, scenario := range []string{"missing", "ambiguous", "journal", "trust", "unconfirmed", "unavailable"} {
 		t.Run(scenario, func(t *testing.T) {
 			r := &rehearsal{rebootRun: testJournal(t), created: true}
 			defer r.file.Close()
@@ -85,17 +85,19 @@ func TestBootSubmissionSafety(t *testing.T) {
 			case "missing":
 				wantGets = 1
 				r.result.classification = "inconclusive"
-				_, err = r.checkBootWork(t.Context(), "original")
+				_, err = r.checkBootWork(t.Context(), "original", true)
 				if res := r.finish(); res.classification != "inconclusive" {
 					t.Fatalf("404 verdict %s", res.classification)
 				}
+			case "unavailable":
+				_, err = r.checkBootWork(t.Context(), "", false)
 			case "ambiguous", "journal":
 				if scenario == "journal" {
 					r.file.Close()
 				} else {
 					wantPosts = 1
 				}
-				_, err = r.checkBootWork(t.Context(), "")
+				_, err = r.checkBootWork(t.Context(), "", true)
 			}
 			if err == nil || posts.Load() != wantPosts || gets.Load() != wantGets {
 				t.Fatalf("error %v posts %d gets %d", err, posts.Load(), gets.Load())
@@ -131,9 +133,9 @@ func TestBootStalePort(t *testing.T) {
 
 // TestBootRecovery checks lookup, repeat and fresh work against validated responses.
 func TestBootRecovery(t *testing.T) {
-	covers(t, "PROC-2", "REL-3", "ADR 0048")
+	covers(t, "PROC-2", "REL-3", "ADR 0048", "ADR 0051")
 	const retained = rebootProcessPrefix + `"state":"finished","finished_at":"2026-01-01T00:00:03Z","outcome":"exited","exit_code":6,"stdout":{"size":8,"data":"cmV0YWluZWQ=","more":false}}`
-	for _, scenario := range []string{"success", "malformed", "conflict", "output"} {
+	for _, scenario := range []string{"success", "malformed", "conflict", "output", "unavailable"} {
 		t.Run(scenario, func(t *testing.T) {
 			r := &rehearsal{rebootRun: testJournal(t), confirmed: true}
 			r.workload.RequestID = "request-1"
@@ -185,8 +187,14 @@ func TestBootRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, err := r.checkBootWork(t.Context(), "process-1")
+			id, err := r.checkBootWork(t.Context(), "process-1", scenario != "unavailable")
 			res := r.finish()
+			if scenario == "unavailable" {
+				if err == nil || posts.Load() != 1 || markers != 2 {
+					t.Fatalf("expected lookup and repeat only, posts %d markers %d err %v", posts.Load(), markers, err)
+				}
+				return
+			}
 			if scenario == "success" {
 				if err != nil || id != "process-1" || posts.Load() != 2 || markers != 2 {
 					t.Fatalf("id %q posts %d markers %d err %v", id, posts.Load(), markers, err)

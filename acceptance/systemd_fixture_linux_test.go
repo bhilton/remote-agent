@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bhilton/remote-agent/client"
 )
 
 const runtimeUnits = "/run/systemd/system"
@@ -134,7 +136,7 @@ func (s *testService) start(t *testing.T) *Agent {
 	s.check(t, map[string]string{
 		"FragmentPath": filepath.Join(runtimeUnits, s.name),
 		"DropInPaths":  filepath.Join(runtimeUnits, s.name+".d", "override.conf"),
-		"User":         "root", "KillMode": "process", "Restart": "on-failure", "RestartUSec": "5s",
+		"User":         "root", "Delegate": "yes", "KillMode": "process", "Restart": "on-failure", "RestartUSec": "5s",
 	})
 	mustSystemctl(t, "start", s.name)
 	return s.connect(t, ListenFile{})
@@ -178,6 +180,10 @@ func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 	s.check(t, map[string]string{"ActiveState": "active", "MainPID": strconv.Itoa(listen.PID), "ControlGroup": "/system.slice/" + s.name})
 	a := &Agent{t: t, ConfigPath: s.config, StateDir: s.state, Listen: listen, stderr: &lockedBuffer{limit: agentStderrLimit}}
 	a.connect(s.tls)
+	info, err := a.Client.Agent(caseContext(t))
+	if err != nil || info.ProcessContainment != client.ContainmentCgroup || !info.ProcessContainmentAvailable || !info.RequestIndexComplete {
+		t.Fatalf("service not ready: %+v (%v)", info, err)
+	}
 	return a
 }
 
@@ -208,10 +214,10 @@ func (s *testService) cleanup(t *testing.T, ctx context.Context) {
 	t.Errorf("could not verify empty cgroup %s (%s)", group, w)
 }
 
-func (s *testService) process(t *testing.T, pid int) (int, uint64) {
+func (s *testService) process(t *testing.T, pid int, subgroup string) (int, uint64) {
 	dir := filepath.Join("/proc", strconv.Itoa(pid))
 	group, err := os.ReadFile(filepath.Join(dir, "cgroup"))
-	if err != nil || strings.TrimSpace(string(group)) != "0::/system.slice/"+s.name {
+	if err != nil || strings.TrimSpace(string(group)) != "0::/system.slice/"+s.name+subgroup {
 		t.Fatalf("pid %d outside %s: %q (%v)", pid, s.name, group, err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "stat"))
@@ -241,9 +247,9 @@ func liveProcess(stat string) (int, uint64, error) {
 	return parent, ticks, err
 }
 
-func (s *testService) workload(t *testing.T, pid int) string {
-	runner, childStart := s.process(t, pid)
-	_, runnerStart := s.process(t, runner)
+func (s *testService) workload(t *testing.T, pid int, id string) string {
+	runner, childStart := s.process(t, pid, "/command-"+id)
+	_, runnerStart := s.process(t, runner, "")
 	return fmt.Sprintf("%d:%d/%d:%d", runner, runnerStart, pid, childStart)
 }
 

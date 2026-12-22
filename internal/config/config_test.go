@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,12 +29,13 @@ func TestLoadDeveloperDefaultsWithoutFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &Config{
-		DeveloperMode: true,
-		Listen:        "127.0.0.1:8443",
-		StateDir:      filepath.Join(os.TempDir(), "remote-agent-dev"),
-		Log:           Log{Level: slog.LevelInfo},
-		ProcessMaxAge: 30 * 24 * time.Hour,
-		IdleTimeout:   120 * time.Second,
+		ProcessContainment: developerContainment(),
+		DeveloperMode:      true,
+		Listen:             "127.0.0.1:8443",
+		StateDir:           filepath.Join(os.TempDir(), "remote-agent-dev"),
+		Log:                Log{Level: slog.LevelInfo},
+		ProcessMaxAge:      30 * 24 * time.Hour,
+		IdleTimeout:        120 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -58,14 +60,15 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &Config{
-		DeveloperMode: true,
-		Listen:        "[::1]:0",
-		StateDir:      filepath.Join(filepath.Dir(path), "state"),
-		Log:           Log{Level: slog.LevelDebug},
-		BootMode:      "recovery",
-		ProcessMaxAge: 90 * time.Second,
-		IdleTimeout:   24 * time.Hour,
-		Developer:     Developer{AllowNonLoopback: true, BootID: "simulated-2"},
+		ProcessContainment: developerContainment(),
+		DeveloperMode:      true,
+		Listen:             "[::1]:0",
+		StateDir:           filepath.Join(filepath.Dir(path), "state"),
+		Log:                Log{Level: slog.LevelDebug},
+		BootMode:           "recovery",
+		ProcessMaxAge:      90 * time.Second,
+		IdleTimeout:        24 * time.Hour,
+		Developer:          Developer{AllowNonLoopback: true, BootID: "simulated-2"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -158,6 +161,8 @@ func TestLoadRejectsInvalidFiles(t *testing.T) {
 		"boot mode":           {`{"boot_mode": "rescue"}`, "boot_mode: "},
 		"boot mode type":      {`{"boot_mode": 1}`, "boot_mode: must be a string"},
 		"processes type":      {`{"processes": 30}`, "processes: must be an object"},
+		"null containment":    {`{"processes":{"containment":null}}`, "processes.containment: must be a string"},
+		"boolean containment": {`{"processes":{"containment":true}}`, "processes.containment: must be a string"},
 		"age below zero":      {`{"processes": {"max_age_seconds": -1}}`, "processes.max_age_seconds: "},
 		"age with a fraction": {`{"processes": {"max_age_seconds": 0.5}}`, "processes.max_age_seconds: must be a whole number"},
 		"age past the limit":  {`{"processes": {"max_age_seconds": 9223372036854775807}}`, "processes.max_age_seconds: "},
@@ -293,6 +298,39 @@ func TestTLSSettings(t *testing.T) {
 				} else if err == nil || !strings.Contains(err.Error(), "tls."+name+":") {
 					t.Errorf("%s=%q dev=%t: %v", name, value, dev, err)
 				}
+			}
+		}
+	}
+}
+
+func developerContainment() string {
+	if runtime.GOOS == "windows" {
+		return "job_object"
+	}
+	return "process_group"
+}
+
+func TestContainment(t *testing.T) {
+	const base = `{"state_dir":"state","tls":{"certificate":"cert","private_key":"key","client_ca":"ca"},"processes":{`
+	for _, dev := range []bool{true, false} {
+		want := developerContainment()
+		if runtime.GOOS == "linux" && !dev {
+			want = "cgroup"
+		}
+		path := writeConfig(t, base+`}}`)
+		cfg, _, err := Load(Options{Path: path, Dev: dev})
+		if err != nil || cfg.ProcessContainment != want {
+			t.Fatalf("default dev=%t: %+v, %v, want %q", dev, cfg, err, want)
+		}
+		for _, value := range []string{"cgroup", "process_group", "job_object", "", "CGROUP"} {
+			path := writeConfig(t, base+`"containment":`+quote(value)+`}}`)
+			cfg, unknown, err := Load(Options{Path: path, Dev: dev})
+			if runtime.GOOS == "linux" && (value == "cgroup" || value == "process_group") {
+				if err != nil || cfg.ProcessContainment != value || len(unknown) != 0 {
+					t.Errorf("containment=%q dev=%t: %+v, unknown %v, error %v", value, dev, cfg, unknown, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "processes.containment:") {
+				t.Errorf("containment=%q dev=%t: %v", value, dev, err)
 			}
 		}
 	}

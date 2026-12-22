@@ -183,8 +183,8 @@ func (r *rehearsal) verifyBootUnit(ctx context.Context) error {
 	_, err := r.retrySSH(ctx, "unit", r.rootScript(fmt.Sprintf(`cmp "$f" "$d/unit"
 cmp "$f.d/override.conf" "$d/override"
 test "$(readlink -f "$w")" = "$f"
-props=$(systemctl show "$u" -p ControlGroup -p FragmentPath -p DropInPaths -p User -p KillMode -p Restart -p RestartUSec -p UnitFileState -p MainPID -p InvocationID -p ActiveState)
-for setting in ControlGroup="/system.slice/$u" FragmentPath="$f" DropInPaths="$f.d/override.conf" User=root KillMode=process Restart=on-failure RestartUSec=5s UnitFileState=enabled ActiveState=active MainPID=%d InvocationID=%s; do
+props=$(systemctl show "$u" -p ControlGroup -p FragmentPath -p DropInPaths -p User -p Delegate -p KillMode -p Restart -p RestartUSec -p UnitFileState -p MainPID -p InvocationID -p ActiveState)
+for setting in ControlGroup="/system.slice/$u" FragmentPath="$f" DropInPaths="$f.d/override.conf" User=root Delegate=yes KillMode=process Restart=on-failure RestartUSec=5s UnitFileState=enabled ActiveState=active MainPID=%d InvocationID=%s; do
  echo "$props" | grep -Fxq "$setting" || { echo "missing $setting" >&2; exit 1; }
 done
 lslocks -n -r -o PID,TYPE,MODE,PATH | grep -Fxq "%d FLOCK WRITE $d/state/agent/agent.lock"`, r.pid, r.invocation, r.pid)))

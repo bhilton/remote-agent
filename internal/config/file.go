@@ -34,6 +34,7 @@ type logFileSettings struct {
 }
 
 type processesFileSettings struct {
+	containment   *string
 	maxAgeSeconds *int64
 }
 
@@ -98,6 +99,7 @@ func parseLog(raw json.RawMessage, settings *fileSettings) error {
 func parseProcesses(raw json.RawMessage, settings *fileSettings) error {
 	settings.processes = &processesFileSettings{}
 	return decodeObject(raw, "processes", settings, map[string]fieldDecoder{
+		"containment": func(raw json.RawMessage) error { return decodeValue(raw, &settings.processes.containment, "a string") },
 		"max_age_seconds": func(raw json.RawMessage) error {
 			return decodeValue(raw, &settings.processes.maxAgeSeconds, "a whole number")
 		},

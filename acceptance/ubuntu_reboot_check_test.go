@@ -82,7 +82,7 @@ func TestGuestOptIn(t *testing.T) {
 // TestUbuntuController observes the real controller through two local
 // authenticated sockets. Only the guest and management commands are scripted.
 func TestUbuntuController(t *testing.T) {
-	covers(t, "QA-1", "REL-2", "PLAT-1", "SEC-8", "ADR 0047")
+	covers(t, "QA-1", "REL-2", "PLAT-1", "SEC-8", "ADR 0047", "ADR 0051")
 	if runtime.GOOS == "windows" {
 		t.Skip("Lima uses Unix sockets in /tmp")
 	}
@@ -92,6 +92,7 @@ func TestUbuntuController(t *testing.T) {
 		"graceful no journal": "infrastructure_error", "graceful inactive": "infrastructure_error", "graceful clock": "infrastructure_error",
 		"graceful trust": "infrastructure_error", "graceful no code": "failed", "graceful missing": "inconclusive",
 		"graceful stale": "inconclusive", "graceful wrong boot": "inconclusive", "graceful malformed": "inconclusive", "graceful wrong PID": "inconclusive", "graceful failed job": "inconclusive",
+		"initial unavailable": "infrastructure_error", "recovery unavailable": "passed",
 		"initial 500": "inconclusive", "lost POST": "inconclusive",
 		"non-return": "passed", "pending": "passed", "lost launch": "passed", "missing": "inconclusive", "no return": "inconclusive", "old kernel": "inconclusive", "continuity": "inconclusive",
 		"schema and cleanup": "failed", "pin": "infrastructure_error", "marker": "infrastructure_error", "stop": "infrastructure_error", "rejected": "infrastructure_error", "probe": "infrastructure_error", "lifetime": "infrastructure_error",
@@ -165,7 +166,8 @@ func TestUbuntuController(t *testing.T) {
 								t.Error("HTTP reached unpinned agent")
 							}
 						}
-						fmt.Fprintf(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"boot_id":%q,"boot_mode":"normal"}`, boot)
+						ready := scenario != "initial unavailable" && !(recovered && scenario == "recovery unavailable")
+						fmt.Fprintf(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":%t,"process_containment":"cgroup","process_containment_available":%t,"boot_id":%q,"boot_mode":"normal"}`, ready, ready, boot)
 					case "POST /v1/processes":
 						if recovered {
 							t.Error("resubmission")
@@ -470,7 +472,10 @@ if test "$EXPECTED" = stop; then exit 1; fi
 				checkNonReturnJournal(t, r, observations)
 				return
 			}
-			wantPost := scenario != "initial 500"
+			if scenario == "recovery unavailable" && (lookups.Load() != 1 || r.result.identity != "changed" || r.result.process != "passed") {
+				t.Fatalf("lost recovery evidence: %+v, lookups %d", r.result, lookups.Load())
+			}
+			wantPost := scenario != "initial 500" && scenario != "initial unavailable"
 			wantAction := wantPost && scenario != "lost POST" && scenario != "probe" && scenario != "lifetime" && scenario != "graceful no journal" && scenario != "graceful inactive" && scenario != "graceful clock"
 			wantObservation := wantAction && scenario != "rejected" && scenario != "graceful rejected" && scenario != "graceful trust"
 			if actions > 1 || (actions == 1) != wantAction || posts.Load() > 1 || (posts.Load() == 1) != wantPost || observations > 1 || (observations == 1) != wantObservation {

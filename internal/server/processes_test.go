@@ -35,12 +35,18 @@ type testAPI struct {
 
 func newTestAPI(t *testing.T) *testAPI {
 	t.Helper()
+	return newTestAPIWithInfo(t, testInfo)
+}
+
+func newTestAPIWithInfo(t *testing.T, info AgentInfo) *testAPI {
+	t.Helper()
 	root := filepath.Join(t.TempDir(), "processes")
 	log := &strings.Builder{}
 	logger := slog.New(slog.NewJSONHandler(log, nil))
 	processes, err := tracker.New(tracker.Options{
-		Store: process.NewStore(root),
-		Log:   logger,
+		ContainmentAvailable: info.ProcessContainmentAvailable,
+		Store:                process.NewStore(root),
+		Log:                  logger,
 		RunnerCommand: func(process.Dir) *exec.Cmd {
 			return exec.Command(filepath.Join(root, "no-such-runner"))
 		},
@@ -48,7 +54,7 @@ func newTestAPI(t *testing.T) *testAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testAPI{t: t, handler: NewHandler(testInfo, processes, logger), root: root, log: log}
+	return &testAPI{t: t, handler: NewHandler(info, processes, logger), root: root, log: log}
 }
 
 func (a *testAPI) do(method, target, body string) *httptest.ResponseRecorder {
@@ -599,4 +605,17 @@ func TestInlineOutputFailureKeepsProcess(t *testing.T) {
 	if again.Code != http.StatusOK || decodeProcess(t, again).ID != p.ID {
 		t.Errorf("retry returned %d %s", again.Code, again.Body)
 	}
+}
+
+func TestContainmentUnavailable(t *testing.T) {
+	info := testInfo
+	info.ProcessContainment = "cgroup"
+	info.ProcessContainmentAvailable = false
+	api := newTestAPIWithInfo(t, info)
+	response := api.do(http.MethodGet, "/v1/agent", "")
+	if !strings.Contains(response.Body.String(), `"process_containment_available":false`) {
+		t.Errorf("missing false readiness in %s", response.Body)
+	}
+	response = api.do(http.MethodPost, "/v1/processes", `{"argv":["prog"]}`)
+	requireError(t, "start", response, http.StatusServiceUnavailable, "containment_unavailable")
 }

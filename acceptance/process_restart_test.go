@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -88,6 +89,34 @@ func restartedAgentStopsAProcess(t *testing.T, mode agentMode) {
 	if finished.ExitCode == nil || *finished.ExitCode != exitStopped {
 		t.Errorf("exit code %s, want %d", describeExitCode(finished.ExitCode), exitStopped)
 	}
+}
+
+// TestContainmentChangeKeepsRunner checks that a replacement can manage
+// earlier work even when its own cgroup probe cannot admit new commands.
+func TestContainmentChangeKeepsRunner(t *testing.T) {
+	covers(t, "REL-4", "PROC-2", "PROC-5", "ADR 0051")
+	if runtime.GOOS != "linux" {
+		t.Skip("containment selection requires Linux")
+	}
+	t.Parallel()
+	config := inConfigDir(t.TempDir())
+	first := startAgent(t, config)
+	requireGroupWarning(t, first)
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	hold := newGate(t)
+	request := client.StartRequest{RequestID: "survivor", Argv: steps("handle:"+filepath.Join(dir, "asked"), "mark:"+ready, "await:"+hold.path)}
+	p := startProcess(t, first, request)
+	awaitFile(t, ready)
+	first.Kill()
+	next := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup}))
+	info, err := next.Client.Agent(t.Context())
+	if err != nil || info.ProcessContainment != client.ContainmentCgroup {
+		t.Fatalf("replacement agent: %+v (%v)", info, err)
+	}
+	requireRepeat(t, next, request, p.ID)
+	stopProcess(t, next, p.ID)
+	requireStopped(t, waitFinished(t, next, p.ID), client.OutcomeStopped, client.StopReasonClient, false)
 }
 
 // requireInterrupted fails the case unless the process finished as

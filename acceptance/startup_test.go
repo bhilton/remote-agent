@@ -2,11 +2,15 @@ package acceptance
 
 import (
 	"context"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bhilton/remote-agent/client"
 )
 
 // assertRefused checks that the agent exited with a failure, explained
@@ -178,4 +182,73 @@ func TestHelpExitsWithZero(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestContainmentSettings checks the installation policy independently
+// of the portable TLS fixtures.
+func TestContainmentSettings(t *testing.T) {
+	covers(t, "OPS-7", "OPS-8", "PROC-2", "PROC-5", "PROC-6", "PROC-11", "ADR 0051")
+	t.Parallel()
+	setting := func(name string) setupOption { return withSetting("processes", map[string]any{"containment": name}) }
+	invalid := "unknown"
+	if runtime.GOOS != "linux" {
+		invalid = client.ContainmentProcessGroup
+	}
+	config, state := writeConfig(t, setting(invalid))
+	code, stderr := runToExit(t, "serve", "--dev", "--config", config)
+	assertRefused(t, code, stderr, "containment", state)
+	if runtime.GOOS != "windows" {
+		requireGroupWarning(t, startAgent(t))
+	}
+	if runtime.GOOS != "linux" {
+		return
+	}
+
+	s := provision(t)
+	cfg := s.config(t)
+	a := startWithCredentials(t, cfg, s.settings()...)
+	info, err := a.Client.Agent(t.Context())
+	if err != nil || info.ProcessContainment != client.ContainmentCgroup || !info.RequestIndexComplete {
+		t.Fatalf("normal default: %+v (%v)", info, err)
+	}
+	req := client.StartRequest{RequestID: "retry", Argv: steps("exit:0")}
+	if !info.ProcessContainmentAvailable {
+		for _, id := range []string{req.RequestID, ""} {
+			_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{RequestID: id, Argv: req.Argv}, client.ProcessOptions{})
+			requireErrorCode(t, err, http.StatusServiceUnavailable, "containment_unavailable")
+		}
+		if entries, err := os.ReadDir(filepath.Join(a.StateDir, "processes")); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
+			t.Fatalf("unexpected process records: %v (%v)", entries, err)
+		}
+	}
+	a.Stop()
+	repaired := startWithCredentials(t, cfg, append(s.settings(), setting(client.ContainmentProcessGroup))...)
+	requireGroupWarning(t, repaired)
+	p := startProcess(t, repaired, req)
+	requireExited(t, waitFinished(t, repaired, p.ID), 0)
+	dev := startAgent(t, setting(client.ContainmentCgroup))
+	info, err = dev.Client.Agent(t.Context())
+	if err != nil || info.ProcessContainment != client.ContainmentCgroup {
+		t.Fatalf("developer override: %+v (%v)", info, err)
+	}
+}
+
+func requireGroupWarning(t *testing.T, a *Agent) {
+	t.Helper()
+	info, err := a.Client.Agent(t.Context())
+	if err != nil || info.ProcessContainment != client.ContainmentProcessGroup || !info.ProcessContainmentAvailable {
+		t.Fatalf("expected available process groups: %+v (%v)", info, err)
+	}
+	dir := filepath.Join(a.StateDir, "agent", "log")
+	names := fileNames(t, dir)
+	if len(names) == 0 {
+		t.Fatal("missing startup log")
+	}
+	for _, line := range readLogLines(t, filepath.Join(dir, names[len(names)-1])) {
+		msg, _ := line["msg"].(string)
+		if line["level"] == "WARN" && strings.Contains(msg, "process group") && strings.Contains(msg, "outlive") && strings.Contains(msg, "leftover") {
+			return
+		}
+	}
+	t.Error("missing warning about descendants changing groups")
 }

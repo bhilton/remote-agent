@@ -134,8 +134,9 @@ under delegated services as root and an ordinary user, including restart
 (REL-4, PRIV-1). Q51.2 settled [Linux containment policy](adr/0051-linux-command-containment.md)
 and the admission contract. Q51.3a implements private cgroup placement,
 graceful signaling, forced termination and empty subtree removal in the
-Linux runner. The serving agent still selects process groups on Linux
-until Q51.3b wires in the policy.
+Linux runner. Q51.3b integrates selection, the startup check, admission,
+service delegation and controller reporting. Recovery and required
+delegated lifecycle coverage remain in Q51.4 and Q51.5.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -401,11 +402,6 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.3b** Integrate selection, startup checks, admission, the shipped
-  unit and controller visibility. Land configuration and operator docs,
-  OpenAPI, the Go client and acceptance cases with the behavior. Exercise
-  both defaults and explicit overrides. Account for ordinary-user reboot
-  services (ADR 0047), portable runs and the Python controller.
 - **Q51.4** Resolve runner loss, intentional retention, abandoned groups
   and uncertain cleanup before relying on completion for idle checks.
 - **Q51.5** Require delegated Linux CI coverage. Verify concurrent work,

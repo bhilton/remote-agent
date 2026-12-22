@@ -35,8 +35,8 @@ const (
 // Command returns the command that runs the runner role of the agent binary
 // at executable for the process in dir. The cli package parses this command
 // line; the two must change together.
-func Command(executable string, dir process.Dir) *exec.Cmd {
-	return exec.Command(executable, "runner", "--process-dir", string(dir))
+func Command(executable string, dir process.Dir, containment string) *exec.Cmd {
+	return exec.Command(executable, "runner", "--process-dir", string(dir), "--containment", containment)
 }
 
 // Run runs the process whose records are in dir and returns once its outcome

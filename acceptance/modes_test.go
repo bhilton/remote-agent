@@ -3,8 +3,12 @@ package acceptance
 import (
 	"context"
 	"crypto/tls"
+	"maps"
 	"net"
+	"runtime"
 	"testing"
+
+	"github.com/bhilton/remote-agent/client"
 )
 
 // agentMode shares credentials across starts within one case. Only the
@@ -28,9 +32,22 @@ func (m agentMode) developer() bool { return m.client == nil }
 func (m agentMode) start(t *testing.T, opts ...setupOption) *Agent {
 	t.Helper()
 	if !m.developer() {
-		opts = append(opts, tlsPaths(m.dir))
+		opts = append(opts, tlsPaths(m.dir), portableContainment)
 	}
 	return startWithCredentials(t, m.client, opts...)
+}
+
+// Portable TLS cases need no delegated cgroup. Leave the shipped service
+// and the normal-mode default case on the installation's actual policy.
+func portableContainment(s *agentSetup) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	settings, _ := s.settings["processes"].(map[string]any)
+	// Preserve explicit selections and sibling options such as max_age_seconds.
+	processes := map[string]any{"containment": client.ContainmentProcessGroup}
+	maps.Copy(processes, settings)
+	s.settings["processes"] = processes
 }
 
 // CloseWrite must close the sending half of the protocol carrying HTTP.
