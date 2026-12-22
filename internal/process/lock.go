@@ -2,6 +2,7 @@ package process
 
 import (
 	"errors"
+	"os"
 
 	"github.com/bhilton/remote-agent/internal/state"
 )
@@ -23,9 +24,18 @@ var ErrLocked = errors.New("the runner lock is held")
 // An agent that gets the lock knows there is no runner, and while it holds
 // the lock no runner can start work on the process.
 func (d Dir) LockRunner() (unlock func(), err error) {
-	unlock, err = state.Lock(d.lockFile())
+	file, err := d.RunnerLock(true)
+	if err != nil {
+		return nil, err
+	}
+	return func() { file.Close() }, nil
+}
+
+// RunnerLock returns the held descriptor for cgroup ownership checks.
+func (d Dir) RunnerLock(create bool) (*os.File, error) {
+	file, err := state.LockedFile(d.lockFile(), create)
 	if errors.Is(err, state.ErrLocked) {
 		return nil, ErrLocked
 	}
-	return unlock, err
+	return file, err
 }

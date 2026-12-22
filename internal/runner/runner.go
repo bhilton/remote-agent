@@ -44,18 +44,18 @@ func Command(executable string, dir process.Dir, containment string) *exec.Cmd {
 // Problems that do not stop it are written to log, which the agent has
 // pointed at runner.log.
 func Run(dir process.Dir, log io.Writer) error {
-	unlock, err := takeLock(dir)
+	lock, err := takeLock(dir)
 	if err != nil {
 		// Without filesystem locks the agent also leaves this process alone.
 		// Cgroup recovery requires the lock and refuses this fallback.
 		fmt.Fprintf(log, "runner: taking the runner lock: %v\n", err)
 	} else {
-		defer unlock()
+		defer lock.Close()
 	}
-	return runProcess(dir, log, launchDefault, dir.HasVerdict())
+	return runProcess(dir, log, launchDefault, lock, dir.HasVerdict())
 }
 
-func runProcess(dir process.Dir, log io.Writer, launch launcher, settled bool) error {
+func runProcess(dir process.Dir, log io.Writer, launch launcher, lock *os.File, settled bool) error {
 	// An agent that found no runner for the process has given it an outcome
 	// while it held the lock. The process is over then, and starting the
 	// command now would run something that is already reported as not
@@ -76,18 +76,18 @@ func runProcess(dir process.Dir, log io.Writer, launch launcher, settled bool) e
 	if err := prepareConsole(); err != nil {
 		fmt.Fprintf(log, "runner: %v\n", err)
 	}
-	run := &run{dir: dir, request: request, journal: journal, log: log}
+	run := &run{lock: lock, dir: dir, request: request, journal: journal, log: log}
 	return journal.Append(run.outcome(launch))
 }
 
 // takeLock takes the runner lock, which tells agents that this runner is
-// alive (ADR 0029), and returns the function that gives it up.
-func takeLock(dir process.Dir) (func(), error) {
+// alive (ADR 0029), and returns its file.
+func takeLock(dir process.Dir) (*os.File, error) {
 	deadline := time.Now().Add(lockRetryFor)
 	for {
-		unlock, err := dir.LockRunner()
+		lock, err := dir.RunnerLock(true)
 		if !errors.Is(err, process.ErrLocked) || time.Now().After(deadline) {
-			return unlock, err
+			return lock, err
 		}
 		time.Sleep(lockRetryPause)
 	}
@@ -95,6 +95,7 @@ func takeLock(dir process.Dir) (func(), error) {
 
 // run is one process in the hands of its runner.
 type run struct {
+	lock    *os.File
 	dir     process.Dir
 	request *process.RequestRecord
 	journal *process.Journal

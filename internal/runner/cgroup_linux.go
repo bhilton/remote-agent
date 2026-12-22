@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,19 +22,17 @@ import (
 func runInCgroup(dir process.Dir, log io.Writer) error {
 	// Reconciliation relies on exclusive access. Without it we cannot
 	// even publish a failure on behalf of a possibly active runner.
-	unlock, err := takeLock(dir)
+	lock, err := takeLock(dir)
 	if err != nil {
 		return fmt.Errorf("runner: taking the runner lock: %w", err)
 	}
-	defer unlock()
+	defer lock.Close()
 	absent, err := dir.VerdictAbsent()
 	if err != nil {
 		return fmt.Errorf("runner: checking for an earlier verdict: %w", err)
 	}
-	return runProcess(dir, log, launchInCgroup, !absent)
+	return runProcess(dir, log, launchInCgroup, lock, !absent)
 }
-
-const cgroupRoot = "/sys/fs/cgroup"
 
 type cgroup struct {
 	path     string
@@ -44,7 +41,8 @@ type cgroup struct {
 	reported bool
 }
 
-func launchInCgroup(cmd *exec.Cmd, dir process.Dir, log io.Writer) (processTree, error) {
+func launchInCgroup(cmd *exec.Cmd, r *run) (processTree, error) {
+	dir, log := r.dir, r.log
 	id := filepath.Base(string(dir))
 	if !process.ValidID(id) {
 		return nil, errors.New("invalid process ID for command cgroup")
@@ -58,32 +56,29 @@ func launchInCgroup(cmd *exec.Cmd, dir process.Dir, log io.Writer) (processTree,
 	if err := os.Mkdir(group.path, 0o755); err != nil {
 		return nil, err
 	}
-	if err := group.start(cmd, dir); err != nil {
+	if err := group.start(cmd, r); err != nil {
 		group.close()
 		return nil, err
 	}
 	return group, nil
 }
 
-func (g *cgroup) start(cmd *exec.Cmd, tracked process.Dir) error {
+func (g *cgroup) start(cmd *exec.Cmd, tracked *run) error {
 	// Remember the leaf even if opening it fails for lack of descriptors.
 	identity, err := os.Lstat(g.path)
 	if err != nil {
 		return err
 	}
 	g.identity = identity
-	dir, err := os.Open(g.path)
+	dir, err := g.open()
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	if err := g.checkIdentity(dir.Stat()); err != nil {
-		return err
-	}
 	// The startup probe has no tracked process. For commands, publish
 	// ownership against the same open directory used for placement.
-	if tracked != "" {
-		if err := ownership.Publish(tracked, dir); err != nil {
+	if tracked != nil {
+		if err := ownership.Publish(tracked.dir, dir, tracked.lock, tracked.request); err != nil {
 			return fmt.Errorf("publishing command cgroup ownership: %w", err)
 		}
 	}
@@ -98,7 +93,7 @@ func (g *cgroup) start(cmd *exec.Cmd, tracked process.Dir) error {
 }
 
 func runnerCgroup() (string, error) {
-	path, err := processCgroup(os.Getpid())
+	path, err := ownership.ProcessPath(os.Getpid())
 	if err != nil {
 		return "", err
 	}
@@ -123,86 +118,22 @@ func runnerCgroup() (string, error) {
 	return "", fmt.Errorf("runner is not a member of %s", path)
 }
 
-func processCgroup(pid int) (string, error) {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
-	if err != nil {
-		return "", err
-	}
-	return unifiedPath(string(data))
-}
-
-func unifiedPath(data string) (string, error) {
-	for line := range strings.SplitSeq(data, "\n") {
-		path, ok := strings.CutPrefix(line, "0::")
-		if !ok {
-			continue
-		}
-		// A path outside the namespace can begin with /../. Joining first
-		// would silently resolve it to a different group.
-		if path == "/" || (strings.HasPrefix(path, "/") && fs.ValidPath(path[1:]) && path != "/.") {
-			return filepath.Join(cgroupRoot, path), nil
-		}
-		break
-	}
-	return "", errors.New("missing or unsafe unified cgroup path")
-}
-
-// members keeps the usable part of a snapshot even if another branch
-// disappears. A PID may occur more than once during migration.
 func (g *cgroup) members() (map[int]bool, error) {
-	members := make(map[int]bool)
-	var first error
-	filepath.WalkDir(g.path, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && entry.IsDir() {
-			var data []byte
-			data, err = os.ReadFile(filepath.Join(path, "cgroup.procs"))
-			for field := range strings.FieldsSeq(string(data)) {
-				pid, e := strconv.Atoi(field)
-				if e != nil || pid <= 0 {
-					err = fmt.Errorf("invalid cgroup PID %q in %s", field, path)
-					continue
-				}
-				members[pid] = true
-			}
-		}
-		if first == nil {
-			first = err
-		}
-		return nil
-	})
-	return members, first
+	group, err := g.open()
+	if err != nil {
+		return nil, err
+	}
+	defer group.Close()
+	return ownership.Members(group)
 }
 
 func (g *cgroup) requestStop() error {
-	members, first := g.members()
-	for pid := range members {
-		err := g.terminate(pid)
-		if err != nil && first == nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, os.ErrNotExist) {
-			first = fmt.Errorf("signaling cgroup member %d: %w", pid, err)
-		}
-	}
-	return first
-}
-
-// A PID from cgroup.procs could already have been reused. Pin the
-// recipient before checking membership and signal only through that fd.
-func (g *cgroup) terminate(pid int) error {
-	fd, err := unix.PidfdOpen(pid, 0)
+	group, err := g.open()
 	if err != nil {
 		return err
 	}
-	defer unix.Close(fd)
-	path, err := processCgroup(pid)
-	if err != nil {
-		return err
-	}
-	if path != g.path && !strings.HasPrefix(path, g.path+"/") {
-		return nil
-	}
-	if err := g.checkIdentity(os.Lstat(g.path)); err != nil {
-		return err
-	}
-	return unix.PidfdSendSignal(fd, unix.SIGTERM, nil, 0)
+	defer group.Close()
+	return ownership.Terminate(group, g.path)
 }
 
 // A group can disappear after the last process exits and another group
@@ -217,22 +148,25 @@ func (g *cgroup) checkIdentity(current os.FileInfo, err error) error {
 	return nil
 }
 
+func (g *cgroup) open() (*os.File, error) {
+	group, err := os.Open(g.path)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.checkIdentity(group.Stat()); err != nil {
+		group.Close()
+		return nil, err
+	}
+	return group, nil
+}
+
 func (g *cgroup) kill() error {
-	root, err := os.OpenRoot(g.path)
+	group, err := g.open()
 	if err != nil {
 		return err
 	}
-	defer root.Close()
-	if err := g.checkIdentity(root.Stat(".")); err != nil {
-		return err
-	}
-	file, err := root.OpenFile("cgroup.kill", os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	_, err = file.WriteString("1")
-	return err
+	defer group.Close()
+	return ownership.Kill(group)
 }
 
 func (g *cgroup) populated() (bool, error) {

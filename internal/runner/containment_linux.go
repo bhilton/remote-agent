@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	ownership "github.com/bhilton/remote-agent/internal/cgroup"
 	"github.com/bhilton/remote-agent/internal/process"
 	"golang.org/x/sys/unix"
 )
@@ -65,7 +66,7 @@ func (g *cgroup) probe(ctx context.Context, executable string) error {
 	}
 	defer out.Close()
 	cmd.Stdout = write
-	err = g.start(cmd, "")
+	err = g.start(cmd, nil)
 	write.Close()
 	if err != nil {
 		return err
@@ -129,7 +130,7 @@ func (g *cgroup) exercise(pid int, out io.Reader) error {
 	if err := g.checkPopulation(true); err != nil {
 		return err
 	}
-	if err := g.terminate(pid); err != nil {
+	if err := ownership.TerminateMember(pid, g.path, g.identity); err != nil {
 		return fmt.Errorf("sending SIGTERM to probe: %w", err)
 	}
 	if err := acknowledgement(out, 'T'); err != nil {

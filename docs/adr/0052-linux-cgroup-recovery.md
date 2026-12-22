@@ -80,6 +80,37 @@ to collect a released group.
   the leaves up. Failure to remove a known empty directory is a
   housekeeping problem.
 
+### Recover verified abandoned work (Q51.4c)
+
+Use a single agent coordinator. Wake it after local runner exit and
+at startup. Check inherited runners about once a second while any
+remain, even without client reads. Keep the minute sweep as a backstop.
+Schedule each command separately so a long grace never delays another
+command, startup or delivery of an outcome. Hold no lock across waits.
+Request handlers and history withdrawal never send recovery signals.
+
+Bind the owner to the held lock's device and inode and the effective
+retention and grace settings at publication. A recreated lock cannot
+prove absence, and a lost keep setting could put helpers at risk.
+Before each action reacquire the existing runner lock, verify its
+identity and reread the owner and records. Classify populated work as
+released, subject to termination or uncertain. A coherent empty journal
+can precede the start event even after execution. A missing or damaged
+journal cannot authorize termination. Preserve evidence on uncertainty
+and retry failures after one second, doubling to a minute at most.
+
+Use the runner's signaling primitives on the verified group. A stop
+timestamp cannot establish signal delivery. If no escalation is recorded,
+allow one recovery grace, even if that repeats a graceful request.
+After the graceful attempt, persist its same-boot monotonic deadline in
+the managed owner so a replacement agent resumes the wait. A crash
+before publication can repeat the attempt. Check for early drain during
+grace. Zero grace or recorded escalation goes directly to force.
+Persist force intent before forcing termination.
+A runner's killed event also establishes escalation. Neither proves drain.
+Check population independently and retry unresolved work. These progress
+writes occur only during recovery.
+
 ### Report uncertainty and protect the next job
 
 Report cleanup separately from the immutable command outcome for

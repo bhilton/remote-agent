@@ -31,6 +31,11 @@ func history(t *testing.T) (process.Dir, string, string) {
 
 func TestOwnership(t *testing.T) {
 	dir, path, marker := history(t)
+	lock, err := dir.RunnerLock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
 	o := owner{Format: 1, ID: testID, Boot: "linux:11111111-1111-4111-8111-111111111111", Parent: mount + "/test", Device: 20, ParentInode: 10, GroupInode: 11, State: managed}
 	if err := o.write(path); err != nil {
 		t.Fatal(err)
@@ -53,7 +58,7 @@ func TestOwnership(t *testing.T) {
 	if ok, err := Pending(dir); !ok || err != nil {
 		t.Fatalf("marker alone: %v, %v", ok, err)
 	}
-	if err := Reconcile(dir, true); err == nil {
+	if _, err := Reconcile(dir, lock, false); err == nil {
 		t.Fatal("missing owner accepted")
 	}
 	for _, mutate := range []func(*owner){
@@ -69,7 +74,7 @@ func TestOwnership(t *testing.T) {
 		if err := bad.write(path); err != nil {
 			t.Fatal(err)
 		}
-		if err := Reconcile(dir, true); err == nil {
+		if _, err := Reconcile(dir, lock, false); err == nil {
 			t.Fatalf("accepted %+v", bad)
 		}
 		if err := os.Remove(path); err != nil {
@@ -79,7 +84,7 @@ func TestOwnership(t *testing.T) {
 	if err := o.write(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(dir, false); err != nil {
+	if _, err := Reconcile(dir, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := Pending(dir); ok || err != nil {
@@ -94,7 +99,7 @@ func TestDuplicateOwnershipFields(t *testing.T) {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := Reconcile(dir, false); err == nil {
+		if _, err := Reconcile(dir, nil, false); err == nil {
 			t.Errorf("accepted duplicate %s", duplicate)
 		}
 	}
@@ -107,17 +112,27 @@ func TestMissingDelegation(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := owner{Format: 1, ID: testID, Boot: id, Parent: mount + "/missing-" + testID, Device: 20, ParentInode: 10, GroupInode: 11, State: managed}
+	lock, err := dir.RunnerLock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(lock.Fd()), &stat); err != nil {
+		t.Fatal(err)
+	}
+	o.LockDevice, o.LockInode = stat.Dev, stat.Ino
 	if err := o.write(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(dir, false); err == nil {
-		t.Fatal("missing delegation treated as removed group")
+	if _, err := Reconcile(dir, lock, false); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected missing delegation, got %v", err)
 	}
 	o.State = released
 	if err := o.write(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(dir, false); err != nil {
+	if _, err := Reconcile(dir, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -158,18 +173,39 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lock, err := dir.RunnerLock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	request, err := dir.ReadRequest()
+	if err != nil {
+		t.Fatal(err)
+	}
 	record, marker := paths(dir, testID)
 	if err := os.WriteFile(marker, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Publish(dir, group); !errors.Is(err, os.ErrExist) {
+	if err := Publish(dir, group, lock, request); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("marker collision: %v", err)
 	}
-	if err := Reconcile(dir, false); err != nil {
+	// A confirmed empty group can outlive history if its first removal
+	// failed. The next sweep must reclaim it without recreating the lock.
+	withdrawn := string(dir) + ".removing"
+	if err := os.Rename(string(dir), withdrawn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reconcile(dir, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(withdrawn, string(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
 	create()
-	if err := Publish(dir, group); err == nil {
+	if err := Publish(dir, group, lock, request); err == nil {
 		t.Fatal("published stale descriptor")
 	}
 	fresh, err := os.Open(path)
@@ -177,20 +213,20 @@ func TestDelegatedOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fresh.Close()
-	if err := Publish(dir, fresh); err != nil {
+	if err := Publish(dir, fresh, lock, request); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	create()
-	if err := Reconcile(dir, false); err == nil {
+	if _, err := Reconcile(dir, lock, false); err == nil {
 		t.Fatal("replacement accepted")
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(dir, false); err != nil {
+	if _, err := Reconcile(dir, lock, false); err != nil {
 		t.Fatal(err)
 	}
 	create()
@@ -199,7 +235,7 @@ func TestDelegatedOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	if err := Publish(dir, g); err != nil {
+	if err := Publish(dir, g, lock, request); err != nil {
 		t.Fatal(err)
 	}
 	nested := filepath.Join(path, "nested")
@@ -219,7 +255,7 @@ func TestDelegatedOwnership(t *testing.T) {
 			cmd.Wait()
 		}
 	}()
-	if err := Reconcile(dir, true); err == nil {
+	if _, err := Reconcile(dir, lock, false); err == nil {
 		t.Fatal("populated managed group accepted before ordinary exit")
 	}
 	j, err := process.OpenJournal(dir)
@@ -232,10 +268,10 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := j.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(dir, false); err == nil {
+	if _, err := Reconcile(dir, nil, false); err == nil {
 		t.Fatal("released without the runner lock")
 	}
-	if err := Reconcile(dir, true); err != nil {
+	if _, err := Reconcile(dir, lock, false); err != nil {
 		t.Fatal(err)
 	}
 	data, err = os.ReadFile(record)
@@ -246,7 +282,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := os.RemoveAll(string(dir)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Reconcile(dir, false); err != nil {
+	if _, err := Reconcile(dir, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := cmd.Process.Kill(); err != nil {
@@ -254,7 +290,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	}
 	cmd.Wait()
 	for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if err := Reconcile(dir, false); err != nil {
+		if _, err := Reconcile(dir, nil, false); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(record); errors.Is(err, os.ErrNotExist) {

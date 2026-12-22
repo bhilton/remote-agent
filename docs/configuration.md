@@ -449,8 +449,13 @@ If deletion returns 409 `cleanup_unconfirmed`, keep the request ID and
 inspect the agent and runner logs. Check state storage, permissions and
 the original cgroup delegation. Retry deletion once the agent can verify
 cleanup or release. A lost runner can leave live work behind even when
-the command has a final outcome. The agent does not yet stop abandoned
-groups or block new work on their account. Verify the machine is safe
+the command has a final outcome. The agent stops verified abandoned
+groups automatically, even after restart. It records the recovery grace
+deadline and forced termination in the managed ownership file so retries
+do not restart grace. If the runner disappeared during graceful shutdown,
+the agent can send SIGTERM again and allow one full recovery grace.
+Uncertain ownership or damaged records can require operator repair.
+New commands can still start during recovery. Verify the machine is safe
 before starting the next job ([ADR 0052](adr/0052-linux-cgroup-recovery.md)).
 
 For a developer launch with delegation, set
