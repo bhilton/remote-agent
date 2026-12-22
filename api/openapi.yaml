@@ -74,7 +74,9 @@ paths:
       operationId: getAgent
       summary: Describe the agent
       description: >
-        Returns values that are fixed when the agent starts. `started_at`
+        Checks `process_cleanup_ready` on every request. Fetch it before
+        preparing a workspace. A false value still returns HTTP 200.
+        Other values are fixed when the agent starts. `started_at`
         changes when the agent restarts, and `boot_id` when the system does.
         Unavailable startup observations are omitted. An absent `elevated`
         means unknown. A reported path does not guarantee writability or
@@ -117,6 +119,13 @@ paths:
         Repair and restart before retrying with the same ID and content.
         If placement fails after acceptance, the process is recorded as
         `start_failed` and its ID remains reserved.
+
+
+        After those checks, if abandoned Linux command work might remain,
+        new starts (including anonymous ones) return 503 `cleanup_unconfirmed`
+        without allocating a process or reserving an ID. Retained repeats
+        and conflicts still resolve. Check `process_cleanup_ready` again
+        before preparing a workspace. Admission repeats the check.
 
 
         A request that is not valid is refused with status 400 and the code
@@ -1202,6 +1211,7 @@ components:
         - request_index_complete
         - process_containment
         - process_containment_available
+        - process_cleanup_ready
         - boot_id
         - boot_mode
       properties:
@@ -1235,6 +1245,14 @@ components:
             Whether the selected mechanism passed its startup check.
             False disables new commands until repair and restart.
             Individual placement can still fail after acceptance.
+        process_cleanup_ready:
+          type: boolean
+          description: >
+            False while abandoned Linux command cgroup work may remain,
+            including after a change in containment policy. Checked on each
+            request. Healthy running commands and intentionally released
+            helpers are allowed. True on other platforms. This is neither
+            an idle check nor a reservation for a future start.
         request_index_complete:
           type: boolean
           description: >
@@ -1887,8 +1905,9 @@ components:
                 its startup check. No new command was accepted.
                 `process_record_unresolved`: recovery protects this record
                 from deletion.
-                `cleanup_unconfirmed`: deletion would discard evidence
-                needed to resolve Linux command cgroup ownership.
+                `cleanup_unconfirmed`: new execution refused while abandoned
+                work might remain (503), or deletion would discard evidence
+                needed to resolve Linux command cgroup ownership (409).
                 `process_not_found`: there is no process with this ID.
                 `process_not_finished`: the process has not finished, and
                 the request is only possible for one that has.

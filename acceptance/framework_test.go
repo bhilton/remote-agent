@@ -27,6 +27,13 @@ func TestFrameworkWorkflow(t *testing.T) {
 	bothModes(t, frameworkWorkflow)
 }
 
+// These harnesses build the pinned development binary. Check before
+// staging a fresh job, leaving recovery of previous work independent.
+func readyForWork(info *client.AgentInfo, containment string) bool {
+	return info.Version == "0.0.0-dev" && info.RequestIndexComplete &&
+		info.ProcessContainment == containment && info.ProcessContainmentAvailable && info.ProcessCleanupReady
+}
+
 func frameworkWorkflow(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
 	ctx := caseContext(t)
@@ -42,7 +49,7 @@ func frameworkWorkflow(t *testing.T, mode agentMode) {
 	if runtime.GOOS == "windows" {
 		want = client.ContainmentJobObject
 	}
-	if info.Version != "0.0.0-dev" || !info.RequestIndexComplete || info.ProcessContainment != want || !info.ProcessContainmentAvailable {
+	if !readyForWork(info, want) {
 		t.Fatalf("agent not ready for this job: %+v", info)
 	}
 	assigned := t.TempDir()

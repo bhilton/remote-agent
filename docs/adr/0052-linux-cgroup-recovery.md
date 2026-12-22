@@ -149,6 +149,30 @@ that disappeared since the last check. After the existing request
 index and containment checks, return 503 `cleanup_unconfirmed` if
 abandoned work might remain.
 
+Use one read-only assessment for status and admission. Track candidates
+from startup history, outstanding owners and launches before the runner
+can publish. Include inherited runners and pending markers without owners.
+Keep coverage through runner loss and handoff. Retry incomplete discovery.
+Check fresh evidence for this set without rescanning completed history.
+Neither a queued recovery nor local bookkeeping proves liveness. Distinguish
+agent-held locks from a live runner holding the original lock.
+
+A visible release rename can precede a failed directory sync. For
+populated helpers require evidence of the completed handoff, such as
+the release marker written after sync or authorized history withdrawal.
+
+A healthy launch or live unfinished runner permits concurrent work.
+After completion or loss require verified absence, drain, a different
+boot or durable release. A populated terminal group blocks even while
+its runner exits. Unknown ownership, inventory or liveness blocks when
+work could remain. Apply this even after switching to process groups.
+A verified empty group permits work while marker publication or directory
+removal is pending. [Completion measurements](../experiments/2026-12-linux-cgroup-cleanup.md)
+show why treating every unconfirmed response as a refusal would disrupt
+ordinary sequential commands. Never signal, reconcile or wait for grace
+in a readiness check. Log transitions with the blocking reason and process
+ID when known. Status remains available with HTTP 200.
+
 While abandoned managed work might remain, protect the affected history
 and request ID from deletion and expiry. Expose the condition to the
 controller before workspace preparation. Refuse new execution without
@@ -183,7 +207,8 @@ across supported upgrades and rollbacks (ADR 0013).
 If both agent and runner disappear, recovery waits for the next agent.
 Unverifiable ownership can require operator repair. The independent
 record needs a compatibility policy before deployment. Deletion returns
-409 `cleanup_unconfirmed` while withdrawal is unsafe. Agent readiness and
-admission remain for Q51.4d.2.
+409 `cleanup_unconfirmed` while withdrawal is unsafe.
+A status observation cannot reserve a future start.
+Runner loss immediately after a check is possible.
 The Linux policy adds no claim of equivalent recovery for process
 groups or Windows jobs.

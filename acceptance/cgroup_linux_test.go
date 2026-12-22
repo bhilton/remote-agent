@@ -48,11 +48,13 @@ func TestCgroupRetention(t *testing.T) {
 		return filepath.Join(record.Parent, "command-"+p.ID)
 	}
 	group := check("managed")
+	requireCleanupReady(t, a, true)
 	// Lose access to the owner before ordinary exit. Neither removal nor
 	// request ID reuse is safe until the handoff can be completed.
 	if err := os.Rename(path, path+".hidden"); err != nil {
 		t.Fatal(err)
 	}
+	requireCleanupReady(t, a, false)
 	exit.open()
 	requireExited(t, waitFinished(t, a, p.ID), 4)
 	requireErrorCode(t, a.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
@@ -67,6 +69,7 @@ func TestCgroupRetention(t *testing.T) {
 	}
 	b := replace()
 	check("released")
+	requireCleanupReady(t, b, true)
 	if got := waitFinished(t, b, p.ID).Cleanup; got != client.CleanupReleased {
 		t.Fatalf("after handoff: cleanup %q", got)
 	}

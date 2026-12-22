@@ -81,7 +81,7 @@ func Pending(dir process.Dir) (bool, error) {
 	if _, err := os.Lstat(ownerPath(dir, id)); !errors.Is(err, os.ErrNotExist) {
 		return err == nil, err
 	}
-	marker, err := readMarkers(dir, Unconfirmed, Confirmed, Released)
+	marker, err := readAllMarkers(dir)
 	return marker == Unconfirmed, err
 }
 
@@ -218,7 +218,7 @@ func Reconcile(dir process.Dir, lock *os.File, recoverWork bool) (Result, error)
 	if !process.ValidID(id) {
 		return unresolved, errors.New("invalid cgroup process ID")
 	}
-	marker, err := readMarkers(dir, Unconfirmed, Confirmed, Released)
+	marker, err := readAllMarkers(dir)
 	if err != nil {
 		return unresolved, err
 	}

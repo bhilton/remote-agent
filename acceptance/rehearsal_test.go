@@ -300,7 +300,7 @@ func matchesGuestAgent(agent *client.AgentInfo, listen ListenFile) bool {
 // Readiness applies only to fresh commands. A degraded replacement can
 // still report the boot identity and the outcome of earlier work.
 func guestReady(agent *client.AgentInfo) bool {
-	return agent.RequestIndexComplete && agent.ProcessContainment == client.ContainmentCgroup && agent.ProcessContainmentAvailable
+	return readyForWork(agent, client.ContainmentCgroup)
 }
 
 func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (err error) {

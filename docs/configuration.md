@@ -465,8 +465,8 @@ deadline and forced termination in the managed ownership file so retries
 do not restart grace. If the runner disappeared during graceful shutdown,
 the agent can send SIGTERM again and allow one full recovery grace.
 Uncertain ownership or damaged records can require operator repair.
-New commands can still start during recovery. Verify the machine is safe
-before starting the next job ([ADR 0052](adr/0052-linux-cgroup-recovery.md)).
+The agent refuses new commands while abandoned work may remain.
+A verified empty group permits work even during directory reclamation ([ADR 0052](adr/0052-linux-cgroup-recovery.md)).
 
 For a developer launch with delegation, set
 `"processes": {"containment": "cgroup"}` to exercise production behavior.
@@ -479,10 +479,21 @@ setting on both platforms.
 
 Before preparing a job workspace, call `GET /v1/agent` and verify the
 pinned version, `request_index_complete: true`, the required
-`process_containment` (`cgroup`, `process_group` or `job_object`) and
-`process_containment_available: true`. Reject missing evidence or a
-weaker selection. These fields describe new commands. Existing runners
-keep their selection across restarts.
+`process_containment` (`cgroup`, `process_group` or `job_object`),
+`process_containment_available: true` and
+`process_cleanup_ready: true`. Reject missing evidence or a
+weaker selection. Existing runners keep their selection across restarts.
+
+Cleanup readiness can change between requests. It checks for abandoned
+Linux cgroup work even after a policy change. Healthy running commands
+and intentionally released helpers are compatible with readiness.
+Other platforms return true without claiming equivalent recovery.
+If false or a new start returns 503 `cleanup_unconfirmed`, leave the
+workspace intact. Check the agent log and affected processes. Allow
+automatic recovery a bounded interval, then quarantine the machine
+for inspection if still blocked. Preserve ownership and process records.
+The refusal reserves no ID. Retained repeats and evidence retrieval
+remain available. A successful check cannot prevent later runner loss.
 
 At startup the Linux cgroup probe launches a short-lived internal helper
 as the serving account and checks placement, signaling and cleanup.

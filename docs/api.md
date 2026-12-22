@@ -47,6 +47,7 @@
   | 416 | `offset_out_of_range` | The offset is past the end of the output or the file. |
   | 500 | `internal` | The agent failed to carry out the request, or the operating system refused a file operation for a reason that has no code of its own. |
   | 500 | `disk_full` | The operating system reported a full disk while the agent handled the request. |
+  | 503 | `cleanup_unconfirmed` | New command refused because abandoned Linux cgroup work may remain. |
   | 503 | `containment_unavailable` | The selected containment mechanism failed its startup check. |
   | 503 | `request_index_incomplete` | The agent cannot launch new work or resolve a duplicate request ID. |
 
@@ -99,6 +100,7 @@ Agent description:
   "request_index_complete": true,
   "process_containment": "cgroup",
   "process_containment_available": true,
+  "process_cleanup_ready": true,
   "boot_id": "linux:6f1d",
   "boot_mode": "normal"
 }
@@ -113,6 +115,10 @@ Agent description:
   before preparing a workspace. With a complete index, an unavailable
   selection refuses new starts with 503 `containment_unavailable` while
   preserving retries of retained IDs.
+- Also require `process_cleanup_ready: true`. This can change between
+  requests. A new start checks again and returns 503 `cleanup_unconfirmed`
+  without reserving an ID if abandoned Linux cgroup work might remain.
+  Healthy concurrent commands can run while cleanup is ready.
 
 ## Processes
 | Request | Purpose |

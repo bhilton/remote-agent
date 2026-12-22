@@ -40,7 +40,7 @@ func TestRehearsalAssignment(t *testing.T) {
 			http.Error(w, "unexpected work", 500)
 			return
 		}
-		fmt.Fprint(w, `{"version":"test","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"boot_id":"boot-a","boot_mode":"normal"}`)
+		fmt.Fprint(w, `{"version":"0.0.0-dev","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"process_cleanup_ready":true,"boot_id":"boot-a","boot_mode":"normal"}`)
 	}))
 	roots := x509.NewCertPool()
 	roots.AddCert(s.clientCA.Cert)

@@ -41,6 +41,15 @@ func TestCgroupRecovery(t *testing.T) {
 	}
 	a.Stop()
 	b := launch()
+	// A long grace must not hold up a second, locally reaped command.
+	localPID := filepath.Join(scratch, "local")
+	unexpected := filepath.Join(scratch, "unexpected")
+	local := startProcess(t, b, client.StartRequest{
+		Argv:         steps("ignore:"+unexpected, "ppid:"+localPID, "await:"+hold.path),
+		GraceSeconds: client.Seconds(0),
+	})
+	awaitFile(t, localPID)
+	requireCleanupReady(t, b, true)
 	killRunner(t, pid)
 	w := observe(caseContext(t), time.Now(), *helperLimit, 5*time.Second)
 	defer w.cancel()
@@ -56,14 +65,13 @@ func TestCgroupRecovery(t *testing.T) {
 	}
 	requireErrorCode(t, b.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
 	requireRepeat(t, b, req, p.ID)
-	// A long grace must not hold up a second, locally reaped command.
-	localPID := filepath.Join(scratch, "local")
-	unexpected := filepath.Join(scratch, "unexpected")
-	local := startProcess(t, b, client.StartRequest{
-		Argv:         steps("ignore:"+unexpected, "ppid:"+localPID, "await:"+hold.path),
-		GraceSeconds: client.Seconds(0),
-	})
-	awaitFile(t, localPID)
+	requireCleanupReady(t, b, false)
+	fresh := client.StartRequest{RequestID: "after-drain", Argv: steps("exit:0")}
+	for _, request := range []client.StartRequest{fresh, {Argv: fresh.Argv}} {
+		_, _, err := b.Client.StartProcess(t.Context(), request, client.ProcessOptions{})
+		requireErrorCode(t, err, http.StatusServiceUnavailable, "cleanup_unconfirmed")
+	}
+	requireRetainedConflict(t, b, req.RequestID)
 	killRunner(t, localPID)
 	requireInterrupted(t, waitFinished(t, b, local.ID), client.InterruptRunnerLost)
 	awaitReclaimed(t, b, local.ID)
@@ -76,6 +84,8 @@ func TestCgroupRecovery(t *testing.T) {
 	b.Stop()
 	c := launch()
 	awaitReclaimed(t, c, p.ID)
+	requireCleanupReady(t, c, true)
+	requireExited(t, waitFinished(t, c, startProcess(t, c, fresh).ID), 0)
 	if running(t, address) || !running(t, sibling) {
 		t.Fatal("expected only the healthy sibling to survive")
 	}
@@ -128,14 +138,56 @@ func TestCgroupReplacedLock(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	b := startAgent(t, config)
+	// Selecting process groups for new work cannot bypass an old owner.
+	b := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentProcessGroup}))
+	requireCleanupReady(t, b, false)
+	_, _, err := b.Client.StartProcess(t.Context(), client.StartRequest{Argv: steps("exit:0")}, client.ProcessOptions{})
+	requireErrorCode(t, err, http.StatusServiceUnavailable, "cleanup_unconfirmed")
 	if _, err := os.Stat(filepath.Join(dir, "verdict.json")); !os.IsNotExist(err) {
 		t.Fatalf("replacement lock allowed a verdict on live work: %v", err)
 	}
 	if err := os.Rename(lock+".saved", lock); err != nil {
 		t.Fatal(err)
 	}
+	requireCleanupReady(t, b, true)
 	hold.open()
 	requireExited(t, waitFinished(t, b, p.ID), 0)
 	awaitReclaimed(t, b, p.ID)
+}
+
+func requireCleanupReady(t *testing.T, a *Agent, want bool) {
+	t.Helper()
+	info, err := a.Client.Agent(t.Context())
+	if err != nil || info.ProcessCleanupReady != want {
+		t.Fatalf("want cleanup ready %t, got %+v, error %v", want, info, err)
+	}
+}
+
+// TestCgroupConcurrentAdmission overlaps readiness and withdrawal with
+// healthy runners publishing ownership, exiting and removing empty groups.
+// A group can disappear between opening it and reading cgroup.events.
+func TestCgroupConcurrentAdmission(t *testing.T) {
+	covers(t, "PROC-2", "PROC-11", "OPS-8", "ADR 0052")
+	if os.Getenv("REMOTE_AGENT_CGROUP") != "1" {
+		t.Skip("requires delegated cgroup v2")
+	}
+	a := startAgent(t, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup}))
+	for range 8 {
+		t.Run("controller", func(t *testing.T) {
+			t.Parallel()
+			for i := range 25 {
+				p, created, err := a.Client.StartProcess(t.Context(), client.StartRequest{Argv: steps("exit:0")}, client.ProcessOptions{Wait: true})
+				if err != nil || !created {
+					t.Fatalf("fresh start created %t, error %v", created, err)
+				}
+				requireExited(t, p, 0)
+				requireCleanupReady(t, a, true)
+				if i%2 == 0 {
+					if err := a.Client.DeleteProcess(t.Context(), p.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
+	}
 }

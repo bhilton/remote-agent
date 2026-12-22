@@ -108,7 +108,7 @@ func (d Dir) StopRequested() bool {
 // was asked for.
 func (d Dir) StopRequest() (*StopRequest, error) {
 	var request StopRequest
-	if err := readRecord(d.stopFile(), &request, &request.Format); err != nil {
+	if err := readRecord(fileio.ReadFile, d.stopFile(), &request, &request.Format); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
@@ -120,7 +120,7 @@ func (d Dir) StopRequest() (*StopRequest, error) {
 // readVerdict returns nil when there is no verdict.
 func (d Dir) readVerdict() (*Verdict, error) {
 	var verdict Verdict
-	if err := readRecord(d.verdictFile(), &verdict, &verdict.Format); err != nil {
+	if err := readRecord(readOutcomeFile, d.verdictFile(), &verdict, &verdict.Format); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
@@ -131,7 +131,7 @@ func (d Dir) readVerdict() (*Verdict, error) {
 
 // readEvents returns the events the runner has recorded so far.
 func (d Dir) readEvents() ([]Event, error) {
-	data, err := os.ReadFile(d.runnerFile())
+	data, err := readOutcomeFile(d.runnerFile())
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -157,8 +157,8 @@ func (d Dir) readEvents() ([]Event, error) {
 
 // readRecord reads one JSON record. format points at the field of record
 // that receives the record's format version.
-func readRecord(path string, record any, format *int) error {
-	data, err := fileio.ReadFile(path)
+func readRecord(read func(string) ([]byte, error), path string, record any, format *int) error {
+	data, err := read(path)
 	if err != nil {
 		return err
 	}

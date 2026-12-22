@@ -37,6 +37,9 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	if !t.ContainmentAvailable() {
 		return nil, false, ErrContainmentUnavailable
 	}
+	if !t.CleanupReady() {
+		return nil, false, ErrCleanupBlocked
+	}
 	accepted := now()
 	id := t.ids.Next(accepted)
 	// The process is this agent's own from before its records exist. From
@@ -51,6 +54,7 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	if request.RequestID != "" {
 		t.byRequestID[request.RequestID] = id
 	}
+	t.trackLaunch(id)
 	if err := t.launch(id, dir); err != nil {
 		// The request is on disk and still reserves its ID (ADR 0027).
 		return nil, true, err

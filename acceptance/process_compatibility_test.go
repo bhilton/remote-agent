@@ -163,12 +163,6 @@ func checkRetainedProcess(t *testing.T, a *Agent, c retainedProcess) {
 	}
 }
 
-func requireRetainedConflict(t *testing.T, a *Agent, id string) {
-	t.Helper()
-	_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{RequestID: id, Argv: []string{"fixture-conflict"}}, client.ProcessOptions{})
-	requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
-}
-
 // omitJournalEvent simulates an event lost before it reached disk in a scratch copy.
 func omitJournalEvent(t *testing.T, root, id, event string) {
 	t.Helper()

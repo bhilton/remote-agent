@@ -37,6 +37,10 @@ func markerPath(dir process.Dir, d Disposition) string {
 	return filepath.Join(string(dir), "cgroup."+string(d))
 }
 
+func readAllMarkers(dir process.Dir) (Disposition, error) {
+	return readMarkers(dir, Unconfirmed, Confirmed, Released)
+}
+
 func readMarkers(dir process.Dir, candidates ...Disposition) (Disposition, error) {
 	var marker Disposition
 	for _, d := range candidates {

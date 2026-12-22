@@ -32,10 +32,20 @@ func serverReplying(t *testing.T, status int, body string) (*Client, <-chan stri
 	return c, seen
 }
 
+func TestAgentRequiresPositiveCleanupEvidence(t *testing.T) {
+	for _, body := range []string{`{}`, `{"process_cleanup_ready":false}`} {
+		c, _ := serverReplying(t, http.StatusOK, body)
+		info, err := c.Agent(t.Context())
+		if err != nil || info.ProcessCleanupReady {
+			t.Fatalf("%s: %+v, %v", body, info, err)
+		}
+	}
+}
+
 func TestAgent(t *testing.T) {
 	c, seen := serverReplying(t, http.StatusOK,
 		`{"version":"1.2.3","os":"linux","arch":"arm64","started_at":"2026-12-07T10:15:00.5Z","developer_mode":true,
-			"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,
+			"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,"process_cleanup_ready":true,
 			"boot_id":"linux:abc","boot_mode":"safe","added_later":1}`)
 	info, err := c.Agent(context.Background())
 	if err != nil {
@@ -50,6 +60,7 @@ func TestAgent(t *testing.T) {
 		RequestIndexComplete:        true,
 		ProcessContainment:          ContainmentProcessGroup,
 		ProcessContainmentAvailable: true,
+		ProcessCleanupReady:         true,
 		BootID:                      "linux:abc",
 		BootMode:                    BootModeSafe,
 	}

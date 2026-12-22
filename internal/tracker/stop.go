@@ -86,14 +86,7 @@ func (t *Tracker) remove(p *process.Process) error {
 	// it has files in the directory open, which on Windows keeps the
 	// directory from being removed.
 	t.awaitRunnerExit(t.store.Dir(p.ID))
-	// The bounded wait is best effort. Pending ownership requires proof
-	// under the actual lock before withdrawal frees the request ID.
-	unlock, err := t.guardWithdrawal(p.ID)
-	if err != nil {
-		return err
-	}
 	withdrawn, err := t.withdraw(p)
-	unlock()
 	if err != nil {
 		return err
 	}
@@ -116,6 +109,13 @@ func (t *Tracker) remove(p *process.Process) error {
 func (t *Tracker) withdraw(p *process.Process) (process.Withdrawn, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// The bounded wait is best effort. Pending ownership requires proof
+	// under the actual lock before withdrawal frees the request ID.
+	unlock, err := t.guardWithdrawal(p.ID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	withdrawn, err := t.store.Withdraw(p.ID)
 	if err != nil {
 		return "", err
@@ -149,7 +149,7 @@ func (t *Tracker) awaitReap(id string) {
 func (t *Tracker) awaitRunnerExit(dir process.Dir) {
 	deadline := time.Now().Add(runnerExitWait)
 	for {
-		unlock, err := settlementLock(dir)
+		unlock, err := t.lockForSettlement(dir)
 		if err == nil {
 			unlock()
 			return

@@ -181,8 +181,12 @@ func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 	a := &Agent{t: t, ConfigPath: s.config, StateDir: s.state, Listen: listen, stderr: &lockedBuffer{limit: agentStderrLimit}}
 	a.connect(s.tls)
 	info, err := a.Client.Agent(caseContext(t))
-	if err != nil || info.ProcessContainment != client.ContainmentCgroup || !info.ProcessContainmentAvailable || !info.RequestIndexComplete {
-		t.Fatalf("service not ready: %+v (%v)", info, err)
+	if err != nil || !readyForWork(info, client.ContainmentCgroup) {
+		if previous.PID == 0 {
+			t.Fatalf("service not ready: %+v (%v)", info, err)
+		}
+		// A degraded replacement can still supply the process evidence.
+		t.Errorf("replacement service not ready: %+v (%v)", info, err)
 	}
 	return a
 }

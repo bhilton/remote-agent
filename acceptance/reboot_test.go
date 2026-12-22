@@ -142,6 +142,10 @@ func (r *rebootRun) execute(ctx context.Context) {
 	if before == nil {
 		return
 	}
+	if !guestReady(before) {
+		r.result.classification = "infrastructure_error"
+		return
+	}
 	id := r.startWork(ctx)
 	if id == "" || ctx.Err() != nil || !r.record("disruption_requested", map[string]any{"action": "full reboot", "recovery": r.recovery.String()}) {
 		return
