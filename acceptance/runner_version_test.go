@@ -11,6 +11,15 @@ import (
 	"github.com/bhilton/remote-agent/client"
 )
 
+func buildVersion(t *testing.T, release string) string {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), filepath.Base(agentBinary))
+	if err := build(other, agentPackage, "-ldflags=-X "+modulePath+"/internal/buildinfo.Version="+release); err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
 // Two builds of the same sources isolate release attribution from format
 // compatibility. Directly restarting a different build exercises recovery
 // defensively. The M8 update flow requires idle before switching (ADR 0013).
@@ -18,10 +27,7 @@ func TestRunnerVersionAcrossRestarts(t *testing.T) {
 	covers(t, "PROC-2", "REL-4", "OPS-2", "ADR 0009", "ADR 0013")
 	t.Parallel()
 	const release = "1.7.0"
-	other := filepath.Join(t.TempDir(), filepath.Base(agentBinary))
-	if err := build(other, agentPackage, "-ldflags=-X "+modulePath+"/internal/buildinfo.Version="+release); err != nil {
-		t.Fatal(err)
-	}
+	other := buildVersion(t, release)
 	config := inConfigDir(t.TempDir())
 	a := startAgent(t, config)
 	info, err := a.Client.Agent(t.Context())

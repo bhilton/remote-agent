@@ -103,6 +103,27 @@ agent refuses a cursor with more than 256 positions before matching paths,
 or a position with a positive offset and no checksum (`400 invalid_cursor`).
 At offset zero there is nothing to check.
 
+**Compatibility across releases (Q67.5b).** A controller may hold a cursor
+between jobs even when the agent is idle. Upgrades and rollbacks must
+resume from that cursor on the same machine (ADR 0013). In version 1
+an older reader ignores unknown fields and drops them when issuing the
+next cursor. Add only fields that are safe both to ignore and to lose.
+Resume must still work after a round trip through the older agent.
+An unsupported version returns 400 `invalid_cursor`. The controller decides
+how to recover. Starting over can repeat bytes and a new end checkpoint
+can skip unread bytes.
+
+Version 1 uses unpadded URL-safe base64 over raw DEFLATE of JSON. Preserve
+`v` (version), `f` (positions), and each position's `p` (path), `i`
+(hexadecimal volume and file index separated by a hyphen), `o` (byte
+offset) and `t` (first eight bytes of SHA-256 in lowercase hex over the
+last up to 256 bytes). At offset zero, include `o` and omit `t`. Use an
+empty array for `f` when there are no files. Compression output and JSON
+field order may vary. Keep [historical cursors](../../internal/follow/testdata/compatibility/README.md)
+to check the reader and check new output independently against these fields.
+The development baseline may change with review until the first deployment
+(ADR 0021). Keep deployed fixtures immutable.
+
 A client acts on a group when its cursor has arrived and keeps that cursor.
 After a broken response it asks again with it, and the agent goes on after
 that group. This also holds across a restart of the agent, because the

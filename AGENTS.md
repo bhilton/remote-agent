@@ -176,8 +176,8 @@ The design is in `docs/design.md`, and decisions are recorded in
 - The follow cursor (`internal/follow/cursor.go`) carries a version. Until
   the first deployed version its content may change freely, because no
   client holds a cursor (ADR 0021). From then on it is a contract with
-  every client that holds one: change it only by adding fields, or raise
-  the version.
+  every client that holds one. Add only fields safe to ignore and lose
+  because older agents drop them when reissuing a cursor (ADR 0033).
 - Every read of a followed file starts at the last bytes that were delivered
   and compares them, in the one read that also asks for new bytes
   (`internal/follow/delivery.go`, ADR 0033). That is how a file that was
