@@ -150,7 +150,9 @@ Q51.4d.2 checks outstanding cleanup before new work and reports dynamic
 readiness to controllers. [Admission measurements](experiments/2026-12-linux-cgroup-admission.md)
 cover active commands, released helpers and retained history.
 Q51.5a requires delegated tests in both Ubuntu jobs as root and an
-ordinary user. Q51.5b remains open for the full behavioral matrix.
+ordinary user. [Hosted timings](experiments/2026-12-linux-delegated-ci.md)
+cover the additional step. Q51.5b remains open for the full behavioral
+matrix.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
