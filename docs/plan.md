@@ -84,8 +84,10 @@ Q67.5a checks process records and request fingerprints against a
 [development baseline](../acceptance/testdata/processes/README.md).
 Q67.5b checks [version 1 follow cursors](../internal/follow/testdata/compatibility/README.md)
 and resume on the same files across idle switches between two builds
-of the same source (LOG-2 to LOG-4, OPS-2, ADR 0033). Q67.5c covers
-the deployment freeze. Testing actual release pairs remains in M8.
+of the same source (LOG-2 to LOG-4, OPS-2, ADR 0033).
+Q67.5c defines the [deployment gate](state-compatibility.md)
+and checks each generation of cursor fixtures. The formats remain
+provisional. Testing actual release pairs remains in M8.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
@@ -392,12 +394,11 @@ review are examples for that decision.
 - Linux session start, documented (PROC-8).
 - The process tree on Linux (Q51) and the script interpreter in a recovery
   environment (Q44).
-- **Q67.5c. Before an agent is put on a machine whose state has to outlive that
-  version:** the formats of the records, of a stored start request and of
-  the follow cursor are frozen. A state directory and a cursor written by that
-  version are kept as test fixtures (Q67,
-  [ADR 0021](adr/0021-repository-layout-and-client.md)). Until this step
-  the formats may change freely.
+- [ ] **First deployment with retained state** (Q67.5c, ADR 0021).
+  Complete the [state compatibility checklist](state-compatibility.md)
+  before deploying. Record the immutable release, revision, formats,
+  fixture directories and verification results here. Until then the
+  development baselines can change through review.
 
 ## M8. Self-update
 - **Prototype first:** the handover under a systemd unit and under the

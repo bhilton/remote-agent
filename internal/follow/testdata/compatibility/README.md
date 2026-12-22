@@ -1,29 +1,39 @@
 # Version 1 follow cursors
 
-The development baseline comes from commit
+Each immediate directory holds one generation. Both files record the
+same producer revision, version and operating system/architecture because
+one run generates both path styles. Tests check the pair and decode the
+native file because the reader validates absolute paths. Each file holds
+an empty cursor, a cursor for several files and the expected positions
+for the latter. Keeping those expectations with each generation lets
+new test inputs change without changing what an older cursor means.
+
+The development baseline predates automatic provenance recording. Its
+original tokens came from development version `0.0.0-dev`, commit
 `d94a0c15f464efba86205929d56a4baf44e17243` with Go 1.27.5 on darwin/arm64.
-The producer's `encodeCursor` packed synthetic positions for both path
-styles in one run. No files or identities from the producer machine are
-needed. Each platform reads its own fixture because decoding checks native
-absolute paths.
+The metadata and expected positions were added separately. The synthetic
+positions cover an empty file, four bytes (`one\n`) and a file at offset
+4294967297 ending with 253 ASCII zeroes and `123`. The checksums are the
+first eight bytes of SHA-256 over those four and 256 bytes respectively.
 
-Each file holds an empty cursor and one with three positions. The latter
-covers an empty file, four bytes (`one\n`) and a file at offset 4294967297
-ending with 253 ASCII zeroes and `123`. The expected checksums in
-`compatibility_test.go` are the first eight bytes of SHA-256 over those
-four and 256 bytes respectively.
+## Generating a candidate
 
-To reproduce in a fresh directory from the repository root, run
+Follow the [deployment checklist](../../../../docs/state-compatibility.md).
+From the root of a clean checkout of the candidate, set `version` to
+the selected release version and write to a fresh directory outside
+the checkout.
 
 ```sh
-producer=$(mktemp -d)
-git archive d94a0c15f464efba86205929d56a4baf44e17243 | tar -x -C "$producer"
-cp internal/follow/compatibility_test.go "$producer/internal/follow/"
-FOLLOW_CURSOR_OUTPUT="$producer/baseline" go test -C "$producer" -count=1 ./internal/follow -run '^TestGenerateCursors$'
+output=$(mktemp -d)
+FOLLOW_CURSOR_OUTPUT="$output/${version:?}" go test -count=1 -buildvcs=true \
+  -ldflags="-X github.com/bhilton/remote-agent/internal/buildinfo.Version=$version" \
+  ./internal/follow -run '^TestGenerateCursors$'
 ```
 
-The generator refuses an existing output directory. Compare decoded
-positions since DEFLATE output can vary. Ordinary tests must read saved
-cursors so a matching change in writer and reader cannot conceal a break.
-Replace this development baseline only after review. Keep deployed fixtures
-immutable and add new ones alongside them (ADRs 0021 and 0033).
+The generator requires a clean VCS stamp and refuses an existing
+directory. Review both files against the candidate and its inputs before
+copying the release directory here. Compare decoded positions because
+DEFLATE output can vary. Ordinary tests read the saved tokens so matching
+writer and reader changes cannot conceal a break. Replace the development
+baseline only after review. Keep deployed generations immutable and add
+new ones alongside them (ADRs 0021 and 0033).

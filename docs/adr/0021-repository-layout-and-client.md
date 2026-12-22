@@ -36,13 +36,35 @@ docs/
 - The command-line tool is built on `client` at M10.
 - Neither `client` nor `/v1` carries a compatibility promise before the first
   release. The rule that `/v1` only grows (ADR 0012) binds from then on.
-- The same holds for what one version of the agent leaves for the next: the
-  records in the state location, the stored form of a start request, and
-  the follow cursor. Until an agent is put on a machine whose state has to
-  outlive that version, no other version can meet them, and they may change
-  freely. From that first deployed version on they change only by adding
-  fields (ADR 0009, ADR 0033), and fixtures written by each such version
-  are kept as tests.
+- State compatibility begins with the first deployment where process
+  records or a controller's cursor must survive replacement of the agent.
+  Apply the [deployment checklist](../state-compatibility.md) before that
+  deployment and each later one.
+
+### State across releases (Q67.5c)
+
+Keep the formats provisional while all state is disposable. We can
+exercise compatibility before deployment without making an experimental
+build a permanent dependency. Once a controller relies on retained state,
+even a rollback can encounter data written by another release.
+
+Freeze process directory layout and publication semantics, stored requests
+and fingerprints, record and event meanings, runner attribution, stop
+requests, outcomes, captured output and byte offsets, and follow cursor
+semantics and encoding (ADRs 0009, 0027, 0028, 0031 and 0033). Preserve
+existing behavior when adding fields or events. An older reader must be
+able to ignore additions safely. Cursor additions must also be safe to lose
+when the older agent reissues a cursor.
+
+Temporary staging contents, in-memory representations and the exact
+compressed bytes of a cursor can vary. Operational logs have their own
+contract (ADR 0020). The API release boundary remains separate.
+
+Retain immutable process and [cursor fixtures](../../internal/follow/testdata/compatibility/README.md)
+from each deployed revision with producer details and expected results.
+Ordinary tests discover every generation. Reviewers verify completeness
+against the deployment history because a reader cannot detect a deleted
+generation from the remaining files alone.
 
 ### Process compatibility (Q67.5a)
 

@@ -1,4 +1,27 @@
 {
+  "revision": "d94a0c15f464efba86205929d56a4baf44e17243",
+  "version": "0.0.0-dev",
+  "platform": "darwin/arm64",
   "empty": "AA8A8P97InYiOjEsImYiOltdfQoDAA",
-  "multiple": "XI0xasQwFAX7HOPV3yBptWvptzlGfgpJljeGTWRsYQhGB_I5fLFAkmqZdpjZsYE1YQS_7ZjBeGWRR7mvIvlzrt8gTGDozoBQwKrRs3ce9TxAmMAIsdNK_ZJAKGBLqGCY5KJyQ7imfFMX79BoxwyGiMialy0vImFJH9OWRR7l6_5fTEOXx7-3Nd76W298T6hgOB3HYO3QX1T05hrQ3tvLzwA"
+  "multiple": "XI0xasQwFAX7HOPV3yBptWvptzlGfgpJljeGTWRsYQhGB_I5fLFAkmqZdpjZsYE1YQS_7ZjBeGWRR7mvIvlzrt8gTGDozoBQwKrRs3ce9TxAmMAIsdNK_ZJAKGBLqGCY5KJyQ7imfFMX79BoxwyGiMialy0vImFJH9OWRR7l6_5fTEOXx7-3Nd76W298T6hgOB3HYO3QX1T05hrQ3tvLzwA",
+  "expected": [
+    {
+      "path": "C:\\logs\\empty",
+      "identity": "1-2",
+      "offset": 0,
+      "tail": ""
+    },
+    {
+      "path": "C:\\logs\\été",
+      "identity": "ab-10000000c",
+      "offset": 4,
+      "tail": "2c8b08da5ce60398"
+    },
+    {
+      "path": "\\\\server\\archive\\long",
+      "identity": "cd-ef",
+      "offset": 4294967297,
+      "tail": "81bfa44d730b925a"
+    }
+  ]
 }

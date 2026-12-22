@@ -327,6 +327,11 @@ Settled so far:
   against real producer fixtures. Preserve field and event semantics
   across release changes (PROC-2, REL-2, REL-4, OPS-2,
   [ADR 0021](adr/0021-repository-layout-and-client.md#process-compatibility-q675a)).
+- **Q67.5c.** Before the first deployment that retains state across
+  versions, [qualify the release](state-compatibility.md) and freeze
+  process records, stored requests and follow cursors. Keep fixtures from
+  every deployed revision (PROC-2, REL-2, REL-4, LOG-2 to LOG-4, OPS-2,
+  [ADR 0021](adr/0021-repository-layout-and-client.md)).
 - Captured output is read and followed by byte offset, and a waiting client
   is answered when the runner ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
@@ -717,15 +722,6 @@ evidence for each.
   row, and the launcher
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
   on Windows. To settle together with Q34, before M8.
-- **Q67** Records across versions
-  ([ADR 0009](adr/0009-per-process-runner.md)). Q67.1 settles admission
-  during incomplete recovery. Q67.2 defines publication and identity.
-  Q67.3 enforces admission and reports incomplete recovery.
-  Q67.4 records and verifies the selected runner release.
-  Q67.5a establishes the process compatibility baseline. Q67.5b checks
-  retained follow cursors and live resume across builds (ADR 0033).
-  Q67.5c remains open. How do we qualify the first deployed formats
-  ([ADR 0021](adr/0021-repository-layout-and-client.md))?
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
@@ -736,6 +732,11 @@ evidence for each.
   distribution and compatibility before implementation (Q20, Q35).
 
 ### Resolved
+- **Q67** Recovery and publication rules protect request identity
+  (Q67.1–3, ADR 0027). The runner verifies its selected release (Q67.4,
+  ADR 0009). Historical records and cursors exercise compatibility
+  (Q67.5a–b, ADRs 0021 and 0033). Q67.5c defines the deployment gate.
+  The first qualifying release is still to be recorded in M7.
 - **Q98** Support direct rollback to the immediately preceding controller
   pin, including when the controller skipped published releases. Validate
   the actual pin pair in both directions before rollout
