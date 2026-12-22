@@ -360,8 +360,11 @@ Settled so far:
   interval, without operating system file notifications. A file is known by
   its identity on disk, and the cursor that the client holds carries all the
   state. Resume checks up to 256 bytes immediately before the cursor
-  position. A read failure is reported once and retried on the next pass
-  unless the file is ending after rotation or removal
+  position. Version 1 cursors survive idle upgrades and rollbacks on
+  the same machine. Additional fields must be safe to ignore and to lose
+  when an older agent issues a fresh cursor. A read failure is reported once
+  and retried on the next pass unless the file is ending after rotation
+  or removal
   ([ADR 0033](adr/0033-following-files.md)).
 
 Drafts for review, not yet decided:
@@ -719,9 +722,10 @@ evidence for each.
   during incomplete recovery. Q67.2 defines publication and identity.
   Q67.3 enforces admission and reports incomplete recovery.
   Q67.4 records and verifies the selected runner release.
-  Q67.5a establishes the process compatibility baseline. How do we
-  check saved follow cursors across switches and qualify the first
-  deployed formats ([ADR 0021](adr/0021-repository-layout-and-client.md))?
+  Q67.5a establishes the process compatibility baseline. Q67.5b checks
+  retained follow cursors and live resume across builds (ADR 0033).
+  Q67.5c remains open. How do we qualify the first deployed formats
+  ([ADR 0021](adr/0021-repository-layout-and-client.md))?
 
 ### Scope
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power

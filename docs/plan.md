@@ -82,7 +82,10 @@ selected runner release before publication and checks it before command
 execution (PROC-2, REL-4, OPS-2, [ADR 0009](adr/0009-per-process-runner.md)).
 Q67.5a checks process records and request fingerprints against a
 [development baseline](../acceptance/testdata/processes/README.md).
-Cursor fixtures and the deployment freeze remain open.
+Q67.5b checks [version 1 follow cursors](../internal/follow/testdata/compatibility/README.md)
+and resume on the same files across idle switches between two builds
+of the same source (LOG-2 to LOG-4, OPS-2, ADR 0033). Q67.5c covers
+the deployment freeze. Testing actual release pairs remains in M8.
 M7.14 bounds encoded process pages and individual process responses,
 including diagnostic text (PROC-2, Q81, ADR 0039).
 M7.15 verified [unattended startup and recovery](experiments/2026-12-ubuntu-service-boot.md)
@@ -389,8 +392,6 @@ review are examples for that decision.
 - Linux session start, documented (PROC-8).
 - The process tree on Linux (Q51) and the script interpreter in a recovery
   environment (Q44).
-- **Q67.5b.** Keep historical follow cursors and check resume across
-  idle release switches on the same files (LOG-2 to LOG-4, ADR 0033).
 - **Q67.5c. Before an agent is put on a machine whose state has to outlive that
   version:** the formats of the records, of a stored start request and of
   the follow cursor are frozen. A state directory and a cursor written by that

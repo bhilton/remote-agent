@@ -262,6 +262,21 @@ func TestFollowReportsAFileItLost(t *testing.T) {
 	second.requireEvents("lost gone.log 10", "found 1 gone.log 0")
 }
 
+func collectOnce(t *testing.T, agent *Agent, paths []string, cursor string) *followed {
+	t.Helper()
+	f := follow(t, agent, client.FollowOptions{Paths: paths, Cursor: cursor, Once: true})
+	defer f.close()
+	for {
+		err := f.read()
+		if errors.Is(err, io.EOF) {
+			return f
+		}
+		if err != nil {
+			t.Fatalf("a request with once ended with %v, want a normal end", err)
+		}
+	}
+}
+
 // With once, a request delivers what is there and ends normally. A client
 // can collect logs at times of its own choosing that way, and still gets
 // everything exactly once.
@@ -273,35 +288,22 @@ func TestFollowOnceEndsWhenEverythingIsDelivered(t *testing.T) {
 	path := filepath.Join(dir, "collected.log")
 	paths := []string{filepath.Join(dir, "*.log")}
 
-	collect := func(cursor string) *followed {
-		t.Helper()
-		f := follow(t, agent, client.FollowOptions{Paths: paths, Cursor: cursor, Once: true})
-		for {
-			err := f.read()
-			if errors.Is(err, io.EOF) {
-				return f
-			}
-			if err != nil {
-				t.Fatalf("a request with once ended with %v, want a normal end", err)
-			}
-		}
-	}
-	nothing := collect("")
+	nothing := collectOnce(t, agent, paths, "")
 	if nothing.cursor == "" || len(nothing.events) != 0 {
 		t.Fatalf("with no file there: cursor %q and events %q, want a cursor and no event", nothing.cursor, nothing.events)
 	}
 	writeLocal(t, path, "one\n")
-	first := collect(nothing.cursor)
+	first := collectOnce(t, agent, paths, nothing.cursor)
 	if first.data[1] != "one\n" {
 		t.Errorf("the first collection delivered %q", first.data[1])
 	}
 	appendLocal(t, path, "two\n")
-	second := collect(first.cursor)
+	second := collectOnce(t, agent, paths, first.cursor)
 	if second.data[1] != "two\n" {
 		t.Errorf("the second collection delivered %q, want only the new line", second.data[1])
 	}
 	second.requireEvents("found 1 collected.log 4")
-	if again := collect(second.cursor); again.data[1] != "" {
+	if again := collectOnce(t, agent, paths, second.cursor); again.data[1] != "" {
 		t.Errorf("a collection with nothing new delivered %q", again.data[1])
 	}
 }
@@ -327,7 +329,10 @@ func TestFollowRequestsThatAreRefused(t *testing.T) {
 			t.Errorf("%s: got %v, want 400 invalid_request", name, err)
 		}
 	}
-	for name, cursor := range map[string]string{"text": "not a cursor", "of another version": "eJyrVipTsjLUUcrLz0tVsqqurQUAKXkFNw"} {
+	// Use a valid envelope for {"v":2,"f":[]}. A malformed envelope
+	// would fail before the agent checks the version.
+	const versionTwo = "q1YqU7Iy0lFKU7KKjq0FAA"
+	for name, cursor := range map[string]string{"text": "not a cursor", "of another version": versionTwo} {
 		_, err := agent.Client.Follow(ctx, client.FollowOptions{Paths: []string{path}, Cursor: cursor})
 		var response *client.Error
 		if !errors.As(err, &response) || response.StatusCode != http.StatusBadRequest || response.Code != "invalid_cursor" {

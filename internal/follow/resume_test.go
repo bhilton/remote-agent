@@ -236,6 +236,11 @@ func TestResumeIgnoresUnknownFields(t *testing.T) {
 	newer := repack(t, cursor, func(file map[string]any) { file["zz"] = "a field of a later version" })
 	f := d.follower(newer, "app.log")
 	d.expect(f, "found 1 app.log@4", `data 1 @4 "two\n"`)
+
+	reissued := f.Cursor()
+	f.Close()
+	d.append("app.log", "three\n")
+	d.expect(d.follower(reissued, "app.log"), "found 1 app.log@8", `data 1 @8 "three\n"`)
 }
 
 // The first file consumes the pass budget. A shorter second file has no

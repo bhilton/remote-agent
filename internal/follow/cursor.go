@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	// cursorVersion is the format of the cursor. A cursor of another
-	// version is refused, and the client starts again without one.
+	// cursorVersion is the format of the cursor. An unsupported version
+	// returns ErrCursor. The caller decides how to recover.
 	cursorVersion = 1
 	// maxCursorBytes bounds what a cursor may unpack to, so that a client
 	// cannot make the agent unpack without end.
