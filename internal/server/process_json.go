@@ -56,7 +56,7 @@ func (a *api) writeProcessPage(w http.ResponseWriter, filter tracker.Filter, aft
 			}
 			data.WriteByte(',')
 		}
-		if err := encodeProcess(&data, processBodyOf(p)); err != nil {
+		if err := encodeProcess(&data, a.processBodyOf(p)); err != nil {
 			return false, err
 		}
 		data.Truncate(data.Len() - 1) // Only the completed page has a trailing newline.

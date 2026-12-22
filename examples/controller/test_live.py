@@ -48,7 +48,7 @@ def _stream(
     )
 
 
-def _record(state: str = "finished", pid: str = "p") -> HTTPResponse:
+def _record(state: str = "finished", pid: str = "p", **fields: object) -> HTTPResponse:
     return _stream(
         json.dumps(
             {
@@ -57,6 +57,7 @@ def _record(state: str = "finished", pid: str = "p") -> HTTPResponse:
                 "state": state,
                 "outcome": "exited",
                 "exit_code": 7,
+                **fields,
             }
         ).encode(),
         "json",
@@ -211,6 +212,14 @@ def test_isolation(
         "stdout_complete": False,
         "stderr_complete": True,
     }
+
+
+def test_live_cleanup(peer: _Peer, capsys: pytest.CaptureFixture[str]) -> None:
+    """A release leaves the command's nonzero exit status intact."""
+    peer.start = _record(cleanup="released")
+    assert peer.run() == 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["cleanup"] == "released" and summary["exit_code"] == 7
 
 
 def _broken(data: bytes, error: BaseException, media: str = "output") -> HTTPResponse:

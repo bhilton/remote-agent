@@ -708,11 +708,25 @@ def test_final_prefix_retry(pool: MagicMock, tmp_path: Path) -> None:
     assert (tmp_path / "results/stderr").read_bytes() == b""
 
 
+@pytest.mark.parametrize("waited", [False, True])
+def test_cleanup(
+    pool: MagicMock, tmp_path: Path, capsys: pytest.CaptureFixture[str], waited: bool
+) -> None:
+    """Cleanup can resolve between completion and retrieval without changing success."""
+    replies = []
+    if waited:
+        replies.extend([_process(state="running"), _metadata(cleanup="unconfirmed")])
+    cleanup = "confirmed" if waited else "unconfirmed"
+    pool.urlopen.side_effect = [*replies, _process(cleanup=cleanup)]
+    assert _run(tmp_path) == 0
+    assert json.loads(capsys.readouterr().out)["cleanup"] == cleanup
+
+
 @pytest.mark.parametrize("verify", [False, True])
 @pytest.mark.parametrize(
     "failure",
     [
-        lambda: _process(id="other"),
+        lambda: _process(id="other", cleanup="confirmed"),
         lambda: _process(request_id="other"),
         lambda: _process(state="running"),
         lambda: _process(outcome="interrupted"),
@@ -732,7 +746,7 @@ def test_final_lookup_failure(
     verify: bool,
 ) -> None:
     """Neither lookup can replace the known outcome or supply unverified bytes."""
-    replies = [_process(state="accepted"), _metadata()]
+    replies = [_process(state="accepted"), _metadata(cleanup="unconfirmed")]
     if verify:
         replies.append(_internal())
     reply = failure()
@@ -741,6 +755,7 @@ def test_final_lookup_failure(
     assert pool.urlopen.call_count == len(replies) + 1
     summary = json.loads(capsys.readouterr().out)
     assert summary["exit_code"] == 0 and summary["outcome"] == "exited"
+    assert summary["cleanup"] == "unconfirmed"
     assert not summary["stdout_complete"] and not summary["stderr_complete"]
     assert not list((tmp_path / "results").iterdir())
 

@@ -104,7 +104,9 @@ const (
 	removed
 )
 
-func (o owner) collect(onPopulated func(*os.File) error) (population, error) {
+// inspect observes only when onPopulated is nil. Reconciliation also
+// handles live members and attempts to remove empty groups.
+func (o owner) inspect(onPopulated func(*os.File) error) (population, error) {
 	parent, err := openParent(o.Parent)
 	if err != nil {
 		return populated, err
@@ -134,6 +136,9 @@ func (o owner) collect(onPopulated func(*os.File) error) (population, error) {
 		return populated, errors.New("command cgroup changed")
 	}
 	status, err := observe(group)
+	if onPopulated == nil {
+		return status, err
+	}
 	if err == nil && status == populated {
 		return populated, onPopulated(group)
 	}

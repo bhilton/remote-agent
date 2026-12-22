@@ -49,8 +49,8 @@ func (o owner) valid(id string) bool {
 		(o.State == managed || o.State == released)
 }
 
-func paths(dir process.Dir, id string) (path, marker string) {
-	return filepath.Join(dir.CgroupsDir(), id+".json"), filepath.Join(string(dir), "cgroup.pending")
+func ownerPath(dir process.Dir, id string) string {
+	return filepath.Join(dir.CgroupsDir(), id+".json")
 }
 
 // IDs lists outstanding owners, including those whose history has expired.
@@ -78,13 +78,11 @@ func Pending(dir process.Dir) (bool, error) {
 	if !process.ValidID(id) {
 		return false, errors.New("invalid cgroup process ID")
 	}
-	path, marker := paths(dir, id)
-	for _, name := range []string{marker, path} {
-		if _, err := os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
-			return err == nil, err
-		}
+	if _, err := os.Lstat(ownerPath(dir, id)); !errors.Is(err, os.ErrNotExist) {
+		return err == nil, err
 	}
-	return false, nil
+	marker, err := readMarkers(dir, Unconfirmed, Confirmed, Released)
+	return marker == Unconfirmed, err
 }
 
 // Publish binds the placement descriptor to the process under the runner lock.
@@ -102,7 +100,7 @@ func Publish(dir process.Dir, group, lock *os.File, req *process.RequestRecord) 
 	o.LockDevice, o.LockInode = stat.Dev, stat.Ino
 	keep, grace := req.KeepsLeftovers(), int64(req.Grace()/time.Second)
 	o.Keep, o.Grace = &keep, &grace
-	path, marker := paths(dir, id)
+	path := ownerPath(dir, id)
 	root := filepath.Dir(path)
 	if err := os.Mkdir(root, state.DirMode); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
@@ -114,11 +112,7 @@ func Publish(dir process.Dir, group, lock *os.File, req *process.RequestRecord) 
 	if err := o.write(path); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, state.FileMode)
-	if err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
+	if err := createPending(markerPath(dir, Unconfirmed)); err != nil {
 		return err
 	}
 	return syncDir(string(dir))
@@ -182,6 +176,11 @@ func readOwner(path, id string) (owner, error) {
 	if json.Unmarshal(data, &o) != nil || !o.valid(id) || o.Deadline < 0 || o.State == released && (o.Force || o.Deadline != 0) {
 		return owner{}, fmt.Errorf("invalid cgroup ownership record %s", path)
 	}
+	// Older records can omit the policy. An explicit stop policy rules
+	// out release even if a matching release marker is present.
+	if o.State == released && o.Keep != nil && !*o.Keep {
+		return owner{}, fmt.Errorf("cgroup release contradicts retention policy in %s", path)
+	}
 	return o, nil
 }
 
@@ -189,7 +188,7 @@ func readOwner(path, id string) (owner, error) {
 // can still hold the old inode after its name was replaced.
 func CheckLock(dir process.Dir, lock *os.File) error {
 	id := filepath.Base(string(dir))
-	path, _ := paths(dir, id)
+	path := ownerPath(dir, id)
 	o, err := readOwner(path, id)
 	if err != nil {
 		return err
@@ -213,65 +212,81 @@ func (o owner) checkLock(lock *os.File) error {
 // Reconcile permits history removal only after cleanup or durable release.
 // Only the coordinator sets recoverWork and uses the returned delay to
 // schedule another observation. A nil lock means history is absent.
-func Reconcile(dir process.Dir, lock *os.File, recoverWork bool) (time.Duration, error) {
+func Reconcile(dir process.Dir, lock *os.File, recoverWork bool) (Result, error) {
+	unresolved := Result{Disposition: Unconfirmed}
 	id := filepath.Base(string(dir))
 	if !process.ValidID(id) {
-		return 0, errors.New("invalid cgroup process ID")
+		return unresolved, errors.New("invalid cgroup process ID")
 	}
-	path, marker := paths(dir, id)
+	marker, err := readMarkers(dir, Unconfirmed, Confirmed, Released)
+	if err != nil {
+		return unresolved, err
+	}
+	path := ownerPath(dir, id)
 	o, err := readOwner(path, id)
 	if err != nil {
-		return 0, err
+		return unresolved, err
 	}
-	current, err := boot.ID()
-	if err != nil {
-		return 0, err
+	if marker != "" && marker != Unconfirmed && marker != o.terminal() {
+		return unresolved, errors.New("cgroup marker conflicts with ownership")
 	}
-	if !kernelID.MatchString(current) {
-		return 0, errors.New("invalid kernel boot ID")
-	}
-	if current != o.Boot {
-		return 0, retire(dir, path, marker)
-	}
-	if lock != nil {
-		if err := o.checkLock(lock); err != nil {
-			return 0, err
-		}
-	}
-	var delay time.Duration
-	status, err := o.collect(func(group *os.File) error {
-		if o.State == released {
-			return nil
-		}
-		// An empty group can outlive withdrawn history after a failed
-		// removal. Without the original lock never act on live members.
-		if lock == nil {
-			return errors.New("populated managed cgroup without runner lock")
-		}
-		var actionErr error
-		delay, actionErr = o.act(dir, path, group, recoverWork)
-		return actionErr
-	})
-	if status == removed {
-		return 0, retire(dir, path, marker)
-	}
-	// A previous rename could have succeeded but failed to sync.
 	if o.State == released {
-		return 0, syncDir(filepath.Dir(path))
+		// Retry the independent commit before publishing release in history.
+		if err := syncDir(filepath.Dir(path)); err != nil {
+			return unresolved, err
+		}
 	}
-	return delay, err
-}
-
-func retire(dir process.Dir, path, marker string) error {
-	if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	same, err := o.sameBoot()
+	if err != nil {
+		return unresolved, err
 	}
-	// A previous removal may have failed at the sync, so retry that too.
-	if err := syncDir(string(dir)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	status := removed
+	if same {
+		if lock != nil {
+			if err := o.checkLock(lock); err != nil {
+				return unresolved, err
+			}
+		}
+		status, err = o.inspect(func(group *os.File) error {
+			if o.State == released {
+				return nil
+			}
+			if lock == nil || marker == Confirmed {
+				return errors.New("unexpected populated managed cgroup")
+			}
+			var actionErr error
+			unresolved.Delay, actionErr = o.act(dir, path, group, recoverWork)
+			return actionErr
+		})
+		if o.State != released && (err != nil || status == populated) {
+			return unresolved, err
+		}
+	}
+	// Empty groups can await housekeeping independently of history.
+	if _, err := os.Lstat(string(dir)); err == nil {
+		if err := commitMarker(dir, marker, o.terminal()); err != nil {
+			return unresolved, err
+		}
+	} else if lock != nil || !errors.Is(err, os.ErrNotExist) {
+		return unresolved, err
+	}
+	result := Result{Disposition: o.terminal()}
+	if status != removed {
+		return result, nil
 	}
 	if err := os.Remove(path); err != nil {
-		return err
+		return result, err
 	}
-	return syncDir(filepath.Dir(path))
+	return result, syncDir(filepath.Dir(path))
+}
+
+func (o owner) sameBoot() (bool, error) {
+	current, err := boot.ID()
+	if err != nil {
+		return false, err
+	}
+	if !kernelID.MatchString(current) {
+		return false, errors.New("invalid kernel boot ID")
+	}
+	return current == o.Boot, nil
 }

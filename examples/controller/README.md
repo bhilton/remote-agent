@@ -40,6 +40,13 @@ Both modes include `stdout_complete` and `stderr_complete` whenever the
 outcome is known. These describe retrieval of available bytes. A false
 flag means status 2 unless cancelled.
 
+Both modes include `cleanup` when the agent reports it for a finished
+Linux cgroup command. A verified output lookup can refresh this field.
+`confirmed` means managed work is gone. `released` means the agent
+intentionally left children running, even if they have since exited.
+`unconfirmed` or an absent field gives no assurance that work is gone.
+The controller does not wait for cleanup or use it to decide exit status.
+
 Default mode requests the first 64 KiB of each stream on submission.
 If the command is still running, subsequent waits omit output. Once a
 wait reports completion, the controller records the outcome and requests

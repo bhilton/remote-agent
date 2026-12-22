@@ -54,8 +54,8 @@ before marking the process.
 Only the agent transitions the record to `released`. Under the runner
 lock check the request and the runner's final exit evidence, including
 the exit code. A verdict alone cannot establish release. Sync the
-transition before withdrawing history. Clear the pending marker before
-discarding the owner after verified cleanup. Inspect outstanding groups
+transition before withdrawing history. Persist the disposition with
+retained history before discarding the owner. Inspect outstanding groups
 on startup, at runner exit and once a minute for housekeeping, independent
 of expiry and the current launch policy. Never recreate process history
 to collect a released group.
@@ -111,13 +111,43 @@ A runner's killed event also establishes escalation. Neither proves drain.
 Check population independently and retry unresolved work. These progress
 writes occur only during recovery.
 
-### Report uncertainty and protect the next job
+### Report cleanup with retained history (Q51.4d.1)
 
-Report cleanup separately from the immutable command outcome for
-cgroup-managed work. Distinguish confirmed completion, intentional
-retention and unconfirmed cleanup. Later confirmation can resolve
-uncertainty without rewriting the outcome. A bounded wait, a kill
-attempt and a leftover count cannot establish completion.
+Return `cleanup` on finished processes with Linux command group ownership.
+Use `unconfirmed` until the agent verifies drain or commits release.
+Return `confirmed` after drain or a verified reboot. Keep `released`
+once children have been intentionally released, including after they
+exit. A keep request with no surviving children can end in `confirmed`.
+Omit the field on unfinished processes and when there is no evidence of
+group ownership. Absence never establishes safety. Reads and waits
+report the current disposition without waiting for cleanup.
+
+Atomically rename the empty `cgroup.pending` marker to `cgroup.confirmed`
+or `cgroup.released` and sync the process directory. Commit independent
+release first. Retry interrupted transitions, including publication of
+an owner before its marker. Never recreate withdrawn history. Conflicting
+or unreadable evidence cannot establish a successful transition.
+Read pending evidence before terminal markers so concurrent retirement
+cannot make ownership disappear from a response. Only empty regular
+files are valid markers. A retry after rename must still sync the
+directory before retiring the owner or allowing history withdrawal.
+A terminal marker lives only as long as the process history. This keeps
+finished commands out of the outstanding registry without writing a
+separate JSON record or changing the command outcome.
+
+Distinguish the disposition from the next retry time and from errors.
+Scheduled escalation is unconfirmed even if scheduling succeeded.
+A bounded wait, a kill attempt and a leftover count cannot establish
+completion. Reclaiming a verified empty directory can wait.
+
+### Protect the next job (Q51.4d.2)
+
+Report `process_cleanup_ready` dynamically on `GET /v1/agent`. Check
+outstanding work again at admission, including launches in progress
+and inherited runners. A background observation can miss a runner
+that disappeared since the last check. After the existing request
+index and containment checks, return 503 `cleanup_unconfirmed` if
+abandoned work might remain.
 
 While abandoned managed work might remain, protect the affected history
 and request ID from deletion and expiry. Expose the condition to the
@@ -153,7 +183,7 @@ across supported upgrades and rollbacks (ADR 0013).
 If both agent and runner disappear, recovery waits for the next agent.
 Unverifiable ownership can require operator repair. The independent
 record needs a compatibility policy before deployment. Deletion returns
-409 `cleanup_unconfirmed` while withdrawal is unsafe. Reporting and
-admission fields remain for Q51.4d.
+409 `cleanup_unconfirmed` while withdrawal is unsafe. Agent readiness and
+admission remain for Q51.4d.2.
 The Linux policy adds no claim of equivalent recovery for process
 groups or Windows jobs.

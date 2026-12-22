@@ -20,7 +20,7 @@ const testID = "01ARYZ6S410000000000000001"
 func history(t *testing.T) (process.Dir, string, string) {
 	t.Helper()
 	dir := process.Dir(filepath.Join(t.TempDir(), "processes", testID))
-	path, marker := paths(dir, testID)
+	path, marker := ownerPath(dir, testID), markerPath(dir, Unconfirmed)
 	for _, name := range []string{string(dir), filepath.Dir(path)} {
 		if err := os.MkdirAll(name, 0700); err != nil {
 			t.Fatal(err)
@@ -182,7 +182,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, marker := paths(dir, testID)
+	record, marker := ownerPath(dir, testID), markerPath(dir, Unconfirmed)
 	if err := os.WriteFile(marker, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,29 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
+	prior, err := readOwner(record, testID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Reconcile(dir, lock, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := Report(dir); got != Confirmed {
+		t.Fatalf("drain: %q", got)
+	}
+	// Reuse the fixture for an independent command.
+	if err := os.Remove(markerPath(dir, Confirmed)); err != nil {
+		t.Fatal(err)
+	}
+	// Replay the same verified absence after an interrupted release.
+	prior.State = released
+	if err := prior.write(record); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Reconcile(dir, lock, false); err != nil || result.Disposition != Released || Report(dir) != Released {
+		t.Fatalf("release after drain: %+v %v", result, err)
+	}
+	if err := os.Remove(markerPath(dir, Released)); err != nil {
 		t.Fatal(err)
 	}
 	create()
@@ -262,6 +284,43 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A substituted terminal marker must never authorize recovery.
+	confirmed := markerPath(dir, Confirmed)
+	if err := os.Rename(marker, confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if got := Report(dir); got != Unconfirmed {
+		t.Fatalf("populated group: %q", got)
+	}
+	if _, err := Reconcile(dir, lock, true); err == nil {
+		t.Fatal("accepted conflicting confirmation")
+	}
+	if err := os.Rename(confirmed, marker); err != nil {
+		t.Fatal(err)
+	}
+	// Resume a pending grace without sending a signal to the retained child.
+	original, err := readOwner(record, testID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := monotonic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := original
+	waiting.Deadline = now + int64(request.Grace())
+	if err := waiting.write(record); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Reconcile(dir, lock, true); err != nil || result.Disposition != Unconfirmed || result.Delay <= 0 || Report(dir) != Unconfirmed {
+		t.Fatalf("scheduled grace: %+v %v", result, err)
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := original.write(record); err != nil {
+		t.Fatal(err)
+	}
 	if err := j.Append(process.Exited(time.Now(), 4)); err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +332,9 @@ func TestDelegatedOwnership(t *testing.T) {
 	}
 	if _, err := Reconcile(dir, lock, false); err != nil {
 		t.Fatal(err)
+	}
+	if got := Report(dir); got != Released {
+		t.Fatalf("handoff: %q", got)
 	}
 	data, err = os.ReadFile(record)
 	var o owner
@@ -310,5 +372,64 @@ func TestDelegatedOwnership(t *testing.T) {
 func TestRetainedChild(t *testing.T) {
 	if os.Getenv("CGROUP_TEST_CHILD") == "1" {
 		time.Sleep(10 * time.Second)
+	}
+}
+
+func TestCleanupAfterReboot(t *testing.T) {
+	for _, tc := range []struct {
+		state        string
+		marker, want Disposition
+	}{
+		{managed, "", Confirmed}, {managed, Unconfirmed, Confirmed}, {managed, Confirmed, Confirmed},
+		{released, "", Released}, {released, Unconfirmed, Released}, {released, Released, Released},
+		{managed, Released, Unconfirmed}, {released, Confirmed, Unconfirmed},
+	} {
+		t.Run(tc.state+"/"+string(tc.marker), func(t *testing.T) {
+			dir, path, _ := history(t)
+			o := owner{Format: 1, ID: testID, Boot: "linux:11111111-1111-4111-8111-111111111111", Parent: mount + "/test", Device: 20, ParentInode: 10, GroupInode: 11, State: tc.state}
+			if err := o.write(path); err != nil {
+				t.Fatal(err)
+			}
+			if got := Report(dir); got != Unconfirmed {
+				t.Fatalf("owner alone: %q", got)
+			}
+			if tc.marker != "" {
+				if err := os.WriteFile(markerPath(dir, tc.marker), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := Reconcile(dir, nil, false)
+			if result.Disposition != tc.want || (err != nil) != (tc.want == Unconfirmed) || Report(dir) != tc.want {
+				t.Fatalf("result %+v err %v report %q", result, err, Report(dir))
+			}
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) != (tc.want != Unconfirmed) {
+				t.Fatalf("owner: %v", err)
+			}
+		})
+	}
+}
+
+func TestReleaseContradictsKeepPolicy(t *testing.T) {
+	for _, marker := range []Disposition{Unconfirmed, Released} {
+		t.Run(string(marker), func(t *testing.T) {
+			dir, path, _ := history(t)
+			keep := false
+			o := owner{Format: 1, ID: testID, Boot: "linux:11111111-1111-4111-8111-111111111111", Parent: mount + "/test", Device: 20, ParentInode: 10, GroupInode: 11, State: released, Keep: &keep}
+			if err := o.write(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(markerPath(dir, marker), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := Report(dir); got != Unconfirmed {
+				t.Errorf("contradictory release reported as %q", got)
+			}
+			if result, err := Reconcile(dir, nil, false); err == nil || result.Disposition != Unconfirmed {
+				t.Errorf("withdrawal: %+v, %v", result, err)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("owner lost: %v", err)
+			}
+		})
 	}
 }

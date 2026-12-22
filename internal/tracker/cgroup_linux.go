@@ -66,8 +66,8 @@ func (t *Tracker) checkCgroup(id string, op cgroupOperation) (func(), time.Durat
 		if op == cgroupWithdrawal {
 			return nil, 0, process.ErrNotFound
 		}
-		delay, err := cgroup.Reconcile(dir, nil, op == cgroupRecovery)
-		return func() {}, delay, err
+		result, err := cgroup.Reconcile(dir, nil, op == cgroupRecovery)
+		return func() {}, result.Delay, err
 	}
 	lock, err := dir.RunnerLock(false)
 	if err != nil {
@@ -78,12 +78,16 @@ func (t *Tracker) checkCgroup(id string, op cgroupOperation) (func(), time.Durat
 		lock.Close()
 		t.cgroupMu.Unlock()
 	}
-	delay, err := cgroup.Reconcile(dir, lock, op == cgroupRecovery)
+	result, err := cgroup.Reconcile(dir, lock, op == cgroupRecovery)
 	if err != nil {
 		release()
 		return nil, 0, err
 	}
-	return release, delay, nil
+	if op == cgroupWithdrawal && result.Disposition != cgroup.Confirmed && result.Disposition != cgroup.Released {
+		release()
+		return nil, 0, errors.New("cgroup cleanup still pending")
+	}
+	return release, result.Delay, nil
 }
 
 func (t *Tracker) guardWithdrawal(id string) (func(), error) {
@@ -115,4 +119,12 @@ func settlementLock(dir process.Dir) (func(), error) {
 		return nil, err
 	}
 	return func() { lock.Close() }, nil
+}
+
+// Cleanup reads the current disposition only when serving a finished process.
+func (t *Tracker) Cleanup(p *process.Process) string {
+	if !p.Finished() {
+		return ""
+	}
+	return string(cgroup.Report(t.store.Dir(p.ID)))
 }

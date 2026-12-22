@@ -261,6 +261,7 @@ Process record:
   "id": "01JEF3K8Q2...",
   "state": "finished",
   "outcome": "timed_out",
+  "cleanup": "confirmed",
   "exit_code": 143,
   "stop": {"reason": "timeout", "requested_at": "2026-12-08T10:00:00Z", "forced": false},
   "accepted_at": "2026-12-06T10:00:00Z",
@@ -291,6 +292,12 @@ Process record:
   `outcome` says how the process ended. A command that had ended by itself
   before the stop reached it has the outcome `exited` and still reports the
   stop.
+- For a finished Linux cgroup command, `cleanup` describes the command tree.
+  `confirmed` means managed work is gone. `released` means the agent
+  intentionally left children running after ordinary exit. They may
+  have exited since then. If you see `unconfirmed`, read the process
+  again to check progress. The command outcome stays the same. A missing
+  field gives no assurance about surviving work.
 - `leftover_children_stopped` counts the processes that the command left
   behind and that were stopped for that reason.
 - `interrupt_reason` says why the outcome is `interrupted`: `reboot` when the

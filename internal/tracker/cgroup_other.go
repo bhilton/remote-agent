@@ -19,3 +19,6 @@ func (t *Tracker) StartRecovery(context.Context) func() { return func() {} }
 func (t *Tracker) collectCgroups([]string)              {}
 
 func (t *Tracker) guardWithdrawal(string) (func(), error) { return func() {}, nil }
+
+// Cleanup is absent on systems without Linux cgroups.
+func (t *Tracker) Cleanup(*process.Process) string { return "" }

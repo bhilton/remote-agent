@@ -36,7 +36,7 @@ func serverRecording(t *testing.T, status int, body string) (*Client, <-chan see
 	return c, seen
 }
 
-const finishedProcess = `{"id":"01ARYZ6S410000000000000000","request_id":"r-1","state":"finished","outcome":"exited","exit_code":3,
+const finishedProcess = `{"id":"01ARYZ6S410000000000000000","request_id":"r-1","state":"finished","outcome":"exited","cleanup":"unconfirmed","exit_code":3,
 	"accepted_at":"2026-12-07T10:15:00Z","started_at":"2026-12-07T10:15:00.02Z","finished_at":"2026-12-07T10:15:03Z","pid":4312,
 	"argv":["prog","a b"],"capture":{"stdout":"file","stderr":"stdout"},"labels":{"task":"7"},"stdout":{"size":12},"added_later":true}`
 
@@ -60,7 +60,7 @@ func TestStartProcess(t *testing.T) {
 		if created != wantCreated {
 			t.Errorf("status %d: created = %v, want %v", status, created, wantCreated)
 		}
-		if p.ID != "01ARYZ6S410000000000000000" || p.State != StateFinished || p.Outcome != OutcomeExited || p.ExitCode == nil || *p.ExitCode != 3 {
+		if p.ID != "01ARYZ6S410000000000000000" || p.State != StateFinished || p.Outcome != OutcomeExited || p.Cleanup != CleanupUnconfirmed || p.ExitCode == nil || *p.ExitCode != 3 {
 			t.Errorf("got %+v", p)
 		}
 		if p.Stdout == nil || p.Stdout.Size != 12 || p.Stderr != nil || p.Labels["task"] != "7" || p.PID != 4312 {

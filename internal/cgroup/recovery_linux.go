@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (o owner) act(dir process.Dir, path string, group *os.File, recoverWork bool) (time.Duration, error) {
+func (o *owner) act(dir process.Dir, path string, group *os.File, recoverWork bool) (time.Duration, error) {
 	if o.Keep == nil || o.Grace == nil || *o.Grace < 0 || *o.Grace > process.MaxGraceSeconds {
 		return 0, errors.New("missing or invalid cgroup policy")
 	}
@@ -23,8 +23,13 @@ func (o owner) act(dir process.Dir, path string, group *os.File, recoverWork boo
 		if o.Force || o.Deadline != 0 {
 			return 0, errors.New("exit contradicts cgroup recovery")
 		}
-		o.State = released
-		return 0, o.write(path)
+		next := *o
+		next.State = released
+		if err := next.write(path); err != nil {
+			return 0, err
+		}
+		*o = next
+		return 0, nil
 	}
 	if !recoverWork {
 		return 0, errors.New("managed cgroup still populated")

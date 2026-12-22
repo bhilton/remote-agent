@@ -183,6 +183,9 @@ def _output(
         except (ValueError, OSError, HTTPError) as exc:
             print(f"{diagnostic}: {exc}", file=sys.stderr)
             return
+        # Cleanup can resolve after the outcome. Only trust a verified lookup.
+        if "cleanup" in record:
+            summary["cleanup"] = record["cleanup"]
 
     # Preserve both prefixes before a potentially unlimited first continuation.
     continuations: dict[str, tuple[int, int]] = {}
