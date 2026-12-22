@@ -309,6 +309,12 @@ func exerciseCgroup(t *testing.T, path, name string) {
 
 func TestProbeRequiresPositiveEvidence(t *testing.T) {
 	g := &cgroup{path: t.TempDir()}
+	// Member enumeration verifies the directory before reading cgroup.procs.
+	var err error
+	g.identity, err = os.Lstat(g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []bool{true, false} {
 		if err := g.checkPopulation(want); err == nil {
 			t.Errorf("accepted unreadable events for %v", want)
