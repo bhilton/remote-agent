@@ -36,6 +36,8 @@ case "$1" in
  if [ -f "$HOME/probed" ]; then port=55102; fi
  echo '{"name":"fixture","status":"Running","vmType":"vz","arch":"aarch64","config":{"plain":true},"dir":"'"$HOME"'","sshAddress":"127.0.0.1","sshLocalPort":'"$port"',"sshConfigFile":"'"$HOME"'/ssh.config"}' ;;
  restart)
+ # SSH trust failure can cancel a launched restart before it writes anything.
+ if [ "$SCENARIO" = key ]; then exec /bin/sleep 10; fi
  echo once >> "$HOME/action"
  if [ "$SCENARIO" = old ]; then exec /bin/sleep 10; fi
  exit 7 ;;
@@ -97,10 +99,28 @@ func TestOutcome(t *testing.T) {
 			if readErr != nil || (err == nil) != (tc.status == "passed") || !strings.Contains(string(journal), tc.status) || !strings.Contains(string(journal), tc.detail) {
 				t.Fatalf("run %v, read %v: %s", err, readErr, journal)
 			}
-			actions, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), "action"))
+			// Start succeeds before the restart script necessarily runs. A
+			// failed observation can cancel it before its first instruction.
+			launches := 0
+			for line := range strings.Lines(string(journal)) {
+				var entry struct{ Event string }
+				if err := json.Unmarshal([]byte(line), &entry); err != nil {
+					t.Fatalf("invalid journal line %q: %v", line, err)
+				}
+				if entry.Event == "launched" {
+					launches++
+				}
+			}
+			wantLaunches := 1
+			if tc.tries == 0 {
+				wantLaunches = 0
+			}
+			if launches != wantLaunches {
+				t.Errorf("restart launches %d, want %d", launches, wantLaunches)
+			}
 			tries, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), "tries"))
-			if strings.Count(string(tries), "attempt") != tc.tries || tc.tries == 0 && len(actions) != 0 || tc.tries != 0 && string(actions) != "once\n" {
-				t.Errorf("actions %q, attempts %q", actions, tries)
+			if strings.Count(string(tries), "attempt") != tc.tries {
+				t.Errorf("attempts %q, want %d", tries, tc.tries)
 			}
 		})
 	}
