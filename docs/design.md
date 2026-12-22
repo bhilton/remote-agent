@@ -35,9 +35,11 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **PROC-4** Long-running processes (longer than one day) must be supported.
 - **PROC-5** A running process must be interruptible. An interrupt sends a
   graceful stop request first, then force-kills the whole process tree after a
-  grace period. The grace period is set per process.
+  per-process grace period. With `process_group` tracking, this guarantee
+  covers only members of the original group ([ADR 0051](adr/0051-linux-command-containment.md)).
 - **PROC-6** Processes must support deadlines and timeouts. A process that
-  passes its deadline is stopped in the same way as an interrupt.
+  passes its deadline is stopped with the same scope and grace period
+  as an interrupt (PROC-5).
 - **PROC-7** On Windows, the agent must be able to run elevated in a logged-in
   user's interactive desktop session so that the processes it starts can show
   a GUI. An optional launcher provides this
@@ -53,8 +55,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   shell unparsed, by way of a script file
   ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)).
 - **PROC-11** When a command exits, processes it started that are still
-  running must be stopped by default, so that a finished process leaves
-  nothing behind. The client may ask per process to keep them
+  running within the containment boundary of PROC-5 must be stopped by
+  default. Children outside a tracked process group escape cleanup and
+  counting. The client may ask per process to keep leftovers on normal exit
   ([ADR 0018](adr/0018-leftover-child-processes.md)).
 - **PROC-12** A client must be able to run a short command and get its
   outcome and its captured output in one request. The command is tracked
@@ -185,10 +188,11 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   the command line, so that whatever starts the agent decides which
   configuration it uses ([ADR 0019](adr/0019-configuration.md)).
 - **OPS-8** A controller must be able to inspect the agent's OS release,
-  execution account, elevation and working, state and temporary directories
-  and query the capacity and available bytes the OS reports to the agent
+  execution account, elevation, working, state and temporary directories,
+  selected containment and its startup availability. It must be able to
+  query the capacity and available bytes the OS reports to the agent
   account for a directory without launching a command
-  ([ADR 0050](adr/0050-target-inspection.md)).
+  ([ADR 0050](adr/0050-target-inspection.md), [ADR 0051](adr/0051-linux-command-containment.md)).
 
 ### 3.9 Security
 - **SEC-1** Authentication and encryption must be on by default
@@ -340,10 +344,17 @@ Settled so far:
   heartbeats are requested and repeats the cursor for quiet logs. Clients
   allow for scheduling delays when choosing their own read timeouts
   ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
-- The runner stops a process: a signal to the process group on Linux and
-  macOS, and on Windows a break event on the runner's console, a close
-  message to windows and a job object
-  ([ADR 0014](adr/0014-stopping-a-process.md)).
+- **Q51.2** ([ADR 0051](adr/0051-linux-command-containment.md), implementation pending).
+  On Linux, `processes.containment` defaults to `cgroup` in normal mode
+  and `process_group` with `--dev`. Explicit configuration wins. Warn
+  when using process groups. Never downgrade on failure. Keep job objects
+  on Windows and process groups on macOS ([ADR 0014](adr/0014-stopping-a-process.md)).
+  Report `process_containment` and `process_containment_available` at
+  `GET /v1/agent`. A failed startup check blocks new execution with
+  503 `containment_unavailable` until repair and restart. Preserve
+  diagnostics, process management, retained retries and the precedence
+  of incomplete request recovery. After acceptance, a placement failure
+  known to precede execution yields `start_failed` and retains the ID.
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -580,10 +591,10 @@ evidence for each.
   and default cleanup after parent exit (PROC-5, PROC-6, PROC-11).
   A [prototype with delegated cgroups](experiments/2026-12-linux-command-cgroups.md)
   contained the children and preserved running work across agent restart
-  (Q51.1). Should the runner require a per-command control group on Linux
-  ([ADR 0018](adr/0018-leftover-child-processes.md))? How should it
-  handle launches without delegation and preserve intentional leftovers
-  and runner survival across agent restarts?
+  (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
+  admission. Q51.4 remains open. How should recovery distinguish retained
+  children from abandoned work after runner loss, reclaim empty groups
+  safely and handle uncertain cleanup?
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, programs with windows in an interactive desktop session, a standard
@@ -848,8 +859,8 @@ evidence for each.
 - **Q9** Persistent volume: three separate locations. [ADR 0010](adr/0010-storage-layout.md)
 - **Q10** Windows desktop session: required (PROC-7), through an optional
   launcher. [ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)
-- **Q12** Interrupt and timeout: graceful stop, then forced kill of the whole
-  tree after a per-process grace period (PROC-5, PROC-6).
+- **Q12** Interrupt and timeout: graceful stop, then forced kill of the
+  tracked tree after a per-process grace period (PROC-5, PROC-6).
 - **Q22** Child processes when only the agent dies: left running.
   [ADR 0003](adr/0003-single-process-no-resume.md)
 - **Q23** Output capture path: straight to files. [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)

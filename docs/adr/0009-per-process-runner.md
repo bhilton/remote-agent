@@ -16,7 +16,7 @@ a second mode. The runner:
 - waits for it and writes the outcome to the process record on disk,
 - enforces the deadline, and
 - carries out interrupts: a graceful stop request first, then a forced kill of
-  the whole process tree after the grace period.
+  the tracked tree after the grace period ([ADR 0051](0051-linux-command-containment.md)).
 
 The agent reads process state from the records on disk and asks runners to
 act. It does not hold process state only in memory.

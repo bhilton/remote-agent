@@ -33,7 +33,11 @@ query options affect only the answer and are excluded from the comparison
 on a repeat.
 
 **Repeating.** A request may carry a `request_id` chosen by the client.
-- With a complete request index, the first request with a `request_id`
+New starts require a complete request index and available containment
+([ADR 0051](0051-linux-command-containment.md)). Apply these checks only
+after handling unambiguous repeats and conflicts.
+
+- When new starts are allowed, the first request with a `request_id`
   starts a process and is answered with status 201.
 - A later request with the same unambiguous `request_id` and the same content starts
   nothing and is answered with status 200 and the process of the first
@@ -51,7 +55,7 @@ on a repeat.
   Comparing the stored fingerprint first lets it reject different content
   even when those other records are unreadable. A read failure cannot
   establish that the command never ran or that it needs a verdict (ADR 0029).
-- With a complete request index, each valid request without a `request_id`
+- When new starts are allowed, each valid request without a `request_id`
   starts a separate process.
 
 **Strictness.** A field in the request body that the agent does not know is
