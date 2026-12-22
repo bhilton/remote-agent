@@ -84,9 +84,11 @@ identity has changed, the process is kept and the agent logs a warning. A
 runner cannot outlive a restart of the system, so the identity is what is
 wrong.
 
-**No locks.** On a file system that has no locks, the runner logs that and
-runs its process. The agent cannot tell whether the runner lives, logs a
-warning once and leaves such processes as they are.
+**No locks.** Linux cgroup recovery requires exclusive ownership
+(ADR 0052). Refuse a cgroup launch if the runner cannot acquire its lock.
+For other mechanisms on a file system without locks the runner logs the
+failure and runs its process. The agent cannot tell whether the runner
+lives, logs a warning once and leaves such processes as they are.
 
 **Asking the runner to act.** The agent writes one file per request into the
 `control` directory of the process, complete under a temporary name and then

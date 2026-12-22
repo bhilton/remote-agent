@@ -135,8 +135,10 @@ under delegated services as root and an ordinary user, including restart
 and the admission contract. Q51.3a implements private cgroup placement,
 graceful signaling, forced termination and empty subtree removal in the
 Linux runner. Q51.3b integrates selection, the startup check, admission,
-service delegation and controller reporting. Recovery and required
-delegated lifecycle coverage remain in Q51.4 and Q51.5.
+service delegation and controller reporting. Q51.4a
+[measured recovery after runner loss](experiments/2026-12-linux-cgroup-recovery.md)
+and settled [recovery policy](adr/0052-linux-cgroup-recovery.md).
+Automatic recovery and required delegated coverage remain below.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -402,8 +404,14 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.4** Resolve runner loss, intentional retention, abandoned groups
-  and uncertain cleanup before relying on completion for idle checks.
+- **Q51.4b** Establish durable ownership before Linux cgroup execution.
+  Verify group identity and lock handling. Preserve intentional retention
+  across removal and reclaim empty groups even with expiry disabled.
+- **Q51.4c** Reconcile lost runners and abandoned groups, including
+  inherited runners. Protect unresolved evidence before enabling recovery.
+- **Q51.4d** Report cleanup separately, refuse new work on unresolved
+  cleanup and verify deletion, expiry, controller and idle prerequisites
+  (ADR 0052). Update OpenAPI, clients and acceptance coverage together.
 - **Q51.5** Require delegated Linux CI coverage. Verify concurrent work,
   service restarts, stop, deadlines and retention under both accounts
   with children that inherit the group, change groups or start a session.

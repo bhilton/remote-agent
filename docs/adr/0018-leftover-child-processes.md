@@ -14,8 +14,9 @@ process behind on purpose.
   for client stop and deadline (ADR 0014, [ADR 0051](0051-linux-command-containment.md)).
 - When the command exits, the runner stops whatever is left of the tree: a
   graceful request, then a forced kill after the process's grace period.
-- The process is reported as finished once the tree is gone. Its exit code is
-  that of the command itself.
+- Wait for the tree to drain within the bound in ADR 0014. Preserve the
+  command's own exit code. For Linux cgroups report cleanup certainty
+  separately from the final outcome (ADR 0052).
 - The record says how many leftover processes were stopped.
 - A start request may set `leftover_children` to `keep`. The runner then
   leaves them running and stops tracking them. This applies only on

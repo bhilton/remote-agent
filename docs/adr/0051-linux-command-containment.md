@@ -16,7 +16,7 @@ Standalone, desktop and recovery launches must remain possible (OPS-1,
 PROC-8, PLAT-4, PRIV-1). An ordinary account may lack delegation.
 Developers need a local launch without provisioning (ADR 0019).
 Q51.2 settles the design. The [plan](../plan.md) tracks implementation
-and verification. Recovery of abandoned groups remains open in Q51.4.
+and verification. See [ADR 0052](0052-linux-cgroup-recovery.md) for recovery.
 
 ## Decision
 
@@ -85,7 +85,9 @@ Preserve the [start and retry rules](0027-start-requests.md) in this order.
    record, reserve no ID and start no runner. Keep diagnostics, files and
    management of readable processes available. Repair and restart before
    retrying with the same request and ID.
-4. After acceptance any supplied ID remains reserved. If placement fails
+4. Before admitting new work also check for unresolved abandoned work
+   (ADR 0052). This condition can clear without a restart.
+5. After acceptance any supplied ID remains reserved. If placement fails
    before execution, record `start_failed` with a diagnostic. A matching
    retry with that ID returns the same process. Never retry with a weaker
    mechanism or infer non-execution from runner loss (ADR 0029).
@@ -106,11 +108,11 @@ checking for survivors and removing its empty group, including on a
 failed launch. Never target the entire service group.
 
 After ordinary exit with `leftover_children: keep`, leave the retained
-children running. Reclamation after the group empties is pending Q51.4.
+children running. Reclaim the group only after it empties.
 A client stop or deadline while the command runs overrides `keep`.
 The runner lock remains the only liveness test for the runner. A populated
 group can outlive its runner. Recovery must distinguish intentional
-retention from abandoned work before acting (Q51.4).
+retention from abandoned work before acting (ADR 0052).
 
 ## Alternatives considered
 

@@ -1,0 +1,102 @@
+# 0052. Recover abandoned Linux command cgroups
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+
+## Context
+
+[Runner loss on Ubuntu](../experiments/2026-12-linux-cgroup-recovery.md)
+left a live command tree even without a recorded start. A failed kill
+could leave a tree behind a finished outcome. Other children survive
+intentionally under ADR 0018. The controller needs to know whether it
+can prepare the next job, and an idle release switch must leave running
+work alone (OPS-2). [ADR 0051](0051-linux-command-containment.md) governs
+new launches. The [plan](../plan.md) tracks implementation.
+
+## Decision
+
+### Establish ownership before execution
+
+For a Linux cgroup launch, require the runner lock and persist evidence
+binding the process to the particular group before the command can run.
+Fail the launch if this cannot be done. Keep that evidence independently
+of removable process history. It must identify the original boot,
+delegation and group instance even across a policy change. Validate
+the evidence and the object being acted on. A PID, path, process ID or
+the replacement agent's configuration alone cannot authorize cleanup.
+
+The agent reconciles ownership at startup, on runner exit and
+periodically even with process expiry disabled. Include inherited
+runners, finished records and groups awaiting reclamation. Coordinate
+with in-flight launches, removal and the final idle check. Never take
+over a live runner's tree. Acquire the runner lock and reread the
+records before deciding that a managed tree is abandoned (ADR 0029).
+A verified reboot ends the old work. Never target a new boot's groups
+using old evidence. If identity, liveness or the records needed to
+authorize termination are uncertain, leave the work alone.
+
+### Decide what must survive
+
+- Preserve a recorded outcome. Without one, a lost runner means
+  `interrupted` even if the start event is missing (REL-2). Never
+  restart the command.
+- A durable ordinary exit with `leftover_children: keep` releases the
+  children from tracking. A late stop file does not reverse that
+  decision (ADR 0031). A request alone grants no release. Loss before
+  publication of the exit leaves verified work subject to cleanup.
+- Persist the release before deletion or expiry can discard the exit
+  evidence. Recover an interrupted handoff from that evidence. Once
+  released, never signal those children. Reclaim the group after it
+  empties, even if the process and its request ID are gone.
+- For verified abandoned work apply the command's graceful stop and
+  forced escalation rules. Respect zero grace and do not restart grace
+  after escalation. Bound each attempt and verify the tree drained.
+  Retry unresolved cleanup automatically. Remove empty groups from
+  the leaves up. Failure to remove a known empty directory is a
+  housekeeping problem.
+
+### Report uncertainty and protect the next job
+
+Report cleanup separately from the immutable command outcome for
+cgroup-managed work. Distinguish confirmed completion, intentional
+retention and unconfirmed cleanup. Later confirmation can resolve
+uncertainty without rewriting the outcome. A bounded wait, a kill
+attempt and a leftover count cannot establish completion.
+
+While abandoned managed work might remain, protect the affected history
+and request ID from deletion and expiry. Expose the condition to the
+controller before workspace preparation. Refuse new execution without
+reserving IDs. Preserve validation, retained repeats and conflicts,
+diagnostics, file access and process management. Clear the refusal when
+reconciliation establishes safety. Healthy concurrent commands do not
+trigger it. Keep this recoverable condition separate from the startup
+probe in ADR 0051.
+
+Return busy for release switches with active runners, managed work or
+uncertain liveness. Intentionally released children and confirmed empty
+groups do not block a switch. Preserve the ability to reclaim them
+across supported upgrades and rollbacks (ADR 0013).
+
+## Alternatives considered
+
+- **Operator cleanup or controller-only checks.** Every controller would
+  need to discover abandoned work from earlier jobs, including history
+  another client might have deleted.
+- **An extra supervisor or service per command.** Adds another failure
+  and deployment boundary to recover. Recovery can wait for the agent
+  to return.
+- **Store ownership only with process history.** Deletion would have to
+  wait for intentionally long-lived helpers or abandon their groups.
+- **Kill every survivor or preserve every keep request.** One destroys
+  released helpers. The other can leave the original test running.
+- **Replace the process outcome with a cleanup error.** Loses evidence
+  such as the command's exit code or the reason for a stop.
+
+## Consequences
+
+If both agent and runner disappear, recovery waits for the next agent.
+Unverifiable ownership can require operator repair. The independent
+record needs a compatibility policy before deployment. The experiment
+does not settle its encoding, identity checks or the API field names.
+The Linux policy adds no claim of equivalent recovery for process
+groups or Windows jobs.

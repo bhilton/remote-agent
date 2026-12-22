@@ -30,6 +30,9 @@ SUT's recovery environment.
   commands or runners are active or the agent cannot establish that they
   are gone, return busy. Leave the work running and queue nothing. The
   controller reconciles outstanding work and decides when to try again.
+  Include unresolved managed cgroup work. Children explicitly released
+  on ordinary exit and verified empty groups do not block a switch
+  ([ADR 0052](0052-linux-cgroup-recovery.md)).
 - When switching, the running agent verifies the checksum and runs the
   selected binary in self-check mode. Serialize the final idle check with
   command admission, including launches in progress and runners still
