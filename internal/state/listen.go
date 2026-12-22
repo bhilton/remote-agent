@@ -17,7 +17,8 @@ import (
 // reads it to find the port.
 //
 // The file can outlive its agent, because an agent that is killed does not
-// remove it. The process ID and start time let a reader tell.
+// remove it. A PID can be reused, so readers must check for a fresh
+// publication and verify the start time against the API (ADR 0022).
 type ListenInfo struct {
 	// Address is the address the agent is bound to, as "ip:port".
 	Address string `json:"address"`

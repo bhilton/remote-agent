@@ -165,7 +165,7 @@ func (s *testService) listen(t *testing.T, previous ListenFile) ListenFile {
 	var err error
 	for w.next() {
 		last, err = readListenFile(t, path)
-		if err == nil && last.PID > 0 && last.PID != previous.PID && !last.StartedAt.Equal(previous.StartedAt) && !w.expired() {
+		if err == nil && last.replaces(previous) && !w.expired() {
 			return last
 		}
 	}
