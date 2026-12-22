@@ -44,6 +44,10 @@ func Command(executable string, dir process.Dir) *exec.Cmd {
 // Problems that do not stop it are written to log, which the agent has
 // pointed at runner.log.
 func Run(dir process.Dir, log io.Writer) error {
+	return runProcess(dir, log, launchDefault)
+}
+
+func runProcess(dir process.Dir, log io.Writer, launch launcher) error {
 	unlock := takeLock(dir, log)
 	defer unlock()
 	// An agent that found no runner for the process has given it an outcome
@@ -67,7 +71,7 @@ func Run(dir process.Dir, log io.Writer) error {
 		fmt.Fprintf(log, "runner: %v\n", err)
 	}
 	run := &run{dir: dir, request: request, journal: journal, log: log}
-	return journal.Append(run.outcome())
+	return journal.Append(run.outcome(launch))
 }
 
 // takeLock takes the runner lock, which tells agents that this runner is
@@ -101,7 +105,7 @@ type run struct {
 
 // outcome starts the command, stays with it until it and what it started
 // are gone, and returns the event that records how it ended.
-func (r *run) outcome() process.Event {
+func (r *run) outcome(launch launcher) process.Event {
 	// A stop that was asked for before the command was started is carried
 	// out by not starting it.
 	if r.dir.StopRequested() {
@@ -111,7 +115,7 @@ func (r *run) outcome() process.Event {
 	if r.request.RunnerVersion == "" || r.request.RunnerVersion != buildinfo.Version {
 		return process.StartFailed(now(), "runner version is missing or does not match the selected release")
 	}
-	cmd, tree, err := start(r.dir, r.request)
+	cmd, tree, err := r.start(launch)
 	if err != nil {
 		return process.StartFailed(now(), err.Error())
 	}

@@ -49,6 +49,8 @@ const (
 	handledExit = 21
 )
 
+var testRunner = Run
+
 func TestMain(m *testing.M) {
 	// The command is checked first: it inherits the environment of the
 	// runner that started it, so both variables are set in it.
@@ -56,7 +58,7 @@ func TestMain(m *testing.M) {
 		os.Exit(commandStandIn(steps))
 	}
 	if dir := os.Getenv(runnerVar); dir != "" {
-		if err := Run(process.Dir(dir), os.Stderr); err != nil {
+		if err := testRunner(process.Dir(dir), os.Stderr); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

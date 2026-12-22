@@ -132,8 +132,10 @@ after stop, deadline and ordinary exit (PROC-5, PROC-6, PROC-11).
 Q51.1 [tested a private cgroup per command](experiments/2026-12-linux-command-cgroups.md)
 under delegated services as root and an ordinary user, including restart
 (REL-4, PRIV-1). Q51.2 settled [Linux containment policy](adr/0051-linux-command-containment.md)
-and the admission contract. The shipped runner still uses process groups
-on Linux. Implementation starts with Q51.3a.
+and the admission contract. Q51.3a implements private cgroup placement,
+graceful signaling, forced termination and empty subtree removal in the
+Linux runner. The serving agent still selects process groups on Linux
+until Q51.3b wires in the policy.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -399,8 +401,6 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.3a** Implement private cgroup placement, graceful signaling,
-  escalation and empty-group removal in the Linux runner (ADR 0051).
 - **Q51.3b** Integrate selection, startup checks, admission, the shipped
   unit and controller visibility. Land configuration and operator docs,
   OpenAPI, the Go client and acceptance cases with the behavior. Exercise

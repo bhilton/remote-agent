@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -12,11 +13,14 @@ import (
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
+type launcher func(*exec.Cmd, string, io.Writer) (processTree, error)
+
 // start starts the command of the request and returns it with the process
 // tree that it is the root of. The command gets no input: its stdin is the
 // null device, because nothing can type to it (interactive input is a
 // non-goal).
-func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, error) {
+func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
+	dir, request := r.dir, r.request
 	cmd, err := command(dir, request)
 	if err != nil {
 		return nil, nil, err
@@ -31,15 +35,20 @@ func start(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, *tree, e
 	// the files open: on Windows that would stop anyone from removing them.
 	defer outputs.close()
 	outputs.attach(cmd)
+	tree, err := launch(cmd, request.ID, r.log)
+	return cmd, tree, err
+}
+
+func launchDefault(cmd *exec.Cmd, _ string, _ io.Writer) (processTree, error) {
 	prepareTree(cmd)
 	if err := cmd.Start(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	tree, err := newTree(cmd)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the command was started but could not be tracked: %w", err)
+		return nil, fmt.Errorf("the command was started but could not be tracked: %w", err)
 	}
-	return cmd, tree, nil
+	return tree, nil
 }
 
 // command returns the command without its surroundings: a script goes to the

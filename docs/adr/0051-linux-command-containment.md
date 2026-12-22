@@ -16,7 +16,7 @@ Standalone, desktop and recovery launches must remain possible (OPS-1,
 PROC-8, PLAT-4, PRIV-1). An ordinary account may lack delegation.
 Developers need a local launch without provisioning (ADR 0019).
 Q51.2 settles the design. The [plan](../plan.md) tracks implementation
-and verification. The shipped Linux runner still uses process groups.
+and verification. The serving agent still selects process groups on Linux.
 
 ## Decision
 
