@@ -21,13 +21,19 @@ func TestRunReportsASignalAsAnExitCode(t *testing.T) {
 	requireExited(t, p, 128+int64(syscall.SIGKILL))
 }
 
-// spawn-session starts a descendant outside the original process group.
+// A new process group can stay in the same session or lead a new one.
 func platformStep(name, value string) (code int, handled bool) {
-	if name == "spawn-session" {
-		if err := spawn(value, func(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }); err != nil {
-			return 98, true
-		}
-		return 0, true
+	var prepare func(*exec.Cmd)
+	switch name {
+	case "spawn-group":
+		prepare = prepareTree
+	case "spawn-session":
+		prepare = func(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+	default:
+		return 0, false
 	}
-	return 0, false
+	if err := spawn(value, prepare); err != nil {
+		return 98, true
+	}
+	return 0, true
 }

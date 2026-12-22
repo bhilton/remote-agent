@@ -148,7 +148,7 @@ groups explicitly in either transport. Require delegated Linux CI coverage
 of group and session changes, retention and restart. A passing
 process-group run cannot qualify cgroup behavior.
 
-### Delegated CI (Q51.5a)
+### Delegated CI (Q51.5a and Q51.5b.1)
 
 Run the delegated tests in both Ubuntu 24.04 test jobs on pull requests
 and pushes to main. Use the existing jobs to reuse the Go build cache
@@ -165,3 +165,11 @@ can hide them. Bound the service lifetime and clean up on failure.
 Keep the shipped-unit lifecycle case separate (ADR 0048). The temporary
 test services provide delegation only and do not qualify desktop or
 recovery installations. Local tests remain opt-in.
+
+Run three children in each runner case so they share one deadline or
+grace period. Check their actual process groups, sessions and cgroup
+membership before triggering the action. Nest the new-session child to
+exercise recursive cleanup. Require a separate result for each child so
+dropping one arrangement cannot leave CI green. A mixed response to
+SIGTERM checks that one holdout still causes escalation after the
+others exit.
