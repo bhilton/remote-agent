@@ -117,9 +117,10 @@ func fixtureWith(t *testing.T, root string, change func(*Options)) *fixture {
 	t.Helper()
 	log := &lockedBuffer{}
 	opts := Options{
-		Store:         process.NewStore(root),
-		Log:           slog.New(slog.NewJSONHandler(log, nil)),
-		RunnerCommand: runnerCommand(""),
+		ContainmentAvailable: true,
+		Store:                process.NewStore(root),
+		Log:                  slog.New(slog.NewJSONHandler(log, nil)),
+		RunnerCommand:        runnerCommand(""),
 	}
 	change(&opts)
 	tracker, err := New(opts)

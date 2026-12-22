@@ -496,11 +496,11 @@ func TestRunWithoutARequestFails(t *testing.T) {
 	}
 }
 
-// The command line that Command builds names the runner role and the
-// directory; the cli package has the test that it is understood.
+// The command line that Command builds names the runner role, directory
+// and selected mechanism; the cli package has the test that it is understood.
 func TestCommand(t *testing.T) {
-	cmd := Command("/opt/agent/remote-agent", process.Dir("/state/processes/X"))
-	want := []string{"/opt/agent/remote-agent", "runner", "--process-dir", "/state/processes/X"}
+	cmd := Command("/opt/agent/remote-agent", process.Dir("/state/processes/X"), "cgroup")
+	want := []string{"/opt/agent/remote-agent", "runner", "--process-dir", "/state/processes/X", "--containment", "cgroup"}
 	if !reflect.DeepEqual(cmd.Args, want) {
 		t.Errorf("got %q, want %q", cmd.Args, want)
 	}

@@ -111,6 +111,14 @@ paths:
         and request content.
 
 
+        With a complete index but unavailable containment, new starts
+        return 503 `containment_unavailable` without reserving an ID or
+        creating a process. Unambiguous repeats and conflicts still work.
+        Repair and restart before retrying with the same ID and content.
+        If placement fails after acceptance, the process is recorded as
+        `start_failed` and its ID remains reserved.
+
+
         A request that is not valid is refused with status 400 and the code
         `invalid_request`. It is not recorded and starts nothing, and its
         `request_id` stays free. One such request names the program of
@@ -1179,7 +1187,17 @@ components:
   schemas:
     Agent:
       type: object
-      required: [version, os, arch, started_at, developer_mode, request_index_complete, boot_id, boot_mode]
+      required:
+        - version
+        - os
+        - arch
+        - started_at
+        - developer_mode
+        - request_index_complete
+        - process_containment
+        - process_containment_available
+        - boot_id
+        - boot_mode
       properties:
         version:
           type: string
@@ -1199,6 +1217,18 @@ components:
           format: date-time
           description: When this agent process started, in UTC.
           example: "2026-12-07T10:15:00.123Z"
+        process_containment:
+          type: string
+          enum: [cgroup, process_group, job_object]
+          description: >
+            Containment selected at startup for new commands. Surviving
+            runners keep their own selection.
+        process_containment_available:
+          type: boolean
+          description: >
+            Whether the selected mechanism passed its startup check.
+            False disables new commands until repair and restart.
+            Individual placement can still fail after acceptance.
         request_index_complete:
           type: boolean
           description: >
@@ -1834,6 +1864,8 @@ components:
                 request with different content.
                 `request_index_incomplete`: incomplete recovery prevents
                 starting work or resolving a duplicate request ID.
+                `containment_unavailable`: the selected mechanism failed
+                its startup check. No new command was accepted.
                 `process_record_unresolved`: recovery protects this record
                 from deletion.
                 `process_not_found`: there is no process with this ID.

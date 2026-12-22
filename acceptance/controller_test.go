@@ -29,9 +29,10 @@ func TestController(t *testing.T) {
 func controllerCases(t *testing.T, mode string) {
 	s := provision(t)
 	cfg := s.config(t)
-	a := startWithCredentials(t, cfg, s.settings()...)
+	settings := append(s.settings(), portableContainment)
+	a := startWithCredentials(t, cfg, settings...)
 	restart := func() {
-		startWithCredentials(t, cfg, append(s.settings(), withSetting("listen", a.Listen.Address))...)
+		startWithCredentials(t, cfg, append(settings, withSetting("listen", a.Listen.Address))...)
 	}
 	controller := func(t *testing.T, options ...string) *exec.Cmd {
 		t.Helper()

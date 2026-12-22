@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -62,6 +63,9 @@ func TestHelp(t *testing.T) {
 			if !strings.Contains(stdout.String(), tc.want) {
 				t.Errorf("stdout %q does not contain %q", stdout.String(), tc.want)
 			}
+			if strings.Contains(stdout.String(), "containment-probe") {
+				t.Error("help exposes internal containment probe")
+			}
 			if stderr.Len() != 0 {
 				t.Errorf("stderr = %q, want nothing", stderr.String())
 			}
@@ -110,7 +114,7 @@ func TestServeRefusesMissingTLSCredentials(t *testing.T) {
 // builds. This parser must understand exactly that, or no process starts.
 func TestRunnerCommandLineIsUnderstood(t *testing.T) {
 	dir := t.TempDir()
-	args := runner.Command("remote-agent", process.Dir(dir)).Args[1:]
+	args := runner.Command("remote-agent", process.Dir(dir), nativeContainment()).Args[1:]
 	var stdout, stderr bytes.Buffer
 	code := Run(context.Background(), args, &stdout, &stderr)
 	// The directory holds no request, so the runner fails, which shows that
@@ -120,9 +124,35 @@ func TestRunnerCommandLineIsUnderstood(t *testing.T) {
 	}
 }
 
+func nativeContainment() string {
+	if runtime.GOOS == "windows" {
+		return "job_object"
+	}
+	return "process_group"
+}
+
 func TestRunnerNeedsItsDirectory(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := Run(context.Background(), []string{"runner"}, &stdout, &stderr); code != ExitUsage {
+	if code := Run(context.Background(), []string{"runner", "--containment", nativeContainment()}, &stdout, &stderr); code != ExitUsage {
 		t.Errorf("exit code = %d (%s), want %d", code, stderr.String(), ExitUsage)
+	}
+}
+
+func TestRunnerRequiresSupportedContainment(t *testing.T) {
+	for _, option := range []string{"", "unknown", "process_group", "job_object", "cgroup"} {
+		args := []string{"runner", "--process-dir", t.TempDir()}
+		if option != "" {
+			args = append(args, "--containment", option)
+		}
+		var stdout, stderr bytes.Buffer
+		code := Run(t.Context(), args, &stdout, &stderr)
+		valid := option == nativeContainment() || option == "cgroup" && runtime.GOOS == "linux"
+		if valid {
+			if code != ExitFailed || !strings.Contains(stderr.String(), "reading the request") {
+				t.Errorf("%q failed to reach runner: %d %s", option, code, stderr.String())
+			}
+		} else if code != ExitUsage || !strings.Contains(stderr.String(), "containment") {
+			t.Errorf("%q: want usage error about containment, got %d %s", option, code, stderr.String())
+		}
 	}
 }

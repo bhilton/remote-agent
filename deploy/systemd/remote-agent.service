@@ -7,6 +7,8 @@ User=root
 ExecStart=/usr/local/bin/remote-agent serve --config /etc/remote-agent/agent.json
 # Tracked commands and their runners must survive an agent restart.
 KillMode=process
+# The runner creates one private cgroup per command.
+Delegate=yes
 Restart=on-failure
 RestartSec=5s
 

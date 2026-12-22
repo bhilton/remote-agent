@@ -17,9 +17,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// RunInCgroup runs the process as Run does, requiring placement in a fresh
+// runInCgroup runs the process as Run does, requiring placement in a fresh
 // cgroup v2 subtree at creation. A placement failure ends the start attempt.
-func RunInCgroup(dir process.Dir, log io.Writer) error {
+func runInCgroup(dir process.Dir, log io.Writer) error {
 	return runProcess(dir, log, launchInCgroup)
 }
 
@@ -44,10 +44,17 @@ func launchInCgroup(cmd *exec.Cmd, id string, log io.Writer) (processTree, error
 	if err := os.Mkdir(group.path, 0o755); err != nil {
 		return nil, err
 	}
-	dir, err := os.Open(group.path)
-	if err != nil {
+	if err := group.start(cmd); err != nil {
 		group.close()
 		return nil, err
+	}
+	return group, nil
+}
+
+func (g *cgroup) start(cmd *exec.Cmd) error {
+	dir, err := os.Open(g.path)
+	if err != nil {
+		return err
 	}
 	defer dir.Close()
 	prepareTree(cmd)
@@ -55,10 +62,9 @@ func launchInCgroup(cmd *exec.Cmd, id string, log io.Writer) (processTree, error
 	cmd.SysProcAttr.UseCgroupFD = true
 	cmd.SysProcAttr.CgroupFD = int(dir.Fd())
 	if err := cmd.Start(); err != nil {
-		group.close()
-		return nil, fmt.Errorf("starting command in cgroup: %w", err)
+		return fmt.Errorf("starting command in cgroup: %w", err)
 	}
-	return group, nil
+	return nil
 }
 
 func runnerCgroup() (string, error) {
@@ -176,18 +182,26 @@ func (g *cgroup) kill() error {
 	return err
 }
 
-func (g *cgroup) alive() bool {
+func (g *cgroup) populated() (bool, error) {
 	data, err := os.ReadFile(filepath.Join(g.path, "cgroup.events"))
 	if err == nil {
 		for line := range strings.SplitSeq(string(data), "\n") {
 			switch line {
 			case "populated 0":
-				return false
+				return false, nil
 			case "populated 1":
-				return true
+				return true, nil
 			}
 		}
 		err = errors.New("missing or invalid populated field")
+	}
+	return false, err
+}
+
+func (g *cgroup) alive() bool {
+	populated, err := g.populated()
+	if err == nil {
+		return populated
 	}
 	// Polling can run throughout grace. Report the uncertainty once.
 	if !g.reported {

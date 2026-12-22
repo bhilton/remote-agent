@@ -20,6 +20,13 @@ the assignment again before resuming a download. The example cannot
 detect reassignment. A retry could run work or replace a file on another
 machine, and collected evidence could mix data from different machines.
 
+Before preparing a production workspace, have the orchestrator read
+`GET /v1/agent`. Require the pinned `version`, `request_index_complete: true`,
+the expected `process_containment` (for example, `cgroup` on Linux) and
+`process_containment_available: true`. Reject missing fields. The example
+leaves this check to the orchestrator. Do not gate recovery of an earlier
+submission on current readiness. It describes new launches only.
+
 Choose a new results directory for each run. The controller refuses even
 an empty existing directory before starting the command. It writes the
 available captured bytes to `stdout` and `stderr` there. Capture is best
@@ -69,6 +76,10 @@ controller again creates a fresh request.
 A 503 `request_index_incomplete` stops submission retries. An earlier
 attempt may have executed. Follow the [agent recovery procedure](../../docs/configuration.md#incomplete-request-recovery)
 before submitting more work.
+
+A 503 `containment_unavailable` also stops retries. Repair containment and
+restart the agent before retrying the same request with the same ID. Preserve
+the original request and ID outside this example if you need that retry.
 
 To investigate a lost reply without starting work, use an authenticated
 API client on the same target. List `GET /v1/processes` without filters.

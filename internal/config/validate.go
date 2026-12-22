@@ -6,6 +6,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strconv"
 	"time"
@@ -104,6 +105,26 @@ func bootModeOf(setting *string) (string, error) {
 		return "", fmt.Errorf(`boot_mode: %q must be one of "normal", "safe" or "recovery"`, *setting)
 	}
 	return *setting, nil
+}
+
+func processContainmentOf(settings *processesFileSettings, dev bool) (string, error) {
+	if settings != nil && settings.containment != nil {
+		if runtime.GOOS != "linux" {
+			return "", fmt.Errorf("processes.containment: only supported on Linux")
+		}
+		value := *settings.containment
+		if value != "cgroup" && value != "process_group" {
+			return "", fmt.Errorf(`processes.containment: %q must be "cgroup" or "process_group"`, value)
+		}
+		return value, nil
+	}
+	if runtime.GOOS == "windows" {
+		return "job_object", nil
+	}
+	if runtime.GOOS == "linux" && !dev {
+		return "cgroup", nil
+	}
+	return "process_group", nil
 }
 
 // maxProcessMaxAgeSeconds keeps the age limit within what a duration holds.

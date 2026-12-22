@@ -5,9 +5,8 @@
 // No setting is read from the environment.
 //
 // The runner role is started by the agent itself, as "remote-agent runner
-// --process-dir <path>" (ADR 0009). That command line is a contract between
-// versions of the agent: a runner is started by the binary that serves at
-// the time.
+// --process-dir <path> --containment <mechanism>" (ADR 0009). The serving
+// agent starts the runner from its own binary.
 package cli
 
 import (
@@ -41,6 +40,7 @@ const description = "An agent that runs on a system under test and serves an API
 type commandLine struct {
 	Serve  serveCommand  `cmd:"" help:"Run the agent."`
 	Runner runnerCommand `cmd:"" help:"Run one tracked process. The agent starts this itself."`
+	Probe  probeCommand  `cmd:"" name:"containment-probe" hidden:""`
 }
 
 // serveCommand is "remote-agent serve".
@@ -51,6 +51,7 @@ type serveCommand struct {
 
 // invocation carries what a command needs besides its own options.
 type invocation struct {
+	stdout io.Writer
 	ctx    context.Context
 	stderr io.Writer
 }
@@ -63,8 +64,22 @@ func (c *serveCommand) Run(inv *invocation) error {
 // runnerCommand is "remote-agent runner". runner.Command builds this command
 // line; the two must change together.
 type runnerCommand struct {
-	ProcessDir string `required:"" placeholder:"PATH" help:"The directory of the process in the state location."`
+	Containment string `required:"" help:"The containment mechanism selected at agent startup."`
+	ProcessDir  string `required:"" placeholder:"PATH" help:"The directory of the process in the state location."`
 }
+
+// Validate rejects incompatible mechanisms before opening the process directory.
+func (c *runnerCommand) Validate() error {
+	if runner.ForContainment(c.Containment) == nil {
+		return fmt.Errorf("unsupported containment %q", c.Containment)
+	}
+	return nil
+}
+
+type probeCommand struct{}
+
+// Run ignores the main context because the probe must survive SIGTERM.
+func (*probeCommand) Run(inv *invocation) error { return runner.ProbeHelper(inv.stdout) }
 
 // Run runs the process and returns when its outcome is recorded.
 //
@@ -72,7 +87,7 @@ type runnerCommand struct {
 // program catches for the agent role. A runner that stopped there would
 // leave its command running with nobody to record how it ends.
 func (c *runnerCommand) Run(inv *invocation) error {
-	return runner.Run(process.Dir(c.ProcessDir), inv.stderr)
+	return runner.ForContainment(c.Containment)(process.Dir(c.ProcessDir), inv.stderr)
 }
 
 // Run executes the command line in args, which excludes the program name, and
@@ -105,7 +120,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "remote-agent: %v\nRun \"remote-agent --help\" for usage.\n", err)
 		return ExitUsage
 	}
-	if err := parsed.Run(&invocation{ctx: ctx, stderr: stderr}); err != nil {
+	if err := parsed.Run(&invocation{stdout: stdout, ctx: ctx, stderr: stderr}); err != nil {
 		fmt.Fprintf(stderr, "remote-agent: %v\n", err)
 		return ExitFailed
 	}

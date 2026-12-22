@@ -24,6 +24,11 @@ type AgentInfo struct {
 	// RequestIndexComplete reports whether startup accounted for every retained
 	// request identity. When false, the agent cannot launch new commands.
 	RequestIndexComplete bool `json:"request_index_complete"`
+	// ProcessContainment names the mechanism selected for new commands.
+	ProcessContainment string `json:"process_containment"`
+	// ProcessContainmentAvailable reports startup readiness, not a guarantee
+	// that placement will succeed for a particular command.
+	ProcessContainmentAvailable bool `json:"process_containment_available"`
 	// BootID identifies the running session of the operating system. It
 	// changes when the system is restarted and stays the same across sleep,
 	// hibernation and a restart of the agent alone. Compare two values for
@@ -47,6 +52,15 @@ type AgentInfo struct {
 	// TempDir is the absolute default temporary directory at startup.
 	TempDir string `json:"temp_dir,omitempty"`
 }
+
+const (
+	// ContainmentCgroup tracks a private Linux cgroup v2 subtree.
+	ContainmentCgroup = "cgroup"
+	// ContainmentProcessGroup tracks members of the original Unix process group.
+	ContainmentProcessGroup = "process_group"
+	// ContainmentJobObject tracks members of a Windows job.
+	ContainmentJobObject = "job_object"
+)
 
 // Boot modes of the system an agent runs on.
 const (

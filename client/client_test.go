@@ -35,19 +35,23 @@ func serverReplying(t *testing.T, status int, body string) (*Client, <-chan stri
 func TestAgent(t *testing.T) {
 	c, seen := serverReplying(t, http.StatusOK,
 		`{"version":"1.2.3","os":"linux","arch":"arm64","started_at":"2026-12-07T10:15:00.5Z","developer_mode":true,
+			"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,
 			"boot_id":"linux:abc","boot_mode":"safe","added_later":1}`)
 	info, err := c.Agent(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := AgentInfo{
-		Version:       "1.2.3",
-		OS:            "linux",
-		Arch:          "arm64",
-		StartedAt:     time.Date(2026, 12, 7, 10, 15, 0, 500000000, time.UTC),
-		DeveloperMode: true,
-		BootID:        "linux:abc",
-		BootMode:      BootModeSafe,
+		Version:                     "1.2.3",
+		OS:                          "linux",
+		Arch:                        "arm64",
+		StartedAt:                   time.Date(2026, 12, 7, 10, 15, 0, 500000000, time.UTC),
+		DeveloperMode:               true,
+		RequestIndexComplete:        true,
+		ProcessContainment:          ContainmentProcessGroup,
+		ProcessContainmentAvailable: true,
+		BootID:                      "linux:abc",
+		BootMode:                    BootModeSafe,
 	}
 	if *info != want {
 		t.Errorf("got %+v, want %+v", *info, want)

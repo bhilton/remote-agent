@@ -297,6 +297,12 @@ func matchesGuestAgent(agent *client.AgentInfo, listen ListenFile) bool {
 	return agent != nil && agent.OS == "linux" && agent.Arch == "arm64" && !agent.DeveloperMode && agent.StartedAt.Equal(listen.StartedAt)
 }
 
+// Readiness applies only to fresh commands. A degraded replacement can
+// still report the boot identity and the outcome of earlier work.
+func guestReady(agent *client.AgentInfo) bool {
+	return agent.RequestIndexComplete && agent.ProcessContainment == client.ContainmentCgroup && agent.ProcessContainmentAvailable
+}
+
 func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (err error) {
 	fields := map[string]any{"case": "pre-reboot rehearsal", "revision": d.revision, "sha256": d.sums, "directory": r.dir, "unit": r.unit, "request_id": r.workload.RequestID, "expected": "exited 6"}
 	if r.requestReboot != nil {
@@ -353,6 +359,10 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 	if !matchesGuestAgent(agent, listen) {
 		r.result.classification = "infrastructure_error"
 		return errors.New("initial agent mismatched")
+	}
+	if !guestReady(agent) {
+		r.result.classification = "infrastructure_error"
+		return errors.New("initial agent unavailable for new commands")
 	}
 	// Even a lost POST reply can leave a runner waiting for the gate.
 	r.releaseNeeded = true

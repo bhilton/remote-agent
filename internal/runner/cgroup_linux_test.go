@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,7 +72,7 @@ const cgroupRunnerVar = "RUNNER_TEST_CGROUP"
 
 func init() {
 	if os.Getenv(cgroupRunnerVar) == "1" {
-		testRunner = RunInCgroup
+		testRunner = runInCgroup
 	}
 }
 
@@ -214,4 +215,33 @@ func exerciseCgroup(t *testing.T, path, name string) {
 	}
 	requireNoFile(t, path)
 	requireGone(t, "session child", pid)
+}
+
+func TestProbeRequiresPositiveEvidence(t *testing.T) {
+	g := &cgroup{path: t.TempDir()}
+	for _, want := range []bool{true, false} {
+		if err := g.checkPopulation(want); err == nil {
+			t.Errorf("accepted unreadable events for %v", want)
+		}
+	}
+	writeFile(g.path+"/cgroup.events", "populated 1\n")
+	if err := g.checkPopulation(false); err == nil {
+		t.Error("accepted populated group after kill")
+	}
+	writeFile(g.path+"/cgroup.procs", "2000000000\n2000000001\n")
+	if err := g.exercise(2000000000, strings.NewReader("R")); err == nil || !strings.Contains(err.Error(), "expected only") {
+		t.Errorf("multiple members: %v", err)
+	}
+	for _, reply := range []string{"", "X"} {
+		if err := acknowledgement(strings.NewReader(reply), 'T'); err == nil {
+			t.Errorf("accepted %q as SIGTERM receipt", reply)
+		}
+	}
+}
+
+func TestProbeLifetime(t *testing.T) {
+	var out bytes.Buffer
+	if err := probeHelper(&out, time.Millisecond); err == nil || out.String() != "R" {
+		t.Errorf("orphaned helper returned %v, replies %q", err, out.String())
+	}
 }

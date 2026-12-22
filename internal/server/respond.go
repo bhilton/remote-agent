@@ -20,6 +20,7 @@ const (
 	codeDiskFull                = "disk_full"
 	codeInvalidRequest          = "invalid_request"
 	codeRequestTooLarge         = "request_too_large"
+	codeContainmentUnavailable  = "containment_unavailable"
 	codeRequestIndexIncomplete  = "request_index_incomplete"
 	codeProcessRecordUnresolved = "process_record_unresolved"
 	codeRequestIDReused         = "request_id_reused"
@@ -108,6 +109,8 @@ func (a *api) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, codeNotFinished, "the process has not finished; stop it first")
 	case errors.Is(err, tracker.ErrRequestIndexIncomplete):
 		writeError(w, http.StatusServiceUnavailable, codeRequestIndexIncomplete, "Request recovery is incomplete. Reconcile earlier attempts, repair the records and restart the agent.")
+	case errors.Is(err, tracker.ErrContainmentUnavailable):
+		writeError(w, http.StatusServiceUnavailable, codeContainmentUnavailable, "Process containment is unavailable. Repair the installation and restart the agent before retrying the same request.")
 	case errors.Is(err, tracker.ErrProcessRecordUnresolved):
 		writeError(w, http.StatusConflict, codeProcessRecordUnresolved, "Startup could not establish a unique request identity for this process.")
 	case errors.Is(err, tracker.ErrRequestIDReused):

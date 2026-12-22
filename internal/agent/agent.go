@@ -133,6 +133,9 @@ func logStart(log *slog.Logger, cfg *config.Config, configPath string, unknown [
 			log.Warn("developer mode: tls settings ignored")
 		}
 	}
+	if cfg.ProcessContainment == "process_group" {
+		log.Warn("process_group containment: descendants changing process groups may outlive a reported stop or exit and escape the leftover count")
+	}
 	for _, name := range unknown {
 		log.Warn("unknown setting ignored", "setting", name)
 	}
@@ -153,7 +156,7 @@ func onLoopback(address net.Addr) bool {
 // the right one.
 func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, started time.Time) error {
 	bootID, bootMode := bootOf(log, cfg)
-	processes, err := newTracker(log, cfg, layout, bootID)
+	processes, err := newTracker(ctx, log, cfg, layout, bootID)
 	if err != nil {
 		return err
 	}
@@ -172,16 +175,18 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		})
 	}
 	description := server.AgentInfo{
-		Version:              buildinfo.Version,
-		OS:                   runtime.GOOS,
-		Arch:                 runtime.GOARCH,
-		StartedAt:            started,
-		DeveloperMode:        cfg.DeveloperMode,
-		RequestIndexComplete: processes.RequestIndexComplete(),
-		BootID:               bootID,
-		BootMode:             bootMode,
-		StateDir:             absoluteDirectory(cfg.StateDir),
-		TempDir:              absoluteDirectory(os.TempDir()),
+		Version:                     buildinfo.Version,
+		OS:                          runtime.GOOS,
+		Arch:                        runtime.GOARCH,
+		StartedAt:                   started,
+		DeveloperMode:               cfg.DeveloperMode,
+		RequestIndexComplete:        processes.RequestIndexComplete(),
+		ProcessContainment:          cfg.ProcessContainment,
+		ProcessContainmentAvailable: processes.ContainmentAvailable(),
+		BootID:                      bootID,
+		BootMode:                    bootMode,
+		StateDir:                    absoluteDirectory(cfg.StateDir),
+		TempDir:                     absoluteDirectory(os.TempDir()),
 	}
 	cwd, _ := os.Getwd()
 	description.Cwd = absoluteDirectory(cwd)
@@ -268,16 +273,22 @@ func sweep(ctx context.Context, processes *tracker.Tracker, maxAge time.Duration
 
 // newTracker returns the tracker for the processes in the state location.
 // Runners are started from the binary that is running now.
-func newTracker(log *slog.Logger, cfg *config.Config, layout state.Layout, bootID string) (*tracker.Tracker, error) {
+func newTracker(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, bootID string) (*tracker.Tracker, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("finding the agent's own binary: %w", err)
 	}
+	containment := cfg.ProcessContainment
+	checkErr := runner.CheckContainment(ctx, executable, containment)
+	if checkErr != nil {
+		log.Error("process containment unavailable, new commands disabled until repair and restart", "process_containment", containment, "error", checkErr.Error())
+	}
 	processes, err := tracker.New(tracker.Options{
-		Store: process.NewStore(layout.ProcessesDir()),
-		Log:   log,
+		ContainmentAvailable: checkErr == nil,
+		Store:                process.NewStore(layout.ProcessesDir()),
+		Log:                  log,
 		RunnerCommand: func(dir process.Dir) *exec.Cmd {
-			return runner.Command(executable, dir)
+			return runner.Command(executable, dir, containment)
 		},
 		BootID: bootID,
 		MaxAge: cfg.ProcessMaxAge,

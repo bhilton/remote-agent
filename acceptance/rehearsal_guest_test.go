@@ -80,7 +80,7 @@ sync remote-agent testprog agent.json agent.crt agent.key client-ca.crt marker .
 
 func (r *rehearsal) startService() string {
 	return fmt.Sprintf(`d=%s
-sudo -n systemd-run --quiet --collect --unit=%s --description="$d" --uid="$(id -u)" --property=Type=exec --property=Restart=no --property=KillMode=process -- "$d/remote-agent" serve --config "$d/agent.json"`, r.dir, r.unit)
+sudo -n systemd-run --quiet --collect --unit=%s --description="$d" --uid="$(id -u)" --property=Type=exec --property=Restart=no --property=Delegate=yes --property=KillMode=process -- "$d/remote-agent" serve --config "$d/agent.json"`, r.dir, r.unit)
 }
 
 func (r *rehearsal) discoverService() string {
@@ -127,12 +127,13 @@ func (r *rehearsal) bindService(ctx context.Context, out string) (ListenFile, er
 // A lost launch reply leaves the unique description as the ownership check.
 func (r *rehearsal) checkUnit() string {
 	script := fmt.Sprintf(`unit=%s
-properties=$(systemctl show "$unit" -p Description -p ActiveState -p MainPID -p InvocationID)
+properties=$(systemctl show "$unit" -p Description -p Delegate -p ActiveState -p MainPID -p InvocationID)
 check() { printf '%%s\n' "$properties" | grep -Fxq "$1"; }
 check Description=%s
 `, r.unit, r.dir)
 	if r.invocation != "" {
-		script += fmt.Sprintf(`check ActiveState=active
+		script += fmt.Sprintf(`check Delegate=yes
+check ActiveState=active
 check MainPID=%d
 check InvocationID=%s
 `, r.pid, r.invocation)
@@ -168,7 +169,14 @@ test -n "$group"
 timeout %.9fs sh -ec 'while test "$(cat "$1")" != "$2"; do sleep 0.05; done' sh "/sys/fs/cgroup$group/cgroup.procs" %d
 `, r.request.Seconds(), r.pid)
 		}
-		_, stopErr := r.command(ctx, script+`sudo -n systemctl stop "$unit"`, nil)
+		script += `sudo -n systemctl stop "$unit"`
+		if success {
+			// cgroup.procs omits nested command groups. After stop the
+			// recursive populated flag must clear before state can go away.
+			script += fmt.Sprintf(`
+timeout %.9fs sh -eu -c '%s' sh "/sys/fs/cgroup$group"`, r.request.Seconds(), bootDrain)
+		}
+		_, stopErr := r.command(ctx, script, nil)
 		stopped = stopErr == nil
 		err = errors.Join(err, stopErr)
 	}

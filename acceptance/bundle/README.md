@@ -112,7 +112,10 @@ sudo env REMOTE_AGENT_SYSTEMD=1 ./suite/acceptance.test -test.v \
     -test.timeout=5m -test.run='^TestSystemdLifecycle$'
 ```
 
-Require passes for `restart`, `stop-start` and `kill-main`. Each case
+Require passes for `placement-failure`, `restart`, `stop-start` and
+`kill-main`. The first case temporarily limits the test unit's
+`cgroup.max.descendants` to zero after startup. It checks that failed
+placement prevents execution and preserves the request ID. Each case
 loads a temporary copy under a unique name in `/run/systemd/system`,
 overrides the start command for private loopback mutual TLS and state,
 and reloads the system manager. Cleanup stops the unit, clears surviving

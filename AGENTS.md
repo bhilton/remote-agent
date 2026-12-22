@@ -218,10 +218,10 @@ The design is in `docs/design.md`, and decisions are recorded in
   itself the runner looks neither for a stop request nor at the deadline:
   leftover processes keep the grace period that began at the exit. Do not
   make a stop end them sooner without a new decision.
-- The runner keeps the command's tree in a process group on Unix and in a job
-  object on Windows (`internal/runner/tree_*.go`, ADR 0014). For Linux cgroup
-  containment, place the command at creation and never retry a failed
-  placement with process groups (ADR 0051).
+- Pass containment explicitly to every runner. Never retry a failed cgroup
+  placement with process groups. Portable Linux tests that require no
+  delegation must leave the shipped unit and default-selection tests
+  exercising their real defaults (ADR 0051).
 - The runner finds a program named without a directory in its own `PATH`,
   which is safe only because the agent refuses a start request that names
   its program that way and sets `PATH` in `env` (or `PATHEXT` on Windows):
@@ -243,8 +243,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   [saved fixtures](acceptance/testdata/processes/README.md) so writer
   changes cannot hide reader regressions (ADR 0021).
 - The runner is the same binary, started as `remote-agent runner
-  --process-dir <dir>`. Until the first deployed version the records may
-  change freely (ADR 0021). From then on they are a contract between
+  --process-dir <dir> --containment <mechanism>`. Until the first deployed
+  version the records may change freely (ADR 0021). From then on they are a contract between
   versions of the binary and change only by adding fields; `docs/plan.md`
   holds the step that freezes them, in M7. Add each deployed fixture set
   in a new directory so older readers and writers cannot drift together

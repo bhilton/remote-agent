@@ -98,7 +98,7 @@ if [[ $(go env GOOS) == linux ]]; then
     grep -Fq -- '--- SKIP: TestSystemdLifecycle (' disabled.log
     if [[ ${REMOTE_AGENT_SYSTEMD:-} == 1 ]]; then
         sudo env REMOTE_AGENT_SYSTEMD=1 "$suite" -test.timeout=5m -test.v -test.run='^TestSystemdLifecycle$' | tee service.log
-        for event in restart stop-start kill-main; do
+        for event in placement-failure restart stop-start kill-main; do
             grep -Fq -- "--- PASS: TestSystemdLifecycle/$event (" service.log
         done
         # Only cleanup stops the service in this case. A short observation

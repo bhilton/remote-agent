@@ -32,6 +32,11 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	if !t.RequestIndexComplete() {
 		return nil, false, ErrRequestIndexIncomplete
 	}
+	// Replays launch nothing, and incomplete recovery takes precedence
+	// over a failed containment check (ADR 0051).
+	if !t.ContainmentAvailable() {
+		return nil, false, ErrContainmentUnavailable
+	}
 	accepted := now()
 	id := t.ids.Next(accepted)
 	// The process is this agent's own from before its records exist. From

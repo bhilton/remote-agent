@@ -22,7 +22,7 @@ const frameworkDumpRepeats = 1024
 // TestFrameworkWorkflow exercises a controller that must keep evidence even
 // when the command reports a failed test.
 func TestFrameworkWorkflow(t *testing.T) {
-	covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-4", "FILE-5", "LOG-2", "LOG-3", "LOG-4", "PROC-2", "OPS-8")
+	covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-4", "FILE-5", "LOG-2", "LOG-3", "LOG-4", "PROC-2", "OPS-7", "OPS-8", "ADR 0051")
 	t.Parallel()
 	bothModes(t, frameworkWorkflow)
 }
@@ -30,8 +30,6 @@ func TestFrameworkWorkflow(t *testing.T) {
 func frameworkWorkflow(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
 	ctx := caseContext(t)
-	assigned := t.TempDir()
-	evidence := t.TempDir()
 	info, err := agent.Client.Agent(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +37,16 @@ func frameworkWorkflow(t *testing.T, mode agentMode) {
 	if info.OS != runtime.GOOS || info.Arch != runtime.GOARCH || info.StateDir == "" {
 		t.Fatalf("unexpected target %s/%s with state %q", info.OS, info.Arch, info.StateDir)
 	}
+	// These portable cases deliberately accept process groups on Linux.
+	want := client.ContainmentProcessGroup
+	if runtime.GOOS == "windows" {
+		want = client.ContainmentJobObject
+	}
+	if info.Version != "0.0.0-dev" || !info.RequestIndexComplete || info.ProcessContainment != want || !info.ProcessContainmentAvailable {
+		t.Fatalf("agent not ready for this job: %+v", info)
+	}
+	assigned := t.TempDir()
+	evidence := t.TempDir()
 	for _, dir := range []string{assigned, info.StateDir} {
 		space, err := agent.Client.FilesystemSpace(ctx, dir)
 		if err != nil || space.AvailableBytes == 0 {

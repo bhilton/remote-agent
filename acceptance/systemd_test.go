@@ -26,6 +26,7 @@ func TestShippedSystemdUnit(t *testing.T) {
 		"Service.ExecStart":  "/usr/local/bin/remote-agent serve --config /etc/remote-agent/agent.json",
 		"Unit.After":         "network.target",
 		"Install.WantedBy":   "multi-user.target",
+		"Service.Delegate":   "yes",
 		"Service.KillMode":   "process",
 		"Service.Restart":    "on-failure",
 		"Service.RestartSec": "5s",

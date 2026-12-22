@@ -188,3 +188,47 @@ func TestRecoveryDiagnosticsAtErrorLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestContainmentUnavailable(t *testing.T) {
+	for _, incomplete := range []bool{false, true} {
+		root := storeRoot(t)
+		known := retained(t, root, "known", "prog")
+		broken := retained(t, root, "broken", "prog")
+		writeRecoveryFile(t, filepath.Join(root, broken, "request.json"), `{"format":2,"id":"`+broken+`","request_id":"broken"}`)
+		want := ErrContainmentUnavailable
+		if incomplete {
+			damage(t, root, retained(t, root, "lost", "prog"))
+			want = ErrRequestIndexIncomplete
+		}
+		f := fixtureWith(t, root, func(opts *Options) {
+			opts.ContainmentAvailable = false
+			opts.RunnerCommand = func(process.Dir) *exec.Cmd { t.Fatal("unexpected launch"); return nil }
+		})
+		before, err := os.ReadDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = f.Start(&process.Request{})
+		if _, ok := errors.AsType[*process.InvalidError](err); !ok {
+			t.Errorf("invalid request: %v", err)
+		}
+		for _, id := range []string{"fresh", ""} {
+			if p, created, err := f.Start(&process.Request{RequestID: id, Argv: []string{"prog"}}); created || p != nil || !errors.Is(err, want) {
+				t.Errorf("id %q: got %v, created %v, error %v, want %v", id, p, created, err, want)
+			}
+		}
+		if after, err := os.ReadDir(root); err != nil || len(after) != len(before) || len(f.byRequestID) != 2 {
+			t.Fatalf("directories %v, index %v, error %v", after, f.byRequestID, err)
+		}
+		if p, created, err := f.Start(&process.Request{RequestID: "known", Argv: []string{"prog"}}); created || err != nil || p == nil || p.ID != known {
+			t.Errorf("replay: %v, %v, %v", p, created, err)
+		}
+		if _, created, err := f.Start(&process.Request{RequestID: "known", Argv: []string{"other"}}); created || !errors.Is(err, ErrRequestIDReused) {
+			t.Errorf("conflict: %v, %v", created, err)
+		}
+		_, readErr := f.Get(broken)
+		if _, created, err := f.Start(&process.Request{RequestID: "broken", Argv: []string{"prog"}}); created || err == nil || readErr == nil || err.Error() != readErr.Error() {
+			t.Errorf("unreadable: %v, %v, want %v", created, err, readErr)
+		}
+	}
+}
