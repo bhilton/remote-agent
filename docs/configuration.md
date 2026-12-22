@@ -248,7 +248,9 @@ processes/
     request.json     what was asked for
     script.sh|.bat   the command text, when it was given as a script
     runner.lock      locked by the runner for as long as it lives; empty
-    cgroup.pending   empty marker requiring a Linux cgroup ownership check
+    cgroup.pending   Linux cgroup awaiting cleanup or release
+    cgroup.confirmed managed work verified gone
+    cgroup.released  kept children intentionally released
     runner.ndjson    what happened: one JSON line each when the command started, when a stop began, when the rest was killed and when it ended
     runner.log       what the runner printed about its own problems; normally empty
     control/
@@ -444,6 +446,14 @@ mark the group as released. You can then remove the process history
 while a helper continues running. The agent checks for empty groups at
 startup, after runner exit and once a minute even with expiry disabled
 or a different containment setting. It leaves released children alone.
+
+For a finished process with cgroup ownership, check `cleanup` separately
+from the outcome. A wait can return `unconfirmed` while recovery is
+underway. Read the process again to check progress. The agent renames
+the pending marker to `cgroup.confirmed` when it verifies that managed
+work is gone, or to `cgroup.released` when it releases kept children.
+A `released` result persists even after those children exit. An absent
+field gives no assurance about surviving work.
 
 If deletion returns 409 `cleanup_unconfirmed`, keep the request ID and
 inspect the agent and runner logs. Check state storage, permissions and

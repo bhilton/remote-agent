@@ -1391,11 +1391,12 @@ components:
       enum: [stop, keep]
       default: stop
       description: >
-        What happens to processes that the command started and that are still
-        running when it ends. `stop`: they are stopped, and the process is
-        finished once they are gone. `keep`: they are left running and are no
-        longer tracked. A stop request and the deadline end them in both
-        cases, because they act while the command is still running.
+        With `stop`, the runner attempts to stop children that remain after
+        the command exits. A finished outcome alone does not establish
+        that the tree is gone. See `cleanup` for Linux cgroup commands.
+        With `keep`, ordinary exit leaves those children running and
+        releases them from tracking. A stop or deadline while the command
+        runs applies to the tracked tree under either policy.
     Capture:
       type: object
       description: Where stdout and stderr of the process go.
@@ -1542,6 +1543,18 @@ components:
           $ref: "#/components/schemas/LeftoverChildren"
         stop:
           $ref: "#/components/schemas/Stop"
+        cleanup:
+          type: string
+          enum: [confirmed, released, unconfirmed]
+          description: >
+            Reported for finished processes with Linux cgroup ownership.
+            `confirmed` means the agent verified that managed work is gone.
+            `released` means the agent intentionally released kept children
+            after ordinary exit, even if they have since exited.
+            `unconfirmed` means neither disposition has been established.
+            A later read can resolve cleanup without changing the outcome.
+            Waiting for completion does not wait for cleanup. An absent
+            field provides no assurance that the tree is gone.
         leftover_children_stopped:
           type: integer
           minimum: 0

@@ -41,6 +41,16 @@ const (
 	OutcomeInterrupted = "interrupted"
 )
 
+// Cleanup dispositions of a finished Linux cgroup command.
+const (
+	// CleanupConfirmed means the agent verified that managed work is gone.
+	CleanupConfirmed = "confirmed"
+	// CleanupReleased means the agent intentionally released kept children.
+	CleanupReleased = "released"
+	// CleanupUnconfirmed means neither disposition has been established yet.
+	CleanupUnconfirmed = "unconfirmed"
+)
+
 // Reasons for the stop of a process.
 const (
 	// StopReasonClient means a client asked for the stop.
@@ -63,7 +73,7 @@ const (
 
 // What happens to the processes that a command leaves behind when it ends.
 const (
-	// LeftoverStop stops them. The process is finished once they are gone.
+	// LeftoverStop asks the runner to stop remaining children.
 	// It is the default.
 	LeftoverStop = "stop"
 	// LeftoverKeep leaves them running. They are no longer tracked.
@@ -142,6 +152,9 @@ type Process struct {
 	State string `json:"state"`
 	// Outcome says how a finished process ended. It is empty before that.
 	Outcome string `json:"outcome"`
+	// Cleanup can change after completion. Empty or unknown values give
+	// no assurance that the command's tree is gone.
+	Cleanup string `json:"cleanup,omitempty"`
 	// ExitCode is the exit code of the command. It is set when the outcome
 	// is OutcomeExited, and for OutcomeStopped and OutcomeTimedOut when the
 	// command ended before it had to be ended by force. Otherwise it is nil.

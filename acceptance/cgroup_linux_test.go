@@ -67,12 +67,31 @@ func TestCgroupRetention(t *testing.T) {
 	}
 	b := replace()
 	check("released")
+	if got := waitFinished(t, b, p.ID).Cleanup; got != client.CleanupReleased {
+		t.Fatalf("after handoff: cleanup %q", got)
+	}
+	repeat, created, err := b.Client.StartProcess(t.Context(), req, client.ProcessOptions{})
+	if err != nil || created || repeat.ID != p.ID || repeat.Cleanup != client.CleanupReleased {
+		t.Fatalf("repeat after release: %+v, created %v, err %v", repeat, created, err)
+	}
+	listed, err := b.Client.Processes(t.Context(), client.ProcessFilter{})
+	if err != nil || len(listed) != 1 || listed[0].Cleanup != client.CleanupReleased {
+		t.Fatalf("list after release: %+v, err %v", listed, err)
+	}
+	stopped, _, err := b.Client.StopProcess(t.Context(), p.ID)
+	if err != nil || stopped.Cleanup != client.CleanupReleased {
+		t.Fatalf("late stop after release: %+v, err %v", stopped, err)
+	}
 	if err := b.Client.DeleteProcess(t.Context(), p.ID); err != nil {
 		t.Fatal(err)
 	}
 	requireUnknown(t, b, p.ID)
 	other := startProcess(t, b, client.StartRequest{RequestID: req.RequestID, Argv: steps("exit:0")})
-	requireExited(t, waitFinished(t, b, other.ID), 0)
+	plain := waitFinished(t, b, other.ID)
+	requireExited(t, plain, 0)
+	if plain.Cleanup != "" {
+		t.Fatalf("process group reported cleanup %q", plain.Cleanup)
+	}
 	b.Stop()
 	c := replace()
 	check("released")

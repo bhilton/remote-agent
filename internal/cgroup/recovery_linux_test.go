@@ -107,7 +107,7 @@ func TestFailedReleaseNeverForces(t *testing.T) {
 	}
 	keep, grace := true, int64(process.DefaultGraceSeconds)
 	o := owner{State: managed, Keep: &keep, Grace: &grace}
-	path, _ := paths(dir, testID)
+	path := ownerPath(dir, testID)
 	// The missing owner directory makes release fail. A retry should still
 	// classify the exit as release, without touching the signal descriptor.
 	if _, err := o.act(dir, path, nil, true); !errors.Is(err, os.ErrNotExist) {

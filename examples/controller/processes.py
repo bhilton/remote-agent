@@ -165,7 +165,15 @@ def summary(process: dict[str, object]) -> dict[str, object]:
         process.get("exit_code")
     ) is not int:
         raise ValueError("invalid exit code")
-    fields = ("request_id", "id", "outcome", "exit_code", "detail", "interrupt_reason")
+    fields = (
+        "request_id",
+        "id",
+        "outcome",
+        "exit_code",
+        "detail",
+        "interrupt_reason",
+        "cleanup",
+    )
     return {name: process[name] for name in fields if name in process}
 
 

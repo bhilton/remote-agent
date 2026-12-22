@@ -142,6 +142,7 @@ type processBody struct {
 	State      string            `json:"state"`
 	Outcome    string            `json:"outcome,omitempty"`
 	ExitCode   *int64            `json:"exit_code,omitempty"`
+	Cleanup    string            `json:"cleanup,omitempty"`
 	Detail     string            `json:"detail,omitempty"`
 	AcceptedAt time.Time         `json:"accepted_at"`
 	StartedAt  *time.Time        `json:"started_at,omitempty"`
@@ -178,12 +179,13 @@ type outputBody struct {
 	More *bool  `json:"more,omitempty"`
 }
 
-func processBodyOf(p *process.Process) processBody {
+func (a *api) processBodyOf(p *process.Process) processBody {
 	body := processBody{
 		ID:         p.ID,
 		RequestID:  p.RequestID,
 		State:      p.State,
 		Outcome:    p.Outcome,
+		Cleanup:    a.processes.Cleanup(p),
 		ExitCode:   p.ExitCode,
 		Detail:     responseDetail(p.Detail),
 		AcceptedAt: p.AcceptedAt,
@@ -235,7 +237,7 @@ func outputBodyOf(output *process.Output) *outputBody {
 }
 
 func (a *api) writeProcess(w http.ResponseWriter, status int, p *process.Process, includeOutput bool) {
-	body := processBodyOf(p)
+	body := a.processBodyOf(p)
 	if includeOutput {
 		if err := body.Stdout.include(p.Stdout); err != nil {
 			a.fail(w, err)

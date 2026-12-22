@@ -36,6 +36,9 @@ func TestCgroupRecovery(t *testing.T) {
 	}
 	p := startProcess(t, a, req)
 	awaitFile(t, pid)
+	if p.Cleanup != "" {
+		t.Fatalf("unfinished process reports cleanup %q", p.Cleanup)
+	}
 	a.Stop()
 	b := launch()
 	killRunner(t, pid)
@@ -46,7 +49,11 @@ func TestCgroupRecovery(t *testing.T) {
 	if w.expired() {
 		t.Fatalf("abandoned child did not receive SIGTERM without a client read (%s)", w)
 	}
-	requireInterrupted(t, waitFinished(t, b, p.ID), client.InterruptRunnerLost)
+	lost := waitFinished(t, b, p.ID)
+	requireInterrupted(t, lost, client.InterruptRunnerLost)
+	if lost.Cleanup != client.CleanupUnconfirmed {
+		t.Fatalf("during grace: cleanup %q", lost.Cleanup)
+	}
 	requireErrorCode(t, b.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
 	requireRepeat(t, b, req, p.ID)
 	// A long grace must not hold up a second, locally reaped command.
@@ -72,7 +79,13 @@ func TestCgroupRecovery(t *testing.T) {
 	if running(t, address) || !running(t, sibling) {
 		t.Fatal("expected only the healthy sibling to survive")
 	}
-	requireInterrupted(t, waitFinished(t, c, p.ID), client.InterruptRunnerLost)
+	c.Stop()
+	c = launch()
+	final := waitFinished(t, c, p.ID)
+	requireInterrupted(t, final, client.InterruptRunnerLost)
+	if final.Cleanup != client.CleanupConfirmed {
+		t.Fatalf("after reclamation and restart: cleanup %q", final.Cleanup)
+	}
 	if err := c.Client.DeleteProcess(t.Context(), p.ID); err != nil {
 		t.Fatal(err)
 	}

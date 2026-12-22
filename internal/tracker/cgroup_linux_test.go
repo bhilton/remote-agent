@@ -183,3 +183,55 @@ func TestRecoveryDistinguishesMissingAndHeldLocks(t *testing.T) {
 		t.Fatalf("read after lock loss: %+v, %v", p, err)
 	}
 }
+
+func TestCleanupGuardsWithdrawal(t *testing.T) {
+	for _, kind := range []string{"conflict", "symlink", "nonempty"} {
+		t.Run(kind, func(t *testing.T) {
+			f := fixtureWith(t, storeRoot(t), func(o *Options) { o.MaxAge = time.Hour })
+			p := f.waitFinished(f.finishedWithRequestID("retained").ID)
+			if got := f.Cleanup(p); got != "" {
+				t.Fatalf("ordinary process: %q", got)
+			}
+			dir := string(f.store.Dir(p.ID))
+			confirmed, released := filepath.Join(dir, "cgroup.confirmed"), filepath.Join(dir, "cgroup.released")
+			var err error
+			switch kind {
+			case "conflict":
+				if err := os.WriteFile(confirmed, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				err = os.WriteFile(released, nil, 0600)
+			case "symlink":
+				err = os.Symlink(filepath.Join(dir, "runner.lock"), released)
+			case "nonempty":
+				err = os.WriteFile(released, []byte("invalid"), 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Cleanup(&process.Process{ID: p.ID, State: process.StateRunning}); got != "" {
+				t.Fatalf("running: %q", got)
+			}
+			if got := f.Cleanup(p); got != "unconfirmed" {
+				t.Fatalf("invalid marker: %q", got)
+			}
+			f.RemoveExpired(p.FinishedAt.Add(2 * time.Hour))
+			if err := f.Delete(p.ID); !errors.Is(err, ErrCleanupUnconfirmed) {
+				t.Fatalf("delete: %v", err)
+			}
+			if err := os.Remove(released); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(confirmed, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Cleanup(p); got != "confirmed" {
+				t.Fatalf("repaired: %q", got)
+			}
+			f.RemoveExpired(p.FinishedAt.Add(2 * time.Hour))
+			if _, err := f.Get(p.ID); !errors.Is(err, process.ErrNotFound) {
+				t.Fatalf("expiry: %v", err)
+			}
+		})
+	}
+}
