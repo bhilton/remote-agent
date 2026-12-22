@@ -149,7 +149,8 @@ cover response time, throughput and marker publication.
 Q51.4d.2 checks outstanding cleanup before new work and reports dynamic
 readiness to controllers. [Admission measurements](experiments/2026-12-linux-cgroup-admission.md)
 cover active commands, released helpers and retained history.
-Required delegated coverage remains below.
+Q51.5a requires delegated tests in both Ubuntu jobs as root and an
+ordinary user. Q51.5b remains open for the full behavioral matrix.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -415,7 +416,7 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.5** Require delegated Linux CI coverage. Verify concurrent work,
+- **Q51.5b** Extend delegated Linux coverage. Verify concurrent work,
   service restarts, stop, deadlines and retention under both accounts
   with children that inherit the group, change groups or start a session.
   Check standalone, desktop and recovery launches separately.

@@ -22,6 +22,7 @@ func TestCgroupRecovery(t *testing.T) {
 		return startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup, "max_age_seconds": 0}))
 	}
 	a := launch()
+	requireDelegatedAgent(t, a)
 	scratch := t.TempDir()
 	pid, asked := filepath.Join(scratch, "pid"), filepath.Join(scratch, "asked")
 	address, sibling := filepath.Join(scratch, "address"), filepath.Join(scratch, "sibling")
@@ -125,6 +126,7 @@ func TestCgroupReplacedLock(t *testing.T) {
 	}
 	config := inConfigDir(t.TempDir())
 	a := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup}))
+	requireDelegatedAgent(t, a)
 	hold := newGate(t)
 	pid := filepath.Join(t.TempDir(), "pid")
 	p := startProcess(t, a, client.StartRequest{Argv: steps("ppid:"+pid, "await:"+hold.path), GraceSeconds: client.Seconds(0)})
@@ -172,6 +174,7 @@ func TestCgroupConcurrentAdmission(t *testing.T) {
 		t.Skip("requires delegated cgroup v2")
 	}
 	a := startAgent(t, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup}))
+	requireDelegatedAgent(t, a)
 	for range 8 {
 		t.Run("controller", func(t *testing.T) {
 			t.Parallel()

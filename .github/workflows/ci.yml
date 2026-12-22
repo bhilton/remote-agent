@@ -66,6 +66,7 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Run the portable acceptance suite outside the checkout
+        id: portable
         shell: bash
         run: |
           archive="$(mktemp -d)/acceptance.tar.gz"
@@ -76,6 +77,18 @@ jobs:
           done
           if [[ $RUNNER_OS == Linux ]]; then export REMOTE_AGENT_SYSTEMD=1; fi
           bash acceptance/bundle/check.sh "$archive" ${{ matrix.runner == 'ubuntu-24.04' && 'full' || 'selected' }}
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - name: Require delegated cgroup tests as the runner and root
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        env:
+          ARCHIVE: ${{ steps.portable.outputs.archive }}
+        run: |
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          tar -xzf "$ARCHIVE" -C "$dir"
+          go test -c -o "$dir/" ./internal/runner ./internal/cgroup ./internal/cli
+          bash acceptance/bundle/check-delegated.sh "$dir"
       # The race detector needs cgo and a C compiler. It instruments the test
       # binaries; the agent that the acceptance suite starts is still built
       # without cgo and is not instrumented.

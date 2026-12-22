@@ -147,3 +147,21 @@ Where containment is incidental, portable Linux tests can select process
 groups explicitly in either transport. Require delegated Linux CI coverage
 of group and session changes, retention and restart. A passing
 process-group run cannot qualify cgroup behavior.
+
+### Delegated CI (Q51.5a)
+
+Run the delegated tests in both Ubuntu 24.04 test jobs on pull requests
+and pushes to main. Use the existing jobs to reuse the Go build cache
+and the portable acceptance bundle. A scheduled check could miss a
+regression before merge. Extra hosted jobs would repeat setup.
+
+Run the probe, ownership, runner and portable cgroup tests under the
+ordinary runner account and root in separate transient system services
+with `Delegate=yes`. Check the effective account. Require positive
+evidence for each case and critical subtest. Missing delegation, a skip,
+an empty selection, a failed command or a surviving test process or
+group must fail the check. Check for survivors before service teardown
+can hide them. Bound the service lifetime and clean up on failure.
+Keep the shipped-unit lifecycle case separate (ADR 0048). The temporary
+test services provide delegation only and do not qualify desktop or
+recovery installations. Local tests remain opt-in.

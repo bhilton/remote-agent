@@ -100,15 +100,42 @@ of the remaining time for reporting and cleanup. On expiry, check test
 output for the operation, timing and last available observation. Agent
 stderr is limited to its last 16 KiB.
 
-## Linux cgroup retention
+## Linux delegated cgroup tests
 
-In a disposable delegated cgroup v2 service, run the portable case as
-the service account. Opting in requires working delegation. The case
-starts its own agents and checks release across deletion and restart.
+To reproduce the Ubuntu CI check on one disposable Ubuntu 24.04 host,
+use a trusted clean checkout, systemd with cgroup v2 and an ordinary
+account with noninteractive sudo access. Build as that account. The
+check runs the binaries as both that account and root, so keep them
+and the script protected from other users.
 
 ```sh
-REMOTE_AGENT_CGROUP=1 ./suite/acceptance.test -test.v -test.run='^TestCgroupRetention$'
+set -eu
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+go run ./acceptance/bundle -target "linux/$(go env GOARCH)" -o "$dir/suite.tar.gz"
+tar -xzf "$dir/suite.tar.gz" -C "$dir"
+CGO_ENABLED=0 go test -c -o "$dir/" ./internal/runner ./internal/cgroup ./internal/cli
+bash acceptance/bundle/check-delegated.sh "$dir"
 ```
+
+Each account gets a separate transient service with `Delegate=yes`.
+The script requires passes for the probe, ownership, runner and four
+portable cases, including the runner and controller subtests. It checks
+for surviving processes and child cgroups before systemd can remove
+them. The shipped unit has a separate lifecycle check below.
+
+For a separate target without Go, copy the script and the directory
+of built binaries and run the last command there with the target paths.
+With only the extracted portable archive, run the following subset
+inside a disposable delegated cgroup v2 service as the service account.
+
+```sh
+REMOTE_AGENT_CGROUP=1 ./suite/acceptance.test -test.v -test.count=1 -test.parallel=8 \
+    -test.timeout=4m -test.run='^TestCgroup(Retention|Recovery|ReplacedLock|ConcurrentAdmission)$'
+```
+
+Require all four cases to pass, including `controller` and
+`controller#01` through `controller#07` under concurrent admission.
 
 ## Linux service restart case
 

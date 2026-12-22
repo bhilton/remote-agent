@@ -20,6 +20,7 @@ func TestCgroupRetention(t *testing.T) {
 	}
 	config := inConfigDir(t.TempDir())
 	a := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup, "max_age_seconds": 0}))
+	requireDelegatedAgent(t, a)
 	scratch := t.TempDir()
 	address, done := filepath.Join(scratch, "address"), filepath.Join(scratch, "done")
 	exit, hold := newGate(t), newGate(t)
@@ -120,5 +121,15 @@ func TestCgroupRetention(t *testing.T) {
 		if _, err := os.Stat(name); !os.IsNotExist(err) {
 			t.Fatalf("expected %s to be reclaimed, got %v", name, err)
 		}
+	}
+}
+
+// A passing process-group run cannot qualify delegated containment.
+func requireDelegatedAgent(t *testing.T, a *Agent) {
+	t.Helper()
+	info, err := a.Client.Agent(t.Context())
+	if err != nil || !readyForWork(info, client.ContainmentCgroup) ||
+		info.Elevated == nil || *info.Elevated != (os.Geteuid() == 0) {
+		t.Fatalf("expected a ready cgroup agent running as the test account: %+v (%v)", info, err)
 	}
 }
