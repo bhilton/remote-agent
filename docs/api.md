@@ -36,6 +36,7 @@
   | 404 | `output_not_captured` | The stream of this process is not captured in a file of its own. |
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
   | 409 | `process_record_unresolved` | Startup recovery protects this process from removal. |
+  | 409 | `cleanup_unconfirmed` | Linux cgroup cleanup or intentional release is unconfirmed. |
   | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
   | 409 | `not_a_file` | The operation needs a regular file, and the path names something else. |
   | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. On Unix also: the path leads through something that is not a directory. Windows reports that as `file_not_found`. |
@@ -148,6 +149,9 @@ Removing ([ADR 0030](adr/0030-removing-processes.md)):
   afterwards, and its `request_id` is free.
 - Expiry skips records with unresolved or duplicate identities at startup.
   Deleting one returns 409 `process_record_unresolved`.
+- A finished process with unresolved cgroup ownership is protected from
+  expiry and deletion. On 409 `cleanup_unconfirmed` the request ID stays
+  reserved. Retry after [cleanup or release](configuration.md#command-containment).
 - Other unfinished processes are refused with status 409 and the code
   `process_not_finished`.
 - The agent removes finished processes by itself once they are older than

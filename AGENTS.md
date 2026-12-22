@@ -218,6 +218,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   itself the runner looks neither for a stop request nor at the deadline:
   leftover processes keep the grace period that began at the exit. Do not
   make a stop end them sooner without a new decision.
+- A Linux command cgroup can outlive its process history. Publish
+  ownership before placement and verify release under the runner lock
+  before withdrawal or expiry (ADR 0052, `internal/cgroup`).
 - Pass containment explicitly to every runner. Never retry a failed cgroup
   placement with process groups. Portable Linux tests that require no
   delegation must leave the shipped unit and default-selection tests

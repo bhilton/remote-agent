@@ -65,7 +65,7 @@ func (g *cgroup) probe(ctx context.Context, executable string) error {
 	}
 	defer out.Close()
 	cmd.Stdout = write
-	err = g.start(cmd)
+	err = g.start(cmd, "")
 	write.Close()
 	if err != nil {
 		return err

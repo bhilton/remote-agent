@@ -313,6 +313,12 @@ paths:
         first.
 
 
+        A finished process whose Linux cgroup cleanup or intentional
+        release cannot be confirmed is protected from deletion and expiry.
+        DELETE returns 409 `cleanup_unconfirmed` and preserves the request
+        ID. Retry after the agent can verify cleanup or release.
+
+
         The agent also removes finished processes by itself once they are
         older than its age limit, a setting of the agent.
       parameters:
@@ -1868,6 +1874,8 @@ components:
                 its startup check. No new command was accepted.
                 `process_record_unresolved`: recovery protects this record
                 from deletion.
+                `cleanup_unconfirmed`: deletion would discard evidence
+                needed to resolve Linux command cgroup ownership.
                 `process_not_found`: there is no process with this ID.
                 `process_not_finished`: the process has not finished, and
                 the request is only possible for one that has.

@@ -145,6 +145,9 @@ func (t *Tracker) startRunner(dir process.Dir) (*exec.Cmd, error) {
 // Unix.
 func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 	waitErr := runner.Wait()
+	// Wake waiters first. Collection can block behind unrelated groups,
+	// and withdrawal checks ownership independently before removing history.
+	defer t.reconcileCgroup(id)
 	defer t.changes.disown(id)
 	p, err := dir.Load()
 	if err != nil {

@@ -126,7 +126,8 @@ Lines are never split. See [ADR 0020](adr/0020-agent-log.md).
 remove its processes (OPS-6, [ADR 0030](adr/0030-removing-processes.md)).
 - A finished process is removed, with its records and its captured output,
   once the system clock is further past the time it finished than the limit.
-  A process that has not finished is never removed.
+  A process that has not finished is never removed. Expiry also skips
+  processes awaiting confirmation of cgroup cleanup or release.
 - The agent checks when it starts and then at intervals of a tenth of the
   limit, at least every second and at most every hour.
 - The age is measured by the system clock. A clock that jumps forward makes
@@ -239,12 +240,15 @@ agent/
   agent.lock         exclusive ownership until exit, leave the file in place
   listen.json        where this agent is serving
   log/               the agent's own log, JSON lines
+cgroups/             Linux command groups awaiting release or reclamation
+  <process ID>.json  ownership independent of the process history
 processes/
   <process ID>.creating/   a request being prepared
   <process ID>/      one directory per accepted process
     request.json     what was asked for
     script.sh|.bat   the command text, when it was given as a script
     runner.lock      locked by the runner for as long as it lives; empty
+    cgroup.pending   empty marker requiring a Linux cgroup ownership check
     runner.ndjson    what happened: one JSON line each when the command started, when a stop began, when the rest was killed and when it ended
     runner.log       what the runner printed about its own problems; normally empty
     control/
@@ -426,8 +430,28 @@ On Linux, use a delegated cgroup v2 subtree. Each command starts in its
 own group. A child that changes process group or starts a session stays
 within reach of stop, deadline and leftover cleanup. This assumes trusted
 commands. A program with permission to move itself outside the subtree
-can escape. The agent does not yet reclaim groups left by retained
-children or lost runners. See [ADR 0051](adr/0051-linux-command-containment.md).
+can escape. See [ADR 0051](adr/0051-linux-command-containment.md).
+
+Before execution the runner locks the process and records the command
+group in `cgroups/<process ID>.json`. Keep this directory with the rest
+of the state. A managed record binds the process to the boot, delegation
+and particular group. A `cgroup.pending` marker in the process directory
+protects its history if the ownership record goes missing. Never remove
+these files to force a retry.
+
+With `leftover_children: keep`, a recorded ordinary exit lets the agent
+mark the group as released. You can then remove the process history
+while a helper continues running. The agent checks for empty groups at
+startup, after runner exit and once a minute even with expiry disabled
+or a different containment setting. It leaves released children alone.
+
+If deletion returns 409 `cleanup_unconfirmed`, keep the request ID and
+inspect the agent and runner logs. Check state storage, permissions and
+the original cgroup delegation. Retry deletion once the agent can verify
+cleanup or release. A lost runner can leave live work behind even when
+the command has a final outcome. The agent does not yet stop abandoned
+groups or block new work on their account. Verify the machine is safe
+before starting the next job ([ADR 0052](adr/0052-linux-cgroup-recovery.md)).
 
 For a developer launch with delegation, set
 `"processes": {"containment": "cgroup"}` to exercise production behavior.

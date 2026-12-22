@@ -161,7 +161,17 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		return err
 	}
 	processes.RemoveExpired(time.Now())
-	go sweep(ctx, processes, cfg.ProcessMaxAge)
+	if cfg.ProcessMaxAge > 0 {
+		// A tenth of the limit keeps a process from staying much longer than
+		// the limit says, whatever the limit is.
+		interval := min(max(cfg.ProcessMaxAge/10, minSweepInterval), maxSweepInterval)
+		go periodically(ctx, interval, func() { processes.RemoveExpired(time.Now()) })
+	}
+	// Released groups may empty long after their process records disappeared,
+	// even when process expiry is disabled.
+	if runtime.GOOS == "linux" {
+		go periodically(ctx, time.Minute, processes.CollectCgroups)
+	}
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
@@ -250,15 +260,7 @@ func bootOf(log *slog.Logger, cfg *config.Config) (id, mode string) {
 	return id, mode
 }
 
-// sweep removes processes past the age limit from time to time, until ctx
-// is done (OPS-6). With no age limit there is nothing to do.
-func sweep(ctx context.Context, processes *tracker.Tracker, maxAge time.Duration) {
-	if maxAge <= 0 {
-		return
-	}
-	// A tenth of the limit keeps a process from staying much longer than
-	// the limit says, whatever the limit is.
-	interval := min(max(maxAge/10, minSweepInterval), maxSweepInterval)
+func periodically(ctx context.Context, interval time.Duration, run func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -266,7 +268,7 @@ func sweep(ctx context.Context, processes *tracker.Tracker, maxAge time.Duration
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			processes.RemoveExpired(time.Now())
+			run()
 		}
 	}
 }

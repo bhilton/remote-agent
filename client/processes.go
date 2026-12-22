@@ -407,7 +407,9 @@ func (c *Client) StopProcess(ctx context.Context, id string) (p *Process, reques
 //
 // A process that has not finished is refused with the code
 // "process_not_finished". Records protected during incomplete recovery
-// return "process_record_unresolved" even if unreadable.
+// return "process_record_unresolved" even if unreadable. A finished process
+// returns 409 "cleanup_unconfirmed" if the agent cannot establish that
+// its Linux cgroup work has ended or been intentionally released.
 func (c *Client) DeleteProcess(ctx context.Context, id string) error {
 	_, err := c.doJSON(ctx, http.MethodDelete, "/v1/processes/"+url.PathEscape(id), nil, nil, nil)
 	return err
