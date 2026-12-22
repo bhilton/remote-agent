@@ -397,6 +397,8 @@ Settled so far:
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
   ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+  [Restart tests](experiments/2026-12-runner-exit.md) verify lock
+  release before starting a replacement that must report runner loss.
 - A finished process is removed on request, and by an age limit of 30 days
   as the backstop ([ADR 0030](adr/0030-removing-processes.md)).
 - A start request sets the deadline, the grace period and what happens to

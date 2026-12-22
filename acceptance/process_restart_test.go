@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/bhilton/remote-agent/client"
 )
@@ -156,6 +158,42 @@ func TestProcessWhoseRunnerIsLostIsInterrupted(t *testing.T) {
 	awaitFile(t, done)
 }
 
+// killRunnerAndWait simulates runner loss while the agent is down.
+// Kill can return before the runner exits, and the command writes its
+// marker independently. Verify the lock changes hands before restart.
+func killRunnerAndWait(t *testing.T, agent *Agent, id, pidFile string) {
+	t.Helper()
+	path := filepath.Join(agent.StateDir, "processes", id, "runner.lock")
+	start := time.Now()
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("process %s after %s: %v", id, time.Since(start), err)
+	}
+	defer file.Close()
+
+	free, err := probeRunnerLock(file)
+	if err != nil {
+		t.Fatalf("process %s probing %s before kill (elapsed %s): %v", id, path, time.Since(start), err)
+	}
+	if free {
+		t.Fatalf("process %s: %s was free before kill (elapsed %s)", id, path, time.Since(start))
+	}
+	killRunner(t, pidFile)
+
+	w := observe(caseContext(t), time.Now(), *helperLimit, time.Minute)
+	defer w.cancel()
+	for w.next() {
+		free, err := probeRunnerLock(file)
+		if err != nil {
+			t.Fatalf("process %s probing %s after kill (%s): %v", id, path, w, err)
+		}
+		if free && !w.expired() {
+			return
+		}
+	}
+	t.Fatalf("process %s timed out waiting for release of %s (%s)", id, path, w)
+}
+
 // The same when the runner is lost while no agent runs: the agent that is
 // started afterwards finds a process that is not finished and has no
 // runner. The system was not restarted, so the reason is the lost runner.
@@ -172,7 +210,7 @@ func TestRunnerLostWhileTheAgentIsDown(t *testing.T) {
 	})
 	awaitFile(t, runnerPID)
 	agent.Kill()
-	killRunner(t, runnerPID)
+	killRunnerAndWait(t, agent, started.ID, runnerPID)
 
 	restarted := startAgent(t, inConfigDir(configDir))
 	// No waiting: the agent settles this before it serves.
@@ -198,7 +236,7 @@ func simulatedBoot(id string) setupOption {
 // the boot identity changes, and the runner is gone as everything is after
 // a real one.
 func TestProcessIsInterruptedByAReboot(t *testing.T) {
-	covers(t, "REL-2", "ADR 0003", "ADR 0023")
+	covers(t, "REL-2", "ADR 0003", "ADR 0023", "ADR 0029")
 	t.Parallel()
 	configDir := t.TempDir()
 	agent := startAgent(t, inConfigDir(configDir), simulatedBoot("before-the-restart"))
@@ -217,7 +255,7 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	})
 	awaitFile(t, runnerPID)
 	agent.Kill()
-	killRunner(t, runnerPID)
+	killRunnerAndWait(t, agent, started.ID, runnerPID)
 	hold.open()
 	awaitFile(t, done)
 
