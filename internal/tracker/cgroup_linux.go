@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/bhilton/remote-agent/internal/cgroup"
 	"github.com/bhilton/remote-agent/internal/process"
 )
 
-// CollectCgroups retries housekeeping for groups that can outlive history,
-// even if age expiry is disabled or the new agent uses process groups.
-func (t *Tracker) CollectCgroups() {
-	t.collectCgroups(nil)
-}
+type cgroupOperation uint8
+
+const (
+	cgroupStartup cgroupOperation = iota
+	cgroupRecovery
+	cgroupWithdrawal
+)
 
 func (t *Tracker) collectCgroups(startup []string) {
 	// Check for missing owners at startup too. Later passes only need the
@@ -35,7 +38,10 @@ func (t *Tracker) collectCgroups(startup []string) {
 }
 
 func (t *Tracker) reconcileCgroup(id string) {
-	unlock, err := t.checkCgroup(id, false)
+	unlock, _, err := t.checkCgroup(id, cgroupStartup)
+	if err != nil {
+		t.recovery.add(id, true)
+	}
 	if err == nil {
 		unlock()
 	} else if !errors.Is(err, process.ErrLocked) {
@@ -45,43 +51,68 @@ func (t *Tracker) reconcileCgroup(id string) {
 
 // checkCgroup serializes release and reclamation with withdrawal. It returns
 // the locks to the caller so history cannot disappear during a handoff.
-func (t *Tracker) checkCgroup(id string, removing bool) (func(), error) {
+func (t *Tracker) checkCgroup(id string, op cgroupOperation) (func(), time.Duration, error) {
 	t.cgroupMu.Lock()
 	dir := t.store.Dir(id)
 	pending, err := cgroup.Pending(dir)
 	if err != nil || !pending {
 		t.cgroupMu.Unlock()
-		return func() {}, err
+		return func() {}, 0, err
 	}
 	// A missing lock target alone cannot establish that history was
 	// withdrawn. Only collect without a lock if the directory is gone.
 	if _, err := os.Lstat(string(dir)); errors.Is(err, os.ErrNotExist) {
 		defer t.cgroupMu.Unlock()
-		if removing {
-			return nil, process.ErrNotFound
+		if op == cgroupWithdrawal {
+			return nil, 0, process.ErrNotFound
 		}
-		return func() {}, cgroup.Reconcile(dir, false)
+		delay, err := cgroup.Reconcile(dir, nil, op == cgroupRecovery)
+		return func() {}, delay, err
 	}
-	unlock, err := dir.LockRunner()
+	lock, err := dir.RunnerLock(false)
 	if err != nil {
 		t.cgroupMu.Unlock()
-		return nil, err
+		return nil, 0, err
 	}
 	release := func() {
-		unlock()
+		lock.Close()
 		t.cgroupMu.Unlock()
 	}
-	if err := cgroup.Reconcile(dir, true); err != nil {
+	delay, err := cgroup.Reconcile(dir, lock, op == cgroupRecovery)
+	if err != nil {
 		release()
-		return nil, err
+		return nil, 0, err
 	}
-	return release, nil
+	return release, delay, nil
 }
 
 func (t *Tracker) guardWithdrawal(id string) (func(), error) {
-	unlock, err := t.checkCgroup(id, true)
+	unlock, _, err := t.checkCgroup(id, cgroupWithdrawal)
 	if err != nil && !errors.Is(err, process.ErrNotFound) {
 		return nil, fmt.Errorf("%w: %v", ErrCleanupUnconfirmed, err)
 	}
 	return unlock, err
+}
+
+func settlementLock(dir process.Dir) (func(), error) {
+	pending, err := cgroup.Pending(dir)
+	if err != nil {
+		return nil, err
+	}
+	lock, err := dir.RunnerLock(!pending)
+	if err != nil {
+		return nil, err
+	}
+	// Ownership can appear between the initial lookup and taking the lock.
+	if !pending {
+		pending, err = cgroup.Pending(dir)
+	}
+	if err == nil && pending {
+		err = cgroup.CheckLock(dir, lock)
+	}
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return func() { lock.Close() }, nil
 }

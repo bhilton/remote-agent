@@ -147,8 +147,11 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 	waitErr := runner.Wait()
 	// Wake waiters first. Collection can block behind unrelated groups,
 	// and withdrawal checks ownership independently before removing history.
-	defer t.reconcileCgroup(id)
-	defer t.changes.disown(id)
+	var err error
+	defer func() {
+		t.changes.disown(id)
+		t.recovery.add(id, err != nil)
+	}()
 	p, err := dir.Load()
 	if err != nil {
 		t.log.Error("the records of a process cannot be read", "process_id", id, "error", err.Error())
@@ -157,7 +160,7 @@ func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 	if !p.Finished() {
 		verdict := verdictForLostRunner(p, howRunnerEnded(waitErr))
 		t.log.Error("the runner ended without recording an outcome", "process_id", id, "detail", verdict.Detail)
-		if err := giveVerdict(dir, verdict); err != nil {
+		if err = giveVerdict(dir, verdict); err != nil {
 			t.log.Error("the verdict on a process could not be written", "process_id", id, "error", err.Error())
 		}
 		return

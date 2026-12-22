@@ -140,8 +140,10 @@ service delegation and controller reporting. Q51.4a
 and settled [recovery policy](adr/0052-linux-cgroup-recovery.md).
 Q51.4b [measured durable ownership](experiments/2026-12-linux-cgroup-ownership.md)
 and adds intentional release, deletion and expiry
-protection and empty-group collection. Recovery of populated groups,
-reporting, admission and required delegated coverage remain below.
+protection and empty-group collection. Q51.4c recovers verified
+abandoned groups, including inherited runner loss, and resumes cleanup
+after agent restart. Reporting, admission and required delegated coverage
+remain below.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -407,8 +409,6 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.4c** Reconcile lost runners and abandoned groups, including
-  inherited runners. Protect unresolved evidence before enabling recovery.
 - **Q51.4d** Report cleanup separately, refuse new work on unresolved
   cleanup and verify deletion, expiry, controller and idle prerequisites
   (ADR 0052). Update OpenAPI, clients and acceptance coverage together.

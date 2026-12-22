@@ -18,25 +18,6 @@ import (
 	"github.com/bhilton/remote-agent/internal/testproc"
 )
 
-func TestCgroupPath(t *testing.T) {
-	for data, want := range map[string]string{
-		"0::/\n":                    cgroupRoot,
-		"1:cpu:/other\n0::/a/b:c\n": cgroupRoot + "/a/b:c",
-		"1:cpu:/only\n":             "",
-		"0::relative":               "",
-		"0::/../host":               "",
-		"0::/a/../b":                "",
-		"0:://b":                    "",
-		"0::/.":                     "",
-		"0::/a/./b":                 "",
-	} {
-		got, err := unifiedPath(data)
-		if got != want || (err == nil) != (want != "") {
-			t.Errorf("%q: got %q, %v, want %q", data, got, err, want)
-		}
-	}
-}
-
 func TestCgroupCleanupWithoutReadableEvents(t *testing.T) {
 	// A failed exec can leave no descriptor available to read cgroup.events.
 	// An empty directory models a leaf with no readable control files.
@@ -99,6 +80,11 @@ func TestCgroupPopulation(t *testing.T) {
 	g := &cgroup{path: t.TempDir(), log: &log}
 	if !g.alive() || log.Len() == 0 {
 		t.Error("unreadable population must be reported and treated as live")
+	}
+	var err error
+	g.identity, err = os.Lstat(g.path)
+	if err != nil {
+		t.Fatal(err)
 	}
 	writeFile(g.path+"/cgroup.procs", "")
 	for events, want := range map[string]int{"frozen 0\npopulated 0\n": 0, "populated 1\n": 1, "populated 00\n": 1, "frozen 0\n": 1} {
@@ -202,8 +188,7 @@ func TestCgroupDelegated(t *testing.T) {
 	t.Run("stale PID", func(t *testing.T) {
 		// A PID from an earlier snapshot can now belong to another command.
 		// Its normal exit on release is checked by startSibling's cleanup.
-		group := &cgroup{path: path, log: io.Discard}
-		if err := group.terminate(pid); err != nil {
+		if err := ownership.TerminateMember(pid, path, nil); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -230,7 +215,7 @@ func startSibling(t *testing.T) (processTree, int) {
 		t.Fatal(err)
 	}
 	tree := &cgroup{path: path, log: io.Discard}
-	if err := tree.start(cmd, ""); err != nil {
+	if err := tree.start(cmd, nil); err != nil {
 		tree.close()
 		t.Fatal(err)
 	}
@@ -272,10 +257,10 @@ func exerciseCgroup(t *testing.T, path, name string) {
 		t.Fatal("command executed without pending ownership")
 	}
 	pid := r.pidIn(scratch + "/pid")
-	if group, err := processCgroup(pid); err != nil || group != path {
+	if group, err := ownership.ProcessPath(pid); err != nil || group != path {
 		t.Fatalf("session child in %q, want %q: %v", group, path, err)
 	}
-	if group, err := processCgroup(r.cmd.Process.Pid); err != nil || group != filepath.Dir(path) {
+	if group, err := ownership.ProcessPath(r.cmd.Process.Pid); err != nil || group != filepath.Dir(path) {
 		t.Fatalf("runner in %q: %v", group, err)
 	}
 	// Move only the child down one level to exercise recursive membership,

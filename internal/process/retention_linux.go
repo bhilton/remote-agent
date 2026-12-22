@@ -4,40 +4,133 @@ import (
 	"bytes"
 	jsonv1 "encoding/json"
 	"encoding/json/v2"
+	"errors"
+	"io"
 	"os"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-// ReleasedChildren reports whether the runner recorded the ordinary exit
-// required to release kept children. The caller holds the runner lock.
-func (d Dir) ReleasedChildren() bool {
+// Recovery decides whether a populated group should be released or
+// terminated, and whether the runner already escalated. Any error defers
+// both actions. The caller holds the original runner lock.
+func (d Dir) Recovery(keep bool, grace time.Duration) (release, killed bool, err error) {
 	req, err := d.ReadRequest()
-	if err != nil || !req.KeepsLeftovers() {
-		return false
+	if err != nil {
+		return false, false, err
 	}
-	// Load also accepts agent verdicts and skips malformed journal lines.
-	// Neither a verdict nor a partial or contradictory journal proves release.
-	// A late stop request outside the journal does not revoke an exit.
-	data, err := os.ReadFile(d.runnerFile())
-	if err != nil || !bytes.HasSuffix(data, []byte("\n")) {
-		return false
+	if req.LeftoverChildren != "" && req.LeftoverChildren != LeftoverStop && req.LeftoverChildren != LeftoverKeep ||
+		req.GraceSeconds != nil && (*req.GraceSeconds < 0 || *req.GraceSeconds > MaxGraceSeconds) ||
+		req.KeepsLeftovers() != keep || req.Grace() != grace {
+		return false, false, errors.New("invalid or changed cgroup recovery policy")
 	}
-	lines := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
-	// Recording the start may have failed even when the final write succeeded.
-	if len(lines) > 2 {
-		return false
+	data, err := d.recoveryJournal()
+	if err != nil {
+		return false, false, err
 	}
-	var e Event
-	for i, line := range lines {
-		e = Event{}
+	// A runner opens the journal before placement but records the start
+	// afterwards. An empty file is possible even with a live command.
+	var evidence recoveryJournal
+	for len(data) != 0 {
+		line, rest, complete := bytes.Cut(data, []byte("\n"))
+		var e Event
 		// Match readEvents' field names so a case variant cannot override
 		// a value there while passing here as an unknown additive field.
 		err := json.Unmarshal(line, &e, json.MatchCaseInsensitiveNames(true), jsonv1.MatchCaseSensitiveDelimiter(true))
-		if err != nil || e.Format != formatVersion || e.Time.IsZero() || e.Reason != "" || e.LeftoverStopped != 0 {
-			return false
+		if !complete || err != nil || !evidence.accept(e, keep) {
+			return false, false, errors.New("inconsistent runner journal for populated cgroup")
 		}
-		if i < len(lines)-1 && e.Event != eventStarted {
-			return false
+		data = rest
+	}
+	// The runner's own outcome wins over a verdict, as in Load. A late
+	// stop file cannot reverse a recorded exit either.
+	if evidence.outcome == "" {
+		v, err := d.readVerdict()
+		if err != nil {
+			return false, false, err
+		}
+		if v != nil && (v.Outcome != OutcomeInterrupted || v.Time.IsZero() ||
+			v.Reason != InterruptRunnerLost && v.Reason != InterruptReboot) {
+			return false, false, errors.New("inconsistent agent verdict for populated cgroup")
 		}
 	}
-	return e.Event == eventFinished && e.Outcome == OutcomeExited && e.ExitCode != nil
+	return keep && evidence.outcome == OutcomeExited, evidence.killed, nil
+}
+
+// A symlink to an empty file can hide a recorded exit that protects kept
+// children. Verify the open file, without waiting on a substituted FIFO.
+func (d Dir) recoveryJournal() ([]byte, error) {
+	file, err := os.OpenFile(d.runnerFile(), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected regular runner journal")
+	}
+	return io.ReadAll(file)
+}
+
+type recoveryJournal struct {
+	started bool
+	stop    string
+	killed  bool
+	outcome string
+}
+
+// Individual appends can fail. Accept gaps, but never duplicates, reordered
+// events or contradictory fields. In particular, a kill without a stop
+// can be the runner cleaning up leftovers after ordinary exit.
+func (j *recoveryJournal) accept(e Event, keep bool) bool {
+	if e.Format != formatVersion || e.Time.IsZero() || j.outcome != "" {
+		return false
+	}
+	switch e.Event {
+	case eventStarted:
+		if j.started || j.stop != "" || j.killed || e.PID <= 0 || e.RunnerPID <= 0 {
+			return false
+		}
+		j.started = true
+		return e == Started(e.Time, e.PID, e.RunnerPID)
+	case eventStopping:
+		if j.stop != "" || j.killed || e.Reason != StopClient && e.Reason != StopTimeout {
+			return false
+		}
+		j.stop = e.Reason
+		return e == Stopping(e.Time, e.Reason)
+	case eventKilled:
+		if j.killed {
+			return false
+		}
+		j.killed = true
+		return e == Killed(e.Time)
+	case eventFinished:
+		j.outcome = e.Outcome
+		return j.validFinish(e, keep)
+	}
+	return false
+}
+
+func (j recoveryJournal) validFinish(e Event, keep bool) bool {
+	if e.Reason != "" || e.PID != 0 || e.RunnerPID != 0 {
+		return false
+	}
+	switch e.Outcome {
+	case OutcomeExited:
+		return j.stop == "" && e.ExitCode != nil && e.Detail == "" && e.LeftoverStopped >= 0 &&
+			(!keep || !j.killed && e.LeftoverStopped == 0)
+	case OutcomeInterrupted:
+		return j.stop == "" && (!keep || !j.killed) && e == Lost(e.Time, e.Detail)
+	case OutcomeStopped:
+		return j.stop != StopTimeout && e == Stopped(e.Time, StopClient, e.ExitCode)
+	case OutcomeTimedOut:
+		return j.stop != StopClient && e == Stopped(e.Time, StopTimeout, e.ExitCode)
+	}
+	// A start failure cannot explain a populated group.
+	return false
 }

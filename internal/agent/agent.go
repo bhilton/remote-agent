@@ -169,9 +169,8 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 	}
 	// Released groups may empty long after their process records disappeared,
 	// even when process expiry is disabled.
-	if runtime.GOOS == "linux" {
-		go periodically(ctx, time.Minute, processes.CollectCgroups)
-	}
+	stopRecovery := processes.StartRecovery(ctx)
+	defer stopRecovery()
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)

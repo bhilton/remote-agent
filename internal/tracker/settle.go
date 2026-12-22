@@ -13,12 +13,13 @@ func (t *Tracker) pickUp(p *process.Process) {
 	if p.Finished() {
 		return
 	}
-	after, err := t.settle(p)
+	after, err := t.settle(p, false)
 	if err != nil {
 		t.log.Error("the process could not be settled", "process_id", p.ID, "error", err.Error())
 		return
 	}
 	if !after.Finished() {
+		t.recovery.add(p.ID, true)
 		t.log.Info("process picked up", "process_id", p.ID, "state", after.State)
 		if t.restartedSince(after) {
 			// Not possible after a real restart of the system: nothing
@@ -35,7 +36,7 @@ func (t *Tracker) settled(p *process.Process) (*process.Process, error) {
 	if p.Finished() || t.changes.owns(p.ID) {
 		return p, nil
 	}
-	return t.settle(p)
+	return t.settle(p, false)
 }
 
 // settle looks whether the runner of an unfinished process is alive and
@@ -45,9 +46,14 @@ func (t *Tracker) settled(p *process.Process) (*process.Process, error) {
 // lock instead, there is no runner, and none can start work while the agent
 // holds it. The outcome that the agent then records stands: a runner that
 // was only slow to start finds the verdict and does not start the command.
-func (t *Tracker) settle(p *process.Process) (*process.Process, error) {
+// Recovery must distinguish a held lock from failures that need backoff.
+// Public reads can still return the last readable state in either case.
+func (t *Tracker) settle(p *process.Process, recovery bool) (*process.Process, error) {
 	dir := t.store.Dir(p.ID)
-	unlock, err := dir.LockRunner()
+	unlock, err := settlementLock(dir)
+	if recovery && err != nil {
+		return nil, err
+	}
 	if errors.Is(err, process.ErrLocked) {
 		return p, nil
 	}
@@ -71,6 +77,9 @@ func (t *Tracker) settle(p *process.Process) (*process.Process, error) {
 	// that led here and the lock.
 	current, err := dir.Load()
 	if err != nil {
+		if recovery {
+			return nil, err
+		}
 		t.log.Error("the records of a process cannot be read", "process_id", p.ID, "error", err.Error())
 		return p, nil
 	}

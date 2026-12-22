@@ -149,7 +149,7 @@ func (t *Tracker) awaitReap(id string) {
 func (t *Tracker) awaitRunnerExit(dir process.Dir) {
 	deadline := time.Now().Add(runnerExitWait)
 	for {
-		unlock, err := dir.LockRunner()
+		unlock, err := settlementLock(dir)
 		if err == nil {
 			unlock()
 			return

@@ -3,7 +3,6 @@ package runner
 import (
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -13,7 +12,7 @@ import (
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
-type launcher func(*exec.Cmd, process.Dir, io.Writer) (processTree, error)
+type launcher func(*exec.Cmd, *run) (processTree, error)
 
 // start starts the command of the request and returns it with the process
 // tree that it is the root of. The command gets no input: its stdin is the
@@ -35,11 +34,11 @@ func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
 	// the files open: on Windows that would stop anyone from removing them.
 	defer outputs.close()
 	outputs.attach(cmd)
-	tree, err := launch(cmd, dir, r.log)
+	tree, err := launch(cmd, r)
 	return cmd, tree, err
 }
 
-func launchDefault(cmd *exec.Cmd, _ process.Dir, _ io.Writer) (processTree, error) {
+func launchDefault(cmd *exec.Cmd, _ *run) (processTree, error) {
 	prepareTree(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/bhilton/remote-agent/internal/boot"
 	"github.com/bhilton/remote-agent/internal/process"
@@ -30,6 +31,12 @@ type owner struct {
 	Device      uint64 `json:"device"`
 	ParentInode uint64 `json:"parent_inode"`
 	GroupInode  uint64 `json:"group_inode"`
+	LockDevice  uint64 `json:"lock_device"`
+	LockInode   uint64 `json:"lock_inode"`
+	Keep        *bool  `json:"keep"`
+	Grace       *int64 `json:"grace_seconds"`
+	Deadline    int64  `json:"deadline_ns,omitzero"`
+	Force       bool   `json:"force,omitzero"`
 	State       string `json:"state"`
 }
 
@@ -82,12 +89,19 @@ func Pending(dir process.Dir) (bool, error) {
 
 // Publish binds the placement descriptor to the process under the runner lock.
 // The command must not start if either publication fails.
-func Publish(dir process.Dir, group *os.File) error {
+func Publish(dir process.Dir, group, lock *os.File, req *process.RequestRecord) error {
 	id := filepath.Base(string(dir))
 	o, err := identify(group, id)
 	if err != nil {
 		return err
 	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(lock.Fd()), &stat); err != nil {
+		return err
+	}
+	o.LockDevice, o.LockInode = stat.Dev, stat.Ino
+	keep, grace := req.KeepsLeftovers(), int64(req.Grace()/time.Second)
+	o.Keep, o.Grace = &keep, &grace
 	path, marker := paths(dir, id)
 	root := filepath.Dir(path)
 	if err := os.Mkdir(root, state.DirMode); err != nil && !errors.Is(err, os.ErrExist) {
@@ -142,7 +156,7 @@ func (o owner) write(path string) error {
 	}
 	// Only the serialized handoff can replace an existing record.
 	flags := uint(unix.RENAME_NOREPLACE)
-	if o.State == released {
+	if o.State == released || o.Deadline != 0 || o.Force {
 		flags = 0
 	}
 	if err := unix.Renameat2(unix.AT_FDCWD, tmp.Name(), unix.AT_FDCWD, path, flags); err != nil {
@@ -151,63 +165,101 @@ func (o owner) write(path string) error {
 	return syncDir(root)
 }
 
-// Reconcile permits history removal only after cleanup or durable release.
-// The agent serializes calls and holds the runner lock while history exists.
-// Only a confirmed ordinary exit with keep authorizes release.
-func Reconcile(dir process.Dir, locked bool) error {
-	id := filepath.Base(string(dir))
-	if !process.ValidID(id) {
-		return errors.New("invalid cgroup process ID")
-	}
-	path, marker := paths(dir, id)
+func readOwner(path, id string) (owner, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return owner{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("expected regular cgroup record %s", path)
+		return owner{}, fmt.Errorf("expected regular cgroup record %s", path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
+		return owner{}, err
+	}
+	// Duplicate fields could falsely permit withdrawal of a managed group.
+	var o owner
+	if json.Unmarshal(data, &o) != nil || !o.valid(id) || o.Deadline < 0 || o.State == released && (o.Force || o.Deadline != 0) {
+		return owner{}, fmt.Errorf("invalid cgroup ownership record %s", path)
+	}
+	return o, nil
+}
+
+// CheckLock verifies the descriptor held during settlement. A live runner
+// can still hold the old inode after its name was replaced.
+func CheckLock(dir process.Dir, lock *os.File) error {
+	id := filepath.Base(string(dir))
+	path, _ := paths(dir, id)
+	o, err := readOwner(path, id)
+	if err != nil {
 		return err
 	}
-	// Reject duplicate fields. A second state or boot ID could falsely
-	// permit withdrawal of a managed group.
-	var o owner
-	if json.Unmarshal(data, &o) != nil || !o.valid(id) {
-		return fmt.Errorf("invalid cgroup ownership record %s", path)
+	return o.checkLock(lock)
+}
+
+func (o owner) checkLock(lock *os.File) error {
+	if lock != nil {
+		var stat unix.Stat_t
+		if err := unix.Fstat(int(lock.Fd()), &stat); err != nil {
+			return err
+		}
+		if stat.Dev == o.LockDevice && stat.Ino == o.LockInode {
+			return nil
+		}
+	}
+	return errors.New("missing or replaced cgroup runner lock")
+}
+
+// Reconcile permits history removal only after cleanup or durable release.
+// Only the coordinator sets recoverWork and uses the returned delay to
+// schedule another observation. A nil lock means history is absent.
+func Reconcile(dir process.Dir, lock *os.File, recoverWork bool) (time.Duration, error) {
+	id := filepath.Base(string(dir))
+	if !process.ValidID(id) {
+		return 0, errors.New("invalid cgroup process ID")
+	}
+	path, marker := paths(dir, id)
+	o, err := readOwner(path, id)
+	if err != nil {
+		return 0, err
 	}
 	current, err := boot.ID()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !kernelID.MatchString(current) {
-		return errors.New("invalid kernel boot ID")
+		return 0, errors.New("invalid kernel boot ID")
 	}
 	if current != o.Boot {
-		return retire(dir, path, marker)
+		return 0, retire(dir, path, marker)
 	}
-	status, err := o.collect()
+	if lock != nil {
+		if err := o.checkLock(lock); err != nil {
+			return 0, err
+		}
+	}
+	var delay time.Duration
+	status, err := o.collect(func(group *os.File) error {
+		if o.State == released {
+			return nil
+		}
+		// An empty group can outlive withdrawn history after a failed
+		// removal. Without the original lock never act on live members.
+		if lock == nil {
+			return errors.New("populated managed cgroup without runner lock")
+		}
+		var actionErr error
+		delay, actionErr = o.act(dir, path, group, recoverWork)
+		return actionErr
+	})
 	if status == removed {
-		return retire(dir, path, marker)
+		return 0, retire(dir, path, marker)
 	}
 	// A previous rename could have succeeded but failed to sync.
-	// Once released, even loss of delegation cannot undo release.
 	if o.State == released {
-		return syncDir(filepath.Dir(path))
+		return 0, syncDir(filepath.Dir(path))
 	}
-	if err != nil {
-		return err
-	}
-	if status == empty {
-		// Leave the record for another attempt at housekeeping.
-		return nil
-	}
-	if !locked || !dir.ReleasedChildren() {
-		return errors.New("managed cgroup still populated")
-	}
-	o.State = released
-	return o.write(path)
+	return delay, err
 }
 
 func retire(dir process.Dir, path, marker string) error {

@@ -87,6 +87,7 @@ type Tracker struct {
 
 	// Keep cgroup filesystem work outside mu so it cannot stall admission.
 	cgroupMu sync.Mutex
+	recovery recoveryQueue
 
 	// mu makes starting a process one step: looking up the request ID,
 	// making the next ID and recording the request. Taking a process out
@@ -119,6 +120,7 @@ func New(opts Options) (*Tracker, error) {
 		protected:            map[string]bool{},
 		listBound:            maxListedRecords,
 	}
+	t.recovery.init()
 	t.store.RemoveAbandoned(func(name string, err error) {
 		t.log.Warn("could not clean abandoned process creation", "directory", name, "error", err.Error())
 	})

@@ -370,6 +370,11 @@ Settled so far:
   runner lock and collects verified empty groups, even with age expiry
   disabled. Deletion returns 409 `cleanup_unconfirmed` while ownership
   is unresolved (PROC-11, REL-4, OPS-6, ADR 0052).
+- **Q51.4c** Recover verified abandoned Linux groups after runner loss,
+  including inherited runners without a client read. Preserve outcomes
+  and uncertain evidence. Resume graceful termination and forced retries
+  across agent restarts using durable progress in the ownership record
+  (PROC-2, PROC-5, PROC-6, PROC-9, PROC-11, REL-4, OPS-6, ADR 0052).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file

@@ -104,7 +104,7 @@ const (
 	removed
 )
 
-func (o owner) collect() (population, error) {
+func (o owner) collect(onPopulated func(*os.File) error) (population, error) {
 	parent, err := openParent(o.Parent)
 	if err != nil {
 		return populated, err
@@ -134,6 +134,9 @@ func (o owner) collect() (population, error) {
 		return populated, errors.New("command cgroup changed")
 	}
 	status, err := observe(group)
+	if err == nil && status == populated {
+		return populated, onPopulated(group)
+	}
 	if err != nil || status != empty {
 		return status, err
 	}
@@ -143,7 +146,11 @@ func (o owner) collect() (population, error) {
 		if err := verify(parent, name, o.GroupInode); err != nil {
 			return populated, err
 		}
-		return observe(group)
+		status, err := observe(group)
+		if status == populated && err == nil {
+			return populated, errors.New("command cgroup repopulated")
+		}
+		return status, err
 	}
 	return removed, nil
 }
