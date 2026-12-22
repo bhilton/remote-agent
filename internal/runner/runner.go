@@ -44,17 +44,23 @@ func Command(executable string, dir process.Dir, containment string) *exec.Cmd {
 // Problems that do not stop it are written to log, which the agent has
 // pointed at runner.log.
 func Run(dir process.Dir, log io.Writer) error {
-	return runProcess(dir, log, launchDefault)
+	unlock, err := takeLock(dir)
+	if err != nil {
+		// Without filesystem locks the agent also leaves this process alone.
+		// Cgroup recovery requires the lock and refuses this fallback.
+		fmt.Fprintf(log, "runner: taking the runner lock: %v\n", err)
+	} else {
+		defer unlock()
+	}
+	return runProcess(dir, log, launchDefault, dir.HasVerdict())
 }
 
-func runProcess(dir process.Dir, log io.Writer, launch launcher) error {
-	unlock := takeLock(dir, log)
-	defer unlock()
+func runProcess(dir process.Dir, log io.Writer, launch launcher, settled bool) error {
 	// An agent that found no runner for the process has given it an outcome
 	// while it held the lock. The process is over then, and starting the
 	// command now would run something that is already reported as not
 	// running.
-	if dir.HasVerdict() {
+	if settled {
 		fmt.Fprintln(log, "runner: an agent has already recorded an outcome for the process; the command is not started")
 		return nil
 	}
@@ -76,20 +82,12 @@ func runProcess(dir process.Dir, log io.Writer, launch launcher) error {
 
 // takeLock takes the runner lock, which tells agents that this runner is
 // alive (ADR 0029), and returns the function that gives it up.
-//
-// A runner that cannot get the lock still runs its process. That happens on
-// a file system without locks; the agent then cannot tell that the runner is
-// alive either and leaves the process alone.
-func takeLock(dir process.Dir, log io.Writer) (unlock func()) {
+func takeLock(dir process.Dir) (func(), error) {
 	deadline := time.Now().Add(lockRetryFor)
 	for {
 		unlock, err := dir.LockRunner()
-		if err == nil {
-			return unlock
-		}
 		if !errors.Is(err, process.ErrLocked) || time.Now().After(deadline) {
-			fmt.Fprintf(log, "runner: taking the runner lock: %v\n", err)
-			return func() {}
+			return unlock, err
 		}
 		time.Sleep(lockRetryPause)
 	}

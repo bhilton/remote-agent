@@ -57,6 +57,16 @@ func (d Dir) HasVerdict() bool {
 	return err == nil
 }
 
+// VerdictAbsent confirms that a runner can rule out an earlier verdict.
+// Even a dangling link must block execution when recovering cgroup work.
+func (d Dir) VerdictAbsent() (bool, error) {
+	_, err := os.Lstat(d.verdictFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return false, err
+}
+
 // RequestStop asks the runner to stop the process, by writing
 // control/stop.json. A request that is already there stands, so that the
 // time of the first one is kept. Looking and writing are two steps: callers

@@ -41,6 +41,9 @@ var ErrContainmentUnavailable = errors.New("process containment unavailable")
 // ErrProcessRecordUnresolved protects evidence needed to reconcile earlier starts.
 var ErrProcessRecordUnresolved = errors.New("unresolved process record")
 
+// ErrCleanupUnconfirmed protects evidence until cgroup work has ended or been released.
+var ErrCleanupUnconfirmed = errors.New("cgroup cleanup or release is unconfirmed")
+
 // Options are what a Tracker is built from.
 type Options struct {
 	// Store holds the records.
@@ -81,6 +84,9 @@ type Tracker struct {
 	// stopMu makes asking for a stop one step: looking whether a request
 	// is there and writing one.
 	stopMu sync.Mutex
+
+	// Keep cgroup filesystem work outside mu so it cannot stall admission.
+	cgroupMu sync.Mutex
 
 	// mu makes starting a process one step: looking up the request ID,
 	// making the next ID and recording the request. Taking a process out
@@ -132,6 +138,7 @@ func New(opts Options) (*Tracker, error) {
 	if !t.RequestIndexComplete() {
 		t.log.Error("new commands disabled until request records are repaired and the agent restarts", "protected_processes", len(t.protected))
 	}
+	t.collectCgroups(ids)
 	return t, nil
 }
 

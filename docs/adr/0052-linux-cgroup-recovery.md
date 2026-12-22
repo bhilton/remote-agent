@@ -35,6 +35,31 @@ A verified reboot ends the old work. Never target a new boot's groups
 using old evidence. If identity, liveness or the records needed to
 authorize termination are uncertain, leave the work alone.
 
+### Ownership records (Q51.4b)
+
+Use one versioned file per outstanding group in `cgroups/<process-id>.json`
+under the state location. Derive the leaf name from the process ID.
+Use the actual kernel boot identity, original delegation path, device,
+parent and leaf inode numbers. Verify cgroup v2 and the identities on
+opened directories. Never follow a replacement through an unchecked path.
+The developer override of reported boot identity grants no authority.
+
+The runner publishes a synced `managed` record without overwriting an
+existing one, using the descriptor for placement. Sync the directory.
+Before execution mark the process directory with `cgroup.pending` so a
+missing owner cannot look like successful cleanup. Publication failure
+prevents execution. A published owner still counts if the runner died
+before marking the process.
+
+Only the agent transitions the record to `released`. Under the runner
+lock check the request and the runner's final exit evidence, including
+the exit code. A verdict alone cannot establish release. Sync the
+transition before withdrawing history. Clear the pending marker before
+discarding the owner after verified cleanup. Inspect outstanding groups
+on startup, at runner exit and once a minute for housekeeping, independent
+of expiry and the current launch policy. Never recreate process history
+to collect a released group.
+
 ### Decide what must survive
 
 - Preserve a recorded outcome. Without one, a lost runner means
@@ -96,7 +121,8 @@ across supported upgrades and rollbacks (ADR 0013).
 
 If both agent and runner disappear, recovery waits for the next agent.
 Unverifiable ownership can require operator repair. The independent
-record needs a compatibility policy before deployment. The experiment
-does not settle its encoding, identity checks or the API field names.
+record needs a compatibility policy before deployment. Deletion returns
+409 `cleanup_unconfirmed` while withdrawal is unsafe. Reporting and
+admission fields remain for Q51.4d.
 The Linux policy adds no claim of equivalent recovery for process
 groups or Windows jobs.

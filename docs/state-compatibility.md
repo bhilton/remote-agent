@@ -59,3 +59,19 @@ bytes. Keep the cursor A reissues after rollback. Check that B can
 resume from it on the same logs after another append, since A may
 discard unfamiliar fields ([ADR 0033](adr/0033-following-files.md)).
 Block rollout if any check fails.
+
+## Linux cgroup ownership
+
+Before the first deployment and for each new pin, record the ownership
+format and test the [release handoff](adr/0052-linux-cgroup-recovery.md).
+Include sanitized managed and released records in the compatibility
+evidence. Use disposable identities for decoder tests. Never replay a
+saved identity against live command groups.
+
+On a delegated Ubuntu host, let a command exit with `keep`, confirm
+release, delete its history and keep the helper alive. Verify that each
+replacement preserves the helper and its ownership record through
+A → B → A. Repeat with a helper released by B before rollback. Let
+the helpers exit and verify that A reclaims the empty groups and their
+records with process expiry disabled. Confirm that an unreadable or
+unsupported managed record prevents history removal.

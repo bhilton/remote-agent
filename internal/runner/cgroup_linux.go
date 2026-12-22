@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	ownership "github.com/bhilton/remote-agent/internal/cgroup"
 	"github.com/bhilton/remote-agent/internal/process"
 	"golang.org/x/sys/unix"
 )
@@ -20,18 +21,31 @@ import (
 // runInCgroup runs the process as Run does, requiring placement in a fresh
 // cgroup v2 subtree at creation. A placement failure ends the start attempt.
 func runInCgroup(dir process.Dir, log io.Writer) error {
-	return runProcess(dir, log, launchInCgroup)
+	// Reconciliation relies on exclusive access. Without it we cannot
+	// even publish a failure on behalf of a possibly active runner.
+	unlock, err := takeLock(dir)
+	if err != nil {
+		return fmt.Errorf("runner: taking the runner lock: %w", err)
+	}
+	defer unlock()
+	absent, err := dir.VerdictAbsent()
+	if err != nil {
+		return fmt.Errorf("runner: checking for an earlier verdict: %w", err)
+	}
+	return runProcess(dir, log, launchInCgroup, !absent)
 }
 
 const cgroupRoot = "/sys/fs/cgroup"
 
 type cgroup struct {
 	path     string
+	identity os.FileInfo
 	log      io.Writer
 	reported bool
 }
 
-func launchInCgroup(cmd *exec.Cmd, id string, log io.Writer) (processTree, error) {
+func launchInCgroup(cmd *exec.Cmd, dir process.Dir, log io.Writer) (processTree, error) {
+	id := filepath.Base(string(dir))
 	if !process.ValidID(id) {
 		return nil, errors.New("invalid process ID for command cgroup")
 	}
@@ -44,19 +58,35 @@ func launchInCgroup(cmd *exec.Cmd, id string, log io.Writer) (processTree, error
 	if err := os.Mkdir(group.path, 0o755); err != nil {
 		return nil, err
 	}
-	if err := group.start(cmd); err != nil {
+	if err := group.start(cmd, dir); err != nil {
 		group.close()
 		return nil, err
 	}
 	return group, nil
 }
 
-func (g *cgroup) start(cmd *exec.Cmd) error {
+func (g *cgroup) start(cmd *exec.Cmd, tracked process.Dir) error {
+	// Remember the leaf even if opening it fails for lack of descriptors.
+	identity, err := os.Lstat(g.path)
+	if err != nil {
+		return err
+	}
+	g.identity = identity
 	dir, err := os.Open(g.path)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
+	if err := g.checkIdentity(dir.Stat()); err != nil {
+		return err
+	}
+	// The startup probe has no tracked process. For commands, publish
+	// ownership against the same open directory used for placement.
+	if tracked != "" {
+		if err := ownership.Publish(tracked, dir); err != nil {
+			return fmt.Errorf("publishing command cgroup ownership: %w", err)
+		}
+	}
 	prepareTree(cmd)
 	// Moving the command after Start would let it fork outside the group.
 	cmd.SysProcAttr.UseCgroupFD = true
@@ -169,11 +199,34 @@ func (g *cgroup) terminate(pid int) error {
 	if path != g.path && !strings.HasPrefix(path, g.path+"/") {
 		return nil
 	}
+	if err := g.checkIdentity(os.Lstat(g.path)); err != nil {
+		return err
+	}
 	return unix.PidfdSendSignal(fd, unix.SIGTERM, nil, 0)
 }
 
+// A group can disappear after the last process exits and another group
+// can take its name before a delayed signal or cleanup reaches it.
+func (g *cgroup) checkIdentity(current os.FileInfo, err error) error {
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(g.identity, current) {
+		return fmt.Errorf("command cgroup %s was replaced", g.path)
+	}
+	return nil
+}
+
 func (g *cgroup) kill() error {
-	file, err := os.OpenFile(filepath.Join(g.path, "cgroup.kill"), os.O_WRONLY, 0)
+	root, err := os.OpenRoot(g.path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := g.checkIdentity(root.Stat(".")); err != nil {
+		return err
+	}
+	file, err := root.OpenFile("cgroup.kill", os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
@@ -184,18 +237,10 @@ func (g *cgroup) kill() error {
 
 func (g *cgroup) populated() (bool, error) {
 	data, err := os.ReadFile(filepath.Join(g.path, "cgroup.events"))
-	if err == nil {
-		for line := range strings.SplitSeq(string(data), "\n") {
-			switch line {
-			case "populated 0":
-				return false, nil
-			case "populated 1":
-				return true, nil
-			}
-		}
-		err = errors.New("missing or invalid populated field")
+	if err != nil {
+		return false, err
 	}
-	return false, err
+	return ownership.Populated(data)
 }
 
 func (g *cgroup) alive() bool {
@@ -229,33 +274,18 @@ func (g *cgroup) count() int {
 }
 
 func (g *cgroup) close() {
+	if err := g.checkIdentity(os.Lstat(g.path)); err != nil {
+		fmt.Fprintf(g.log, "runner: checking command cgroup: %v\n", err)
+		return
+	}
 	// A failed start can leave no spare descriptor to read cgroup.events.
 	// Try the leaf directly. The kernel refuses populated or nested groups.
 	if unix.Rmdir(g.path) == nil {
 		return
 	}
-	// Retained children can outlive the runner.
-	if g.alive() {
-		return
-	}
-	if err := removeCgroup(g.path); err != nil {
+	// Recursive removal must stay on the verified cgroup mount even when
+	// an empty subtree has been replaced or overmounted.
+	if err := ownership.RemoveEmpty(g.path, g.identity); err != nil {
 		fmt.Fprintf(g.log, "runner: removing command cgroup: %v\n", err)
 	}
-}
-
-// Only directories can be removed. The kernel owns the files and
-// refuses to remove a populated directory.
-func removeCgroup(path string) error {
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			if err := removeCgroup(filepath.Join(path, entry.Name())); err != nil {
-				return err
-			}
-		}
-	}
-	return os.Remove(path)
 }

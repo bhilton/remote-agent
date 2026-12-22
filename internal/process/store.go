@@ -24,6 +24,14 @@ func NewStore(root string) *Store {
 	return &Store{root: root}
 }
 
+// CgroupsDir holds Linux ownership records independently of process history.
+func (s *Store) CgroupsDir() string { return cgroupsDir(s.root) }
+
+// CgroupsDir returns the ownership directory shared by the processes in this store.
+func (d Dir) CgroupsDir() string { return cgroupsDir(filepath.Dir(string(d))) }
+
+func cgroupsDir(processes string) string { return filepath.Join(filepath.Dir(processes), "cgroups") }
+
 // Dir returns the directory of the process with the given ID. The caller
 // must have checked the ID with ValidID.
 func (s *Store) Dir(id string) Dir {

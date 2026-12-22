@@ -364,7 +364,12 @@ Settled so far:
   block release switches while abandoned work might remain. Preserve
   diagnostics, replay and management. Clear the refusal automatically
   once safe. Released children and empty directories awaiting removal
-  do not prevent a switch. Implementation is tracked in Q51.4b–d.
+  do not prevent a switch.
+- **Q51.4b** The runner publishes independent ownership and marks the
+  process before cgroup execution. The agent commits release under the
+  runner lock and collects verified empty groups, even with age expiry
+  disabled. Deletion returns 409 `cleanup_unconfirmed` while ownership
+  is unresolved (PROC-11, REL-4, OPS-6, ADR 0052).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -607,9 +612,8 @@ evidence for each.
   contained the children and preserved running work across agent restart
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
   admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
-  support [ADR 0052](adr/0052-linux-cgroup-recovery.md). How should
-  Q51.4b verify group identity across restarts and persist the handoff
-  to intentional retention? How should Q51.4d expose cleanup certainty
+  support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
+  How should Q51.4d expose cleanup certainty
   and the admission refusal to clients?
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10

@@ -86,7 +86,14 @@ func (t *Tracker) remove(p *process.Process) error {
 	// it has files in the directory open, which on Windows keeps the
 	// directory from being removed.
 	t.awaitRunnerExit(t.store.Dir(p.ID))
+	// The bounded wait is best effort. Pending ownership requires proof
+	// under the actual lock before withdrawal frees the request ID.
+	unlock, err := t.guardWithdrawal(p.ID)
+	if err != nil {
+		return err
+	}
 	withdrawn, err := t.withdraw(p)
+	unlock()
 	if err != nil {
 		return err
 	}

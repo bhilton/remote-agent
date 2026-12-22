@@ -1,0 +1,102 @@
+package acceptance
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/bhilton/remote-agent/client"
+)
+
+// TestCgroupRetention checks the handoff to the agent before history disappears.
+func TestCgroupRetention(t *testing.T) {
+	covers(t, "PROC-11", "REL-4", "OPS-6", "ADR 0052")
+	if os.Getenv("REMOTE_AGENT_CGROUP") != "1" {
+		t.Skip("requires delegated cgroup v2")
+	}
+	config := inConfigDir(t.TempDir())
+	a := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup, "max_age_seconds": 0}))
+	scratch := t.TempDir()
+	address, done := filepath.Join(scratch, "address"), filepath.Join(scratch, "done")
+	exit, hold := newGate(t), newGate(t)
+	req := client.StartRequest{
+		RequestID:        "retained",
+		Argv:             steps("spawn:listen:"+address+"|await:"+hold.path+"|mark:"+done, "await:"+address, "await:"+exit.path, "exit:4"),
+		LeftoverChildren: client.LeftoverKeep,
+	}
+	p := startProcess(t, a, req)
+	awaitFile(t, address)
+	path := filepath.Join(a.StateDir, "cgroups", p.ID+".json")
+	check := func(want string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record struct {
+			ID     string `json:"process_id"`
+			State  string `json:"state"`
+			Parent string `json:"parent"`
+		}
+		if err := json.Unmarshal(data, &record); err != nil || record.ID != p.ID || record.State != want {
+			t.Fatalf("want %s ownership for %s, got %s (%v)", want, p.ID, data, err)
+		}
+		return filepath.Join(record.Parent, "command-"+p.ID)
+	}
+	group := check("managed")
+	// Lose access to the owner before ordinary exit. Neither removal nor
+	// request ID reuse is safe until the handoff can be completed.
+	if err := os.Rename(path, path+".hidden"); err != nil {
+		t.Fatal(err)
+	}
+	exit.open()
+	requireExited(t, waitFinished(t, a, p.ID), 4)
+	requireErrorCode(t, a.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
+	requireRepeat(t, a, req, p.ID)
+	a.Stop()
+	if err := os.Rename(path+".hidden", path); err != nil {
+		t.Fatal(err)
+	}
+	// The replacement uses process groups and has age expiry disabled.
+	replace := func() *Agent {
+		return startAgent(t, config, withSetting("processes", map[string]any{"max_age_seconds": 0}))
+	}
+	b := replace()
+	check("released")
+	if err := b.Client.DeleteProcess(t.Context(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	requireUnknown(t, b, p.ID)
+	other := startProcess(t, b, client.StartRequest{RequestID: req.RequestID, Argv: steps("exit:0")})
+	requireExited(t, waitFinished(t, b, other.ID), 0)
+	b.Stop()
+	c := replace()
+	check("released")
+	if !running(t, address) {
+		t.Fatal("released child did not survive removal and restart")
+	}
+	hold.open()
+	awaitFile(t, done)
+	// The helper can close its listener before the kernel reports drain.
+	// Wait for the group itself so startup can collect it on the first pass.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		data, err := os.ReadFile(filepath.Join(group, "cgroup.events"))
+		if os.IsNotExist(err) || bytes.Contains(data, []byte("populated 0\n")) {
+			break
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("waiting for group to empty: %s (%v)", data, err)
+		}
+	}
+	c.Stop()
+	replace()
+	for _, name := range []string{path, group} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be reclaimed, got %v", name, err)
+		}
+	}
+}

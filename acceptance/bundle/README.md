@@ -100,6 +100,16 @@ of the remaining time for reporting and cleanup. On expiry, check test
 output for the operation, timing and last available observation. Agent
 stderr is limited to its last 16 KiB.
 
+## Linux cgroup retention
+
+In a disposable delegated cgroup v2 service, run the portable case as
+the service account. Opting in requires working delegation. The case
+starts its own agents and checks release across deletion and restart.
+
+```sh
+REMOTE_AGENT_CGROUP=1 ./suite/acceptance.test -test.v -test.run='^TestCgroupRetention$'
+```
+
 ## Linux service restart case
 
 Linux bundles include the matching systemd unit. Ordinary runs skip

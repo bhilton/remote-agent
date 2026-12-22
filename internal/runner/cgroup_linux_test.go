@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	ownership "github.com/bhilton/remote-agent/internal/cgroup"
 	"github.com/bhilton/remote-agent/internal/process"
 	"github.com/bhilton/remote-agent/internal/testproc"
 )
@@ -40,8 +41,57 @@ func TestCgroupCleanupWithoutReadableEvents(t *testing.T) {
 	// A failed exec can leave no descriptor available to read cgroup.events.
 	// An empty directory models a leaf with no readable control files.
 	g := &cgroup{path: t.TempDir(), log: io.Discard}
+	var err error
+	g.identity, err = os.Lstat(g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	g.close()
 	requireNoFile(t, g.path)
+}
+
+func TestCgroupCleanupOutsideHierarchy(t *testing.T) {
+	g := &cgroup{path: t.TempDir(), log: io.Discard}
+	nested := filepath.Join(g.path, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(filepath.Join(g.path, "cgroup.events"), "populated 0\n")
+	// Neither an unknown identity nor a matching ordinary directory with
+	// a plausible events file authorizes recursive removal.
+	g.close()
+	if _, err := os.Stat(nested); err != nil {
+		t.Fatalf("unverified subtree removed: %v", err)
+	}
+	info, err := os.Lstat(g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.identity = info
+	g.close()
+	if _, err := os.Stat(nested); err != nil {
+		t.Fatalf("non-cgroup subtree removed: %v", err)
+	}
+}
+
+func TestCgroupReplacement(t *testing.T) {
+	original, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &cgroup{path: t.TempDir(), identity: original, log: io.Discard}
+	target := filepath.Join(g.path, "cgroup.kill")
+	writeFile(target, "0")
+	if err := g.kill(); err == nil || content(t, target) != "0" {
+		t.Errorf("forced stop reached replacement: %v", err)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	g.close()
+	if _, err := os.Stat(g.path); err != nil {
+		t.Fatalf("replacement removed: %v", err)
+	}
 }
 
 func TestCgroupPopulation(t *testing.T) {
@@ -69,6 +119,29 @@ func TestCgroupPopulation(t *testing.T) {
 }
 
 const cgroupRunnerVar = "RUNNER_TEST_CGROUP"
+
+func TestCgroupLaunchAuthority(t *testing.T) {
+	for _, name := range []string{"runner.lock", "verdict.json"} {
+		t.Run(name, func(t *testing.T) {
+			marker := t.TempDir() + "/ran"
+			dir := recorded(t, standIn("touch:"+marker))
+			path := filepath.Join(string(dir), name)
+			if name == "runner.lock" {
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink("missing", path); err != nil {
+				t.Fatal(err)
+			}
+			err := runInCgroup(dir, io.Discard)
+			if name == "runner.lock" && err == nil {
+				t.Error("runner accepted an unusable lock")
+			}
+			requireNoFile(t, filepath.Join(string(dir), "runner.ndjson"))
+			requireNoFile(t, marker)
+		})
+	}
+}
 
 func init() {
 	if os.Getenv(cgroupRunnerVar) == "1" {
@@ -102,6 +175,22 @@ func TestCgroupDelegated(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("ownership collision", func(t *testing.T) {
+		marker := t.TempDir() + "/ran"
+		dir := recorded(t, standIn("touch:"+marker))
+		root := filepath.Join(string(dir), "..", "..", "cgroups")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		owner := filepath.Join(root, testID+".json")
+		writeFile(owner, "previous owner")
+		p := startRunner(t, dir).finish()
+		if p.Outcome != process.OutcomeStartFailed || p.Detail == "" || content(t, owner) != "previous owner" {
+			t.Fatalf("unexpected ownership collision result: %+v", p)
+		}
+		requireNoFile(t, marker)
+		requireNoFile(t, path)
+	})
 	t.Run("exec failure", func(t *testing.T) {
 		p, _ := ran(t, process.Request{Argv: []string{t.TempDir() + "/missing"}})
 		if p.Outcome != process.OutcomeStartFailed || p.Detail == "" {
@@ -132,8 +221,17 @@ func startSibling(t *testing.T) (processTree, int) {
 	scratch := t.TempDir()
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), commandVar+"=touch:"+scratch+"/ready;await:"+scratch+"/release", "GORACE=atexit_sleep_ms=0")
-	tree, err := launchInCgroup(cmd, "01ARYZ6S410000000000000001", io.Discard)
+	parent, err := runnerCgroup()
 	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := os.MkdirTemp(parent, "sibling-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := &cgroup{path: path, log: io.Discard}
+	if err := tree.start(cmd, ""); err != nil {
+		tree.close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -170,6 +268,9 @@ func exerciseCgroup(t *testing.T, path, name string) {
 	r := startRunner(t, recorded(t, request))
 	r.pidFiles = append(r.pidFiles, scratch+"/pid")
 	r.await(scratch + "/pid")
+	if !r.exists(filepath.Join(string(r.dir), "cgroup.pending")) {
+		t.Fatal("command executed without pending ownership")
+	}
 	pid := r.pidIn(scratch + "/pid")
 	if group, err := processCgroup(pid); err != nil || group != path {
 		t.Fatalf("session child in %q, want %q: %v", group, path, err)
@@ -196,7 +297,11 @@ func exerciseCgroup(t *testing.T, path, name string) {
 			}
 			writeFile(scratch+"/release", "")
 			requireGone(t, "retained child", pid)
-			if err := removeCgroup(path); err != nil {
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ownership.RemoveEmpty(path, info); err != nil {
 				t.Fatal(err)
 			}
 			return
