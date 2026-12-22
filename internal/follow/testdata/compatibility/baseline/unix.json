@@ -1,4 +1,27 @@
 {
+  "revision": "d94a0c15f464efba86205929d56a4baf44e17243",
+  "version": "0.0.0-dev",
+  "platform": "darwin/arm64",
   "empty": "AA8A8P97InYiOjEsImYiOltdfQoDAA",
-  "multiple": "TM1BSsQwGEDhvcd46780zWSmzX8VcZGk6VgYTdEwICUHmnP0YoK6kLf94O3c0UFY0OedDaW_letnn9-2-oWwogydRSioafLfHI96PP5MiN1gzE8JoaBOqCg2TdFMczinfDEnP9FkZ0Ppw0d6Xe-5v5X3K8KKkuYuL78vZ73zl9H6Uago0xCX4Nw8nkz09hxoL-3pewA"
+  "multiple": "TM1BSsQwGEDhvcd46780zWSmzX8VcZGk6VgYTdEwICUHmnP0YoK6kLf94O3c0UFY0OedDaW_letnn9-2-oWwogydRSioafLfHI96PP5MiN1gzE8JoaBOqCg2TdFMczinfDEnP9FkZ0Ppw0d6Xe-5v5X3K8KKkuYuL78vZ73zl9H6Uago0xCX4Nw8nkz09hxoL-3pewA",
+  "expected": [
+    {
+      "path": "/logs/empty",
+      "identity": "1-2",
+      "offset": 0,
+      "tail": ""
+    },
+    {
+      "path": "/logs/été",
+      "identity": "ab-10000000c",
+      "offset": 4,
+      "tail": "2c8b08da5ce60398"
+    },
+    {
+      "path": "/archive/long",
+      "identity": "cd-ef",
+      "offset": 4294967297,
+      "tail": "81bfa44d730b925a"
+    }
+  ]
 }

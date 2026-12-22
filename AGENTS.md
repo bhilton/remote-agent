@@ -244,7 +244,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   --process-dir <dir>`. Until the first deployed version the records may
   change freely (ADR 0021). From then on they are a contract between
   versions of the binary and change only by adding fields; `docs/plan.md`
-  holds the step that freezes them, in M7.
+  holds the step that freezes them, in M7. Add each deployed fixture set
+  in a new directory so older readers and writers cannot drift together
+  unnoticed ([deployment checklist](docs/state-compatibility.md)).
 - `client/`: the public Go client. Its only local import is `internal/tlsfiles`.
 - When adding an acceptance case, run it in both modes if it exercises
   a distinct transport behavior that lacks dual-mode coverage (ADR 0022).
