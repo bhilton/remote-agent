@@ -129,6 +129,9 @@ workspace creation in both transports. Its in-place cleanup variant
 remains pending with M7.20.
 Q51 [reproduced surviving children on Ubuntu ARM64](experiments/2026-12-linux-process-tree.md)
 after stop, deadline and ordinary exit (PROC-5, PROC-6, PROC-11).
+Q51.1 [tested a private cgroup per command](experiments/2026-12-linux-command-cgroups.md)
+under delegated services as root and an ordinary user, including restart
+(REL-4, PRIV-1). Production containment remains open.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -394,9 +397,10 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- Decide how to contain Linux commands and what to do where the required
-  permissions are unavailable (Q51). Verify stop, deadline, default cleanup
-  and intentional retention with descendants that change groups.
+- **Q51.2. Decide first** how to contain Linux commands and what to do
+  where placement is unavailable. Before shipping, verify stop, deadlines,
+  retention, cleanup after runner loss and service restart with children
+  that inherit the group, change groups or start a new session.
 - The script interpreter in a recovery environment (Q44).
 - [ ] **First deployment with retained state** (Q67.5c, ADR 0021).
   Complete the [state compatibility checklist](state-compatibility.md)

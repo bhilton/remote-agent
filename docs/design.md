@@ -578,7 +578,9 @@ evidence for each.
 - **Q51** [Ubuntu measurements](experiments/2026-12-linux-process-tree.md)
   show that a child changing process groups survives a stop, a deadline
   and default cleanup after parent exit (PROC-5, PROC-6, PROC-11).
-  Should the runner require a per-command control group on Linux
+  A [prototype with delegated cgroups](experiments/2026-12-linux-command-cgroups.md)
+  contained the children and preserved running work across agent restart
+  (Q51.1). Should the runner require a per-command control group on Linux
   ([ADR 0018](adr/0018-leftover-child-processes.md))? How should it
   handle launches without delegation and preserve intentional leftovers
   and runner survival across agent restarts?
