@@ -30,8 +30,16 @@ type exit struct {
 	err error
 }
 
+type processTree interface {
+	count() int
+	alive() bool
+	requestStop() error
+	kill() error
+	close()
+}
+
 // supervise stays with a started command until it is over.
-func (r *run) supervise(cmd *exec.Cmd, tree *tree) process.Event {
+func (r *run) supervise(cmd *exec.Cmd, tree processTree) process.Event {
 	exited := make(chan exit, 1)
 	go func() { exited <- exit{err: cmd.Wait()} }()
 
@@ -71,7 +79,7 @@ func (r *run) supervise(cmd *exec.Cmd, tree *tree) process.Event {
 // than a stop that came now would kill them, and a stop cannot shorten a
 // grace period. A stop request that arrives now is reported by whoever
 // reads the process, from the request itself.
-func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree *tree) process.Event {
+func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree processTree) process.Event {
 	leftover := 0
 	if !r.request.KeepsLeftovers() {
 		leftover = r.stopLeftovers(tree)
@@ -88,7 +96,7 @@ func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree *tree) process.Event {
 
 // stopLeftovers stops the processes that are left of the tree after the
 // command has exited, and returns how many there were.
-func (r *run) stopLeftovers(tree *tree) int {
+func (r *run) stopLeftovers(tree processTree) int {
 	leftover := tree.count()
 	if leftover == 0 {
 		return 0
@@ -106,7 +114,7 @@ func (r *run) stopLeftovers(tree *tree) int {
 // stop stops the process because of reason: a graceful request to the whole
 // tree first, and when the grace period has passed, a forced end of whatever
 // is left (ADR 0014). A grace period of zero skips the request.
-func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree *tree) process.Event {
+func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree processTree) process.Event {
 	r.record(process.Stopping(requestedAt, reason))
 	ended, gone := false, false
 	if grace := r.request.Grace(); grace > 0 {
@@ -153,14 +161,14 @@ func (r *run) stopRequestedAt() time.Time {
 	return now()
 }
 
-func (r *run) requestStop(tree *tree) {
+func (r *run) requestStop(tree processTree) {
 	if err := tree.requestStop(); err != nil {
 		fmt.Fprintf(r.log, "runner: asking the process to stop: %v\n", err)
 	}
 }
 
 // kill ends what is left of the tree by force and waits until it is gone.
-func (r *run) kill(tree *tree) {
+func (r *run) kill(tree processTree) {
 	r.record(process.Killed(now()))
 	if err := tree.kill(); err != nil {
 		fmt.Fprintf(r.log, "runner: killing the process tree: %v\n", err)
@@ -177,7 +185,7 @@ func (r *run) kill(tree *tree) {
 // The command counts as ended only once its exit was received here. Its
 // process state is written by the goroutine that waits for it and must not
 // be read before that.
-func waitEnded(exited <-chan exit, tree *tree, limit time.Duration) (ended, gone bool) {
+func waitEnded(exited <-chan exit, tree processTree, limit time.Duration) (ended, gone bool) {
 	timeout := time.NewTimer(limit)
 	defer timeout.Stop()
 	select {
@@ -190,13 +198,13 @@ func waitEnded(exited <-chan exit, tree *tree, limit time.Duration) (ended, gone
 
 // waitGone waits until nothing is left of the tree, for at most the given
 // time, and reports whether that happened.
-func waitGone(tree *tree, limit time.Duration) bool {
+func waitGone(tree processTree, limit time.Duration) bool {
 	timeout := time.NewTimer(limit)
 	defer timeout.Stop()
 	return waitGoneUntil(tree, timeout.C)
 }
 
-func waitGoneUntil(tree *tree, timeout <-chan time.Time) bool {
+func waitGoneUntil(tree processTree, timeout <-chan time.Time) bool {
 	poll := time.NewTicker(treePollInterval)
 	defer poll.Stop()
 	for tree.alive() {

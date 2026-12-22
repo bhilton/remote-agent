@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"os/exec"
 	"syscall"
 	"testing"
 )
@@ -20,7 +21,13 @@ func TestRunReportsASignalAsAnExitCode(t *testing.T) {
 	requireExited(t, p, 128+int64(syscall.SIGKILL))
 }
 
-// platformStep has no steps of its own on Unix.
+// spawn-session starts a descendant outside the original process group.
 func platformStep(name, value string) (code int, handled bool) {
+	if name == "spawn-session" {
+		if err := spawn(value, func(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }); err != nil {
+			return 98, true
+		}
+		return 0, true
+	}
 	return 0, false
 }

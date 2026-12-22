@@ -219,8 +219,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   leftover processes keep the grace period that began at the exit. Do not
   make a stop end them sooner without a new decision.
 - The runner keeps the command's tree in a process group on Unix and in a job
-  object on Windows (`internal/runner/tree_*.go`, ADR 0014). When implementing
-  Linux cgroups, never retry a failed placement with process groups (ADR 0051).
+  object on Windows (`internal/runner/tree_*.go`, ADR 0014). For Linux cgroup
+  containment, place the command at creation and never retry a failed
+  placement with process groups (ADR 0051).
 - The runner finds a program named without a directory in its own `PATH`,
   which is safe only because the agent refuses a start request that names
   its program that way and sets `PATH` in `env` (or `PATHEXT` on Windows):
