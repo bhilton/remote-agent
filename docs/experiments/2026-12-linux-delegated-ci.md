@@ -60,3 +60,39 @@ grace period. The other scenarios share each wait across three children.
 The whole step also includes setup and unrelated tests, so its increase
 differs from the runner test measurement. Each account completed seven
 cases and 40 subtests, including all 21 descendant checks.
+
+## Controller lifecycle and recovery (Q51.5b.2a)
+
+The [first complete run](https://github.com/bhilton/remote-agent/actions/runs/51174963103)
+at `dd1c312` added about 19 seconds per Ubuntu job. The two architectures
+run in parallel. Each runs the controller tests twice, once under the
+ordinary account and once as root. Each account passed eight cases and
+70 subtests, including 24 checks of descendants through the controller.
+
+| Ubuntu 24.04 | Lifecycle, ordinary / root | Delegated step, baseline median | Measured step | Increase |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 | 9.54 / 9.54 s | 38.5 s | 57 s | 18.5 s |
+| ARM64 | 9.53 / 9.52 s | 38 s | 57 s | 19 s |
+
+Read the two `TestCgroupLifecycle` durations per job from the delegated
+step log. They account for nearly the entire increase. Retention and
+recovery check three children within their existing waits. Keep these
+cases in the Ubuntu jobs and share the grace period and deadline among
+the children in each scenario.
+
+The baseline uses four first-attempt successes with the runner matrix,
+[51155284627](https://github.com/bhilton/remote-agent/actions/runs/51155284627),
+[51157910640](https://github.com/bhilton/remote-agent/actions/runs/51157910640),
+[51165427032](https://github.com/bhilton/remote-agent/actions/runs/51165427032)
+and [51167096666](https://github.com/bhilton/remote-agent/actions/runs/51167096666).
+Ubuntu x86-64 finished last in two of those runs and in the measured
+run. The measured CI span was 227 seconds against a baseline median
+of 219.5 seconds. Other jobs and steps vary, so this difference does
+not isolate the lifecycle cost.
+
+An [earlier run](https://github.com/bhilton/remote-agent/actions/runs/51173701264)
+was excluded because the ARM64 root agent reported cgroup containment
+unavailable before the graceful scenario could start. Other agents in
+that service passed. The log lacked the startup probe error, so the
+cause remains unknown. On a readiness failure the test includes agent
+stderr to preserve that diagnostic.

@@ -119,7 +119,7 @@ bash acceptance/bundle/check-delegated.sh "$dir"
 ```
 
 Each account gets a separate transient service with `Delegate=yes`.
-The script requires passes for the probe, ownership, runner and four
+The script requires passes for the probe, ownership, runner and five
 portable cases, including the runner and controller subtests. It checks
 for surviving processes and child cgroups before systemd can remove
 them. The shipped unit has a separate lifecycle check below.
@@ -131,11 +131,14 @@ inside a disposable delegated cgroup v2 service as the service account.
 
 ```sh
 REMOTE_AGENT_CGROUP=1 ./suite/acceptance.test -test.v -test.count=1 -test.parallel=8 \
-    -test.timeout=4m -test.run='^TestCgroup(Retention|Recovery|ReplacedLock|ConcurrentAdmission)$'
+    -test.timeout=4m -test.run='^TestCgroup(Lifecycle|Retention|Recovery|ReplacedLock|ConcurrentAdmission)$'
 ```
 
-Require all four cases to pass, including `controller` and
-`controller#01` through `controller#07` under concurrent admission.
+Require all five cases to pass. Check `inherited`, `new_group` and
+`new_session` under each lifecycle scenario (graceful, forced, zero
+grace, deadline, exit and mixed), retention and recovery. Check
+`controller` and `controller#01` through `controller#07` under concurrent
+admission.
 
 ## Linux service restart case
 

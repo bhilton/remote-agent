@@ -29,6 +29,9 @@
 //	             at PATH and is otherwise ignored
 //	spawn:STEPS  start another testprog and go on without waiting for it;
 //	             its steps are separated by "|"
+//	spawn-group:STEPS    spawn in a new process group (Linux)
+//	spawn-session:STEPS  spawn in a new session (Linux)
+//	pid:PATH     write this program's process ID to PATH
 //	listen:PATH  listen on a port of the loopback address for as long as the
 //	             program runs, write the address to the file at PATH, and
 //	             answer every connection with PATH
@@ -184,8 +187,10 @@ func carryOut(step string) {
 		onStopRequest(func() { mark(value); os.Exit(exitStopped) })
 	case "ignore":
 		onStopRequest(func() { mark(value) })
-	case "spawn":
-		spawn(strings.Split(value, "|"))
+	case "spawn", "spawn-group", "spawn-session":
+		spawn(name, strings.Split(value, "|"))
+	case "pid":
+		writeWhole(value, strconv.Itoa(os.Getpid()))
 	case "listen":
 		listen(value)
 	case "ppid":
@@ -318,8 +323,11 @@ func onStopRequest(react func()) {
 
 // spawn starts another testprog that carries out the steps. It writes where
 // this program writes, as a program started by a script would.
-func spawn(steps []string) {
+func spawn(name string, steps []string) {
 	child := exec.Command(os.Args[0], append([]string{"steps", "-await-timeout=" + awaitTimeout.String()}, steps...)...)
+	if name != "spawn" {
+		child.SysProcAttr = spawnAttrs(name)
+	}
 	child.Stdout, child.Stderr = os.Stdout, os.Stderr
 	if err := child.Start(); err != nil {
 		usage(err.Error())

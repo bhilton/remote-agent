@@ -70,7 +70,9 @@ if [[ ${1:-} == --service ]]; then
     run_tests runner TestCgroupDelegated \
         TestCgroupDelegated/{occupied,ownership_collision,exec_failure,stale_PID} \
         TestCgroupDelegated/{graceful,forced,zero_grace,deadline,exit,keep,mixed}{,/inherited,/new_group,/new_session}
-    run_tests acceptance TestCgroupRetention TestCgroupRecovery TestCgroupReplacedLock \
+    run_tests acceptance TestCgroupLifecycle \
+        TestCgroupLifecycle/{graceful,forced,zero_grace,deadline,exit,mixed}{,/inherited,/new_group,/new_session} \
+        TestCgroup{Retention,Recovery}{,/inherited,/new_group,/new_session} TestCgroupReplacedLock \
         TestCgroupConcurrentAdmission TestCgroupConcurrentAdmission/controller{,'#0'{1..7}}
     check_survivors
     echo "Delegated tests complete for UID $EUID"

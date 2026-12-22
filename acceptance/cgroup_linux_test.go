@@ -21,16 +21,9 @@ func TestCgroupRetention(t *testing.T) {
 	config := inConfigDir(t.TempDir())
 	a := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup, "max_age_seconds": 0}))
 	requireDelegatedAgent(t, a)
-	scratch := t.TempDir()
-	address, done := filepath.Join(scratch, "address"), filepath.Join(scratch, "done")
-	exit, hold := newGate(t), newGate(t)
-	req := client.StartRequest{
-		RequestID:        "retained",
-		Argv:             steps("spawn:listen:"+address+"|await:"+hold.path+"|mark:"+done, "await:"+address, "await:"+exit.path, "exit:4"),
-		LeftoverChildren: client.LeftoverKeep,
-	}
-	p := startProcess(t, a, req)
-	awaitFile(t, address)
+	tree := newCgroupTree(t, "retained")
+	p := tree.start(t, a)
+	req := tree.request
 	path := filepath.Join(a.StateDir, "cgroups", p.ID+".json")
 	check := func(want string) string {
 		t.Helper()
@@ -56,8 +49,16 @@ func TestCgroupRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireCleanupReady(t, a, false)
-	exit.open()
-	requireExited(t, waitFinished(t, a, p.ID), 4)
+	tree.exit.open()
+	finished := waitFinished(t, a, p.ID)
+	requireExited(t, finished, 4)
+	if finished.Cleanup != client.CleanupUnconfirmed {
+		t.Errorf("wait with hidden ownership returned cleanup %q, want unconfirmed", finished.Cleanup)
+	}
+	if finished.Stop != nil || finished.LeftoverChildrenStopped != 0 {
+		t.Fatalf("retained command stop %+v, stopped %d children", finished.Stop, finished.LeftoverChildrenStopped)
+	}
+	tree.requireChildren(t)
 	requireErrorCode(t, a.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
 	requireRepeat(t, a, req, p.ID)
 	a.Stop()
@@ -70,6 +71,7 @@ func TestCgroupRetention(t *testing.T) {
 	}
 	b := replace()
 	check("released")
+	tree.requireChildren(t)
 	requireCleanupReady(t, b, true)
 	if got := waitFinished(t, b, p.ID).Cleanup; got != client.CleanupReleased {
 		t.Fatalf("after handoff: cleanup %q", got)
@@ -96,25 +98,32 @@ func TestCgroupRetention(t *testing.T) {
 	if plain.Cleanup != "" {
 		t.Fatalf("process group reported cleanup %q", plain.Cleanup)
 	}
+	tree.requireChildren(t)
 	b.Stop()
 	c := replace()
 	check("released")
-	if !running(t, address) {
-		t.Fatal("released child did not survive removal and restart")
+	tree.requireChildren(t)
+	tree.release.open()
+	for _, child := range tree.children {
+		awaitFile(t, child.path+".done")
 	}
-	hold.open()
-	awaitFile(t, done)
 	// The helper can close its listener before the kernel reports drain.
 	// Wait for the group itself so startup can collect it on the first pass.
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	w := observe(caseContext(t), time.Now(), *helperLimit, 5*time.Second)
+	defer w.cancel()
+	for w.next() {
 		data, err := os.ReadFile(filepath.Join(group, "cgroup.events"))
 		if os.IsNotExist(err) || bytes.Contains(data, []byte("populated 0\n")) {
 			break
 		}
-		if err != nil || time.Now().After(deadline) {
+		if err != nil {
 			t.Fatalf("waiting for group to empty: %s (%v)", data, err)
 		}
 	}
+	if w.expired() {
+		t.Fatalf("retained group did not empty (%s)", w)
+	}
+	tree.checkChildren(t, false, true)
 	c.Stop()
 	replace()
 	for _, name := range []string{path, group} {
@@ -130,6 +139,7 @@ func requireDelegatedAgent(t *testing.T, a *Agent) {
 	info, err := a.Client.Agent(t.Context())
 	if err != nil || !readyForWork(info, client.ContainmentCgroup) ||
 		info.Elevated == nil || *info.Elevated != (os.Geteuid() == 0) {
-		t.Fatalf("expected a ready cgroup agent running as the test account: %+v (%v)", info, err)
+		// The availability flag omits the startup probe's failure reason.
+		t.Fatalf("expected a ready cgroup agent running as the test account: %+v (%v)\n%s", info, err, a.Stderr())
 	}
 }
