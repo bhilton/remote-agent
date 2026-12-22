@@ -151,8 +151,9 @@ readiness to controllers. [Admission measurements](experiments/2026-12-linux-cgr
 cover active commands, released helpers and retained history.
 Q51.5a requires delegated tests in both Ubuntu jobs as root and an
 ordinary user. [Hosted timings](experiments/2026-12-linux-delegated-ci.md)
-cover the additional step. Q51.5b remains open for the full behavioral
-matrix.
+cover the additional step. Q51.5b.1 checks the delegated runner with
+three descendant arrangements together. Controller and service coverage
+remain open (Q51.5b.2–3).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -418,10 +419,12 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.5b** Extend delegated Linux coverage. Verify concurrent work,
-  service restarts, stop, deadlines and retention under both accounts
-  with children that inherit the group, change groups or start a session.
-  Check standalone, desktop and recovery launches separately.
+- **Q51.5b.2** Exercise the descendant cases through the controller,
+  including concurrent work, replay and recovery. Check standalone
+  launches without delegation.
+- **Q51.5b.3** Verify service restarts with active commands using the
+  shipped unit as root and a separate ordinary-user service.
+  Check desktop and recovery launches separately.
 - The script interpreter in a recovery environment (Q44).
 - [ ] **First deployment with retained state** (Q67.5c, ADR 0021).
   Complete the [state compatibility checklist](state-compatibility.md)

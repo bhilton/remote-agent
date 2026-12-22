@@ -8,14 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	ownership "github.com/bhilton/remote-agent/internal/cgroup"
 	"github.com/bhilton/remote-agent/internal/process"
-	"github.com/bhilton/remote-agent/internal/testproc"
 )
 
 func TestCgroupCleanupWithoutReadableEvents(t *testing.T) {
@@ -192,7 +190,7 @@ func TestCgroupDelegated(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for _, name := range []string{"graceful", "forced", "zero grace", "deadline", "exit", "keep"} {
+	for _, name := range []string{"graceful", "forced", "zero grace", "deadline", "exit", "keep", "mixed"} {
 		t.Run(name, func(t *testing.T) {
 			exerciseCgroup(t, path, name)
 			if !sibling.alive() {
@@ -230,81 +228,6 @@ func startSibling(t *testing.T) (processTree, int) {
 		t.Fatal("sibling did not start")
 	}
 	return tree, cmd.Process.Pid
-}
-
-func exerciseCgroup(t *testing.T, path, name string) {
-	scratch := t.TempDir()
-	action := "handle"
-	if name == "forced" || name == "deadline" {
-		action = "ignore"
-	}
-	child := action + ":" + scratch + "/asked|pid:" + scratch + "/pid|await:" + scratch + "/release"
-	request := standIn("handle:" + scratch + "/parent;spawn-session:" + child + ";await:" + scratch + "/exit;exit:7")
-	request.GraceSeconds = seconds(1)
-	if name == "zero grace" {
-		request.GraceSeconds = seconds(0)
-	}
-	if name != "exit" {
-		request.LeftoverChildren = process.LeftoverKeep
-	}
-	if name == "deadline" {
-		request.TimeoutSeconds = 3
-	}
-	r := startRunner(t, recorded(t, request))
-	r.pidFiles = append(r.pidFiles, scratch+"/pid")
-	r.await(scratch + "/pid")
-	if !r.exists(filepath.Join(string(r.dir), "cgroup.pending")) {
-		t.Fatal("command executed without pending ownership")
-	}
-	pid := r.pidIn(scratch + "/pid")
-	if group, err := ownership.ProcessPath(pid); err != nil || group != path {
-		t.Fatalf("session child in %q, want %q: %v", group, path, err)
-	}
-	if group, err := ownership.ProcessPath(r.cmd.Process.Pid); err != nil || group != filepath.Dir(path) {
-		t.Fatalf("runner in %q: %v", group, err)
-	}
-	// Move only the child down one level to exercise recursive membership,
-	// graceful stop and bottom-up cleanup.
-	if err := os.Mkdir(path+"/nested", 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path+"/nested/cgroup.procs", []byte(strconv.Itoa(pid)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	switch name {
-	case "exit", "keep":
-		writeFile(scratch+"/exit", "")
-		p := r.finish()
-		requireExited(t, p, 7)
-		if name == "keep" {
-			if p.LeftoverStopped != 0 || testproc.WaitGone(pid, 100*time.Millisecond) || r.exists(scratch+"/asked") {
-				t.Fatal("child was not retained")
-			}
-			writeFile(scratch+"/release", "")
-			requireGone(t, "retained child", pid)
-			info, err := os.Lstat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := ownership.RemoveEmpty(path, info); err != nil {
-				t.Fatal(err)
-			}
-			return
-		}
-		if p.LeftoverStopped != 1 {
-			t.Errorf("stopped %d leftovers, want 1", p.LeftoverStopped)
-		}
-	case "deadline":
-		requireStopped(t, r.finish(), process.OutcomeTimedOut, process.StopTimeout, true)
-	default:
-		r.stopNow()
-		requireStopped(t, r.finish(), process.OutcomeStopped, process.StopClient, name != "graceful")
-	}
-	if r.exists(scratch+"/asked") != (name != "zero grace") || r.exists(scratch+"/parent") != (name != "zero grace" && name != "exit") {
-		t.Error("unexpected SIGTERM delivery")
-	}
-	requireNoFile(t, path)
-	requireGone(t, "session child", pid)
 }
 
 func TestProbeRequiresPositiveEvidence(t *testing.T) {

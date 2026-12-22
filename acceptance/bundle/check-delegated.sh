@@ -68,7 +68,8 @@ if [[ ${1:-} == --service ]]; then
     run_tests cli TestContainmentProbeDelegated
     run_tests cgroup TestDelegatedOwnership
     run_tests runner TestCgroupDelegated \
-        TestCgroupDelegated/{occupied,ownership_collision,exec_failure,stale_PID,graceful,forced,zero_grace,deadline,exit,keep}
+        TestCgroupDelegated/{occupied,ownership_collision,exec_failure,stale_PID} \
+        TestCgroupDelegated/{graceful,forced,zero_grace,deadline,exit,keep,mixed}{,/inherited,/new_group,/new_session}
     run_tests acceptance TestCgroupRetention TestCgroupRecovery TestCgroupReplacedLock \
         TestCgroupConcurrentAdmission TestCgroupConcurrentAdmission/controller{,'#0'{1..7}}
     check_survivors

@@ -77,10 +77,9 @@ func TestMain(m *testing.M) {
 //	touch:PATH          create the file at PATH
 //	pid:PATH            write the process ID to the file at PATH
 //	await:PATH          wait until the file at PATH exists
-//	handle:PATH         from now on, a request to stop creates PATH and ends
+//	handle:PATH         write the signal to PATH and end
 //	                    the process with handledExit
-//	ignore:PATH         from now on, a request to stop creates PATH and is
-//	                    otherwise ignored
+//	ignore:PATH         write the signal to PATH but continue
 //	spawn:STEPS         start another stand-in and go on without waiting for
 //	                    it; its steps are separated by "|"
 //	die                 end the way a crash does
@@ -110,10 +109,8 @@ func commandStandIn(steps string) int {
 			if !awaitFile(value, standInLifetime) {
 				return 99
 			}
-		case "handle":
-			onStopRequest(func() { writeFile(value, ""); os.Exit(handledExit) })
-		case "ignore":
-			onStopRequest(func() { writeFile(value, "") })
+		case "handle", "ignore":
+			onStopRequest(value, name == "handle")
 		case "spawn":
 			if err := spawn(value, nil); err != nil {
 				fmt.Fprintln(os.Stderr, "spawn:", err)
@@ -138,15 +135,18 @@ func commandStandIn(steps string) int {
 	return 0
 }
 
-// onStopRequest calls react for every graceful stop request: the
+// onStopRequest records each graceful stop request: the
 // termination signal on Unix and a console break event on Windows, which Go
 // delivers as an interrupt.
-func onStopRequest(react func()) {
+func onStopRequest(path string, exit bool) {
 	requests := make(chan os.Signal, 4)
 	signal.Notify(requests, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		for range requests {
-			react()
+		for sig := range requests {
+			writeFile(path, sig.String())
+			if exit {
+				os.Exit(handledExit)
+			}
 		}
 	}()
 }
