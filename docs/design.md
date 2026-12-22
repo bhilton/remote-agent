@@ -393,6 +393,11 @@ Settled so far:
   default cleanup and intentional retention with children in the original
   process group, a new group and a new session. Exercise escalation when
   only one child ignores SIGTERM (PROC-5, PROC-6, PROC-11, ADR 0051).
+- **Q51.5b.2a** Exercise all three arrangements through the controller.
+  Verify stop, deadline, default cleanup, retention and runner loss
+  while unrelated work survives. Replay a live request across agent
+  restart and check cleanup separately from the command outcome
+  (PROC-2, PROC-5, PROC-6, PROC-9, PROC-11, REL-4, OPS-8, ADRs 0051 and 0052).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -638,7 +643,8 @@ evidence for each.
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
   admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
   support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
-  Controller and service restart coverage remains open (Q51.5b.2–3).
+  Mandatory checks without delegation and service restart coverage
+  remain open (Q51.5b.2b and Q51.5b.3).
   Standalone, desktop and recovery installations need separate validation.
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10

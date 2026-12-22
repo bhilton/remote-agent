@@ -24,62 +24,44 @@ func TestCgroupRecovery(t *testing.T) {
 	a := launch()
 	requireDelegatedAgent(t, a)
 	scratch := t.TempDir()
-	pid, asked := filepath.Join(scratch, "pid"), filepath.Join(scratch, "asked")
-	address, sibling := filepath.Join(scratch, "address"), filepath.Join(scratch, "sibling")
-	hold := newGate(t)
-	other := startProcess(t, a, client.StartRequest{Argv: steps("listen:"+sibling, "await:"+hold.path)})
-	awaitFile(t, sibling)
-	req := client.StartRequest{
-		RequestID:        "recover",
-		Argv:             steps("spawn:ignore:"+asked+"|listen:"+address+"|await:"+hold.path, "await:"+address, "ppid:"+pid, "await:"+hold.path),
-		GraceSeconds:     client.Seconds(5),
-		LeftoverChildren: client.LeftoverKeep,
-	}
-	p := startProcess(t, a, req)
-	awaitFile(t, pid)
-	if p.Cleanup != "" {
-		t.Fatalf("unfinished process reports cleanup %q", p.Cleanup)
-	}
+	sibling := startSibling(t, a)
+	tree := newCgroupTree(t, "mixed")
+	tree.request.RequestID = "recover"
+	// Keep the holdout alive through the blocking checks and second runner loss.
+	tree.request.GraceSeconds = client.Seconds(5)
+	p := tree.start(t, a)
 	a.Stop()
 	b := launch()
 	// A long grace must not hold up a second, locally reaped command.
 	localPID := filepath.Join(scratch, "local")
-	unexpected := filepath.Join(scratch, "unexpected")
 	local := startProcess(t, b, client.StartRequest{
-		Argv:         steps("ignore:"+unexpected, "ppid:"+localPID, "await:"+hold.path),
+		Argv:         steps("ignore:"+localPID+".asked", "ppid:"+localPID, "await:"+newGate(t).path),
 		GraceSeconds: client.Seconds(0),
 	})
 	awaitFile(t, localPID)
 	requireCleanupReady(t, b, true)
-	killRunner(t, pid)
-	w := observe(caseContext(t), time.Now(), *helperLimit, 5*time.Second)
-	defer w.cancel()
-	for w.next() && !exists(asked) {
-	}
-	if w.expired() {
-		t.Fatalf("abandoned child did not receive SIGTERM without a client read (%s)", w)
-	}
+	tree.requireLive(t)
+	killRunner(t, tree.parent+".runner")
+	holdout := tree.awaitHoldout(t)
 	lost := waitFinished(t, b, p.ID)
 	requireInterrupted(t, lost, client.InterruptRunnerLost)
 	if lost.Cleanup != client.CleanupUnconfirmed {
 		t.Fatalf("during grace: cleanup %q", lost.Cleanup)
 	}
 	requireErrorCode(t, b.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
-	requireRepeat(t, b, req, p.ID)
+	requireRepeat(t, b, tree.request, p.ID)
 	requireCleanupReady(t, b, false)
 	fresh := client.StartRequest{RequestID: "after-drain", Argv: steps("exit:0")}
 	for _, request := range []client.StartRequest{fresh, {Argv: fresh.Argv}} {
 		_, _, err := b.Client.StartProcess(t.Context(), request, client.ProcessOptions{})
 		requireErrorCode(t, err, http.StatusServiceUnavailable, "cleanup_unconfirmed")
 	}
-	requireRetainedConflict(t, b, req.RequestID)
+	requireRetainedConflict(t, b, tree.request.RequestID)
 	killRunner(t, localPID)
 	requireInterrupted(t, waitFinished(t, b, local.ID), client.InterruptRunnerLost)
 	awaitReclaimed(t, b, local.ID)
-	if _, err := os.Stat(unexpected); !os.IsNotExist(err) {
-		t.Fatalf("zero grace should skip SIGTERM, marker stat: %v", err)
-	}
-	if !running(t, address) {
+	requireSignalMark(t, localPID, false)
+	if !running(t, holdout) {
 		t.Fatal("ignored grace period")
 	}
 	b.Stop()
@@ -87,9 +69,9 @@ func TestCgroupRecovery(t *testing.T) {
 	awaitReclaimed(t, c, p.ID)
 	requireCleanupReady(t, c, true)
 	requireExited(t, waitFinished(t, c, startProcess(t, c, fresh).ID), 0)
-	if running(t, address) || !running(t, sibling) {
-		t.Fatal("expected only the healthy sibling to survive")
-	}
+	tree.checkChildren(t, true, false)
+	requireSignalMark(t, tree.parent, true)
+	sibling.requireLive(t)
 	c.Stop()
 	c = launch()
 	final := waitFinished(t, c, p.ID)
@@ -100,8 +82,7 @@ func TestCgroupRecovery(t *testing.T) {
 	if err := c.Client.DeleteProcess(t.Context(), p.ID); err != nil {
 		t.Fatal(err)
 	}
-	hold.open()
-	requireExited(t, waitFinished(t, c, other.ID), 0)
+	sibling.finish(t, c)
 }
 
 func awaitReclaimed(t *testing.T, a *Agent, id string) {
