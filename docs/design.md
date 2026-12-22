@@ -356,6 +356,15 @@ Settled so far:
   diagnostics, process management, retained retries and the precedence
   of incomplete request recovery. After acceptance, a placement failure
   known to precede execution yields `start_failed` and retains the ID.
+- **Q51.4a** [Linux cgroup recovery](adr/0052-linux-cgroup-recovery.md)
+  requires independent ownership evidence before execution. Preserve
+  children only on recorded ordinary exit with `keep`. Reconcile abandoned
+  groups even with expiry disabled. Report cleanup separately from the
+  process outcome. Protect unresolved history, refuse new execution and
+  block release switches while abandoned work might remain. Preserve
+  diagnostics, replay and management. Clear the refusal automatically
+  once safe. Released children and empty directories awaiting removal
+  do not prevent a switch. Implementation is tracked in Q51.4b–d.
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -597,9 +606,11 @@ evidence for each.
   A [prototype with delegated cgroups](experiments/2026-12-linux-command-cgroups.md)
   contained the children and preserved running work across agent restart
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
-  admission. Q51.4 remains open. How should recovery distinguish retained
-  children from abandoned work after runner loss, reclaim empty groups
-  safely and handle uncertain cleanup?
+  admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
+  support [ADR 0052](adr/0052-linux-cgroup-recovery.md). How should
+  Q51.4b verify group identity across restarts and persist the handoff
+  to intentional retention? How should Q51.4d expose cleanup certainty
+  and the admission refusal to clients?
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, programs with windows in an interactive desktop session, a standard

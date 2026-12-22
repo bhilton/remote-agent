@@ -19,6 +19,11 @@ Only a finished process is removed. For any other the answer is status 409
 with the code `process_not_finished`. There is no parameter that stops the
 process first: the client stops it, waits for it and then removes it.
 
+**Linux cgroup recovery.** Preserve the process and request ID while
+abandoned work may remain, including during age expiry. Once intentional
+release is recorded independently, normal removal can proceed even if
+released children still live ([ADR 0052](0052-linux-cgroup-recovery.md)).
+
 **In one step.** The directory is renamed to `<id>.removing` and removed
 after that. Such a name is no process ID. A reader finds the whole process or
 none of it. A removal that is cut short is finished when the agent starts and
