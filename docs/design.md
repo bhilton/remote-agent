@@ -575,11 +575,13 @@ evidence for each.
   the runner stop a script in another way, for example by ending the
   interpreter first? Until this is settled a client that needs a script to
   stop at once uses a grace period of zero.
-- **Q51** Tracking the process tree on Linux uses the process group only. A
-  process that leaves the group is neither stopped nor counted as a leftover
-  ([ADR 0018](adr/0018-leftover-child-processes.md) names a control group for
-  this). Is a control group needed, and where does the agent get the right to
-  create one?
+- **Q51** [Ubuntu measurements](experiments/2026-12-linux-process-tree.md)
+  show that a child changing process groups survives a stop, a deadline
+  and default cleanup after parent exit (PROC-5, PROC-6, PROC-11).
+  Should the runner require a per-command control group on Linux
+  ([ADR 0018](adr/0018-leftover-child-processes.md))? How should it
+  handle launches without delegation and preserve intentional leftovers
+  and runner survival across agent restarts?
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, programs with windows in an interactive desktop session, a standard
