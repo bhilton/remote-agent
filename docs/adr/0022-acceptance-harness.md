@@ -37,7 +37,17 @@ suite together with the unit tests.
   - `started_at` is the value that `GET /v1/agent` reports.
   - The agent does not remove the file when it stops. The next agent that
     serves from the same state location replaces it.
-- The helper waits for that file, then for `GET /v1/agent` to answer.
+- Before launching an agent, the helper reads any existing listen record.
+  Only a missing file counts as no record. Wait for a different record
+  naming the launched PID. The systemd fixture knows the previous record
+  and checks the replacement against the active service's main PID.
+  A change in any of address, PID or start time distinguishes the records.
+  [A PID can recur](../experiments/2026-12-windows-listen-restart.md),
+  a port can be reused and the clock can move backwards. If all three
+  fields repeat, the helper cannot distinguish the launches and times out.
+- Before returning the client, check that the first successful
+  `GET /v1/agent` reports the selected record's start time. A mismatch
+  means the endpoint does not match the observed launch.
 
 **Checks.**
 - The suite checks every response against `api/openapi.yaml`. It may use a
@@ -359,8 +369,7 @@ failure and remaining resources separately without revising the verdict.
 ## Consequences
 - Nothing beyond the Go toolchain is needed to build and test.
 - `listen.json` serves anything that starts an agent on port 0. It can be left
-  behind when an agent is killed. The process ID and start time let a reader
-  tell.
+  behind when an agent is killed. Check for a fresh publication before connecting.
 - Behavior that differs between Windows Server and Windows 10 can go unnoticed
   until stage 2. The Windows spikes in the plan should therefore run on
   Windows 10.

@@ -447,6 +447,10 @@ the transport can affect the result. Exercise additional variants of
 the same exchange once, and keep cases that require a particular mode
 in that mode ([ADR 0022](adr/0022-acceptance-harness.md)).
 
+For restarts in the single-host suite, check that the listen record
+changed and belongs to the launched process. Verify its start time
+against the API. A PID can be reused ([ADR 0022](adr/0022-acceptance-harness.md)).
+
 Stage 1 covers the following contracts.
 - process start, tracking, capture, deadlines and stopping;
 - following logs, including rotation, late-appearing files and globs;

@@ -38,7 +38,7 @@ func TestSystemdLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if before.DeveloperMode || after.DeveloperMode || before.BootID == "" || before.BootID != after.BootID || before.StartedAt.Equal(after.StartedAt) {
+			if before.DeveloperMode || after.DeveloperMode || before.BootID == "" || before.BootID != after.BootID {
 				t.Fatalf("expected a new TLS agent on the same boot, before %+v, after %+v", before, after)
 			}
 			got, err := next.Client.Process(caseContext(t), p.ID, client.ProcessOptions{})

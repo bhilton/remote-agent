@@ -93,7 +93,7 @@ func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *A
 
 func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
 	t.Helper()
-	caseContext(t)
+	ctx := caseContext(t)
 	configPath, stateDir := writeConfig(t, opts...)
 	a := &Agent{
 		ConfigPath: configPath,
@@ -109,6 +109,10 @@ func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string,
 	a.cmd = exec.Command(executable, args...)
 	a.cmd.Env = env
 	a.cmd.Stderr = a.stderr
+	previous, err := readListenFile(t, filepath.Join(stateDir, "agent", "listen.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("reading listen.json before launch: %v", err)
+	}
 	if err := a.cmd.Start(); err != nil {
 		t.Fatalf("starting the agent: %v", err)
 	}
@@ -122,7 +126,7 @@ func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string,
 		a.stop(ctx)
 	})
 
-	a.Listen = a.waitForListenFile()
+	a.Listen = a.waitForListenFile(ctx, previous)
 	a.connect(cfg)
 	return a
 }
@@ -141,27 +145,32 @@ func (a *Agent) connect(cfg *tls.Config) {
 		t.Fatal(err)
 	}
 	a.Client = c
-	a.waitForAPI()
+	if err := a.waitForAPI(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A PID or port can recur and the clock can move backwards. If every
+// field repeats, we cannot distinguish the file from a stale publication.
+func (l ListenFile) replaces(previous ListenFile) bool {
+	return l.PID > 0 && (l.PID != previous.PID || l.Address != previous.Address || !l.StartedAt.Equal(previous.StartedAt))
 }
 
 // waitForListenFile waits until this agent has written listen.json.
-//
-// A file from an earlier agent in the same state location may still be
-// there. The process ID tells the two apart.
-func (a *Agent) waitForListenFile() ListenFile {
+func (a *Agent) waitForListenFile(ctx context.Context, previous ListenFile) ListenFile {
 	a.t.Helper()
 	path := filepath.Join(a.StateDir, "agent", "listen.json")
-	w := observe(caseContext(a.t), time.Now(), *startup, startTimeout)
+	w := observe(ctx, time.Now(), *startup, startTimeout)
 	defer w.cancel()
 	var last any
 	for w.next() {
 		listen, err := readListenFile(a.t, path)
 		last = err
 		if err == nil {
-			if listen.PID == a.cmd.Process.Pid && !w.expired() {
+			if listen.PID == a.cmd.Process.Pid && listen.replaces(previous) && !w.expired() {
 				return listen
 			}
-			last = listen.PID
+			last = listen
 		}
 		select {
 		case <-a.exited:
@@ -169,7 +178,7 @@ func (a *Agent) waitForListenFile() ListenFile {
 		default:
 		}
 	}
-	a.t.Fatalf("waiting for %s pid %d (%s), last observation %v; stderr:\n%s", path, a.cmd.Process.Pid, w, last, a.Stderr())
+	a.t.Fatalf("waiting for %s pid %d (%s), previous %+v, last observation %+v; stderr:\n%s", path, a.cmd.Process.Pid, w, previous, last, a.Stderr())
 	return ListenFile{}
 }
 
@@ -190,18 +199,22 @@ func readListenFile(t *testing.T, path string) (ListenFile, error) {
 }
 
 // waitForAPI waits until the agent answers GET /v1/agent.
-func (a *Agent) waitForAPI() {
+func (a *Agent) waitForAPI() error {
 	a.t.Helper()
 	w := observe(caseContext(a.t), time.Now(), *startup, startTimeout)
 	defer w.cancel()
 	var err error
 	for w.next() {
-		_, err = a.Client.Agent(w.ctx)
+		var info *client.AgentInfo
+		info, err = a.Client.Agent(w.ctx)
 		if err == nil && !w.expired() {
-			return
+			if !info.StartedAt.Equal(a.Listen.StartedAt) {
+				return fmt.Errorf("GET %s/v1/agent started_at %s, listen.json started_at %s", a.BaseURL, info.StartedAt, a.Listen.StartedAt)
+			}
+			return nil
 		}
 	}
-	a.t.Fatalf("GET %s/v1/agent (%s): %v; stderr:\n%s", a.BaseURL, w, err, a.Stderr())
+	return fmt.Errorf("GET %s/v1/agent (%s): %v; stderr:\n%s", a.BaseURL, w, err, a.Stderr())
 }
 
 // Stop asks the agent to stop and waits until its process is gone. It may be

@@ -259,9 +259,11 @@ processes/
 ```json
 {"address": "127.0.0.1:50123", "pid": 4312, "started_at": "2026-12-07T10:15:00.123Z"}
 ```
-Whatever started an agent on port 0 reads the port from this file. The file
-stays when the agent stops, and the next agent replaces it; the process ID
-and the start time tell a reader whether it describes a running agent.
+The file stays when the agent stops. Its presence alone cannot establish
+that an agent is running. When launching on port 0, read any existing
+record before launch. Wait for a changed record with the expected PID,
+then check that `GET /v1/agent` reports the same `started_at` as the file.
+A PID or port can be reused, and the start time can move backwards.
 
 Log files are named `agent-<sequence>.log`, for example `agent-000001.log`.
 The number has at least six digits and continues across starts. Sort by
