@@ -139,6 +139,7 @@ func requireDelegatedAgent(t *testing.T, a *Agent) {
 	info, err := a.Client.Agent(t.Context())
 	if err != nil || !readyForWork(info, client.ContainmentCgroup) ||
 		info.Elevated == nil || *info.Elevated != (os.Geteuid() == 0) {
-		t.Fatalf("expected a ready cgroup agent running as the test account: %+v (%v)", info, err)
+		// The availability flag omits the startup probe's failure reason.
+		t.Fatalf("expected a ready cgroup agent running as the test account: %+v (%v)\n%s", info, err, a.Stderr())
 	}
 }
