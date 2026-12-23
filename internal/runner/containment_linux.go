@@ -102,16 +102,35 @@ func (g *cgroup) probe(ctx context.Context, executable string) error {
 	if cmd.ProcessState == nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != unix.SIGKILL {
 		return fmt.Errorf("expected probe to die from SIGKILL, got %v", waitErr)
 	}
-	return g.checkPopulation(false)
+	return waitProbeEmpty(ctx, g.populated)
 }
 
-func (g *cgroup) checkPopulation(want bool) error {
-	got, err := g.populated()
+// Linux can still count the helper after Wait reports its SIGKILL exit.
+func waitProbeEmpty(ctx context.Context, populated func() (bool, error)) error {
+	for ctx.Err() == nil {
+		busy, err := populated()
+		if err != nil {
+			return err
+		}
+		if !busy {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+	return ctx.Err()
+}
+
+func (g *cgroup) requirePopulated() error {
+	populated, err := g.populated()
 	if err != nil {
 		return err
 	}
-	if got != want {
-		return fmt.Errorf("probe population %t, want %t", got, want)
+	if !populated {
+		return errors.New("probe cgroup is empty before signaling")
 	}
 	return nil
 }
@@ -127,7 +146,7 @@ func (g *cgroup) exercise(pid int, out io.Reader) error {
 	if len(members) != 1 || !members[pid] {
 		return fmt.Errorf("expected only probe PID %d in %s", pid, g.path)
 	}
-	if err := g.checkPopulation(true); err != nil {
+	if err := g.requirePopulated(); err != nil {
 		return err
 	}
 	if err := ownership.TerminateMember(pid, g.path, g.identity); err != nil {

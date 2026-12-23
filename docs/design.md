@@ -350,6 +350,7 @@ Settled so far:
   when using process groups. Never downgrade on failure. Keep job objects
   on Windows and process groups on macOS ([ADR 0014](adr/0014-stopping-a-process.md)).
   Check cgroup readiness with a bounded helper in a private group.
+  After forced exit, verify drain within the same probe deadline.
   Report `process_containment` and `process_containment_available` at
   `GET /v1/agent`. A failed startup check blocks new execution with
   503 `containment_unavailable` until repair and restart. Preserve
