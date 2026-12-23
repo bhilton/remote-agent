@@ -66,6 +66,27 @@ func controllerCases(t *testing.T, mode string) {
 		controllerLive(t, command, a.Kill, restart)
 		return
 	}
+	t.Run("inspect", func(t *testing.T) {
+		covers(t, "OPS-8", "ADR 0053")
+		want, err := a.Client.Agent(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := controller(t, "--inspect").Output()
+		if exit, ok := err.(*exec.ExitError); ok {
+			t.Fatalf("inspect: %v: %s", exit, exit.Stderr)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			InstanceID string `json:"instance_id"`
+			BootMode   string `json:"boot_mode"`
+		}
+		if err := json.Unmarshal(out, &got); err != nil || got.InstanceID == "" || got.InstanceID != want.InstanceID || got.BootMode != want.BootMode {
+			t.Fatalf("unexpected inspection %s (%v)", out, err)
+		}
+	})
 	t.Run("live", func(t *testing.T) { controllerLive(t, command, nil, nil) })
 	run := func(t *testing.T, results string, argv []string, status int) ([]byte, string) {
 		t.Helper()

@@ -1,4 +1,4 @@
-"""Run a command or transfer one file through the agent HTTP API."""
+"""Inspect the agent, run a command or transfer one file through the agent HTTP API."""
 
 import argparse
 import base64
@@ -88,6 +88,22 @@ def _connect(
             read=read,
         ),
     )
+
+
+def _inspect(pool: HTTPSConnectionPool) -> dict[str, object]:
+    # Preloading can close the response before entering its context manager.
+    with pool.urlopen(
+        "GET", "/v1/agent", retries=False, redirect=False, preload_content=False
+    ) as response:
+        if response.status != 200:
+            raise ValueError(f"HTTP {response.status}")
+        info = response.json()
+    if not isinstance(info, dict):
+        raise ValueError("expected an agent object")
+    instance = info.get("instance_id")
+    if not isinstance(instance, str) or not instance:
+        raise ValueError("missing or invalid instance_id")
+    return info
 
 
 def _size(stream: object) -> int:
@@ -225,6 +241,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     for name in ("ca", "cert", "key"):
         parser.add_argument("--" + name, type=Path, required=True)
     actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--inspect", action="store_true")
     actions.add_argument("--results", type=Path)
     actions.add_argument(
         "--upload", action="extend", nargs=2, metavar=("LOCAL", "REMOTE")
@@ -245,7 +262,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--submission-recovery-timeout", type=float, default=argparse.SUPPRESS
     )
-    parser.add_argument("--recovery-timeout", type=float, default=0)
+    parser.add_argument("--recovery-timeout", type=float, default=argparse.SUPPRESS)
     parser.add_argument("command", nargs="*")
     args = parser.parse_args(argv)
     for name, value in vars(args).items():
@@ -255,14 +272,14 @@ def _parse(argv: list[str]) -> argparse.Namespace:
             or (not value and name != "recovery_timeout")
         ):
             parser.error(f"invalid --{name.replace('_', '-')}")
+    if args.inspect and hasattr(args, "recovery_timeout"):
+        parser.error("--inspect does not support --recovery-timeout")
+    args.recovery_timeout = getattr(args, "recovery_timeout", 0)
     if not args.download and (
         args.resume or args.verify_sha256 or hasattr(args, "checksum_timeout")
     ):
         parser.error("resume and verification options require --download")
     if not args.results:
-        # A mutually exclusive group still permits repeating the same option.
-        if len(args.upload or args.download) != 2:
-            parser.error("only one transfer per invocation is supported")
         if (
             args.command
             or args.live
@@ -277,7 +294,12 @@ def _parse(argv: list[str]) -> argparse.Namespace:
                 )
             )
         ):
-            parser.error("commands and live options cannot accompany transfers")
+            parser.error("commands and live options require --results")
+        if args.inspect:
+            return args
+        # A mutually exclusive group still permits repeating the same option.
+        if len(args.upload or args.download) != 2:
+            parser.error("only one transfer per invocation is supported")
         args.checksum_timeout = getattr(args, "checksum_timeout", 300)
         return args
     if not args.command:
@@ -298,13 +320,15 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
-    """Return a local status and print the command or transfer result as JSON."""
+    """Return a local status and print the result as JSON."""
     args = _parse(argv)
     request_id = str(uuid.uuid4())
     diagnostic = f"request_id={request_id}"
     # Keep progress visible to the cancellation handler during collection.
     summary: dict[str, object] = {"stdout_complete": False, "stderr_complete": False}
-    if args.upload:
+    if args.inspect:
+        diagnostic = "inspect"
+    elif args.upload:
         diagnostic = "upload"
     elif args.download:
         diagnostic = f"download (partial path {args.download[1]}.part)"
@@ -318,7 +342,10 @@ def main(argv: list[str]) -> int:
             args.read_timeout,
         ) as pool:
             if not args.results:
-                print(json.dumps(transfers.transfer(pool, args)))
+                result = (
+                    _inspect(pool) if args.inspect else transfers.transfer(pool, args)
+                )
+                print(json.dumps(result))
                 return 0
             args.results.mkdir()
             if args.live or args.log:

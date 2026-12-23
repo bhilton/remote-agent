@@ -15,8 +15,10 @@ type AgentInfo struct {
 	OS string `json:"os"`
 	// Arch is the processor architecture: "amd64" or "arm64".
 	Arch string `json:"arch"`
-	// StartedAt is when the agent process started, in UTC. It changes when
-	// the agent restarts, so a client can use it to notice a restart.
+	// InstanceID identifies one serving lifetime. Compare only for equality.
+	// An empty value means the agent supplied no usable instance identity.
+	InstanceID string `json:"instance_id"`
+	// StartedAt is when the agent process started, in UTC.
 	StartedAt time.Time `json:"started_at"`
 	// DeveloperMode is true when the agent serves without authentication
 	// and encryption.

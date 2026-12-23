@@ -161,8 +161,10 @@ request replay, concurrent work, independent stops and confirmed cleanup
 across all three service events under both accounts.
 Q79.1 [measured retries](experiments/2026-12-target-continuity.md)
 across changes of agent credentials, state directory and boot mode.
-Execution in the intended environment and recovery with damaged state
-remain open (Q99).
+Q99.1 exposes the [serving instance](adr/0053-serving-instance-identity.md)
+through agent inspection in Go and Python. Checking the instance at
+command admission, carrying it through controller retries and qualifying
+recovery with independent state remain open (Q99).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 

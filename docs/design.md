@@ -187,7 +187,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **OPS-7** All settings come from one configuration file that is named on
   the command line, so that whatever starts the agent decides which
   configuration it uses ([ADR 0019](adr/0019-configuration.md)).
-- **OPS-8** A controller must be able to inspect the agent's OS release,
+- **OPS-8** A controller must be able to distinguish serving lifetimes
+  ([ADR 0053](adr/0053-serving-instance-identity.md)) and inspect the agent's OS release,
   execution account, elevation, working, state and temporary directories,
   selected containment and its startup availability. It must be able to
   query the capacity and available bytes the OS reports to the agent
@@ -414,6 +415,10 @@ Settled so far:
   sessions, request replay, admission alongside inherited work, independent
   stops and confirmed cleanup under both service accounts (PROC-2, PROC-3,
   PROC-5, REL-4, PRIV-1, OPS-8, ADRs 0048, 0051 and 0052).
+- **Q99.1** Report a fresh `instance_id` for each serving lifetime through
+  `GET /v1/agent`. The ID stays fixed across credential renewal and
+  reconnects. This observation precedes enforcement on command admission
+  (OPS-8, PROC-2, REL-4, [ADR 0053](adr/0053-serving-instance-identity.md)).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -633,11 +638,10 @@ Q56 to Q69 come from the review after M3
 evidence for each.
 
 ### Connectivity and security
-- **Q99** How can a controller ensure a normal command cannot start in
-  recovery after an unexpected boot transition, including a retry whose
-  original submission never arrived? How should rescue regain command
-  access if the normal request index is incomplete without losing
-  protection against replay? See the [Q79.1 experiment](experiments/2026-12-target-continuity.md)
+- **Q99** [ADR 0053](adr/0053-serving-instance-identity.md) specifies how to
+  bind new execution to an inspected serving lifetime. How should recovery
+  retrieve evidence and reconcile work across independent state
+  directories, including when the normal index cannot be read? See the [Q79.1 experiment](experiments/2026-12-target-continuity.md)
   (SEC-5, PROC-2, REL-4, PLAT-4, OPS-4).
 - **Q4** Is there anything the agent must refuse to do even when fully
   privileged? File requests refuse one thing so far, the removal of a

@@ -24,6 +24,11 @@ including validity, and disable only hostname matching in both the context
 and urllib3 (ADR 0008). Present the supplied client chain and unencrypted
 key. A bad credential fails without prompting.
 
+For OPS-8, `--inspect` reads `GET /v1/agent` once and prints the agent
+description. Require a nonempty string `instance_id` ([ADR 0053](0053-serving-instance-identity.md)).
+Leave the decision about assignment, environment and readiness to the
+orchestrator so it can inspect an agent that refuses new work.
+
 For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, submit an argument list
 with a fresh request ID and separate capture. In the default mode, ask for
 completion and inline output on start (ADR 0043). Once the process ID

@@ -58,17 +58,79 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return connection
 
 
+_CONNECTION = [
+    "--agent",
+    "https://localhost",
+    "--ca",
+    "ca",
+    "--cert",
+    "cert",
+    "--key",
+    "key",
+]
+
+
+def test_inspect(pool: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+    """Report the full agent description even when new work is blocked."""
+    info = {"instance_id": "Opaque-ID", "process_cleanup_ready": False}
+    pool.urlopen.return_value = _response(info)
+    assert controller.main([*_CONNECTION, "--inspect", "--read-timeout", "5"]) == 0
+    assert json.loads(capsys.readouterr().out) == info
+    pool.urlopen.assert_called_once_with(
+        "GET", "/v1/agent", retries=False, redirect=False, preload_content=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (302, {"instance_id": "other"}),
+        (503, {"instance_id": "unavailable"}),
+        (200, b"{"),
+        (200, []),
+        (200, {}),
+        (200, {"instance_id": ""}),
+        (200, {"instance_id": 42}),
+    ],
+)
+def test_inspect_failure(
+    pool: MagicMock, capsys: pytest.CaptureFixture[str], status: int, body: object
+) -> None:
+    """An unusable identity or failed request must leave stdout empty."""
+    pool.urlopen.return_value = _response(body, status)
+    assert controller.main([*_CONNECTION, "--inspect"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "inspect" in captured.err
+    assert pool.urlopen.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--results", "results", "--", "program"],
+        ["--upload", "local", "remote"],
+        ["--download", "remote", "local"],
+        ["--resume"],
+        ["--live"],
+        ["--log", "log"],
+        ["--submission-recovery-timeout", "5"],
+        ["--recovery-timeout", "0"],
+        ["--", "program"],
+    ],
+)
+def test_inspect_options(pool: MagicMock, flags: list[str]) -> None:
+    """Reject command and transfer options before contacting the agent."""
+    with pytest.raises(SystemExit) as exc:
+        controller.main([*_CONNECTION, "--inspect", *flags])
+    assert exc.value.code == 2
+    pool.urlopen.assert_not_called()
+
+
 def _run(tmp_path: Path, *flags: str) -> int:
     return controller.main(
         [
-            "--agent",
-            "https://localhost",
-            "--ca",
-            "ca",
-            "--cert",
-            "cert",
-            "--key",
-            "key",
+            *_CONNECTION,
             "--results",
             str(tmp_path / "results"),
             *flags,

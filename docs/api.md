@@ -96,6 +96,7 @@ Agent description:
   "os": "linux",
   "arch": "amd64",
   "started_at": "2026-12-07T10:15:00.123Z",
+  "instance_id": "example-instance",
   "developer_mode": false,
   "request_index_complete": true,
   "process_containment": "cgroup",
@@ -106,8 +107,10 @@ Agent description:
 }
 ```
 - `os` is `linux`, `windows` or `darwin`. `arch` is `amd64` or `arm64`.
-- `started_at` is when this agent process started. It changes when the agent
-  restarts, and `state/agent/listen.json` holds the same value.
+- Compare `instance_id` for equality to detect agent replacement even
+  on the same boot. It does not establish machine identity.
+- `started_at` is when this agent process started. The same value appears
+  in `state/agent/listen.json`.
 - When `request_index_complete` is false, new starts and ambiguous IDs
   receive 503 `request_index_incomplete` until [repair and restart](configuration.md#incomplete-request-recovery).
   An earlier submission may have run. Unambiguous repeats still work.

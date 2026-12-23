@@ -42,9 +42,18 @@ func TestAgentRequiresPositiveCleanupEvidence(t *testing.T) {
 	}
 }
 
+// TestAgentWithoutInstanceID checks that older agents supply no usable identity.
+func TestAgentWithoutInstanceID(t *testing.T) {
+	c, _ := serverReplying(t, http.StatusOK, `{"boot_id":"boot-a","started_at":"2026-12-07T10:15:00Z"}`)
+	info, err := c.Agent(t.Context())
+	if err != nil || info.InstanceID != "" {
+		t.Fatalf("legacy agent: %+v, %v", info, err)
+	}
+}
+
 func TestAgent(t *testing.T) {
 	c, seen := serverReplying(t, http.StatusOK,
-		`{"version":"1.2.3","os":"linux","arch":"arm64","started_at":"2026-12-07T10:15:00.5Z","developer_mode":true,
+		`{"version":"1.2.3","os":"linux","arch":"arm64","instance_id":"instance-a","started_at":"2026-12-07T10:15:00.5Z","developer_mode":true,
 			"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,"process_cleanup_ready":true,
 			"boot_id":"linux:abc","boot_mode":"safe","added_later":1}`)
 	info, err := c.Agent(context.Background())
@@ -55,6 +64,7 @@ func TestAgent(t *testing.T) {
 		Version:                     "1.2.3",
 		OS:                          "linux",
 		Arch:                        "arm64",
+		InstanceID:                  "instance-a",
 		StartedAt:                   time.Date(2026, 12, 7, 10, 15, 0, 500000000, time.UTC),
 		DeveloperMode:               true,
 		RequestIndexComplete:        true,

@@ -57,6 +57,33 @@ func agentDescribesItself(t *testing.T, mode agentMode) {
 	}
 }
 
+// TestAgentInstance distinguishes serving lifetimes on one boot with retained state.
+func TestAgentInstance(t *testing.T) {
+	covers(t, "OPS-8", "REL-4", "PLAT-4", "ADR 0053")
+	t.Parallel()
+	bothModes(t, func(t *testing.T, mode agentMode) {
+		config := inConfigDir(t.TempDir())
+		seen := map[string]bool{}
+		for _, bootMode := range []string{client.BootModeNormal, client.BootModeNormal, client.BootModeRecovery} {
+			a := mode.start(t, config, withSetting("boot_mode", bootMode))
+			info, err := a.Client.Agent(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.BootMode != bootMode || info.InstanceID == "" || seen[info.InstanceID] {
+				t.Fatalf("expected fresh instance in %s, got %+v", bootMode, info)
+			}
+			seen[info.InstanceID] = true
+			a.HTTP.CloseIdleConnections()
+			again, err := a.Client.Agent(t.Context())
+			if err != nil || again.InstanceID != info.InstanceID {
+				t.Fatalf("instance %q changed on reconnect: %+v (%v)", info.InstanceID, again, err)
+			}
+			a.Stop()
+		}
+	})
+}
+
 // The agent reports which session of the operating system it runs in and
 // the boot mode. The identity is the same for every agent on the machine
 // until the system is restarted.
