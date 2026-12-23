@@ -42,12 +42,17 @@ func provision(t *testing.T) *tlsSetup {
 	s := &tlsSetup{dir: t.TempDir()}
 	s.agentCA = issue(t, nil, "agent CA", x509.ExtKeyUsageAny, 0)
 	s.clientCA = issue(t, nil, "client CA", x509.ExtKeyUsageAny, 0)
-	s.agent = issue(t, s.agentCA, "agent", x509.ExtKeyUsageServerAuth, 0)
+	s.issueAgent(t)
 	s.controller = issue(t, s.clientCA, "controller", x509.ExtKeyUsageClientAuth, 0)
-	putPEM(t, s.dir, "agent.crt", s.agent.PEM)
-	putPEM(t, s.dir, "agent.key", s.agent.KeyPEM)
 	putPEM(t, s.dir, "client-ca.crt", s.clientCA.PEM)
 	return s
+}
+
+func (s *tlsSetup) issueAgent(t *testing.T) {
+	t.Helper()
+	s.agent = issue(t, s.agentCA, "agent", x509.ExtKeyUsageServerAuth, 0)
+	putPEM(t, s.dir, "agent.crt", s.agent.PEM)
+	putPEM(t, s.dir, "agent.key", s.agent.KeyPEM)
 }
 
 func (s *tlsSetup) settings() []setupOption {

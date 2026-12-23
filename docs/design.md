@@ -422,6 +422,12 @@ Settled so far:
   by the controller. Preserve the ID across retries. Recover retained
   requests before checking the instance for new work
   (OPS-8, PROC-2, REL-4, [ADR 0053](adr/0053-serving-instance-identity.md)).
+- **Q99.2b** Exercise both an accepted request and one that never reached
+  the agent at the same HTTPS address across restarts, configured recovery,
+  independent state and credential changes. Count executions outside both
+  state directories because neither agent can report the other's history
+  when state is separate (PROC-2, REL-4, SEC-5, SEC-6, PLAT-4, OPS-8,
+  [ADR 0053](adr/0053-serving-instance-identity.md)).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
