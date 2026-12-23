@@ -52,7 +52,7 @@ func (t *Tracker) reconcileCgroup(id string) {
 	}
 	// Even unreadable history may have a runner about to publish ownership.
 	t.cgroupMu.Lock()
-	t.assess(id)
+	t.assess(id, new(cgroup.Assessment))
 	t.cgroupMu.Unlock()
 }
 

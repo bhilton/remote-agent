@@ -220,6 +220,7 @@ func TestDelegatedOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	create()
+	checkAfterEventsLoss(t, dir)
 	if _, err := Reconcile(dir, lock, false); err == nil {
 		t.Fatal("replacement accepted")
 	}
@@ -260,7 +261,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := Publish(dir, g, lock, request); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := Assess(dir); err != nil || !a.Busy {
+	if a, err := new(Assessment).Assess(dir); err != nil || !a.Busy {
 		t.Fatalf("empty group with live runner: %+v, %v", a, err)
 	}
 	// The original runner can still place a command after a free
@@ -271,7 +272,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := os.WriteFile(lock.Name(), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := Assess(dir); err != nil || !a.Busy {
+	if a, err := new(Assessment).Assess(dir); err != nil || !a.Busy {
 		t.Errorf("empty group with a free replacement lock: %+v, %v", a, err)
 	}
 	if err := os.Rename(lock.Name()+".saved", lock.Name()); err != nil {
@@ -304,7 +305,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, err := Assess(dir); err != nil || !a.Busy {
+	if a, err := new(Assessment).Assess(dir); err != nil || !a.Busy {
 		t.Fatalf("live runner: %+v, %v", a, err)
 	}
 	// A busy replacement cannot establish that the original runner lives.
@@ -315,7 +316,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Assess(dir); err == nil {
+	if _, err := new(Assessment).Assess(dir); err == nil {
 		t.Error("accepted a locked replacement")
 	}
 	replacement.Close()
@@ -325,9 +326,10 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Assess(dir); err == nil {
+	if _, err := new(Assessment).Assess(dir); err == nil {
 		t.Error("accepted abandoned work before a recovery pass")
 	}
+	checkAfterEventsLoss(t, dir)
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +376,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := j.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Assess(dir); err == nil {
+	if _, err := new(Assessment).Assess(dir); err == nil {
 		t.Fatal("populated terminal group mistaken for live command")
 	}
 
@@ -398,13 +400,13 @@ func TestDelegatedOwnership(t *testing.T) {
 	if err := os.Rename(releasedPath, marker); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Assess(dir); err == nil {
+	if _, err := new(Assessment).Assess(dir); err == nil {
 		t.Fatal("accepted release before marker publication")
 	}
 	if err := os.Rename(marker, releasedPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Assess(dir); err != nil {
+	if _, err := new(Assessment).Assess(dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(string(dir)); err != nil {
@@ -413,7 +415,7 @@ func TestDelegatedOwnership(t *testing.T) {
 	if _, err := Reconcile(dir, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := Assess(dir); err != nil || a.Busy {
+	if a, err := new(Assessment).Assess(dir); err != nil || a.Busy {
 		t.Fatalf("released with history withdrawn: %+v, %v", a, err)
 	}
 	if err := cmd.Process.Kill(); err != nil {

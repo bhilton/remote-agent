@@ -350,6 +350,7 @@ Settled so far:
   when using process groups. Never downgrade on failure. Keep job objects
   on Windows and process groups on macOS ([ADR 0014](adr/0014-stopping-a-process.md)).
   Check cgroup readiness with a bounded helper in a private group.
+  After forced exit, verify drain within the same probe deadline.
   Report `process_containment` and `process_containment_available` at
   `GET /v1/agent`. A failed startup check blocks new execution with
   503 `containment_unavailable` until repair and restart. Preserve
@@ -383,6 +384,8 @@ Settled so far:
 - **Q51.4d.2** Report `process_cleanup_ready` on each agent query and
   recheck before accepting new work. Refuse new execution with 503
   `cleanup_unconfirmed` while abandoned Linux cgroup work might remain.
+  Briefly recheck disappearing events files during concurrent removal.
+  Require verified absence or fresh evidence that permits admission.
   Allow concurrent healthy commands, retained repeats and management
   (PROC-2, PROC-9, PROC-11, REL-4, OPS-2, OPS-6, OPS-8, ADR 0052).
 - **Q51.5a** Require delegated probe, ownership, runner and portable

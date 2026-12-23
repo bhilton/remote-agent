@@ -238,14 +238,15 @@ func TestProbeRequiresPositiveEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []bool{true, false} {
-		if err := g.checkPopulation(want); err == nil {
-			t.Errorf("accepted unreadable events for %v", want)
-		}
+	if err := g.requirePopulated(); err == nil {
+		t.Error("accepted missing events before signaling")
 	}
-	writeFile(g.path+"/cgroup.events", "populated 1\n")
-	if err := g.checkPopulation(false); err == nil {
-		t.Error("accepted populated group after kill")
+	if err := waitProbeEmpty(t.Context(), g.populated); err == nil {
+		t.Error("accepted missing events after kill")
+	}
+	writeFile(g.path+"/cgroup.events", "populated 0\n")
+	if err := g.requirePopulated(); err == nil {
+		t.Error("accepted empty group before signaling")
 	}
 	writeFile(g.path+"/cgroup.procs", "2000000000\n2000000001\n")
 	if err := g.exercise(2000000000, strings.NewReader("R")); err == nil || !strings.Contains(err.Error(), "expected only") {

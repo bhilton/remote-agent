@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
 	"golang.org/x/sys/unix"
@@ -16,9 +17,15 @@ type Activity struct {
 	Outstanding bool
 }
 
+// Assessment shares one retry deadline across candidates while the tracker
+// holds its locks. Start each scan with the zero value.
+type Assessment struct {
+	deadline time.Time
+}
+
 // Assess observes a candidate without settling it or changing its group.
 // Callers exclude agent-held runner locks and ownership transitions.
-func Assess(dir process.Dir) (Activity, error) {
+func (a *Assessment) Assess(dir process.Dir) (Activity, error) {
 	id := filepath.Base(string(dir))
 	path := ownerPath(dir, id)
 	o, err := readOwner(path, id)
@@ -39,7 +46,30 @@ func Assess(dir process.Dir) (Activity, error) {
 	if err != nil {
 		return Activity{}, err
 	}
-	return o.assess(dir)
+	// Keep the original owner but refresh lock and completion evidence
+	// along with group identity if the runner exits during removal.
+	return a.check(func() (Activity, error) { return o.assess(dir) })
+}
+
+func (a *Assessment) check(inspect func() (Activity, error)) (Activity, error) {
+	for attempt := 0; ; attempt++ {
+		activity, err := inspect()
+		e, ok := errors.AsType[eventsError](err)
+		if !ok || !(errors.Is(e, unix.ENOENT) || errors.Is(e, unix.ENODEV)) {
+			return activity, err
+		}
+		// A racing rmdir often completes before an immediate second look.
+		if attempt == 0 {
+			continue
+		}
+		if a.deadline.IsZero() {
+			a.deadline = time.Now().Add(10 * time.Millisecond)
+		}
+		if time.Until(a.deadline) < time.Millisecond {
+			return activity, err
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func withoutOwner(dir process.Dir, finished bool) (Activity, error) {
@@ -88,11 +118,6 @@ func (o owner) assess(dir process.Dir) (Activity, error) {
 	// healthy runner can drain and finish between any two observations.
 	finished, finishErr := dir.Finished()
 	status, err := o.inspect(nil)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENODEV) {
-		// A concurrent rmdir can invalidate cgroup.events. Verify absence
-		// beneath the original delegation rather than trusting that error.
-		status, err = o.inspect(nil)
-	}
 	if err != nil || status != populated {
 		return activity, err
 	}

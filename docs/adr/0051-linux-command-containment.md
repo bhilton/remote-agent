@@ -68,6 +68,13 @@ Checking permissions alone could miss a denied placement or signal.
 Process groups and job objects have no separate delegation prerequisite.
 Report them as available and enforce creation when launching a command.
 
+After verifying the helper's SIGKILL exit, require an empty group before
+removal. Linux can [still count the reaped helper](../experiments/2026-12-cgroup-startup.md).
+Read immediately and check again at 1 ms intervals only while populated,
+within the original five-second probe deadline. Cancellation, timeout,
+observation errors and failed removal all fail the probe. Repeating the
+whole probe could hide a failed capability check.
+
 Before preparing a workspace, the controller checks the pinned version,
 `request_index_complete`, the selected mechanism, its availability and
 `process_cleanup_ready` (ADR 0052).

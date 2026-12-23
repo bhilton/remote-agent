@@ -28,8 +28,8 @@ func (t *Tracker) trackLaunch(id string) {
 	t.cleanup.candidates[id] = true
 }
 
-func (t *Tracker) assess(id string) (bool, error) {
-	activity, err := cgroup.Assess(t.store.Dir(id))
+func (t *Tracker) assess(id string, assessment *cgroup.Assessment) (bool, error) {
+	activity, err := assessment.Assess(t.store.Dir(id))
 	if err != nil || activity.Busy || activity.Outstanding {
 		t.cleanup.candidates[id] = true
 	} else {
@@ -61,8 +61,9 @@ func (t *Tracker) activity() (busy bool, blockedID string, err error) {
 	for _, id := range ids {
 		t.cleanup.candidates[id] = true
 	}
+	var assessment cgroup.Assessment
 	for id := range t.cleanup.candidates {
-		active, problem := t.assess(id)
+		active, problem := t.assess(id, &assessment)
 		if problem != nil {
 			return true, id, problem
 		}

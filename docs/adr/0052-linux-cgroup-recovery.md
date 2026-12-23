@@ -173,6 +173,18 @@ ordinary sequential commands. Never signal, reconcile or wait for grace
 in a readiness check. Log transitions with the blocking reason and process
 ID when known. Status remains available with HTTP 200.
 
+[Concurrent removal](../experiments/2026-12-cgroup-startup.md) can invalidate
+`cgroup.events` while the group directory is still visible. Only for
+`ENODEV` or `ENOENT` opening or reading that file in a verified group,
+repeat inspection immediately and then at 1 ms intervals. Share one
+10 ms deadline across the assessment starting with the first delayed
+retry, since admission holds locks across all candidates. Repeat the
+read-only assessment of that owner so a runner that finished during the
+wait cannot appear live from an earlier lock check. Verify the
+original delegation and group identity on every inspection. Only absence
+of the group under the verified parent proves removal. Apply the normal
+rules to readable population. Unresolved errors block execution.
+
 While abandoned managed work might remain, protect the affected history
 and request ID from deletion and expiry. Expose the condition to the
 controller before workspace preparation. Refuse new execution without
