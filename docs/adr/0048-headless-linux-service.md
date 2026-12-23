@@ -43,11 +43,29 @@ and configuration on the persistent volume and normally leave state on
 the OS volume (OPS-4, OPS-5, [ADR 0010](0010-storage-layout.md)).
 
 For the REL-4 acceptance case in [ADR 0040](0040-unit-file-keeps-runners-alive.md),
-install an unchanged copy of the shipped unit under a unique temporary
-name. Override only `ExecStart` in a drop-in to use the test binary and
+install unchanged copies of the shipped unit under unique temporary
+names. For root override only `ExecStart` to use the test binary and
 a private configuration with loopback mutual TLS and isolated state.
-Check the original start command separately and verify the effective
-service settings before exercising the three lifecycle events.
+For the ordinary system service also override `User` and `Group` with
+the nonzero UID and primary GID of the invoking account. Leave delegation,
+kill mode and restart policy to the shipped unit in both cases. Check
+the original start command separately and verify effective settings.
+
+Stage the ordinary service under a root-controlled directory. Give it
+execute access to the binaries, read access to its configuration and
+credentials, and private writable state and workspace. Keep controller
+credentials separate. The helper writes timeout evidence beside its
+release marker in the workspace. Create that marker exclusively so
+the controller cannot follow a link or truncate an existing file.
+Confine diagnostic reads to the workspace.
+
+Exercise restart, deliberate stop and start, and automatic replacement
+after killing only the main process under each account. Verify a new
+service invocation on the same boot, the credentials of agent, runner
+and command, and the original running workload with continuous output.
+Check survival during the inactive interval. Require the command group
+and runner to drain before teardown so emergency cleanup cannot turn a
+leak into a passing case.
 
 Use the same opt-in case in both Linux CI jobs and in the Linux portable
 suite. Package the unit with the suite so the guest receives the matching

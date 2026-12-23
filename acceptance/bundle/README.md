@@ -172,21 +172,30 @@ the service settings and checks for survivors.
 
 ## Linux service restart case
 
-Linux bundles include the matching systemd unit. Ordinary runs skip
-the privileged lifecycle case. On a disposable Ubuntu 24.04 machine
-running systemd with cgroup v2, use a trusted bundle in a directory
-protected from other users. Run only this case as root.
+Linux bundles include the matching systemd unit. Ordinary suite runs skip
+this privileged case. Use a disposable Ubuntu 24.04 host with systemd,
+cgroup v2 and a trusted bundle protected from other users. Invoke the
+following command from an ordinary account with a private primary group
+and sudo access. The shell captures both IDs before elevating the test
+controller. The service runs its staged binaries from `/var/tmp`, which must allow execution.
 
 ```sh
-sudo env REMOTE_AGENT_SYSTEMD=1 ./suite/acceptance.test -test.v \
+sudo env REMOTE_AGENT_SYSTEMD=1 REMOTE_AGENT_SYSTEMD_UID="$(id -u)" \
+    REMOTE_AGENT_SYSTEMD_GID="$(id -g)" ./suite/acceptance.test -test.v \
     -test.timeout=5m -test.run='^TestSystemdLifecycle$'
 ```
 
-Require passes for `placement-failure`, `restart`, `stop-start` and
-`kill-main`. The first case temporarily limits the test unit's
-`cgroup.max.descendants` to zero after startup. It checks that failed
-placement prevents execution and preserves the request ID. Each case
-loads a temporary copy under a unique name in `/run/systemd/system`,
-overrides the start command for private loopback mutual TLS and state,
-and reloads the system manager. Cleanup stops the unit, clears surviving
-processes in its cgroup and removes the temporary files.
+Require passes for `restart`, `stop-start` and `kill-main` both directly
+under `TestSystemdLifecycle` (root) and under `ordinary`. Each case
+installs a uniquely named copy of the shipped unit in `/run/systemd/system`
+and overrides the start command for loopback mutual TLS and isolated
+state. The ordinary service also overrides `User` and `Group`. Both
+inherit the shipped delegation and restart policy. The controller checks
+that the original runner and command survive, that output spans the
+replacement, and that only the agent remains before teardown.
+
+Also require `placement-failure` under root. This case temporarily sets
+the test unit's `cgroup.max.descendants` to zero after startup. Failed
+placement must prevent execution and preserve the request ID.
+Cleanup stops each unit, clears any surviving processes in its cgroup
+and removes temporary files.

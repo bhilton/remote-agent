@@ -300,7 +300,8 @@ Settled so far:
   a stop or restart of the unit signals the agent only and leaves runners and their commands running
   ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
   The case installs a uniquely named copy with a test-only `ExecStart`
-  drop-in and checks the shipped start command separately
+  drop-in, adding only `User` and `Group` for the ordinary account.
+  It checks the shipped start command separately
   ([ADR 0048](adr/0048-headless-linux-service.md)).
 - A script file is UTF-8, with line ends for the command interpreter on
   Windows, where the runner also switches its console to UTF-8
@@ -405,6 +406,10 @@ Settled so far:
   denied cgroup creation on both Ubuntu architectures. Verify refusal
   of new work, continued management and explicit process group selection
   (OPS-1, OPS-7, OPS-8, PRIV-1, PROC-2, PROC-5, REL-4, ADR 0051).
+- **Q51.5b.3a** Verify that a tracked command survives restart, deliberate
+  stop and start, and automatic crash recovery under the shipped root
+  service and the documented ordinary-account override
+  (REL-4, PRIV-1, OPS-1, PROC-2, ADRs 0040 and 0048).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -529,7 +534,7 @@ hard hangs, hibernation, Windows safe mode and the Windows launcher
 with a desktop session.
 
 Linux bundles also carry the shipped systemd unit from the same revision.
-The guest runs the same REL-4 service case as Linux CI when
+The guest runs the same root and ordinary-account REL-4 cases as CI when
 `REMOTE_AGENT_SYSTEMD=1` is set. Ordinary runs skip this privileged case
 ([ADR 0048](adr/0048-headless-linux-service.md)).
 
@@ -650,7 +655,7 @@ evidence for each.
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
   admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
   support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
-  Service restart coverage remains open (Q51.5b.3).
+  Command trees across service restart remain open (Q51.5b.3b).
   The controlled permission check does not qualify individual standalone
   installations, desktop sessions or recovery environments.
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
