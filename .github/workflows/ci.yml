@@ -119,17 +119,6 @@ jobs:
         run: go test -count=1 -run '^TestController$' ./acceptance
         env:
           CONTROLLER_INTEGRATION: "1"
-      - name: Measure Q99.3 in isolation
-        shell: bash
-        env:
-          CONTROLLER_INTEGRATION: "1"
-        run: |
-          go test -v -count=3 -run '^TestController$/^submission-(retained|independent)$' ./acceptance
-          for sample in 1 2 3; do
-            uv run --directory examples/controller --locked pytest -q --junitxml=timing.xml \
-              -k 'test_instance_refusal or test_invalid_submission_recovery or test_submission_failure or test_submission_interrupt'
-            uv run --directory examples/controller --locked python -c 'import xml.etree.ElementTree as ET; cases=list(ET.parse("timing.xml").iter("testcase")); print("pytest cases", len(cases), "seconds", round(sum(float(case.attrib["time"]) for case in cases), 3))'
-          done
       - name: Probe Windows junctions and a mounted volume
         if: runner.os == 'Windows'
         shell: pwsh
