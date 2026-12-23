@@ -633,6 +633,12 @@ Q56 to Q69 come from the review after M3
 evidence for each.
 
 ### Connectivity and security
+- **Q99** How can a controller ensure a normal command cannot start in
+  recovery after an unexpected boot transition, including a retry whose
+  original submission never arrived? How should rescue regain command
+  access if the normal request index is incomplete without losing
+  protection against replay? See the [Q79.1 experiment](experiments/2026-12-target-continuity.md)
+  (SEC-5, PROC-2, REL-4, PLAT-4, OPS-4).
 - **Q4** Is there anything the agent must refuse to do even when fully
   privileged? File requests refuse one thing so far, the removal of a
   file-system root, as a guard against a mistyped path
