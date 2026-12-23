@@ -160,15 +160,21 @@ func (o owner) inspect(onPopulated func(*os.File) error) (population, error) {
 	return removed, nil
 }
 
+// Distinguish events I/O during removal from an inaccessible delegation.
+type eventsError struct{ error }
+
+// Unwrap preserves the underlying filesystem error for callers.
+func (e eventsError) Unwrap() error { return e.error }
+
 func observe(group *os.File) (population, error) {
 	f, err := openAt(group, "cgroup.events", 0)
 	if err != nil {
-		return populated, err
+		return populated, eventsError{err}
 	}
 	defer f.Close()
 	data, err := io.ReadAll(f)
 	if err != nil {
-		return populated, err
+		return populated, eventsError{err}
 	}
 	hasMembers, err := Populated(data)
 	if err != nil || hasMembers {
