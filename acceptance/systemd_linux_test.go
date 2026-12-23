@@ -3,6 +3,7 @@ package acceptance
 import (
 	"crypto/rand"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,8 @@ import (
 
 // TestSystemdLifecycle exercises the real unit on an explicitly selected Linux host.
 func TestSystemdLifecycle(t *testing.T) {
-	covers(t, "PROC-2", "REL-4", "OPS-1", "PRIV-1", "SEC-8", "ADR 0040", "ADR 0048", "ADR 0051")
+	covers(t, "PROC-2", "PROC-3", "PROC-5", "REL-4", "OPS-1", "OPS-8", "PRIV-1", "SEC-8",
+		"ADR 0040", "ADR 0048", "ADR 0051", "ADR 0052")
 	if os.Getenv("REMOTE_AGENT_SYSTEMD") != "1" {
 		t.Skip("requires Linux and REMOTE_AGENT_SYSTEMD=1")
 	}
@@ -28,24 +30,15 @@ func serviceEvents(t *testing.T, account serviceAccount) {
 		t.Run(event, func(t *testing.T) {
 			s := installTestService(t, account)
 			a := s.start(t)
-			request := rand.Text()
-			p := startProcess(t, a, client.StartRequest{RequestID: request, Cwd: s.work, Argv: helperSteps(s.helper, *helperLimit, "line:before", "await:"+s.hold, "line:after")})
-			running := waitRunning(t, a, p.ID)
-			if running.State != client.StateRunning || running.PID <= 0 {
-				t.Fatalf("expected running helper, got %+v", running)
-			}
-			awaitServiceOutput(t, a, p.ID)
-			identity := s.workload(t, running.PID, p.ID)
+			mixed := event == "kill-main"
+			tree := s.startCommand(t, a, "parent", mixed)
+			awaitServiceOutput(t, a, tree.id, "before\n")
+			tree.requireLive(t)
 			before, err := a.Client.Agent(caseContext(t))
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkWorkload := func() {
-				if s.workload(t, running.PID, p.ID) != identity {
-					t.Fatal("runner or command replaced")
-				}
-			}
-			next := s.replace(t, event, a.Listen, checkWorkload)
+			next := s.replace(t, event, a.Listen, func() { tree.requireLive(t) })
 			after, err := next.Client.Agent(caseContext(t))
 			if err != nil {
 				t.Fatal(err)
@@ -53,27 +46,64 @@ func serviceEvents(t *testing.T, account serviceAccount) {
 			if before.DeveloperMode || after.DeveloperMode || before.BootID == "" || before.BootID != after.BootID {
 				t.Fatalf("expected a new TLS agent on the same boot, before %+v, after %+v", before, after)
 			}
-			got, err := next.Client.Process(caseContext(t), p.ID, client.ProcessOptions{})
-			if err != nil {
+			tree.requireLive(t)
+			if !t.Run("replay", func(t *testing.T) {
+				tree.requireRunning(t, next)
+				requireRepeat(t, next, tree.request, tree.id)
+				conflict := tree.request
+				conflict.Argv = helperSteps(s.helper, *helperLimit, "exit:1")
+				_, _, err := next.Client.StartProcess(caseContext(t), conflict, client.ProcessOptions{})
+				requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
+				s.requireMark(t, "runs")
+			}) {
+				return
+			}
+			if err := releaseServiceGate(filepath.Join(s.work, "release")); err != nil {
 				t.Fatal(err)
 			}
-			if got.State != client.StateRunning || got.ID != p.ID || got.RequestID != request || got.PID != running.PID {
-				t.Fatalf("lost running process %+v, got %+v", running, got)
+			awaitServiceOutput(t, next, tree.id, "before\nafter\n")
+			if !t.Run("sibling", func(t *testing.T) {
+				requireCleanupReady(t, next, true)
+				b := s.startCommand(t, next, "sibling", false)
+				if b.id == tree.id || b.runner.pid == tree.runner.pid {
+					t.Fatal("sibling shares command or runner")
+				}
+				tree.requireLive(t)
+				b.stop(t, next)
+				tree.requireRunning(t, next)
+				tree.requireLive(t)
+			}) {
+				return
 			}
-			checkWorkload()
-			if err := releaseServiceGate(s.hold); err != nil {
-				t.Fatal(err)
+			for name, child := range tree.children {
+				if !t.Run(name, func(t *testing.T) {
+					tree.checkProcess(t, child, "/command-"+tree.id, false)
+				}) {
+					return
+				}
 			}
-			requireExited(t, waitFinished(t, next, p.ID), 0)
-			if out := readOutput(t, next, p.ID, client.Stdout, client.OutputOptions{}); out != "before\nafter\n" {
-				t.Fatalf("captured output %q", out)
-			}
-			s.requireDrained(t, next.Listen.PID)
+			t.Run("stop", func(t *testing.T) {
+				tree.stop(t, next)
+				if out := readOutput(t, next, tree.id, client.Stdout, client.OutputOptions{}); out != "before\nafter\n" {
+					t.Fatalf("captured output %q", out)
+				}
+				fresh := startProcess(t, next, client.StartRequest{Cwd: s.work, Argv: helperSteps(s.helper, *helperLimit, "exit:0")})
+				requireExited(t, waitFinished(t, next, fresh.ID), 0)
+				s.requireDrained(t, next.Listen.PID)
+				s.requireMark(t, "runs")
+			})
 		})
 	}
 }
 
-func awaitServiceOutput(t *testing.T, a *Agent, id string) {
+func (tree *serviceTree) requireRunning(t *testing.T, a *Agent) {
+	got, err := a.Client.Process(caseContext(t), tree.id, client.ProcessOptions{})
+	if err != nil || got.State != client.StateRunning || got.ID != tree.id || got.RequestID != tree.request.RequestID || got.PID != tree.command.pid || got.Stop != nil {
+		t.Fatalf("lost running process %s PID %d, got %+v (%v)", tree.id, tree.command.pid, got, err)
+	}
+}
+
+func awaitServiceOutput(t *testing.T, a *Agent, id, want string) {
 	w := observe(caseContext(t), time.Now(), *processLimit, processTimeout)
 	defer w.cancel()
 	for w.next() {
@@ -86,11 +116,11 @@ func awaitServiceOutput(t *testing.T, a *Agent, id string) {
 		if err != nil {
 			t.Fatalf("reading stdout of process %s (%s): %v", id, w, err)
 		}
-		if string(data) == "before\n" && !w.expired() {
+		if string(data) == want && !w.expired() {
 			return
 		}
 	}
-	t.Fatalf("waiting for process %s to write before replacement (%s)", id, w)
+	t.Fatalf("waiting for process %s to write %q (%s)", id, want, w)
 }
 
 func servicePlacementFailure(t *testing.T) {

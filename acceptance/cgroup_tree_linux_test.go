@@ -15,6 +15,25 @@ type cgroupChild struct {
 	name, spawn, path string
 }
 
+func newCgroupChildren() []cgroupChild {
+	return []cgroupChild{
+		{name: "inherited", spawn: "spawn"},
+		{name: "new_group", spawn: "spawn-group"},
+		{name: "new_session", spawn: "spawn-session"},
+	}
+}
+
+func (child cgroupChild) groupAndSession(pid, parentGroup, parentSession int) (group, session int) {
+	switch child.name {
+	case "new_group":
+		return pid, parentSession
+	case "new_session":
+		return pid, pid
+	default:
+		return parentGroup, parentSession
+	}
+}
+
 type cgroupTree struct {
 	scenario      string
 	parent        string
@@ -32,11 +51,7 @@ func newCgroupTree(t *testing.T, scenario string) *cgroupTree {
 		parent:   filepath.Join(dir, "parent"),
 		exit:     newGate(t),
 		release:  newGate(t),
-		children: []cgroupChild{
-			{name: "inherited", spawn: "spawn"},
-			{name: "new_group", spawn: "spawn-group"},
-			{name: "new_session", spawn: "spawn-session"},
-		},
+		children: newCgroupChildren(),
 	}
 	p := tree.parent
 	argv := steps("mark:"+p+".runs", "handle:"+p+".asked", "ppid:"+p+".runner", "listen:"+p)
@@ -102,13 +117,7 @@ func (tree *cgroupTree) start(t *testing.T, a *Agent) *client.Process {
 			t.Fatalf("%s reported invalid or duplicate PID %q", child.name, data)
 		}
 		seen[pid] = true
-		group, session := p.PID, sid
-		switch child.name {
-		case "new_group":
-			group = pid
-		case "new_session":
-			group, session = pid, pid
-		}
+		group, session := child.groupAndSession(pid, p.PID, sid)
 		if got, err := unix.Getpgid(pid); err != nil || got != group {
 			t.Fatalf("%s PID %d process group %d, want %d: %v", child.name, pid, got, group, err)
 		}

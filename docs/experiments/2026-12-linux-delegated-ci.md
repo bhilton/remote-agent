@@ -163,3 +163,43 @@ The five first-attempt successes with the same root cases were
 [51245904475](https://github.com/bhilton/remote-agent/actions/runs/51245904475)
 and [51262776233](https://github.com/bhilton/remote-agent/actions/runs/51262776233).
 The first two predate the separate standalone step.
+
+## Command trees across service replacement (Q51.5b.3b)
+
+The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/51328725424)
+at `d01af1d` used the same six service replacements as Q51.5b.3a.
+Each verified the three child arrangements, replay, an independent
+command and termination of the original tree. The two automatic
+replacements each include a two-second grace period for the child
+that ignores the graceful signal.
+
+| Ubuntu 24.04 | Graceful stop | Mixed stop | Sibling |
+| --- | ---: | ---: | ---: |
+| x86-64 | 0.72–0.73 s | 2.72–2.73 s | 0.26 s |
+| ARM64 | 0.71–0.76 s | 2.71 s | 0.26–0.27 s |
+
+Read the `stop` and `sibling` subtest durations from the first
+`TestSystemdLifecycle` run. Ranges cover both accounts. The stop
+subtest includes confirming cleanup, checking output, admitting a
+short command and waiting for the service to drain. The sibling
+subtest includes starting and stopping the independent command.
+
+| Ubuntu 24.04 | Lifecycle | Short-timeout rerun | Portable step | Whole job |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 | 16.29 → 24.94 s | 0.83 → 1.67 s | 40 → 49 s | 260 → 281 s |
+| ARM64 | 15.52 → 22.89 s | 0.79 → 1.38 s | 21 → 29 s | 176 → 168 s |
+
+Each pair compares the baseline median with the measured run. The
+baseline includes the two runs of [PR 123](https://github.com/bhilton/remote-agent/pull/123)
+and its push to main,
+[51266789304](https://github.com/bhilton/remote-agent/actions/runs/51266789304),
+[51267712753](https://github.com/bhilton/remote-agent/actions/runs/51267712753)
+and [51323595891](https://github.com/bhilton/remote-agent/actions/runs/51323595891).
+
+The six events and placement failure together grew by 8.65 seconds
+on x86-64 and 7.37 seconds on ARM64. The two grace periods account for
+about four seconds on each host. The portable step also reruns root
+restart with a short shutdown timeout. Keep all six cases in the
+existing parallel jobs. Ubuntu x86-64 finished last. The CI span grew
+from a median of 260 seconds to 281 seconds, including variation in
+steps outside the portable suite.

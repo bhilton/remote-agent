@@ -156,7 +156,9 @@ three descendant arrangements together. Q51.5b.2a exercises them through
 the controller, including concurrent commands, replay and recovery.
 Q51.5b.2b verifies standalone refusal and continued management without
 delegation. Q51.5b.3a checks service replacement with a running command
-under root and an ordinary account. Command trees remain open (Q51.5b.3b).
+under root and an ordinary account. Q51.5b.3b verifies command trees,
+request replay, concurrent work, independent stops and confirmed cleanup
+across all three service events under both accounts.
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -422,10 +424,8 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.5b.3b** Verify command trees, replay, concurrent admission,
-  independent stops and cleanup across service replacement under both
-  accounts.
-  Check desktop and recovery launches separately.
+- Check containment for Linux desktop and recovery launches separately
+  (Q51).
 - The script interpreter in a recovery environment (Q44).
 - [ ] **First deployment with retained state** (Q67.5c, ADR 0021).
   Complete the [state compatibility checklist](state-compatibility.md)

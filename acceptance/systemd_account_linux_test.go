@@ -118,29 +118,38 @@ func releaseServiceGate(path string) error {
 	return f.Close()
 }
 
-func serviceGateTimeout(work string) error {
+func serviceMarker(work, name string) (string, error) {
 	root, err := os.OpenRoot(work)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer root.Close()
 	// A FIFO or oversized file must not stall privileged cleanup.
-	f, err := root.OpenFile("release.timeout", os.O_RDONLY|unix.O_NONBLOCK, 0)
-	if os.IsNotExist(err) {
-		return nil
-	}
+	f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("expected a regular timeout marker, got %s", info.Mode())
+		return "", fmt.Errorf("expected a regular marker %s, got %s", name, info.Mode())
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 4096))
+	const limit = 4096
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if len(data) > limit {
+		return "", fmt.Errorf("marker %s exceeds %d bytes", name, limit)
+	}
+	return string(data), err
+}
+
+func serviceGateTimeout(work, gate string) error {
+	data, err := serviceMarker(work, gate+".timeout")
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -207,13 +216,36 @@ func TestServiceGate(t *testing.T) {
 	if _, err := os.Stat(outside); !os.IsNotExist(err) {
 		t.Fatalf("unexpected release target: %v", err)
 	}
-	if err := serviceGateTimeout(work); err != nil {
+	if err := serviceGateTimeout(work, "release"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(marker+".timeout", []byte("test expiry"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := serviceGateTimeout(work); err == nil || !strings.Contains(err.Error(), "test expiry") {
+	if err := serviceGateTimeout(work, "release"); err == nil || !strings.Contains(err.Error(), "test expiry") {
 		t.Fatalf("missing expiry evidence: %v", err)
+	}
+}
+
+func TestServiceMarker(t *testing.T) {
+	covers(t, "ADR 0048")
+	work := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("123"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(filepath.Join(work, "fifo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "large"), make([]byte, 4097), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"link", "fifo", "large"} {
+		if _, err := serviceMarker(work, name); err == nil {
+			t.Errorf("accepted %s marker", name)
+		}
 	}
 }
