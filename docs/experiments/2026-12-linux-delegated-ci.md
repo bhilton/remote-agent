@@ -123,3 +123,43 @@ matrix, [51174963103](https://github.com/bhilton/remote-agent/actions/runs/51174
 and [51242762261](https://github.com/bhilton/remote-agent/actions/runs/51242762261).
 The measured CI span was 240 seconds against a median of 248 seconds.
 Ubuntu x86-64 finished last in the measured run and three baseline runs.
+
+## Single commands across service restarts (Q51.5b.3a)
+
+The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/51266789304)
+at `8f63988` exercised all three events as root and as the ordinary
+runner account. Each event used a fresh copy of the shipped system unit.
+
+| Ubuntu 24.04 | Account | Restart | Stop and start | Kill main | Three events |
+| --- | --- | ---: | ---: | ---: | ---: |
+| x86-64 | Root | 0.93 s | 0.93 s | 5.99 s | 7.85 s |
+| x86-64 | Ordinary | 0.96 s | 0.95 s | 6.09 s | 8.00 s |
+| ARM64 | Root | 0.82 s | 0.83 s | 5.89 s | 7.54 s |
+| ARM64 | Ordinary | 0.82 s | 0.83 s | 5.84 s | 7.49 s |
+
+The ordinary subtotal includes setup and teardown. Most of it comes
+from automatic recovery, which includes the shipped five-second restart
+delay. Keep that delay in the test so a policy change is visible.
+
+| Ubuntu 24.04 | Lifecycle | Portable step | Whole job |
+| --- | ---: | ---: | ---: |
+| x86-64 | 7.84 → 16.47 s | 29 → 40 s | 240 → 279 s |
+| ARM64 | 7.85 → 15.52 s | 14 → 21 s | 168 → 180 s |
+
+Each pair shows the baseline median and the measured duration.
+Read the first `TestSystemdLifecycle` pass in each portable step log.
+It includes the root placement failure and excludes the separate
+short-timeout rerun. The jobs run in parallel. The CI span from the
+first job start to the last finish changed from 240 to 279 seconds.
+Ubuntu x86-64 finished last. Its race tests took 83 seconds against
+a median of 71, Go setup 15 against 8 and vet 24 against 18. Use the
+ordinary subtotal to isolate the added cases. The full lifecycle grew
+by 8.63 seconds on x86-64 and 7.67 seconds on ARM64.
+
+The five first-attempt successes with the same root cases were
+[51241942235](https://github.com/bhilton/remote-agent/actions/runs/51241942235),
+[51242762261](https://github.com/bhilton/remote-agent/actions/runs/51242762261),
+[51245175114](https://github.com/bhilton/remote-agent/actions/runs/51245175114),
+[51245904475](https://github.com/bhilton/remote-agent/actions/runs/51245904475)
+and [51262776233](https://github.com/bhilton/remote-agent/actions/runs/51262776233).
+The first two predate the separate standalone step.
