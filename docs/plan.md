@@ -165,8 +165,9 @@ Q99.1 exposes the [serving instance](adr/0053-serving-instance-identity.md)
 through agent inspection in Go and Python. Q99.2a checks the instance
 at command admission and preserves it through retries. Q99.2b covers
 replay and first execution across replacement, configured recovery and
-credential renewal. Controller recovery diagnostics and qualification of
-independent recovery state remain open (Q99).
+credential renewal. [Hosted timings](experiments/2026-12-command-transition-ci.md)
+cover the added test cost. Controller recovery diagnostics and
+qualification of independent recovery state remain open (Q99).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
