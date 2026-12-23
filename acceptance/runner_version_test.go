@@ -36,10 +36,10 @@ func TestRunnerVersionAcrossRestarts(t *testing.T) {
 	}
 	first, second := newGate(t), newGate(t)
 	scratch := t.TempDir()
-	request := func(id string, g *gate) client.StartRequest {
-		return client.StartRequest{RequestID: id, Argv: steps("mark:"+filepath.Join(scratch, id), "await:"+g.path, "exit:4")}
+	request := func(a *Agent, id string, g *gate) client.StartRequest {
+		return client.StartRequest{ExpectedInstanceID: a.InstanceID, RequestID: id, Argv: steps("mark:"+filepath.Join(scratch, id), "await:"+g.path, "exit:4")}
 	}
-	one, two := request("one", first), request("two", second)
+	one := request(a, "one", first)
 	p := startProcess(t, a, one)
 	awaitFile(t, filepath.Join(scratch, "one"))
 	a.Stop()
@@ -49,6 +49,7 @@ func TestRunnerVersionAcrossRestarts(t *testing.T) {
 	requireRunnerVersion(t, b, p.ID, info.Version)
 	first.open()
 	requireExited(t, waitFinished(t, b, p.ID), 4)
+	two := request(b, "two", second)
 	q := startProcess(t, b, two)
 	awaitFile(t, filepath.Join(scratch, "two"))
 	b.Stop()

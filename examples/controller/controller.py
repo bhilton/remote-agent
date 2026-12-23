@@ -243,6 +243,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--inspect", action="store_true")
     actions.add_argument("--results", type=Path)
+    parser.add_argument("--expected-instance-id")
     actions.add_argument(
         "--upload", action="extend", nargs=2, metavar=("LOCAL", "REMOTE")
     )
@@ -280,6 +281,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     ):
         parser.error("resume and verification options require --download")
     if not args.results:
+        if args.expected_instance_id is not None:
+            parser.error("--expected-instance-id requires --results")
         if (
             args.command
             or args.live
@@ -302,6 +305,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
             parser.error("only one transfer per invocation is supported")
         args.checksum_timeout = getattr(args, "checksum_timeout", 300)
         return args
+    if not args.expected_instance_id:
+        parser.error("--results requires a nonempty --expected-instance-id")
     if not args.command:
         parser.error("--results requires a command")
     args.submission_recovery_timeout = getattr(
@@ -355,6 +360,7 @@ def main(argv: list[str]) -> int:
                     pool,
                     request_id,
                     args.command,
+                    expected_instance_id=args.expected_instance_id,
                     timeout=args.submission_recovery_timeout,
                 )
                 pid = processes.identity(process, request_id, "")

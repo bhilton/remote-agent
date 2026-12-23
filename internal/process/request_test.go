@@ -115,6 +115,7 @@ func TestFingerprint(t *testing.T) {
 	}
 
 	different := map[string]func(*Request){
+		"instance":  func(r *Request) { r.ExpectedInstanceID = "instance" },
 		"argument":  func(r *Request) { r.Argv = []string{"prog", "b"} },
 		"split":     func(r *Request) { r.Argv = []string{"prog a"} },
 		"script":    func(r *Request) { r.Argv, r.Script = nil, "prog a" },

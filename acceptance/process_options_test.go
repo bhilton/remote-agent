@@ -26,7 +26,7 @@ func inlineOutputAndResume(t *testing.T, mode agentMode) {
 		want[i] = byte(i)
 	}
 	for _, suffix := range []string{"", "!"} {
-		req := client.StartRequest{Argv: append(argv, "out:"+suffix)}
+		req := client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: append(argv, "out:"+suffix)}
 		p, _, err := agent.Client.StartProcess(t.Context(), req, client.ProcessOptions{Wait: true, IncludeOutput: true})
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +51,7 @@ func TestStartWaitExpiresThenLookupIncludesOutput(t *testing.T) {
 	agent := startAgent(t)
 	gate := newGate(t)
 	mark := filepath.Join(t.TempDir(), "ready")
-	req := client.StartRequest{Argv: steps("out:first", "mark:"+mark, "await:"+gate.path, "err:last"), Capture: &client.Capture{Stderr: client.CaptureStdout}}
+	req := client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("out:first", "mark:"+mark, "await:"+gate.path, "err:last"), Capture: &client.Capture{Stderr: client.CaptureStdout}}
 	before := time.Now()
 	p, _, err := agent.Client.StartProcess(t.Context(), req, client.ProcessOptions{Wait: true, WaitTimeout: time.Second})
 	if err != nil {
@@ -87,9 +87,10 @@ func TestRepeatCanWaitAndIncludeOutput(t *testing.T) {
 	gate := newGate(t)
 	mark := filepath.Join(t.TempDir(), "ready")
 	req := client.StartRequest{
-		RequestID: "repeat",
-		Argv:      steps("out:discard", "err:kept", "mark:"+mark, "await:"+gate.path),
-		Capture:   &client.Capture{Stdout: client.CaptureDiscard},
+		ExpectedInstanceID: agent.InstanceID,
+		RequestID:          "repeat",
+		Argv:               steps("out:discard", "err:kept", "mark:"+mark, "await:"+gate.path),
+		Capture:            &client.Capture{Stdout: client.CaptureDiscard},
 	}
 	started := startProcess(t, agent, req)
 	awaitFile(t, mark)

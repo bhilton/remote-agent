@@ -44,7 +44,7 @@ func TestScriptRunsThroughTheShell(t *testing.T) {
 		"echo one two three | tr a-z A-Z > piped.txt\necho to stdout\necho to stderr 1>&2\nexit 3\n",
 		"@echo off\necho one two three | find \"two\" > piped.txt\necho to stdout\necho to stderr 1>&2\nexit /b 3\n",
 	)
-	started := startProcess(t, agent, client.StartRequest{Script: shell.text, Cwd: cwd})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Script: shell.text, Cwd: cwd})
 	finished := waitFinished(t, agent, started.ID)
 	requireExited(t, finished, 3)
 
@@ -89,7 +89,7 @@ func TestScriptOfAnyLength(t *testing.T) {
 		t.Fatalf("the script has only %d bytes; it is meant to be long", len(shell.text))
 	}
 
-	started := startProcess(t, agent, client.StartRequest{Script: shell.text})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Script: shell.text})
 	finished := waitFinished(t, agent, started.ID)
 	requireExited(t, finished, 5)
 	printed := strings.Fields(readOutput(t, agent, started.ID, client.Stdout, client.OutputOptions{}))
@@ -112,7 +112,7 @@ func TestScriptTextOutsideASCII(t *testing.T) {
 		"printf '%s' '"+text+"' > '"+name+"'\necho '"+text+"'\n",
 		"@echo off\necho "+text+">\""+name+"\"\necho "+text+"\n",
 	)
-	started := startProcess(t, agent, client.StartRequest{Script: shell.text, Cwd: cwd})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Script: shell.text, Cwd: cwd})
 	requireExited(t, waitFinished(t, agent, started.ID), 0)
 
 	content, err := os.ReadFile(filepath.Join(cwd, name))

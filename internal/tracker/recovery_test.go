@@ -213,7 +213,16 @@ func TestContainmentUnavailable(t *testing.T) {
 			t.Errorf("invalid request: %v", err)
 		}
 		for _, id := range []string{"fresh", ""} {
-			if p, created, err := f.Start(&process.Request{RequestID: id, Argv: []string{"prog"}}); created || p != nil || !errors.Is(err, want) {
+			request := &process.Request{ExpectedInstanceID: "other", RequestID: id, Argv: []string{"prog"}}
+			mismatch := ErrAgentInstanceChanged
+			if incomplete {
+				mismatch = ErrRequestIndexIncomplete
+			}
+			if _, created, err := f.Start(request); created || !errors.Is(err, mismatch) {
+				t.Errorf("wrong instance, id %q: created %v, error %v, want %v", id, created, err, mismatch)
+			}
+			request.ExpectedInstanceID = f.instanceID
+			if p, created, err := f.Start(request); created || p != nil || !errors.Is(err, want) {
 				t.Errorf("id %q: got %v, created %v, error %v, want %v", id, p, created, err, want)
 			}
 		}

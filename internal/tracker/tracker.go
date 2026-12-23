@@ -35,6 +35,9 @@ var ErrRequestIDReused = errors.New("the request ID was already used for a diffe
 // ErrRequestIndexIncomplete prevents launching work that may already have run.
 var ErrRequestIndexIncomplete = errors.New("request index incomplete")
 
+// ErrAgentInstanceChanged refuses new work addressed to another serving instance.
+var ErrAgentInstanceChanged = errors.New("agent instance changed")
+
 // ErrContainmentUnavailable prevents new launches after a failed startup check.
 var ErrContainmentUnavailable = errors.New("process containment unavailable")
 
@@ -58,6 +61,8 @@ type Options struct {
 	RunnerCommand func(dir process.Dir) *exec.Cmd
 	// ContainmentAvailable records the startup check for new launches (ADR 0051).
 	ContainmentAvailable bool
+	// InstanceID identifies the serving lifetime reported on GET /v1/agent.
+	InstanceID string
 	// BootID is the boot identity of the system now (ADR 0023). It may be
 	// empty when it could not be read; a restart of the system is then
 	// reported like a lost runner.
@@ -74,6 +79,7 @@ type Tracker struct {
 	log                  *slog.Logger
 	runnerCommand        func(process.Dir) *exec.Cmd
 	containmentAvailable bool
+	instanceID           string
 	bootID               string
 	maxAge               time.Duration
 	changes              *changes
@@ -113,7 +119,11 @@ type Tracker struct {
 // left unfinished by an earlier agent. It picks up live runners and gives
 // the others an outcome.
 func New(opts Options) (*Tracker, error) {
+	if opts.InstanceID == "" {
+		return nil, errors.New("a serving instance ID is required")
+	}
 	t := &Tracker{
+		instanceID:           opts.InstanceID,
 		store:                opts.Store,
 		log:                  opts.Log,
 		runnerCommand:        opts.RunnerCommand,

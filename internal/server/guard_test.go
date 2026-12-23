@@ -37,11 +37,11 @@ func TestRequestsFromAWebPageAreRefused(t *testing.T) {
 		// The request of defect F12: a page can send it to another origin
 		// without asking first, because text/plain is a type a form may use.
 		"start as a form would send it": {
-			http.MethodPost, "/v1/processes", `{"argv":["prog"]}`,
+			http.MethodPost, "/v1/processes", testStartBody,
 			map[string]string{"Origin": "http://other.example", "Content-Type": "text/plain"},
 		},
 		"start as a client would send it": {
-			http.MethodPost, "/v1/processes", `{"argv":["prog"]}`,
+			http.MethodPost, "/v1/processes", testStartBody,
 			map[string]string{"Origin": "http://other.example", "Content-Type": json},
 		},
 		// A request without a body has no Content-Type to check, so only
@@ -148,7 +148,7 @@ func TestJSONBodiesNeedTheirContentType(t *testing.T) {
 		if contentType != "" {
 			headers["Content-Type"] = contentType
 		}
-		return api.doRequest(http.MethodPost, "/v1/processes", `{"argv":["prog"]}`, headers)
+		return api.doRequest(http.MethodPost, "/v1/processes", testStartBody, headers)
 	}
 	for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/jsonx", "text/json"} {
 		requireError(t, "start as "+contentType, start(contentType), http.StatusUnsupportedMediaType, codeUnsupportedMediaType)

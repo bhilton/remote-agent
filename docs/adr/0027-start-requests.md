@@ -33,7 +33,8 @@ query options affect only the answer and are excluded from the comparison
 on a repeat.
 
 **Repeating.** A request may carry a `request_id` chosen by the client.
-New starts require a complete request index and available containment
+New starts require a complete request index, a matching serving instance
+([ADR 0053](0053-serving-instance-identity.md)) and available containment
 ([ADR 0051](0051-linux-command-containment.md)). Apply these checks only
 after handling unambiguous repeats and conflicts.
 

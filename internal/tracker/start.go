@@ -32,8 +32,14 @@ func (t *Tracker) Start(request *process.Request) (p *process.Process, created b
 	if !t.RequestIndexComplete() {
 		return nil, false, ErrRequestIndexIncomplete
 	}
-	// Replays launch nothing, and incomplete recovery takes precedence
-	// over a failed containment check (ADR 0051).
+	// Only new work needs the serving instance. A replacement can still
+	// recover earlier requests, including historical ones without an ID (ADR 0053).
+	if request.ExpectedInstanceID == "" {
+		return nil, false, &process.InvalidError{Field: "expected_instance_id", Problem: "required for new commands"}
+	}
+	if request.ExpectedInstanceID != t.instanceID {
+		return nil, false, ErrAgentInstanceChanged
+	}
 	if !t.ContainmentAvailable() {
 		return nil, false, ErrContainmentUnavailable
 	}

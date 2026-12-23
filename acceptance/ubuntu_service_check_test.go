@@ -4,7 +4,6 @@ package acceptance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +60,7 @@ func TestBootSubmissionSafety(t *testing.T) {
 			var posts, gets atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 				if q.Method == http.MethodPost {
+					checkSubmittedInstance(t, q, "initial")
 					posts.Add(1)
 					panic(http.ErrAbortHandler)
 				}
@@ -85,19 +85,19 @@ func TestBootSubmissionSafety(t *testing.T) {
 			case "missing":
 				wantGets = 1
 				r.result.classification = "inconclusive"
-				_, err = r.checkBootWork(t.Context(), "original", true)
+				_, err = r.checkBootWork(t.Context(), "original", "replacement", true)
 				if res := r.finish(); res.classification != "inconclusive" {
 					t.Fatalf("404 verdict %s", res.classification)
 				}
 			case "unavailable":
-				_, err = r.checkBootWork(t.Context(), "", false)
+				_, err = r.checkBootWork(t.Context(), "", "initial", false)
 			case "ambiguous", "journal":
 				if scenario == "journal" {
 					r.file.Close()
 				} else {
 					wantPosts = 1
 				}
-				_, err = r.checkBootWork(t.Context(), "", true)
+				_, err = r.checkBootWork(t.Context(), "", "initial", true)
 			}
 			if err == nil || posts.Load() != wantPosts || gets.Load() != wantGets {
 				t.Fatalf("error %v posts %d gets %d", err, posts.Load(), gets.Load())
@@ -139,6 +139,7 @@ func TestBootRecovery(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			r := &rehearsal{rebootRun: testJournal(t), confirmed: true}
 			r.workload.RequestID = "request-1"
+			r.workload.ExpectedInstanceID = "initial"
 			r.result.classification = "inconclusive"
 			markers := 0
 			r.ssh = func(_ context.Context, script string, _ io.Reader) (string, error) {
@@ -160,6 +161,7 @@ func TestBootRecovery(t *testing.T) {
 					return
 				}
 				if posts.Add(1) == 1 {
+					checkSubmittedInstance(t, q, "initial")
 					switch scenario {
 					case "malformed":
 						fmt.Fprint(w, `{}`)
@@ -171,14 +173,9 @@ func TestBootRecovery(t *testing.T) {
 					}
 					return
 				}
-				var request struct {
-					ID string `json:"request_id"`
-				}
-				if err := json.NewDecoder(q.Body).Decode(&request); err != nil {
-					t.Error(err)
-				}
+				request := checkSubmittedInstance(t, q, "replacement")
 				w.WriteHeader(201)
-				fmt.Fprint(w, strings.NewReplacer("process-1", "process-2", "request-1", request.ID, `"exit_code":6`, `"exit_code":0`).Replace(retained))
+				fmt.Fprint(w, strings.NewReplacer("process-1", "process-2", "request-1", request.RequestID, `"exit_code":6`, `"exit_code":0`).Replace(retained))
 			}))
 			defer srv.Close()
 			r.url = srv.URL
@@ -187,7 +184,7 @@ func TestBootRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, err := r.checkBootWork(t.Context(), "process-1", scenario != "unavailable")
+			id, err := r.checkBootWork(t.Context(), "process-1", "replacement", scenario != "unavailable")
 			res := r.finish()
 			if scenario == "unavailable" {
 				if err == nil || posts.Load() != 1 || markers != 2 {

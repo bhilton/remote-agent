@@ -248,7 +248,7 @@ func TestVerdictWriteFailure(t *testing.T) {
 			t.Errorf("%s: got %v, want permission error writing verdict.json", op, err)
 		}
 	}
-	request := &process.Request{RequestID: "reserved", Argv: []string{"prog"}}
+	request := &process.Request{ExpectedInstanceID: f.instanceID, RequestID: "reserved", Argv: []string{"prog"}}
 	_, created, err := f.Start(request)
 	check("start", err)
 	id := filepath.Base(string(dir))
@@ -266,7 +266,7 @@ func TestVerdictWriteFailure(t *testing.T) {
 	check("list", err)
 	_, _, err = f.Start(request)
 	check("repeat", err)
-	if _, _, err := f.Start(&process.Request{RequestID: request.RequestID, Argv: []string{"other"}}); !errors.Is(err, ErrRequestIDReused) {
+	if _, _, err := f.Start(&process.Request{ExpectedInstanceID: f.instanceID, RequestID: request.RequestID, Argv: []string{"other"}}); !errors.Is(err, ErrRequestIDReused) {
 		t.Errorf("changed request: %v, want ErrRequestIDReused", err)
 	}
 	restarted := fixtureAt(t, f.root, "")

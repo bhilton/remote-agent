@@ -17,8 +17,9 @@ func TestProcessPastItsDeadlineIsStopped(t *testing.T) {
 	asked := filepath.Join(t.TempDir(), "asked")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:           steps("handle:"+asked, "await:"+never.path),
-		TimeoutSeconds: 1,
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("handle:"+asked, "await:"+never.path),
+		TimeoutSeconds:     1,
 	})
 	if started.TimeoutSeconds != 1 {
 		t.Errorf("timeout_seconds is %d, want the 1 of the request", started.TimeoutSeconds)
@@ -45,9 +46,10 @@ func TestProcessPastItsDeadlineIsKilledWhenItDoesNotEnd(t *testing.T) {
 	asked, address := filepath.Join(scratch, "asked"), filepath.Join(scratch, "address")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:           steps("ignore:"+asked, "listen:"+address, "await:"+never.path),
-		TimeoutSeconds: 1,
-		GraceSeconds:   client.Seconds(1),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("ignore:"+asked, "listen:"+address, "await:"+never.path),
+		TimeoutSeconds:     1,
+		GraceSeconds:       client.Seconds(1),
 	})
 
 	finished := waitFinished(t, agent, started.ID)
@@ -66,7 +68,7 @@ func TestProcessThatEndsBeforeItsDeadline(t *testing.T) {
 	covers(t, "PROC-6")
 	t.Parallel()
 	agent := startAgent(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:3"), TimeoutSeconds: 3600})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:3"), TimeoutSeconds: 3600})
 	finished := waitFinished(t, agent, started.ID)
 	requireExited(t, finished, 3)
 	if finished.Stop != nil || finished.TimeoutSeconds != 3600 {
@@ -84,8 +86,9 @@ func TestDeadlineAppliesWhileTheAgentIsDown(t *testing.T) {
 	asked := filepath.Join(t.TempDir(), "asked")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:           steps("handle:"+asked, "await:"+never.path),
-		TimeoutSeconds: 2,
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("handle:"+asked, "await:"+never.path),
+		TimeoutSeconds:     2,
 	})
 	waitRunning(t, agent, started.ID)
 	agent.Kill()

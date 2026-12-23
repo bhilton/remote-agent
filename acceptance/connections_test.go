@@ -211,7 +211,7 @@ func TestQuietRequestsOutlastTheIdleLimit(t *testing.T) {
 func quietRequestsOutlastTheIdleLimit(t *testing.T, mode agentMode) {
 	agent := mode.start(t, idleLimit(1))
 	gate := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+gate.path, "line:done")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+gate.path, "line:done")})
 	waited := make(chan *client.Process, 1)
 	ctx, cancel := context.WithCancel(caseContext(t))
 	done := make(chan struct{})

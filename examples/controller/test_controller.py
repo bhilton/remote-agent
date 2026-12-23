@@ -127,12 +127,35 @@ def test_inspect_options(pool: MagicMock, flags: list[str]) -> None:
     pool.urlopen.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--results", "run", "--", "program"],
+        ["--results", "run", "--expected-instance-id", "", "--", "program"],
+        ["--inspect", "--expected-instance-id", "instance"],
+        ["--upload", "local", "remote", "--expected-instance-id", "instance"],
+        ["--download", "remote", "local", "--expected-instance-id", ""],
+    ],
+)
+def test_instance_options(
+    pool: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    """Only commands require and accept a nonempty instance ID."""
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        controller.main([*_CONNECTION, *flags])
+    assert exc.value.code == 2
+    pool.urlopen.assert_not_called()
+    assert not (tmp_path / "run").exists()
+
+
 def _run(tmp_path: Path, *flags: str) -> int:
     return controller.main(
         [
             *_CONNECTION,
             "--results",
             str(tmp_path / "results"),
+            "--expected-instance-id=Opaque-ID",
             *flags,
             "--",
             "program",
@@ -201,6 +224,7 @@ def test_lost_start_and_waits(
     assert first.args == ("POST", "/v1/processes" + query)
     assert json.loads(first.kwargs["body"]) == {
         "request_id": "request",
+        "expected_instance_id": "Opaque-ID",
         "argv": ["program", "--flag", "two words"],
         "capture": {"stdout": "file", "stderr": "file"},
     }
@@ -432,7 +456,9 @@ def test_submission_backoff(
     """Keep replaying one body without waiting through repeated refusals."""
     pool.urlopen.side_effect = [ConnectionRefusedError("down")] * 3 + [_process()]
     with patch.object(Event, "wait", return_value=False):
-        processes.start(pool, "request", ["program"], live=live)
+        processes.start(
+            pool, "request", ["program"], expected_instance_id="original", live=live
+        )
     first, *retries = pool.urlopen.call_args_list
     assert len(retries) == 3
     for retry in retries:
@@ -493,7 +519,14 @@ def test_cancel_backoff(pool: MagicMock) -> None:
         patch.object(stopped, "wait", side_effect=cancel),
         pytest.raises(ConnectionRefusedError),
     ):
-        processes.start(pool, "request", ["program"], live=True, cancelled=stopped)
+        processes.start(
+            pool,
+            "request",
+            ["program"],
+            expected_instance_id="original",
+            live=True,
+            cancelled=stopped,
+        )
     assert pool.urlopen.call_count == 2
 
 

@@ -31,7 +31,7 @@ func BenchmarkQuietOutputPoll(b *testing.B) {
 
 func TestInvalidHeartbeat(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog"]}`)
+	p := api.start(testStartBody)
 	out := "/v1/processes/" + p.ID + "/stdout?"
 	logs := target("/v1/follow", t.TempDir())
 	for _, path := range []string{out + "heartbeat_seconds=1", out + "follow=false&heartbeat_seconds=1", logs + "&once=true&heartbeat_seconds=1"} {

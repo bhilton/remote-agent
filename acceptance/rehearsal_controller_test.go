@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"debug/buildinfo"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -132,8 +131,8 @@ func TestRehearsalController(t *testing.T) {
 					fmt.Fprint(w, rehearsalAgent)
 				case "POST /v1/processes":
 					posts.Add(1)
-					var req client.StartRequest
-					if json.NewDecoder(q.Body).Decode(&req) != nil || req.RequestID != r.workload.RequestID || !slices.Equal(req.Argv, r.workload.Argv) || !strings.Contains(strings.Join(req.Argv, " "), "listen:"+r.dir+"/listen await:"+r.dir+"/release exit:6") {
+					req := checkSubmittedInstance(t, q, "instance-a")
+					if req.RequestID != r.workload.RequestID || !slices.Equal(req.Argv, r.workload.Argv) || !strings.Contains(strings.Join(req.Argv, " "), "listen:"+r.dir+"/listen await:"+r.dir+"/release exit:6") {
 						t.Errorf("submission %+v", req)
 					}
 					if scenario == "lost POST" {

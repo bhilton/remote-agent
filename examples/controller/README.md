@@ -3,11 +3,14 @@
 From this directory, use uv with Python 3.14 or later. Supply the HTTPS
 origin, the issuing agent CA bundle, and a client certificate and matching
 unencrypted private key. For a command, use an argument list after `--`. The executable
-and arguments refer to the target machine.
+and arguments refer to the target machine. First [inspect the agent](#inspect-the-agent)
+and verify the target and environment. In the examples, set `INSTANCE_ID`
+to the exact `instance_id` from that inspection.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
   --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --expected-instance-id="$INSTANCE_ID" \
   --results results -- /usr/bin/hostname
 ```
 
@@ -17,8 +20,8 @@ addresses change, any agent issued a certificate by those CAs can answer.
 Use this example only where orchestration keeps the address assigned to
 the intended target throughout the operation, including retries. Confirm
 the assignment again before resuming a download. The example cannot
-detect reassignment. A retry could run work or replace a file on another
-machine, and collected evidence could mix data from different machines.
+detect reassignment. File operations could affect another machine, and
+collected evidence could mix data from different machines.
 
 ## Inspect the agent
 
@@ -35,8 +38,9 @@ non-string `instance_id` gives exit 2.
 Check the intended environment, including `boot_mode`, before recording
 `instance_id`. Compare this opaque string for exact equality to detect a
 restart even on the same boot. It cannot establish machine identity.
-Command submission and retries do not check it, so an agent replacement
-after inspection can still cause work to run in another environment.
+Both command modes require a nonempty `--expected-instance-id`. The
+controller sends it unchanged on every submission attempt and never
+refreshes it automatically. Inspection and file transfers reject this option.
 
 Before preparing a production workspace, have the orchestrator inspect
 the agent. Require the pinned `version`, `request_index_complete: true`,
@@ -97,9 +101,14 @@ finite number of seconds. The interval starts at the first failure and
 limits when retries begin. An outstanding reply can still identify the
 process after expiry. If recovery expires, the command may have started.
 
-Retain process records through recovery. Cleanup, state loss or target
-replacement can allow a retry to run the command again. Running the
-controller again creates a fresh request.
+Retain process records through recovery. If a record expires or is removed
+while the original instance is serving, a retry can run the command again.
+Running the controller again creates a fresh request.
+
+A replacement can return a retained result for the original request. A
+409 `agent_instance_changed` stops retries and refuses new execution.
+An earlier attempt may have run. Reconcile it before authorizing new
+work on a newly inspected instance.
 
 A 503 `request_index_incomplete` stops submission retries. An earlier
 attempt may have executed. Follow the [agent recovery procedure](../../docs/configuration.md#incomplete-request-recovery)
@@ -111,8 +120,9 @@ quarantine a machine that stays blocked. Keep collecting evidence and
 resolving earlier submissions even when new work is disabled.
 
 A 503 `containment_unavailable` also stops retries. Repair containment and
-restart the agent before retrying the same request with the same ID. Preserve
-the original request and ID outside this example if you need that retry.
+restart the agent, then inspect it again and verify readiness. The unchanged
+request cannot launch on the replacement. Preserve the original request,
+including both IDs, outside this example if you need to recover it.
 
 To investigate a lost reply without starting work, use an authenticated
 API client on the same target. List `GET /v1/processes` without filters.
@@ -144,6 +154,7 @@ pattern and implies live mode. Quote patterns to prevent local expansion.
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
   --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --expected-instance-id="$INSTANCE_ID" \
   --results run-01 --log '/var/log/app.log*' -- /opt/tests/run
 ```
 

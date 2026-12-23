@@ -71,6 +71,7 @@ def start(
     request_id: str,
     argv: list[str],
     *,
+    expected_instance_id: str,
     live: bool = False,
     timeout: float = DEFAULT_SUBMISSION_TIMEOUT,
     cancelled: Event | None = None,
@@ -80,6 +81,7 @@ def start(
     body = json.dumps(
         {
             "request_id": request_id,
+            "expected_instance_id": expected_instance_id,
             "argv": argv,
             "capture": {"stdout": "file", "stderr": "file"},
         }

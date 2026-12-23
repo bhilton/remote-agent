@@ -55,9 +55,9 @@ func TestProcessesAreListed(t *testing.T) {
 		t.Fatalf("a new agent lists %v, want no processes", ids)
 	}
 	hold := newGate(t)
-	first := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0"), Labels: map[string]string{"suite": "a", "part": "1"}})
-	second := startProcess(t, agent, client.StartRequest{Argv: steps("await:" + hold.path), Labels: map[string]string{"suite": "a", "part": "2"}})
-	third := startProcess(t, agent, client.StartRequest{Argv: steps("exit:1"), Labels: map[string]string{"suite": "b"}})
+	first := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0"), Labels: map[string]string{"suite": "a", "part": "1"}})
+	second := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:" + hold.path), Labels: map[string]string{"suite": "a", "part": "2"}})
+	third := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:1"), Labels: map[string]string{"suite": "b"}})
 	waitFinished(t, agent, first.ID)
 	waitFinished(t, agent, third.ID)
 	waitRunning(t, agent, second.ID)
@@ -129,7 +129,7 @@ func TestProcessListComesInPages(t *testing.T) {
 	halves := []string{"even", "odd"}
 	var ids []string
 	for i := range 5 {
-		p := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0"), Labels: map[string]string{"half": halves[i%2]}})
+		p := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0"), Labels: map[string]string{"half": halves[i%2]}})
 		ids = append(ids, p.ID)
 	}
 	for _, id := range ids {
@@ -188,7 +188,7 @@ func TestProcessListChangesDuringAWalk(t *testing.T) {
 	agent := startAgent(t)
 	var ids []string
 	for range 4 {
-		ids = append(ids, startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")}).ID)
+		ids = append(ids, startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")}).ID)
 	}
 	for _, id := range ids {
 		waitFinished(t, agent, id)
@@ -203,7 +203,7 @@ func TestProcessListChangesDuringAWalk(t *testing.T) {
 			t.Fatalf("removing process %s: %v", id, err)
 		}
 	}
-	late := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
+	late := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")})
 	waitFinished(t, agent, late.ID)
 
 	rest := walk(t, agent, client.ProcessPageOptions{Limit: 2, After: first.Next})
@@ -217,7 +217,7 @@ func TestProcessListRefusesAWrongLimitOrPosition(t *testing.T) {
 	covers(t, "ADR 0039", "ADR 0012")
 	t.Parallel()
 	agent := startAgent(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")})
 	waitFinished(t, agent, started.ID)
 
 	queries := map[string]string{
@@ -281,7 +281,7 @@ func TestProcessPageByteBudget(t *testing.T) {
 	covers(t, "PROC-2", "ADR 0039")
 	// Keep the large responses out of the parallel cases.
 	agent := startAgent(t)
-	req := client.StartRequest{Argv: steps("exit:0"), Labels: map[string]string{"x": ""}}
+	req := client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0"), Labels: map[string]string{"x": ""}}
 	encoded, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)

@@ -80,13 +80,13 @@ func TestProgramWithoutDirectoryIsRefusedWhenEnvSetsPath(t *testing.T) {
 
 	refused := map[string]client.StartRequest{
 		// The helper program is only in the PATH of the request.
-		"a program in the PATH of the request": {Argv: byName, Env: map[string]string{"PATH": helperDir}},
-		"a program in the PATH of the agent":   {Argv: inPath, Env: map[string]string{"PATH": t.TempDir()}},
-		"an empty PATH":                        {Argv: byName, Env: map[string]string{"PATH": ""}},
+		"a program in the PATH of the request": {ExpectedInstanceID: agent.InstanceID, Argv: byName, Env: map[string]string{"PATH": helperDir}},
+		"a program in the PATH of the agent":   {ExpectedInstanceID: agent.InstanceID, Argv: inPath, Env: map[string]string{"PATH": t.TempDir()}},
+		"an empty PATH":                        {ExpectedInstanceID: agent.InstanceID, Argv: byName, Env: map[string]string{"PATH": ""}},
 	}
 	if runtime.GOOS == "windows" {
 		for _, variable := range lookupVariablesOnWindowsOnly {
-			refused["the variable spelled "+variable] = client.StartRequest{Argv: byName, Env: map[string]string{variable: helperDir}}
+			refused["the variable spelled "+variable] = client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: byName, Env: map[string]string{variable: helperDir}}
 		}
 	}
 	for name, request := range refused {
@@ -97,7 +97,7 @@ func TestProgramWithoutDirectoryIsRefusedWhenEnvSetsPath(t *testing.T) {
 
 	// A repeat of a refused request is refused the same way, also with a
 	// request_id.
-	repeated := client.StartRequest{RequestID: "refused-twice", Argv: byName, Env: map[string]string{"PATH": helperDir}}
+	repeated := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "refused-twice", Argv: byName, Env: map[string]string{"PATH": helperDir}}
 	requireLookupRefused(t, agent, repeated)
 	requireLookupRefused(t, agent, repeated)
 
@@ -137,11 +137,11 @@ func TestProgramLookupOutsideTheRefusal(t *testing.T) {
 	elsewhere := t.TempDir()
 
 	t.Run("a name in the agent's PATH, with other variables", func(t *testing.T) {
-		started := startProcess(t, agent, client.StartRequest{Argv: inPath, Env: map[string]string{"OTHER": "value"}})
+		started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: inPath, Env: map[string]string{"OTHER": "value"}})
 		requireExited(t, waitFinished(t, agent, started.ID), 13)
 	})
 	t.Run("a name that is not in the agent's PATH", func(t *testing.T) {
-		started := startProcess(t, agent, client.StartRequest{Argv: stepsByName("exit:7")})
+		started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: stepsByName("exit:7")})
 		finished := waitFinished(t, agent, started.ID)
 		if finished.Outcome != client.OutcomeStartFailed || finished.Detail == "" {
 			t.Errorf("outcome %q with detail %q, want start_failed and a reason", finished.Outcome, finished.Detail)
@@ -149,7 +149,7 @@ func TestProgramLookupOutsideTheRefusal(t *testing.T) {
 	})
 	t.Run("a full path, with PATH and PATHEXT set", func(t *testing.T) {
 		env := map[string]string{"PATH": elsewhere, "PATHEXT": ".COM"}
-		started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:7"), Env: env})
+		started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:7"), Env: env})
 		requireExited(t, waitFinished(t, agent, started.ID), 7)
 	})
 	t.Run("a script finds its program in the PATH of the request", func(t *testing.T) {
@@ -158,7 +158,7 @@ func TestProgramLookupOutsideTheRefusal(t *testing.T) {
 			command+"\n",
 			"@echo off\n"+command+"\nexit /b %errorlevel%\n",
 		)
-		started := startProcess(t, agent, client.StartRequest{Script: shell.text, Env: map[string]string{"PATH": helperDir}})
+		started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Script: shell.text, Env: map[string]string{"PATH": helperDir}})
 		requireExited(t, waitFinished(t, agent, started.ID), 7)
 	})
 	// Unix compares variable names exactly and its lookup reads PATH alone:
@@ -169,7 +169,7 @@ func TestProgramLookupOutsideTheRefusal(t *testing.T) {
 			for _, variable := range lookupVariablesOnWindowsOnly {
 				env[variable] = elsewhere
 			}
-			started := startProcess(t, agent, client.StartRequest{Argv: inPath, Env: env})
+			started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: inPath, Env: env})
 			requireExited(t, waitFinished(t, agent, started.ID), 13)
 		})
 	}

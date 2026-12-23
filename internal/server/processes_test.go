@@ -20,6 +20,8 @@ import (
 	"github.com/bhilton/remote-agent/internal/tracker"
 )
 
+const testStartBody = `{"expected_instance_id":"instance-a","argv":["prog"]}`
+
 // testAPI is the handler over a store of its own.
 //
 // Its runner cannot be started, so every process finishes at once with the
@@ -44,6 +46,7 @@ func newTestAPIWithInfo(t *testing.T, info AgentInfo) *testAPI {
 	log := &strings.Builder{}
 	logger := slog.New(slog.NewJSONHandler(log, nil))
 	processes, err := tracker.New(tracker.Options{
+		InstanceID:           info.InstanceID,
 		ContainmentAvailable: info.ProcessContainmentAvailable,
 		Store:                process.NewStore(root),
 		Log:                  logger,
@@ -108,7 +111,7 @@ func requireError(t *testing.T, name string, response *httptest.ResponseRecorder
 
 func TestStartProcess(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog","a b"],"labels":{"task":"7"},"env":{"A":"1"}}`)
+	p := api.start(`{"expected_instance_id":"instance-a","argv":["prog","a b"],"labels":{"task":"7"},"env":{"A":"1"}}`)
 	if !process.ValidID(p.ID) || p.Capture != (captureBody{Stdout: "file", Stderr: "file"}) || p.Labels["task"] != "7" {
 		t.Errorf("got %+v", p)
 	}
@@ -126,7 +129,7 @@ func TestStartProcess(t *testing.T) {
 // read a label without checking first.
 func TestProcessAlwaysReportsLabels(t *testing.T) {
 	api := newTestAPI(t)
-	api.start(`{"argv":["prog"]}`)
+	api.start(testStartBody)
 	response := api.do(http.MethodGet, "/v1/processes", "")
 	if !strings.Contains(response.Body.String(), `"labels":{}`) {
 		t.Errorf("the list %s does not hold an empty labels object", response.Body)
@@ -135,7 +138,7 @@ func TestProcessAlwaysReportsLabels(t *testing.T) {
 
 func TestStartIsSafeToRepeat(t *testing.T) {
 	api := newTestAPI(t)
-	const request = `{"request_id":"r-1","argv":["prog"]}`
+	const request = `{"expected_instance_id":"instance-a","request_id":"r-1","argv":["prog"]}`
 	first := api.start(request)
 
 	again := api.do(http.MethodPost, "/v1/processes", request)
@@ -147,12 +150,12 @@ func TestStartIsSafeToRepeat(t *testing.T) {
 	}
 
 	// The same content written another way is the same request.
-	reordered := api.do(http.MethodPost, "/v1/processes", `{"argv":["prog"],"capture":{"stderr":"file"},"request_id":"r-1"}`)
+	reordered := api.do(http.MethodPost, "/v1/processes", `{"expected_instance_id":"instance-a","argv":["prog"],"capture":{"stderr":"file"},"request_id":"r-1"}`)
 	if reordered.Code != http.StatusOK {
 		t.Errorf("the same request with its defaults written out has status %d (%s), want 200", reordered.Code, reordered.Body)
 	}
 
-	other := api.do(http.MethodPost, "/v1/processes", `{"request_id":"r-1","argv":["other"]}`)
+	other := api.do(http.MethodPost, "/v1/processes", `{"expected_instance_id":"instance-a","request_id":"r-1","argv":["other"]}`)
 	requireError(t, "other content", other, http.StatusConflict, codeRequestIDReused)
 }
 
@@ -170,6 +173,10 @@ func TestInvalidStartRequests(t *testing.T) {
 		"no command":               {`{}`, "argv"},
 		"both commands":            {`{"argv":["prog"],"script":"echo"}`, "script"},
 		"empty script":             {`{"script":""}`, "script"},
+		"missing instance":         {`{"argv":["prog"]}`, "expected_instance_id"},
+		"null instance":            {`{"expected_instance_id":null,"argv":["prog"]}`, "expected_instance_id"},
+		"empty instance":           {`{"expected_instance_id":"","argv":["prog"]}`, "expected_instance_id"},
+		"numeric instance":         {`{"expected_instance_id":1,"argv":["prog"]}`, "expected_instance_id"},
 		"empty request ID":         {`{"argv":["prog"],"request_id":""}`, "request_id"},
 		"empty cwd":                {`{"argv":["prog"],"cwd":""}`, "cwd"},
 		"relative cwd":             {`{"argv":["prog"],"cwd":"work"}`, "cwd"},
@@ -210,11 +217,12 @@ func TestInvalidStartRequests(t *testing.T) {
 
 func TestStartRequestThatIsTooLarge(t *testing.T) {
 	api := newTestAPI(t)
-	body := `{"script":"` + strings.Repeat("a", maxStartBody) + `"}`
+	const prefix = `{"expected_instance_id":"instance-a","script":"`
+	body := prefix + strings.Repeat("a", maxStartBody) + `"}`
 	requireError(t, "too large", api.do(http.MethodPost, "/v1/processes", body), http.StatusRequestEntityTooLarge, codeRequestTooLarge)
 
 	// A script just under the limit is taken whole.
-	fits := `{"script":"` + strings.Repeat("a", maxStartBody-len(`{"script":""}`)) + `"}`
+	fits := prefix + strings.Repeat("a", maxStartBody-len(prefix)-len(`"}`)) + `"}`
 	if response := api.do(http.MethodPost, "/v1/processes", fits); response.Code != http.StatusCreated {
 		t.Errorf("a body of exactly the limit has status %d, want 201", response.Code)
 	}
@@ -222,7 +230,7 @@ func TestStartRequestThatIsTooLarge(t *testing.T) {
 
 func TestInvalidQueries(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog"]}`)
+	p := api.start(testStartBody)
 	one := "/v1/processes/" + p.ID
 	cases := map[string]struct {
 		method, target string
@@ -262,7 +270,7 @@ func TestInvalidQueries(t *testing.T) {
 		"range written as parameter": {http.MethodGet, one + "/stdout?range=0-10"},
 	}
 	for name, tc := range cases {
-		requireError(t, name, api.do(tc.method, tc.target, `{"argv":["prog"]}`), http.StatusBadRequest, codeInvalidRequest)
+		requireError(t, name, api.do(tc.method, tc.target, testStartBody), http.StatusBadRequest, codeInvalidRequest)
 	}
 }
 
@@ -284,11 +292,11 @@ func TestUnknownProcess(t *testing.T) {
 // included, so that a client need not know them.
 func TestStartReportsDeadlineGraceAndLeftoverPolicy(t *testing.T) {
 	api := newTestAPI(t)
-	defaults := api.start(`{"argv":["prog"]}`)
+	defaults := api.start(testStartBody)
 	if defaults.TimeoutSeconds != 0 || defaults.GraceSeconds != process.DefaultGraceSeconds || defaults.LeftoverChildren != process.LeftoverStop {
 		t.Errorf("defaults: timeout %d, grace %d, leftover children %q", defaults.TimeoutSeconds, defaults.GraceSeconds, defaults.LeftoverChildren)
 	}
-	given := api.start(`{"argv":["prog"],"timeout_seconds":90,"grace_seconds":0,"leftover_children":"keep"}`)
+	given := api.start(`{"expected_instance_id":"instance-a","argv":["prog"],"timeout_seconds":90,"grace_seconds":0,"leftover_children":"keep"}`)
 	if given.TimeoutSeconds != 90 || given.GraceSeconds != 0 || given.LeftoverChildren != process.LeftoverKeep {
 		t.Errorf("given: timeout %d, grace %d, leftover children %q", given.TimeoutSeconds, given.GraceSeconds, given.LeftoverChildren)
 	}
@@ -298,12 +306,12 @@ func TestStartReportsDeadlineGraceAndLeftoverPolicy(t *testing.T) {
 // out, so a repeat in either form is recognized.
 func TestRepeatedStartWithDefaultsSpelledOut(t *testing.T) {
 	api := newTestAPI(t)
-	first := api.start(`{"request_id":"r-1","argv":["prog"]}`)
-	again := api.do(http.MethodPost, "/v1/processes", `{"request_id":"r-1","argv":["prog"],"grace_seconds":10,"leftover_children":"stop"}`)
+	first := api.start(`{"expected_instance_id":"instance-a","request_id":"r-1","argv":["prog"]}`)
+	again := api.do(http.MethodPost, "/v1/processes", `{"expected_instance_id":"instance-a","request_id":"r-1","argv":["prog"],"grace_seconds":10,"leftover_children":"stop"}`)
 	if again.Code != http.StatusOK || decodeProcess(t, again).ID != first.ID {
 		t.Errorf("the repeat has status %d and body %s, want 200 with process %s", again.Code, again.Body, first.ID)
 	}
-	other := api.do(http.MethodPost, "/v1/processes", `{"request_id":"r-1","argv":["prog"],"grace_seconds":11}`)
+	other := api.do(http.MethodPost, "/v1/processes", `{"expected_instance_id":"instance-a","request_id":"r-1","argv":["prog"],"grace_seconds":11}`)
 	requireError(t, "another grace period", other, http.StatusConflict, codeRequestIDReused)
 }
 
@@ -362,7 +370,7 @@ func TestStop(t *testing.T) {
 // the process as it is.
 func TestStopOfAFinishedProcess(t *testing.T) {
 	api := newTestAPI(t)
-	finished := api.start(`{"argv":["prog"]}`)
+	finished := api.start(testStartBody)
 	response := api.do(http.MethodPost, "/v1/processes/"+finished.ID+"/stop", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status %d, body %s, want 200", response.Code, response.Body)
@@ -374,7 +382,7 @@ func TestStopOfAFinishedProcess(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	api := newTestAPI(t)
-	finished := api.start(`{"request_id":"r-1","argv":["prog"]}`)
+	finished := api.start(`{"expected_instance_id":"instance-a","request_id":"r-1","argv":["prog"]}`)
 	one := "/v1/processes/" + finished.ID
 
 	requireError(t, "parameter", api.do(http.MethodDelete, one+"?force=true", ""), http.StatusBadRequest, codeInvalidRequest)
@@ -388,7 +396,7 @@ func TestDelete(t *testing.T) {
 		t.Errorf("the removed process left %d entries in the store", len(entries))
 	}
 	// The request ID is free again: the same request starts a new process.
-	if again := api.start(`{"request_id":"r-1","argv":["prog"]}`); again.ID == finished.ID {
+	if again := api.start(`{"expected_instance_id":"instance-a","request_id":"r-1","argv":["prog"]}`); again.ID == finished.ID {
 		t.Error("a start with the request ID of a removed process returned the removed process")
 	}
 }
@@ -406,7 +414,7 @@ func TestDeleteOfAProcessThatHasNotFinished(t *testing.T) {
 
 func TestGetAndWait(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog"]}`)
+	p := api.start(testStartBody)
 	for _, target := range []string{"/v1/processes/" + p.ID, "/v1/processes/" + p.ID + "?wait=finished", "/v1/processes/" + p.ID + "?wait=finished&timeout=3600"} {
 		response := api.do(http.MethodGet, target, "")
 		if response.Code != http.StatusOK {
@@ -420,8 +428,8 @@ func TestGetAndWait(t *testing.T) {
 
 func TestListFilters(t *testing.T) {
 	api := newTestAPI(t)
-	smoke := api.start(`{"argv":["prog"],"labels":{"suite":"smoke","run":"1"}}`)
-	full := api.start(`{"argv":["prog"],"labels":{"suite":"full","run":"1"}}`)
+	smoke := api.start(`{"expected_instance_id":"instance-a","argv":["prog"],"labels":{"suite":"smoke","run":"1"}}`)
+	full := api.start(`{"expected_instance_id":"instance-a","argv":["prog"],"labels":{"suite":"full","run":"1"}}`)
 	cases := map[string][]string{
 		"":                              {smoke.ID, full.ID},
 		"?state=finished":               {smoke.ID, full.ID},
@@ -453,7 +461,7 @@ func TestListFilters(t *testing.T) {
 
 func TestOutput(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog"]}`)
+	p := api.start(testStartBody)
 	stdout := "/v1/processes/" + p.ID + "/stdout"
 	// The process of this test never ran, so the test writes what a process
 	// would have.
@@ -493,8 +501,8 @@ func TestOutput(t *testing.T) {
 
 func TestOutputThatIsNotCaptured(t *testing.T) {
 	api := newTestAPI(t)
-	merged := api.start(`{"argv":["prog"],"capture":{"stderr":"stdout"}}`)
-	discarded := api.start(`{"argv":["prog"],"capture":{"stdout":"discard","stderr":"discard"}}`)
+	merged := api.start(`{"expected_instance_id":"instance-a","argv":["prog"],"capture":{"stderr":"stdout"}}`)
+	discarded := api.start(`{"expected_instance_id":"instance-a","argv":["prog"],"capture":{"stdout":"discard","stderr":"discard"}}`)
 	for _, target := range []string{
 		"/v1/processes/" + merged.ID + "/stderr",
 		"/v1/processes/" + discarded.ID + "/stdout",
@@ -562,7 +570,7 @@ func checkWriteFailure(t *testing.T, cause error, code string) {
 
 func TestInvalidProcessOptionsBeforeStart(t *testing.T) {
 	api := newTestAPI(t)
-	const body = `{"request_id":"test","argv":["prog"]}`
+	const body = `{"expected_instance_id":"instance-a","request_id":"test","argv":["prog"]}`
 	for _, query := range []string{"wait=started", "timeout=0", "wait=finished&timeout=3601", "include_output=yes", "include_output=", "include_output=true&include_output=false"} {
 		requireError(t, query, api.do(http.MethodPost, "/v1/processes?"+query, body), http.StatusBadRequest, codeInvalidRequest)
 	}
@@ -572,7 +580,7 @@ func TestInvalidProcessOptionsBeforeStart(t *testing.T) {
 
 func TestInlineOutputFields(t *testing.T) {
 	api := newTestAPI(t)
-	p := api.start(`{"argv":["prog"]}`)
+	p := api.start(testStartBody)
 	for _, query := range []string{"", "?include_output=false", "?wait=finished&timeout=0&include_output=true"} {
 		response := api.do(http.MethodGet, "/v1/processes/"+p.ID+query, "")
 		var got struct{ Stdout, Stderr map[string]any }
@@ -594,7 +602,7 @@ func TestInlineOutputFields(t *testing.T) {
 
 func TestInlineOutputFailureKeepsProcess(t *testing.T) {
 	api := newTestAPI(t)
-	const body = `{"request_id":"read","argv":["prog"]}`
+	const body = `{"expected_instance_id":"instance-a","request_id":"read","argv":["prog"]}`
 	p := api.start(body)
 	if err := os.Mkdir(process.Dir(filepath.Join(api.root, p.ID)).StderrFile(), 0o700); err != nil {
 		t.Fatal(err)
@@ -616,6 +624,8 @@ func TestContainmentUnavailable(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `"process_containment_available":false`) {
 		t.Errorf("missing false readiness in %s", response.Body)
 	}
-	response = api.do(http.MethodPost, "/v1/processes", `{"argv":["prog"]}`)
+	response = api.do(http.MethodPost, "/v1/processes", testStartBody)
 	requireError(t, "start", response, http.StatusServiceUnavailable, "containment_unavailable")
+	response = api.do(http.MethodPost, "/v1/processes", `{"expected_instance_id":"other","argv":["prog"]}`)
+	requireError(t, "mismatch", response, http.StatusConflict, "agent_instance_changed")
 }

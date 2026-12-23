@@ -157,7 +157,8 @@ func onLoopback(address net.Addr) bool {
 // the right one.
 func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, started time.Time) error {
 	bootID, bootMode := bootOf(log, cfg)
-	processes, err := newTracker(ctx, log, cfg, layout, bootID)
+	instanceID := rand.Text()
+	processes, err := newTracker(ctx, log, cfg, layout, bootID, instanceID)
 	if err != nil {
 		return err
 	}
@@ -188,7 +189,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		Version:                     buildinfo.Version,
 		OS:                          runtime.GOOS,
 		Arch:                        runtime.GOARCH,
-		InstanceID:                  rand.Text(),
+		InstanceID:                  instanceID,
 		StartedAt:                   started,
 		DeveloperMode:               cfg.DeveloperMode,
 		RequestIndexComplete:        processes.RequestIndexComplete(),
@@ -276,7 +277,7 @@ func periodically(ctx context.Context, interval time.Duration, run func()) {
 
 // newTracker returns the tracker for the processes in the state location.
 // Runners are started from the binary that is running now.
-func newTracker(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, bootID string) (*tracker.Tracker, error) {
+func newTracker(ctx context.Context, log *slog.Logger, cfg *config.Config, layout state.Layout, bootID, instanceID string) (*tracker.Tracker, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("finding the agent's own binary: %w", err)
@@ -287,6 +288,7 @@ func newTracker(ctx context.Context, log *slog.Logger, cfg *config.Config, layou
 		log.Error("process containment unavailable, new commands disabled until repair and restart", "process_containment", containment, "error", checkErr.Error())
 	}
 	processes, err := tracker.New(tracker.Options{
+		InstanceID:           instanceID,
 		ContainmentAvailable: checkErr == nil,
 		Store:                process.NewStore(layout.ProcessesDir()),
 		Log:                  log,

@@ -48,6 +48,8 @@ const (
 // Stop and Kill apply only to agents started directly by the harness.
 // The systemd fixture controls the lifetime of service agents.
 type Agent struct {
+	// InstanceID identifies the serving lifetime inspected at startup.
+	InstanceID string
 	// ConfigPath is the agent's configuration file.
 	ConfigPath string
 	// StateDir is the agent's state location.
@@ -211,6 +213,7 @@ func (a *Agent) waitForAPI() error {
 			if !info.StartedAt.Equal(a.Listen.StartedAt) {
 				return fmt.Errorf("GET %s/v1/agent started_at %s, listen.json started_at %s", a.BaseURL, info.StartedAt, a.Listen.StartedAt)
 			}
+			a.InstanceID = info.InstanceID
 			return nil
 		}
 	}

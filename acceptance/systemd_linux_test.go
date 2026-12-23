@@ -87,7 +87,7 @@ func serviceEvents(t *testing.T, account serviceAccount) {
 				if out := readOutput(t, next, tree.id, client.Stdout, client.OutputOptions{}); out != "before\nafter\n" {
 					t.Fatalf("captured output %q", out)
 				}
-				fresh := startProcess(t, next, client.StartRequest{Cwd: s.work, Argv: helperSteps(s.helper, *helperLimit, "exit:0")})
+				fresh := startProcess(t, next, client.StartRequest{ExpectedInstanceID: next.InstanceID, Cwd: s.work, Argv: helperSteps(s.helper, *helperLimit, "exit:0")})
 				requireExited(t, waitFinished(t, next, fresh.ID), 0)
 				s.requireDrained(t, next.Listen.PID)
 				s.requireMark(t, "runs")
@@ -127,7 +127,7 @@ func servicePlacementFailure(t *testing.T) {
 	s := installTestService(t, serviceAccount{})
 	a := s.start(t)
 	marker := filepath.Join(t.TempDir(), "ran")
-	req := client.StartRequest{RequestID: rand.Text(), Argv: steps("mark:"+marker, "exit:0")}
+	req := client.StartRequest{ExpectedInstanceID: a.InstanceID, RequestID: rand.Text(), Argv: steps("mark:"+marker, "exit:0")}
 	failed := startWithoutSubgroups(t, s, a, req)
 	if failed.Outcome != client.OutcomeStartFailed || !strings.Contains(failed.Detail, "cgroup") {
 		t.Fatalf("expected placement failure, got %+v", failed)

@@ -84,7 +84,7 @@ func (r *rehearsal) checkServiceBoot(ctx context.Context, before *client.AgentIn
 	if err = r.verifyBootUnit(ctx); err != nil {
 		return nil, "", err
 	}
-	processID, err = r.checkBootWork(ctx, id, guestReady(agent))
+	processID, err = r.checkBootWork(ctx, id, agent.InstanceID, guestReady(agent))
 	if err != nil {
 		return nil, "", err
 	}
@@ -98,7 +98,7 @@ func (r *rehearsal) checkServiceBoot(ctx context.Context, before *client.AgentIn
 	return agent, processID, nil
 }
 
-func (r *rehearsal) checkBootWork(ctx context.Context, id string, ready bool) (string, error) {
+func (r *rehearsal) checkBootWork(ctx context.Context, id, instanceID string, ready bool) (string, error) {
 	if id != "" {
 		p, ok := rebootRead(ctx, r.rebootRun, "retained process", true, func(ctx context.Context) (*client.Process, error) {
 			return r.api.Process(ctx, id, client.ProcessOptions{IncludeOutput: true})
@@ -113,9 +113,12 @@ func (r *rehearsal) checkBootWork(ctx context.Context, id string, ready bool) (s
 		if err := r.verifyBootUnit(ctx); err != nil {
 			return "", err
 		}
-	}
-	if id == "" && !ready {
-		return "", errors.New("service unavailable for initial command")
+	} else {
+		if !ready {
+			return "", errors.New("service unavailable for initial command")
+		}
+		// The retained replay after reboot must match the original fingerprint.
+		r.workload.ExpectedInstanceID = instanceID
 	}
 	p, err := r.bootSubmit(ctx, r.workload, id == "")
 	if err != nil {
@@ -131,7 +134,7 @@ func (r *rehearsal) checkBootWork(ctx context.Context, id string, ready bool) (s
 		if !ready {
 			return "", errors.New("service unavailable for fresh command after recovery")
 		}
-		fresh := client.StartRequest{RequestID: rand.Text(), Argv: helperSteps(r.dir+"/testprog", 0, "exit:0")}
+		fresh := client.StartRequest{ExpectedInstanceID: instanceID, RequestID: rand.Text(), Argv: helperSteps(r.dir+"/testprog", 0, "exit:0")}
 		other, err := r.bootSubmit(ctx, fresh, true)
 		if err != nil {
 			return "", err

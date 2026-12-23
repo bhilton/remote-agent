@@ -90,6 +90,7 @@ class _Attempt:
                         pool,
                         request_id,
                         args.command,
+                        expected_instance_id=args.expected_instance_id,
                         live=True,
                         timeout=args.submission_recovery_timeout,
                         cancelled=self.stopped,

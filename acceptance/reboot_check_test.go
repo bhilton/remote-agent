@@ -53,6 +53,7 @@ func TestRebootSequence(t *testing.T) {
 				n := calls.Add(1)
 				w.Header().Set("Content-Type", "application/json")
 				if n == 2 {
+					checkSubmittedInstance(t, r, "instance-a")
 					if r.Method != "POST" || r.URL.Path != "/v1/processes" {
 						t.Errorf("submission %s %s", r.Method, r.URL)
 					}

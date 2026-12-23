@@ -198,7 +198,7 @@ func TestAgentStartupContext(t *testing.T) {
 		t.Errorf("state_dir = %q, want %q", info.StateDir, agent.StateDir)
 	}
 	for _, cwd := range []string{"", t.TempDir()} {
-		started := startProcess(t, agent, client.StartRequest{Argv: []string{helperBinary, "context"}, Cwd: cwd})
+		started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: []string{helperBinary, "context"}, Cwd: cwd})
 		requireExited(t, waitFinished(t, agent, started.ID), 0)
 		var child struct {
 			User     string

@@ -417,7 +417,10 @@ Settled so far:
   PROC-5, REL-4, PRIV-1, OPS-8, ADRs 0048, 0051 and 0052).
 - **Q99.1** Report a fresh `instance_id` for each serving lifetime through
   `GET /v1/agent`. The ID stays fixed across credential renewal and
-  reconnects. This observation precedes enforcement on command admission
+  reconnects (OPS-8, [ADR 0053](adr/0053-serving-instance-identity.md)).
+- **Q99.2a** Bind every new command to the serving instance inspected
+  by the controller. Preserve the ID across retries. Recover retained
+  requests before checking the instance for new work
   (OPS-8, PROC-2, REL-4, [ADR 0053](adr/0053-serving-instance-identity.md)).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
@@ -478,9 +481,9 @@ reads the entire source without progress messages. If unavailable, the
 controller retains the download for explicit verification on resume.
 
 Both command modes recover across agent restarts (REL-4). Retry a
-transiently failed submission with the same request ID within a finite
-budget. Once identified, recover the process by ID and captured output
-by offset. In default mode, omit output on subsequent waits and retrieve
+transiently failed submission with the same request ID and expected
+instance within a finite budget. Once identified, recover the process
+by ID and captured output by offset. In default mode, omit output on subsequent waits and retrieve
 both prefixes after recording completion. If the combined lookup returns
 HTTP 500 with code `internal`, verify the finished process again before
 reading the streams separately (Q86, ADR 0045). Report both streams’

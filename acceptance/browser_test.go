@@ -14,9 +14,9 @@ import (
 
 // startBody returns the body of a start request for a command that leaves a
 // mark in the file, so that a case can tell whether the command ran.
-func startBody(t *testing.T, marks string) string {
+func startBody(t *testing.T, agent *Agent, marks string) string {
 	t.Helper()
-	body, err := json.Marshal(map[string]any{"argv": steps("mark:" + marks)})
+	body, err := json.Marshal(client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("mark:" + marks)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,11 +71,11 @@ func requestsFromAWebPageAreRefused(t *testing.T, mode agentMode) {
 	}{
 		// What a form on a page can send to any address.
 		"start sent as text, from a page": {
-			http.MethodPost, "/v1/processes", startBody(t, marks), fromPage("text/plain"),
+			http.MethodPost, "/v1/processes", startBody(t, agent, marks), fromPage("text/plain"),
 			http.StatusForbidden, "origin_not_allowed",
 		},
 		"start sent as JSON, from a page": {
-			http.MethodPost, "/v1/processes", startBody(t, marks), fromPage("application/json"),
+			http.MethodPost, "/v1/processes", startBody(t, agent, marks), fromPage("application/json"),
 			http.StatusForbidden, "origin_not_allowed",
 		},
 		"a request without a body, from a page": {
@@ -88,11 +88,11 @@ func requestsFromAWebPageAreRefused(t *testing.T, mode agentMode) {
 		},
 		// The same start request with nothing that names a page.
 		"start sent as text": {
-			http.MethodPost, "/v1/processes", startBody(t, marks), asText,
+			http.MethodPost, "/v1/processes", startBody(t, agent, marks), asText,
 			http.StatusUnsupportedMediaType, "unsupported_media_type",
 		},
 		"start sent as nothing": {
-			http.MethodPost, "/v1/processes", startBody(t, marks), func(*http.Request) {},
+			http.MethodPost, "/v1/processes", startBody(t, agent, marks), func(*http.Request) {},
 			http.StatusUnsupportedMediaType, "unsupported_media_type",
 		},
 		"exclusive mkdir from a page": {
@@ -144,7 +144,7 @@ func TestLoopbackAgentAnswersOnlyToALoopbackHost(t *testing.T) {
 		if status, code := sendRawWith(t, agent, http.MethodGet, "/v1/agent", "", addressedTo(host)); status != http.StatusForbidden || code != "host_not_allowed" {
 			t.Errorf("a read addressed to %s: status %d with code %q, want 403 host_not_allowed", host, status, code)
 		}
-		if status, code := sendRawWith(t, agent, http.MethodPost, "/v1/processes", startBody(t, marks), addressedTo(host)); status != http.StatusForbidden || code != "host_not_allowed" {
+		if status, code := sendRawWith(t, agent, http.MethodPost, "/v1/processes", startBody(t, agent, marks), addressedTo(host)); status != http.StatusForbidden || code != "host_not_allowed" {
 			t.Errorf("a start addressed to %s: status %d with code %q, want 403 host_not_allowed", host, status, code)
 		}
 	}

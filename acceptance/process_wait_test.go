@@ -19,7 +19,7 @@ func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
 	hold := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:5")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+hold.path, "exit:5")})
 	waitRunning(t, agent, started.ID)
 
 	type answer struct {
@@ -65,7 +65,7 @@ func TestWaitAnswersAtItsTimeout(t *testing.T) {
 func waitAnswersAtItsTimeout(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
 	hold := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:" + hold.path)})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:" + hold.path)})
 	waitRunning(t, agent, started.ID)
 
 	asked := time.Now()

@@ -27,10 +27,11 @@ func TestArgumentListReachesTheProgramUnchanged(t *testing.T) {
 	}
 	before := time.Now().Add(-time.Second)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:   append([]string{helperBinary, "dump"}, arguments...),
-		Cwd:    cwd,
-		Env:    map[string]string{"TESTPROG_GREETING": "hello world"},
-		Labels: map[string]string{"case": "arguments"},
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               append([]string{helperBinary, "dump"}, arguments...),
+		Cwd:                cwd,
+		Env:                map[string]string{"TESTPROG_GREETING": "hello world"},
+		Labels:             map[string]string{"case": "arguments"},
 	})
 	if started.ID == "" || started.AcceptedAt.Before(before) {
 		t.Errorf("the answer to the start has id %q and accepted_at %s", started.ID, started.AcceptedAt)
@@ -90,7 +91,7 @@ func TestExitCodeAndOutputAreRecorded(t *testing.T) {
 	covers(t, "PROC-2", "PROC-3", "ADR 0005")
 	t.Parallel()
 	agent := startAgent(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("out:to stdout", "err:to stderr", "exit:7")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("out:to stdout", "err:to stderr", "exit:7")})
 
 	finished := waitFinished(t, agent, started.ID)
 	requireExited(t, finished, 7)
@@ -127,8 +128,8 @@ func TestCommandThatCannotBeStarted(t *testing.T) {
 	agent := startAgent(t)
 	missing := filepath.Join(t.TempDir(), "no-such-program")
 	requests := map[string]client.StartRequest{
-		"program that does not exist":   {Argv: []string{missing}},
-		"directory that does not exist": {Argv: steps("exit:0"), Cwd: missing},
+		"program that does not exist":   {ExpectedInstanceID: agent.InstanceID, Argv: []string{missing}},
+		"directory that does not exist": {ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0"), Cwd: missing},
 	}
 	for name, request := range requests {
 		t.Run(name, func(t *testing.T) {
@@ -154,8 +155,9 @@ func TestCaptureIsChosenPerProcess(t *testing.T) {
 
 	t.Run("stderr into stdout", func(t *testing.T) {
 		started := startProcess(t, agent, client.StartRequest{
-			Argv:    steps("out:1", "err:2", "out:3", "err:4"),
-			Capture: &client.Capture{Stderr: client.CaptureStdout},
+			ExpectedInstanceID: agent.InstanceID,
+			Argv:               steps("out:1", "err:2", "out:3", "err:4"),
+			Capture:            &client.Capture{Stderr: client.CaptureStdout},
 		})
 		finished := waitFinished(t, agent, started.ID)
 		requireExited(t, finished, 0)
@@ -171,8 +173,9 @@ func TestCaptureIsChosenPerProcess(t *testing.T) {
 
 	t.Run("discarded", func(t *testing.T) {
 		started := startProcess(t, agent, client.StartRequest{
-			Argv:    steps("out:lost", "err:lost", "exit:2"),
-			Capture: &client.Capture{Stdout: client.CaptureDiscard, Stderr: client.CaptureDiscard},
+			ExpectedInstanceID: agent.InstanceID,
+			Argv:               steps("out:lost", "err:lost", "exit:2"),
+			Capture:            &client.Capture{Stdout: client.CaptureDiscard, Stderr: client.CaptureDiscard},
 		})
 		finished := waitFinished(t, agent, started.ID)
 		requireExited(t, finished, 2)

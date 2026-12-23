@@ -44,11 +44,12 @@ func TestStartProcess(t *testing.T) {
 	for status, wantCreated := range map[int]bool{http.StatusCreated: true, http.StatusOK: false} {
 		c, seen := serverRecording(t, status, finishedProcess)
 		p, created, err := c.StartProcess(context.Background(), StartRequest{
-			RequestID: "r-1",
-			Argv:      []string{"prog", "a b"},
-			Env:       map[string]string{"A": "1"},
-			Capture:   &Capture{Stderr: CaptureStdout},
-			Labels:    map[string]string{"task": "7"},
+			ExpectedInstanceID: "original",
+			RequestID:          "r-1",
+			Argv:               []string{"prog", "a b"},
+			Env:                map[string]string{"A": "1"},
+			Capture:            &Capture{Stderr: CaptureStdout},
+			Labels:             map[string]string{"task": "7"},
 
 			TimeoutSeconds:   90,
 			GraceSeconds:     Seconds(0),
@@ -81,11 +82,12 @@ func TestStartProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := map[string]any{
-			"request_id": "r-1",
-			"argv":       []any{"prog", "a b"},
-			"env":        map[string]any{"A": "1"},
-			"capture":    map[string]any{"stderr": "stdout"},
-			"labels":     map[string]any{"task": "7"},
+			"expected_instance_id": "original",
+			"request_id":           "r-1",
+			"argv":                 []any{"prog", "a b"},
+			"env":                  map[string]any{"A": "1"},
+			"capture":              map[string]any{"stderr": "stdout"},
+			"labels":               map[string]any{"task": "7"},
 			// A grace period of zero is sent: it is not the default.
 			"timeout_seconds":   float64(90),
 			"grace_seconds":     float64(0),
@@ -105,7 +107,9 @@ func TestStartProcessLeavesOutWhatIsNotSet(t *testing.T) {
 	if _, _, err := c.StartProcess(context.Background(), StartRequest{Argv: []string{"prog"}}, ProcessOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if request := <-seen; request.body != `{"argv":["prog"]}` {
+	// Even an empty identity must reach older agents so they reject the
+	// unknown field instead of executing an unguarded request.
+	if request := <-seen; request.body != `{"expected_instance_id":"","argv":["prog"]}` {
 		t.Errorf("the body was %s", request.body)
 	}
 }

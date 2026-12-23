@@ -101,6 +101,9 @@ type Capture struct {
 // StartRequest describes a process to start. Exactly one of Argv and Script
 // must be set.
 type StartRequest struct {
+	// ExpectedInstanceID is the InstanceID inspected for this command.
+	// Required even without a RequestID. Preserve it across all retries.
+	ExpectedInstanceID string `json:"expected_instance_id"`
 	// RequestID deduplicates identical starts while the intended target
 	// retains the record. Use a new random value, such as a UUID, for
 	// every process.
@@ -266,11 +269,14 @@ func (opts ProcessOptions) query() (url.Values, error) {
 
 // StartProcess starts a tracked command (POST /v1/processes). Without Wait
 // it normally returns before the command runs. A failed launch is reported
-// as OutcomeStartFailed. A repeat with the same RequestID and command returns
+// as OutcomeStartFailed. A repeat with the same RequestID and content returns
 // the original process with created false while its unique record remains on
 // the target. If only the request can be read, the repeat returns an
-// error and starts nothing. Once the record is gone, a repeat can start new work.
+// error and starts nothing. After removal a repeat can start new work on
+// the original instance.
 //
+// A 409 "agent_instance_changed" refuses new work on a replacement.
+// Never refresh ExpectedInstanceID to retry an uncertain submission.
 // A 503 "request_index_incomplete" refuses new commands and ambiguous IDs.
 // A 503 "containment_unavailable" refuses new commands without reserving an ID.
 // A 503 "cleanup_unconfirmed" reserves nothing. Recheck cleanup readiness

@@ -32,6 +32,11 @@ func TestAdmissionCleanupPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.containmentAvailable = true
+	request.ExpectedInstanceID = "other"
+	if _, _, err := g.Start(request); !errors.Is(err, ErrAgentInstanceChanged) {
+		t.Fatal(err)
+	}
+	request.ExpectedInstanceID = g.instanceID
 	for _, key := range []string{"", "fresh"} {
 		request.RequestID = key
 		if _, created, err := g.Start(request); created || !errors.Is(err, ErrCleanupBlocked) {

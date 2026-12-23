@@ -63,11 +63,12 @@ func TestRehearsalAssignment(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if _, err := api.Agent(ctx); err != nil {
+	agent, err := api.Agent(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
 	changed.Store(true)
-	_, _, err = api.StartProcess(ctx, client.StartRequest{RequestID: "request-1", Argv: []string{"controlled-workload"}}, client.ProcessOptions{})
+	_, _, err = api.StartProcess(ctx, client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "request-1", Argv: []string{"controlled-workload"}}, client.ProcessOptions{})
 	if !errors.Is(err, errAgentMismatch) || requests.Load() != 1 {
 		t.Fatalf("replacement received work or was accepted: %d total HTTP requests, error %v", requests.Load(), err)
 	}

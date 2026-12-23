@@ -17,7 +17,8 @@ func TestLeftoverProcessesAreStopped(t *testing.T) {
 	address := filepath.Join(t.TempDir(), "address")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv: steps("spawn:listen:"+address+"|await:"+never.path, "await:"+address, "exit:4"),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("spawn:listen:"+address+"|await:"+never.path, "await:"+address, "exit:4"),
 	})
 	if started.LeftoverChildren != client.LeftoverStop || started.GraceSeconds != 10 {
 		t.Errorf("leftover_children is %q and grace_seconds %d, want the defaults stop and 10", started.LeftoverChildren, started.GraceSeconds)
@@ -46,8 +47,9 @@ func TestLeftoverProcessesThatDoNotEndAreKilled(t *testing.T) {
 	asked, address := filepath.Join(scratch, "asked"), filepath.Join(scratch, "address")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("spawn:ignore:"+asked+"|listen:"+address+"|await:"+never.path, "await:"+address, "exit:4"),
-		GraceSeconds: client.Seconds(1),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("spawn:ignore:"+asked+"|listen:"+address+"|await:"+never.path, "await:"+address, "exit:4"),
+		GraceSeconds:       client.Seconds(1),
 	})
 
 	finished := waitFinished(t, agent, started.ID)
@@ -70,8 +72,9 @@ func TestLeftoverProcessesAreKeptOnRequest(t *testing.T) {
 	address, done := filepath.Join(scratch, "address"), filepath.Join(scratch, "done")
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:             steps("spawn:listen:"+address+"|await:"+hold.path+"|mark:"+done, "await:"+address, "exit:4"),
-		LeftoverChildren: client.LeftoverKeep,
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("spawn:listen:"+address+"|await:"+hold.path+"|mark:"+done, "await:"+address, "exit:4"),
+		LeftoverChildren:   client.LeftoverKeep,
 	})
 
 	finished := waitFinished(t, agent, started.ID)

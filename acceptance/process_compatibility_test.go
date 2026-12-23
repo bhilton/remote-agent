@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
 	"net/http"
@@ -27,6 +28,7 @@ type processFixture struct {
 }
 
 type retainedProcess struct {
+	rawRequest       jsontext.Value
 	Name             string              `json:"name"`
 	ID               string              `json:"id"`
 	Request          client.StartRequest `json:"request"`
@@ -45,7 +47,7 @@ type retainedProcess struct {
 // The producer and reader must not change together. Only the explicit
 // generation command writes fixtures. Restart and damage use a private copy.
 func TestProcessCompatibility(t *testing.T) {
-	covers(t, "PROC-2", "REL-2", "REL-4", "OPS-2", "ADR 0021", "ADR 0027")
+	covers(t, "PROC-2", "REL-2", "REL-4", "OPS-2", "ADR 0021", "ADR 0027", "ADR 0053")
 	t.Parallel()
 	entries, err := os.ReadDir(processFixtures)
 	if err != nil {
@@ -75,9 +77,21 @@ func checkProcessFixture(t *testing.T, dir string) {
 	if set.Revision == "" || set.Version == "" || set.Platform == "" {
 		t.Fatal("missing producer provenance")
 	}
+	// Preserve the original wire body. The current client always sends
+	// expected_instance_id, which would invalidate historical repeats.
+	var raw struct {
+		Cases []struct {
+			Request jsontext.Value `json:"request"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
 	cases := map[string]retainedProcess{}
 	ids := map[string]bool{}
-	for _, c := range set.Cases {
+	for i := range set.Cases {
+		set.Cases[i].rawRequest = raw.Cases[i].Request
+		c := set.Cases[i]
 		if c.Name == "" || cases[c.Name].ID != "" || ids[c.ID] || !filepath.IsLocal(c.ID) || filepath.Base(c.ID) != c.ID || c.ID == "." {
 			t.Fatalf("invalid or duplicate case %q (%q)", c.Name, c.ID)
 		}
@@ -123,8 +137,10 @@ func checkProcessFixture(t *testing.T, dir string) {
 	restarted := launch()
 	requireRecoveryStatus(t, restarted, true)
 	checkRetainedProcess(t, restarted, stopped)
-	_, _, err = restarted.Client.StartProcess(t.Context(), argv.Request, client.ProcessOptions{})
-	requireErrorCode(t, err, http.StatusInternalServerError, "internal")
+	status, code := sendRaw(t, restarted, http.MethodPost, "/v1/processes", string(argv.rawRequest))
+	if status != http.StatusInternalServerError || code != "internal" {
+		t.Fatalf("damaged fixture replay returned %d %s", status, code)
+	}
 	requireRetainedConflict(t, restarted, argv.Request.RequestID)
 }
 
@@ -158,7 +174,15 @@ func checkRetainedProcess(t *testing.T, a *Agent, c retainedProcess) {
 		}
 	}
 	if r.RequestID != "" {
-		requireRepeat(t, a, r, c.ID)
+		response, err := a.HTTP.Post(a.BaseURL+"/v1/processes", "application/json", bytes.NewReader(c.rawRequest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var repeat client.Process
+		if err := json.UnmarshalRead(response.Body, &repeat); err != nil || response.StatusCode != http.StatusOK || repeat.ID != c.ID {
+			t.Fatalf("fixture replay returned %s, ID %q, want original %q (%v)", response.Status, repeat.ID, c.ID, err)
+		}
 		requireRetainedConflict(t, a, r.RequestID)
 	}
 }
