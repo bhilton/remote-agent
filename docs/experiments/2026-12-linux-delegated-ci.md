@@ -96,3 +96,30 @@ unavailable before the graceful scenario could start. Other agents in
 that service passed. The log lacked the startup probe error, so the
 cause remains unknown. On a readiness failure the test includes agent
 stderr to preserve that diagnostic.
+
+## Standalone operation without delegation (Q51.5b.2b)
+
+The [first run](https://github.com/bhilton/remote-agent/actions/runs/51245175114)
+at `2a4ea9e` ran the standalone check in a separate step in both Ubuntu
+jobs. Each ordinary account passed the three-launch lifecycle and all
+three selection checks. Both services verified cleanup before teardown.
+All four delegated services also completed with 78 passes each.
+
+| Ubuntu 24.04 | Standalone case | Service runtime | Full step | Ubuntu job, baseline median → measured |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 | 0.46 s | 486 ms | 1 s | 236 → 240 s |
+| ARM64 | 0.46 s | 488 ms | 1 s | 160.5 → 172 s |
+
+Read the case duration and systemd service runtime from the standalone
+step log. The full step includes archive extraction, service launch and
+the survivor audit. GitHub reports its timestamps at one-second precision.
+The jobs run in parallel. Use the separate step to measure the added
+work, since unrelated steps also vary.
+
+The baseline uses four first-attempt successes with the same delegated
+matrix, [51174963103](https://github.com/bhilton/remote-agent/actions/runs/51174963103),
+[51175988202](https://github.com/bhilton/remote-agent/actions/runs/51175988202),
+[51241942235](https://github.com/bhilton/remote-agent/actions/runs/51241942235)
+and [51242762261](https://github.com/bhilton/remote-agent/actions/runs/51242762261).
+The measured CI span was 240 seconds against a median of 248 seconds.
+Ubuntu x86-64 finished last in the measured run and three baseline runs.

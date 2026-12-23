@@ -180,3 +180,24 @@ exercise recursive cleanup. Require a separate result for each child so
 dropping one arrangement cannot leave CI green. A mixed response to
 SIGTERM checks that one holdout still causes escalation after the
 others exit.
+
+### Standalone CI (Q51.5b.2b)
+
+On both Ubuntu architectures run the portable harness in a separate
+transient system service under the ordinary account with `Delegate=no`.
+The harness launches the agent directly. Verify the effective account,
+cgroup v2 membership and delegation setting. Independently require
+permission denial when creating a child cgroup. Ambient permissions
+vary, and root can have access even without delegation. Apply the same
+pass, timeout and survivor checks as for delegated tests.
+
+Use the same state and credentials across three normal-mode launches.
+Start a process tree with explicit process groups. Restart with the real
+default and require unavailable containment, continued diagnostics,
+file access, replay and control of the surviving tree. Reject fresh starts
+without running a command or reserving an ID. Restart with explicit
+process groups and verify that the refused request can run and be
+replayed. Check the normal-mode cgroup override and both developer-mode
+selections separately. This verifies standalone behavior under a known
+permission restriction. The shipped unit, desktop sessions and recovery
+environments require their own qualification.

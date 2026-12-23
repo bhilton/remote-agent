@@ -154,7 +154,8 @@ ordinary user. [Hosted timings](experiments/2026-12-linux-delegated-ci.md)
 cover the additional step. Q51.5b.1 checks the delegated runner with
 three descendant arrangements together. Q51.5b.2a exercises them through
 the controller, including concurrent commands, replay and recovery.
-Standalone and service checks remain open (Q51.5b.2b and Q51.5b.3).
+Q51.5b.2b verifies standalone refusal and continued management without
+delegation. Service restart checks remain open (Q51.5b.3).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
@@ -420,9 +421,6 @@ review are examples for that decision.
   the Windows launcher service for the desktop session and safe mode
   ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Linux session start, documented (PROC-8).
-- **Q51.5b.2b** Require standalone launch checks without delegation,
-  including admission refusal, continued management and explicit
-  process group selection.
 - **Q51.5b.3** Verify service restarts with active commands using the
   shipped unit as root and a separate ordinary-user service.
   Check desktop and recovery launches separately.

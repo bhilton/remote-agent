@@ -366,8 +366,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   hosted macOS machine: those are at times unavailable, and a run that fails
   for that hides the runs that fail for a reason. CI builds and vets
   darwin/arm64 only, so run the suite locally on macOS before pushing. The
-  Ubuntu jobs must show the delegated tests passed under both accounts
-  before teardown can hide survivors (ADR 0051). The
-  Windows jobs run the disposable mounted-volume probe described in the
+  Ubuntu jobs must verify delegated tests under both accounts and standalone
+  tests under an ordinary account denied cgroup creation, checking for
+  survivors before service teardown (ADR 0051). The Windows jobs run the
+  disposable mounted-volume probe described in the
   [M7.19 experiment](docs/experiments/2026-12-directory-traversal.md)
   and then set the system clock to check that boot identity stays fixed.
