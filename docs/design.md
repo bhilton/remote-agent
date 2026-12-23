@@ -410,6 +410,10 @@ Settled so far:
   stop and start, and automatic crash recovery under the shipped root
   service and the documented ordinary-account override
   (REL-4, PRIV-1, OPS-1, PROC-2, ADRs 0040 and 0048).
+- **Q51.5b.3b** Verify surviving descendants across process groups and
+  sessions, request replay, admission alongside inherited work, independent
+  stops and confirmed cleanup under both service accounts (PROC-2, PROC-3,
+  PROC-5, REL-4, PRIV-1, OPS-8, ADRs 0048, 0051 and 0052).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -655,9 +659,10 @@ evidence for each.
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
   admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
   support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
-  Command trees across service restart remain open (Q51.5b.3b).
-  The controlled permission check does not qualify individual standalone
-  installations, desktop sessions or recovery environments.
+  The shipped service covers command trees across replacement under
+  both accounts (Q51.5b.3b). How will desktop and recovery launches
+  provide containment? The controlled permission check does not qualify
+  individual standalone installations or these launch environments.
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, programs with windows in an interactive desktop session, a standard

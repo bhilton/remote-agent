@@ -67,6 +67,21 @@ Check survival during the inactive interval. Require the command group
 and runner to drain before teardown so emergency cleanup cannot turn a
 leak into a passing case.
 
+For each replacement, run a parent with children in its own process
+group, a separate group and a separate session. Check their identities,
+credentials and placement before and after replacement and during a
+deliberate stop. Replay the request, reject a conflict and verify one
+execution. Start a second command through the replacement and stop it
+gracefully while the original tree stays intact. This exercises admission
+with a live inherited runner and isolates the effect of each stop.
+
+Stop the original tree gracefully after restart and stop/start. After
+automatic recovery, let the new-session child ignore the graceful
+signal and require escalation. This covers both paths without another
+service restart. Verify signals, outcomes, confirmed cleanup, continuous
+output and fresh admission before the final survivor check. Require
+positive results for each child arrangement, replay and both stops.
+
 Use the same opt-in case in both Linux CI jobs and in the Linux portable
 suite. Package the unit with the suite so the guest receives the matching
 deployment artifact without a checkout ([ADR 0022](0022-acceptance-harness.md)).

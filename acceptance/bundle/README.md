@@ -190,9 +190,16 @@ under `TestSystemdLifecycle` (root) and under `ordinary`. Each case
 installs a uniquely named copy of the shipped unit in `/run/systemd/system`
 and overrides the start command for loopback mutual TLS and isolated
 state. The ordinary service also overrides `User` and `Group`. Both
-inherit the shipped delegation and restart policy. The controller checks
-that the original runner and command survive, that output spans the
-replacement, and that only the agent remains before teardown.
+inherit the shipped delegation and restart policy.
+
+Under each event require `inherited`, `new_group` and `new_session` for
+the three children, plus `replay`, `sibling` and `stop`. The controller
+checks that the original tree survives, output spans the replacement
+and a repeated request causes no second execution. It starts and stops
+a separate command while the tree is live, then stops the tree. Only
+`kill-main` requires escalation for a child that ignores the graceful
+signal. Both commands must have confirmed cleanup and only the agent
+may remain before teardown.
 
 Also require `placement-failure` under root. This case temporarily sets
 the test unit's `cgroup.max.descendants` to zero after startup. Failed

@@ -26,7 +26,6 @@ type testService struct {
 	name, config, state  string
 	binary, helper, work string
 	account              serviceAccount
-	hold                 string
 	invocation           string
 	tls                  *tls.Config
 }
@@ -63,18 +62,21 @@ func installTestService(t *testing.T, account serviceAccount) *testService {
 		if err := os.Mkdir(s.state, 0700); err != nil {
 			t.Fatal(err)
 		}
-		s.hold = newGate(t).path
 	} else {
 		s.stage(t, creds)
-		// testprog must be able to publish a timeout beside the gate.
-		// Check it after stopping the service, before removing the workspace.
-		s.hold = filepath.Join(s.work, "release")
-		t.Cleanup(func() {
-			if err := serviceGateTimeout(s.work); err != nil {
+	}
+	// Check after stopping the service, before removing the workspace.
+	t.Cleanup(func() {
+		gates := []string{"release", "parent.hold", "sibling.hold"}
+		for _, child := range newCgroupChildren() {
+			gates = append(gates, child.name+".hold")
+		}
+		for _, gate := range gates {
+			if err := serviceGateTimeout(s.work, gate); err != nil {
 				t.Error(err)
 			}
-		})
-	}
+		}
+	})
 	override, err := account.override(s.binary, s.config)
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +286,13 @@ func (s *testService) cleanup(t *testing.T, ctx context.Context) {
 	t.Errorf("could not verify empty cgroup %s (%s)", group, w)
 }
 
-func (s *testService) process(t *testing.T, pid int, subgroup string) (int, uint64) {
+type serviceProcess struct {
+	pid, parent, group, session int
+	start                       uint64
+	dead                        bool
+}
+
+func (s *testService) process(t *testing.T, pid int, subgroup string) serviceProcess {
 	dir := filepath.Join("/proc", strconv.Itoa(pid))
 	group, err := os.ReadFile(filepath.Join(dir, "cgroup"))
 	if err != nil || strings.TrimSpace(string(group)) != "0::/system.slice/"+s.name+subgroup {
@@ -294,37 +302,40 @@ func (s *testService) process(t *testing.T, pid int, subgroup string) (int, uint
 	if err != nil || !s.account.matches(string(status)) {
 		t.Fatalf("pid %d: expected UID %d GID %d: %v", pid, s.account.uid, s.account.gid, err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "stat"))
-	if err != nil {
-		t.Fatal(err)
+	p, err := serviceStat(pid)
+	if err != nil || p.dead {
+		t.Fatalf("expected live PID %d, got %+v: %v", pid, p, err)
 	}
-	parent, ticks, err := liveProcess(string(data))
-	if err != nil {
-		t.Fatalf("pid %d: %v", pid, err)
-	}
-	return parent, ticks
+	return p
 }
 
-func liveProcess(stat string) (int, uint64, error) {
-	// comm can itself contain spaces and parentheses. State, parent and
-	// start time are fields 3, 4 and 22 after accounting for comm.
+func serviceStat(pid int) (serviceProcess, error) {
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return serviceProcess{}, err
+	}
+	return parseServiceStat(pid, string(data))
+}
+
+func parseServiceStat(pid int, stat string) (serviceProcess, error) {
+	// comm can itself contain spaces and parentheses. State, parent,
+	// group, session and start time are fields 3, 4, 5, 6 and 22.
 	end := strings.LastIndexByte(stat, ')')
 	fields := strings.Fields(stat[end+1:])
-	if end < 0 || len(fields) < 20 || len(fields[0]) != 1 || !strings.Contains("RSDTtWPI", fields[0]) {
-		return 0, 0, fmt.Errorf("expected live process, stat %q", stat)
+	if end < 0 || len(fields) < 20 || len(fields[0]) != 1 || !strings.Contains("RSDTtWPIZXx", fields[0]) {
+		return serviceProcess{}, fmt.Errorf("unexpected process stat %q", stat)
 	}
-	parent, err := strconv.Atoi(fields[1])
-	if err != nil {
-		return 0, 0, err
+	p := serviceProcess{pid: pid, dead: strings.Contains("ZXx", fields[0])}
+	for i, dest := range []*int{&p.parent, &p.group, &p.session} {
+		n, err := strconv.Atoi(fields[i+1])
+		if err != nil {
+			return serviceProcess{}, err
+		}
+		*dest = n
 	}
-	ticks, err := strconv.ParseUint(fields[19], 10, 64)
-	return parent, ticks, err
-}
-
-func (s *testService) workload(t *testing.T, pid int, id string) string {
-	runner, childStart := s.process(t, pid, "/command-"+id)
-	_, runnerStart := s.process(t, runner, "")
-	return fmt.Sprintf("%d:%d/%d:%d", runner, runnerStart, pid, childStart)
+	var err error
+	p.start, err = strconv.ParseUint(fields[19], 10, 64)
+	return p, err
 }
 
 func TestServiceOverride(t *testing.T) {
@@ -348,13 +359,16 @@ ExecStart="/package [1]/remote-agent" serve --config "/private dir/config"
 
 func TestServiceProcessIdentity(t *testing.T) {
 	covers(t, "REL-4")
-	stat := "42 (name ) with space) S 17 " + strings.Repeat("0 ", 17) + "8192 1000"
-	parent, start, err := liveProcess(stat)
-	if err != nil || parent != 17 || start != 8192 {
-		t.Fatalf("parent %d, ticks %d: %v", parent, start, err)
+	stat := "42 (name ) with space) S 17 42 11 " + strings.Repeat("0 ", 15) + "8192 1000"
+	p, err := parseServiceStat(42, stat)
+	if err != nil || p != (serviceProcess{pid: 42, parent: 17, group: 42, session: 11, start: 8192}) {
+		t.Fatalf("process %+v: %v", p, err)
 	}
-	for _, bad := range []string{"", "1 (short) S", strings.Replace(stat, " S ", " Z ", 1), strings.Replace(stat, "8192", "?", 1)} {
-		if _, _, err := liveProcess(bad); err == nil {
+	if zombie, err := parseServiceStat(42, strings.Replace(stat, " S ", " Z ", 1)); err != nil || !zombie.dead {
+		t.Fatalf("zombie %+v: %v", zombie, err)
+	}
+	for _, bad := range []string{"", "1 (short) S", strings.Replace(stat, " S ", " ? ", 1), strings.Replace(stat, "8192", "?", 1)} {
+		if _, err := parseServiceStat(42, bad); err == nil {
 			t.Errorf("accepted stat %q", bad)
 		}
 	}
