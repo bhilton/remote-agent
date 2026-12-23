@@ -328,7 +328,8 @@ def main(argv: list[str]) -> int:
     """Return a local status and print the result as JSON."""
     args = _parse(argv)
     request_id = str(uuid.uuid4())
-    diagnostic = f"request_id={request_id}"
+    ids = f"request_id={request_id} expected_instance_id={args.expected_instance_id}"
+    diagnostic = ids
     # Keep progress visible to the cancellation handler during collection.
     summary: dict[str, object] = {"stdout_complete": False, "stderr_complete": False}
     if args.inspect:
@@ -356,15 +357,18 @@ def main(argv: list[str]) -> int:
             if args.live or args.log:
                 live.collect(pool, args, request_id, summary)
             else:
-                process = processes.start(
+                diagnostic = f"{processes.SUBMISSION_UNKNOWN}\n{ids}"
+                submission = processes.start(
                     pool,
                     request_id,
                     args.command,
                     expected_instance_id=args.expected_instance_id,
                     timeout=args.submission_recovery_timeout,
                 )
-                pid = processes.identity(process, request_id, "")
-                diagnostic += f" id={pid}"
+                pid = submission.pid
+                diagnostic = f"{ids} id={pid}"
+                submission.report_recovery()
+                process = submission.record
                 path = "/" + quote(pid, safe="")
                 waited = process["state"] != "finished"
                 if waited:
@@ -383,6 +387,9 @@ def main(argv: list[str]) -> int:
                     summary,
                     waited=waited,
                 )
+    except processes.SubmissionRefused as exc:
+        print(f"{ids} Submission refused: {exc}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         if "outcome" in summary:
             print(json.dumps(summary))

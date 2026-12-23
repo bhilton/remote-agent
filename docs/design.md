@@ -488,8 +488,11 @@ controller retains the download for explicit verification on resume.
 
 Both command modes recover across agent restarts (REL-4). Retry a
 transiently failed submission with the same request ID and expected
-instance within a finite budget. Once identified, recover the process
-by ID and captured output by offset. In default mode, omit output on subsequent waits and retrieve
+instance within a finite budget. Report recovery only after validating
+the returned request ID, process ID and state. If a retry is refused,
+warn that an earlier attempt may have executed (Q99.3, ADR 0045).
+Once identified, recover the process by ID and captured output by offset.
+In default mode, omit output on subsequent waits and retrieve
 both prefixes after recording completion. If the combined lookup returns
 HTTP 500 with code `internal`, verify the finished process again before
 reading the streams separately (Q86, ADR 0045). Report both streams’

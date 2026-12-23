@@ -151,12 +151,16 @@ def test_invalid_timing(peer: _Peer, name: str, value: str) -> None:
 @pytest.mark.parametrize(
     "response", [_stream(), _stream(media="follow", status=302), SSLError("alert")]
 )
-def test_preflight(peer: _Peer, response: object) -> None:
+def test_preflight(
+    peer: _Peer, response: object, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A rejected follow prevents submission, even on a redirect."""
     peer.replies["follow"] = [response]
     assert peer.run("--log", "/x") == 2
     assert not peer.posts
     assert len(peer.paths["follow"]) == 1
+    out, err = capsys.readouterr()
+    assert not out and "submission outcome unknown" not in err.lower()
 
 
 @pytest.mark.parametrize(
@@ -610,7 +614,9 @@ def test_nonzero_discovery(peer: _Peer, prefix: bytes) -> None:
     assert not (peer.root / "logs/000001").exists()
 
 
-def test_late_submission(peer: _Peer, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_late_submission(
+    peer: _Peer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """An outstanding live start can resolve identity after its retry deadline."""
     clock = 0
     monkeypatch.setattr("processes.monotonic", lambda: clock)
@@ -632,6 +638,10 @@ def test_late_submission(peer: _Peer, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(controller, "_connect", lambda *args: connection)
     assert peer.run("--submission-recovery-timeout", "2") == 1
     assert peer.posts == 2
+    out, err = capsys.readouterr()
+    assert json.loads(out)["id"] == "p"
+    assert "submission recovered" in err.lower()
+    assert "submission outcome unknown" not in err.lower()
 
 
 @pytest.mark.parametrize("finished", [False, True])
@@ -644,7 +654,9 @@ def test_interrupt_collection(
         peer.replies["p"] = [KeyboardInterrupt()]
     peer.replies["stdout"] = [KeyboardInterrupt()]
     assert peer.run() == 130
-    output = capsys.readouterr().out
+    output, err = capsys.readouterr()
+    assert "id=p" in err and "expected_instance_id=Live-ID" in err
+    assert "submission outcome unknown" not in err.lower()
     if finished:
         summary = json.loads(output)
         assert summary["exit_code"] == 7

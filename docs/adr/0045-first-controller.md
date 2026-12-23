@@ -56,6 +56,25 @@ In default mode keep the inline output option. Both 201 and 200 are
 successes. Once the process ID is known, only use GET for recovery.
 Validate the request ID, process ID and state. An unknown process is terminal.
 
+**Unresolved submissions (Q99.3).** Report submission recovery only after
+validating all three fields. Until then a lost response leaves execution
+uncertain, even if a later attempt receives a definitive refusal. A known
+admission refusal on the first attempt describes that attempt alone.
+Classify it from the HTTP status and structured error code. A 404
+after removal during a wait does not prove refusal. An invalid
+success response, a server failure after possible acceptance or cancellation
+during an outstanding submission also leaves the command outcome unknown.
+
+Report the original request and expected instance IDs, the underlying
+failure and any verified process ID on standard error. Warn when execution
+is uncertain and direct the caller to reconcile the request before
+authorizing new work. Leave standard output empty without a result.
+Keep exit 2 for controller failure and 130 for local cancellation.
+The orchestrator decides how to collect evidence and reconcile work.
+The example never scans history, adopts a replacement instance or stops
+the remote command automatically. A missing record cannot rule out a
+previous execution ([ADR 0053](0053-serving-instance-identity.md)).
+
 Limit submission retries separately. Start the monotonic budget on the
 first transient failure. Start no retry at or after expiry. Accept a valid
 reply from an outstanding attempt even after expiry because it resolves

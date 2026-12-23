@@ -9,7 +9,7 @@ import json
 from collections.abc import Callable
 from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread, current_thread
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -340,7 +340,10 @@ def test_interrupt(
     assert _run(tmp_path) == 130
     pool.__exit__.assert_called_once()
     assert pool.urlopen.call_count == 2
-    assert "id=process" in capsys.readouterr().err
+    out, err = capsys.readouterr()
+    assert not out
+    assert "id=process" in err and "expected_instance_id=Opaque-ID" in err
+    assert "submission outcome unknown" not in err.lower()
 
 
 @pytest.mark.parametrize(
@@ -496,8 +499,13 @@ def test_submission_deadline(
     pool.urlopen.side_effect = send
     assert _run(tmp_path, "--submission-recovery-timeout", "2") == (0 if success else 2)
     assert pool.urlopen.call_count == 2
-    if not success:
-        err = capsys.readouterr().err
+    out, err = capsys.readouterr()
+    if success:
+        assert json.loads(out)["id"] == "process"
+        assert "submission recovered" in err.lower()
+        assert "submission outcome unknown" not in err.lower()
+    else:
+        _assert_unresolved(out, err)
         assert (
             "may have started" in err
             and "still down" in err
@@ -930,3 +938,159 @@ def test_invalid_wait_size(
     summary = json.loads(capsys.readouterr().out)
     assert not summary["stdout_complete"] and summary["stderr_complete"]
     assert (tmp_path / "results/stderr").read_bytes() == b"\xff"
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize("lost", [False, True])
+def test_instance_refusal(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    live: bool,
+    lost: bool,
+) -> None:
+    """A refusal says nothing about an attempt whose response was lost."""
+    refusal = _response(
+        {"error": {"code": "agent_instance_changed", "message": "changed"}}, 409
+    )
+    pool.urlopen.side_effect = (
+        [ConnectionResetError("lost"), refusal] if lost else [refusal]
+    )
+    assert _run(tmp_path, *(["--live"] if live else [])) == 2
+    calls = pool.urlopen.call_args_list
+    assert len(calls) == (2 if lost else 1)
+    for call in calls:
+        assert call.args[0] == "POST"
+        assert call.kwargs["body"] == calls[0].kwargs["body"]
+        assert json.loads(call.kwargs["body"])["expected_instance_id"] == "Opaque-ID"
+    out, err = capsys.readouterr()
+    assert "HTTP 409: agent_instance_changed: changed" in err
+    if lost:
+        _assert_unresolved(out, err)
+    else:
+        assert not out
+        assert "request_id=request" in err and "expected_instance_id=Opaque-ID" in err
+        assert "submission recovered" not in err.lower()
+        assert "submission refused" in err.lower()
+        assert "submission outcome unknown" not in err.lower()
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize(
+    "invalid", [{"request_id": "other"}, {"id": ""}, {"state": "unknown"}]
+)
+def test_invalid_submission_recovery(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    live: bool,
+    invalid: dict[str, str],
+) -> None:
+    """Receiving a success status alone cannot establish a process identity."""
+    pool.urlopen.side_effect = [ConnectionResetError("lost"), _process(**invalid)]
+    assert _run(tmp_path, *(["--live"] if live else [])) == 2
+    assert pool.urlopen.call_count == 2
+    _assert_unresolved(*capsys.readouterr())
+
+
+def _assert_unresolved(out: str, err: str) -> None:
+    assert not out
+    assert "request_id=request" in err and "expected_instance_id=Opaque-ID" in err
+    assert "submission outcome unknown" in err.lower() and "reconcile" in err.lower()
+    assert "submission recovered" not in err.lower()
+    assert "submission refused" not in err.lower()
+
+
+def _error(status: int, code: object) -> HTTPResponse:
+    return _response({"error": {"code": code, "message": "failure"}}, status)
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize(
+    ("failure", "reason", "lost"),
+    [
+        (lambda: _error(500, "internal"), "HTTP 500", False),
+        (lambda: _error(404, "process_not_found"), "HTTP 404", False),
+        (lambda: _error(409, ["agent_instance_changed"]), "HTTP 409", False),
+        (lambda: _error(409, "request_index_incomplete"), "HTTP 409", False),
+        (lambda: _error(503, "request_index_incomplete"), "HTTP 503", True),
+        (lambda: _response(b"{", 409), "HTTP 409", False),
+        (lambda: _process(id=""), "invalid process ID", False),
+        (lambda: SSLError("bad certificate"), "bad certificate", False),
+        (lambda: SSLError("bad certificate"), "bad certificate", True),
+        (KeyboardInterrupt, "cancel", False),
+    ],
+)
+def test_submission_failure(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    live: bool,
+    failure: Callable[[], HTTPResponse | BaseException],
+    reason: str,
+    lost: bool,
+) -> None:
+    """Only a valid refusal for the first POST can rule out execution."""
+    reply = failure()
+    pool.urlopen.side_effect = (
+        [ConnectionResetError("lost"), reply] if lost else [reply]
+    )
+    assert _run(tmp_path, *(["--live"] if live else [])) == (
+        130 if isinstance(reply, KeyboardInterrupt) else 2
+    )
+    calls = pool.urlopen.call_args_list
+    assert len(calls) == (2 if lost else 1)
+    for call in calls:
+        assert call.args[0] == "POST"
+        assert call.kwargs["body"] == calls[0].kwargs["body"]
+    out, err = capsys.readouterr()
+    assert reason.lower() in err.lower()
+    _assert_unresolved(out, err)
+
+
+def test_submission_interrupt_coordinator(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Ctrl+C reaches the coordinator while the worker still awaits a response."""
+    pending = Event()
+    release = Event()
+    workers: list[Thread] = []
+
+    def submit(*args: object, **kwargs: object) -> None:
+        assert not workers
+        workers.append(current_thread())
+        pending.set()
+        assert release.wait(5)
+        raise ConnectionResetError("late loss")
+
+    def interrupt(*, timeout: float) -> None:
+        assert pending.wait(5)
+        raise KeyboardInterrupt
+
+    pool.urlopen.side_effect = submit
+    try:
+        with patch("live.Queue.get", side_effect=interrupt):
+            assert _run(tmp_path, "--live") == 130
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(5)
+            assert not worker.is_alive()
+    pool.urlopen.assert_called_once()
+    assert pool.urlopen.call_args.args == ("POST", "/v1/processes")
+    _assert_unresolved(*capsys.readouterr())
+
+
+def test_submission_interrupt_before_delivery(
+    pool: MagicMock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A queued reply cannot resolve submission until the coordinator accepts it."""
+    pool.urlopen.side_effect = [ConnectionResetError("lost"), _process()]
+    with patch("live._Collection._receive", side_effect=KeyboardInterrupt):
+        assert _run(tmp_path, "--live") == 130
+    assert [call.args[0] for call in pool.urlopen.call_args_list] == ["POST", "POST"]
+    _assert_unresolved(*capsys.readouterr())

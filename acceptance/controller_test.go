@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bhilton/remote-agent/client"
 )
 
 // TestController exercises the standalone Python consumer of the HTTPS API.
@@ -21,7 +23,7 @@ func TestController(t *testing.T) {
 	if os.Getenv("CONTROLLER_INTEGRATION") != "1" {
 		t.Skip("run with the Python controller exercise")
 	}
-	for _, mode := range []string{"files", "submission", "live-restart", "commands"} {
+	for _, mode := range []string{"files", "submission", "submission-retained", "submission-independent", "live-restart", "commands"} {
 		t.Run(mode, func(t *testing.T) { controllerCases(t, mode) })
 	}
 }
@@ -30,9 +32,14 @@ func controllerCases(t *testing.T, mode string) {
 	s := provision(t)
 	cfg := s.config(t)
 	settings := append(s.settings(), portableContainment)
+	submission := strings.HasPrefix(mode, "submission")
+	if submission {
+		settings = append(settings, withSetting("boot_mode", client.BootModeNormal))
+	}
 	a := startWithCredentials(t, cfg, settings...)
+	settings = append(settings, withSetting("listen", a.Listen.Address))
 	restart := func() {
-		startWithCredentials(t, cfg, append(settings, withSetting("listen", a.Listen.Address))...)
+		startWithCredentials(t, cfg, settings...)
 	}
 	controller := func(t *testing.T, options ...string) *exec.Cmd {
 		t.Helper()
@@ -58,8 +65,26 @@ func controllerCases(t *testing.T, mode string) {
 		controllerFiles(t, a, controller, restart)
 		return
 	}
-	if mode == "submission" {
-		controllerSubmission(t, a, command, restart)
+	if submission {
+		before := inspectTransition(t, a, s.agent, client.BootModeNormal)
+		boot := client.BootModeNormal
+		if mode != "submission" {
+			boot = client.BootModeRecovery
+			settings = append(settings, withSetting("boot_mode", boot))
+		}
+		independent := mode == "submission-independent"
+		if independent {
+			settings = append(settings, withSetting("state_dir", "other"))
+		}
+		controllerSubmission(t, a, command, independent, func() *Agent {
+			b := startWithCredentials(t, cfg, settings...)
+			after := inspectTransition(t, b, s.agent, boot)
+			if b.BaseURL != a.BaseURL || (b.StateDir != a.StateDir) != independent ||
+				before.InstanceID == after.InstanceID || before.BootID != after.BootID {
+				t.Fatalf("unexpected transition from %s %s %+v to %s %s %+v", a.BaseURL, a.StateDir, before, b.BaseURL, b.StateDir, after)
+			}
+			return b
+		})
 		return
 	}
 	if mode == "live-restart" {
