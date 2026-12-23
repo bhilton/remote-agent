@@ -159,6 +159,10 @@ delegation. Q51.5b.3a checks service replacement with a running command
 under root and an ordinary account. Q51.5b.3b verifies command trees,
 request replay, concurrent work, independent stops and confirmed cleanup
 across all three service events under both accounts.
+Q79.1 [measured retries](experiments/2026-12-target-continuity.md)
+across changes of agent credentials, state directory and boot mode.
+Execution in the intended environment and recovery with damaged state
+remain open (Q99).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
