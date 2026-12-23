@@ -97,8 +97,12 @@ if [[ $(go env GOOS) == linux ]]; then
     PATH=$guest_path REMOTE_AGENT_SYSTEMD=0 "$suite" -test.v -test.run='^TestSystemdLifecycle$' | tee disabled.log
     grep -Fq -- '--- SKIP: TestSystemdLifecycle (' disabled.log
     if [[ ${REMOTE_AGENT_SYSTEMD:-} == 1 ]]; then
-        sudo env REMOTE_AGENT_SYSTEMD=1 "$suite" -test.timeout=5m -test.v -test.run='^TestSystemdLifecycle$' | tee service.log
-        for event in placement-failure restart stop-start kill-main; do
+        # Capture the ordinary account before elevation. The controller
+        # needs root to install the units and inspect both service trees.
+        sudo env REMOTE_AGENT_SYSTEMD=1 REMOTE_AGENT_SYSTEMD_UID="$(id -u)" \
+            REMOTE_AGENT_SYSTEMD_GID="$(id -g)" "$suite" -test.timeout=5m -test.v \
+            -test.run='^TestSystemdLifecycle$' | tee service.log
+        for event in placement-failure restart stop-start kill-main ordinary/{restart,stop-start,kill-main}; do
             grep -Fq -- "--- PASS: TestSystemdLifecycle/$event (" service.log
         done
         # Only cleanup stops the service in this case. A short observation

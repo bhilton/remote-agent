@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,21 +23,29 @@ import (
 const runtimeUnits = "/run/systemd/system"
 
 type testService struct {
-	name, config, state string
-	tls                 *tls.Config
+	name, config, state  string
+	binary, helper, work string
+	account              serviceAccount
+	hold                 string
+	invocation           string
+	tls                  *tls.Config
 }
 
-func serviceOverride(binary, config string) (string, error) {
+func (a serviceAccount) override(binary, config string) (string, error) {
 	// systemd expands specifiers and environment variables even in quotes.
 	for _, path := range []string{binary, config} {
 		if !filepath.IsAbs(path) || strings.ContainsAny(path, "\"\\%$\n\r\x00") {
 			return "", fmt.Errorf("unsafe ExecStart path %q", path)
 		}
 	}
-	return fmt.Sprintf("[Service]\nExecStart=\nExecStart=%q serve --config %q\n", binary, config), nil
+	override := fmt.Sprintf("[Service]\nExecStart=\nExecStart=%q serve --config %q\n", binary, config)
+	if a.uid != 0 {
+		override += fmt.Sprintf("User=%d\nGroup=%d\n", a.uid, a.gid)
+	}
+	return override, nil
 }
 
-func installTestService(t *testing.T) *testService {
+func installTestService(t *testing.T, account serviceAccount) *testService {
 	if os.Geteuid() != 0 {
 		t.Fatal("systemd test requires root")
 	}
@@ -44,9 +54,28 @@ func installTestService(t *testing.T) *testService {
 		t.Fatal(err)
 	}
 	creds := provision(t)
-	config, state := writeConfig(t, creds.settings()...)
-	s := &testService{name: "remote-agent-test-" + rand.Text() + ".service", config: config, state: state, tls: creds.config(t)}
-	override, err := serviceOverride(agentBinary, config)
+	s := &testService{name: "remote-agent-test-" + rand.Text() + ".service", account: account, tls: creds.config(t)}
+	if account.uid == 0 {
+		s.binary, s.helper, s.work = agentBinary, helperBinary, t.TempDir()
+		s.config, s.state = writeConfig(t, creds.settings()...)
+		// systemctl start can return before the agent creates its state directory.
+		// Both accounts need it in place for listen to open a confined root.
+		if err := os.Mkdir(s.state, 0700); err != nil {
+			t.Fatal(err)
+		}
+		s.hold = newGate(t).path
+	} else {
+		s.stage(t, creds)
+		// testprog must be able to publish a timeout beside the gate.
+		// Check it after stopping the service, before removing the workspace.
+		s.hold = filepath.Join(s.work, "release")
+		t.Cleanup(func() {
+			if err := serviceGateTimeout(s.work); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	override, err := account.override(s.binary, s.config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,9 +143,13 @@ func mustSystemctl(t *testing.T, args ...string) string {
 	return out
 }
 
-func (s *testService) check(t *testing.T, want map[string]string) {
+// check returns the invocation from the same snapshot as the checked properties.
+func (s *testService) check(t *testing.T, want map[string]string) string {
 	t.Helper()
 	args := []string{"show", "--all", s.name}
+	if _, checked := want["InvocationID"]; !checked {
+		args = append(args, "--property=InvocationID")
+	}
 	for key := range want {
 		args = append(args, "--property="+key)
 	}
@@ -126,30 +159,36 @@ func (s *testService) check(t *testing.T, want map[string]string) {
 		got[key] = val
 	}
 	for key, val := range want {
-		if got[key] != val {
+		if actual, ok := got[key]; !ok || actual != val {
 			t.Fatalf("%s: expected %s=%s, got %v", s.name, key, val, got)
 		}
 	}
+	return got["InvocationID"]
 }
 
 func (s *testService) start(t *testing.T) *Agent {
+	user, group := "root", ""
+	if s.account.uid != 0 {
+		user, group = strconv.Itoa(s.account.uid), strconv.Itoa(s.account.gid)
+	}
 	s.check(t, map[string]string{
 		"FragmentPath": filepath.Join(runtimeUnits, s.name),
 		"DropInPaths":  filepath.Join(runtimeUnits, s.name+".d", "override.conf"),
-		"User":         "root", "Delegate": "yes", "KillMode": "process", "Restart": "on-failure", "RestartUSec": "5s",
+		"User":         user, "Group": group, "Delegate": "yes", "KillMode": "process", "Restart": "on-failure", "RestartUSec": "5s",
 	})
 	mustSystemctl(t, "start", s.name)
 	return s.connect(t, ListenFile{})
 }
 
-func (s *testService) replace(t *testing.T, event string, previous ListenFile) *Agent {
-	s.check(t, map[string]string{"MainPID": strconv.Itoa(previous.PID), "ActiveState": "active"})
+func (s *testService) replace(t *testing.T, event string, previous ListenFile, checkWorkload func()) *Agent {
+	s.check(t, map[string]string{"InvocationID": s.invocation, "MainPID": strconv.Itoa(previous.PID), "ActiveState": "active"})
 	switch event {
 	case "restart":
 		mustSystemctl(t, "restart", s.name)
 	case "stop-start":
 		mustSystemctl(t, "stop", s.name)
 		s.check(t, map[string]string{"ActiveState": "inactive", "MainPID": "0"})
+		checkWorkload()
 		mustSystemctl(t, "start", s.name)
 	case "kill-main":
 		mustSystemctl(t, "kill", "--kill-whom=main", "--signal=SIGKILL", s.name)
@@ -160,24 +199,48 @@ func (s *testService) replace(t *testing.T, event string, previous ListenFile) *
 }
 
 func (s *testService) listen(t *testing.T, previous ListenFile) ListenFile {
-	path := filepath.Join(s.state, "agent", "listen.json")
+	// The ordinary service can replace files inside state with symlinks.
+	root, err := os.OpenRoot(s.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
 	w := observe(caseContext(t), time.Now(), *startup, startTimeout)
 	defer w.cancel()
-	var last ListenFile
-	var err error
+	var lastErr error
 	for w.next() {
-		last, err = readListenFile(t, path)
-		if err == nil && last.replaces(previous) && !w.expired() {
-			return last
+		data, err := root.ReadFile("agent/listen.json")
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var listen ListenFile
+		if json.Unmarshal(data, &listen) != nil {
+			t.Fatal("invalid service listen.json")
+		}
+		if addr, err := netip.ParseAddrPort(listen.Address); err != nil || !addr.Addr().IsLoopback() {
+			t.Fatal("expected loopback listener")
+		}
+		if listen.replaces(previous) && !w.expired() {
+			return listen
 		}
 	}
-	t.Fatalf("waiting for %s replacement of %+v (%s), last %+v: %v", s.name, previous, w, last, err)
+	t.Fatalf("waiting for %s replacement (%s), last read error: %v", s.name, w, lastErr)
 	return ListenFile{}
 }
 
 func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 	listen := s.listen(t, previous)
-	s.check(t, map[string]string{"ActiveState": "active", "MainPID": strconv.Itoa(listen.PID), "ControlGroup": "/system.slice/" + s.name})
+	invocation := s.check(t, map[string]string{
+		"ActiveState":  "active",
+		"MainPID":      strconv.Itoa(listen.PID),
+		"ControlGroup": "/system.slice/" + s.name,
+	})
+	if invocation == "" || invocation == s.invocation {
+		t.Fatalf("expected fresh service invocation, got %q", invocation)
+	}
+	s.invocation = invocation
+	s.process(t, listen.PID, "")
 	a := &Agent{t: t, ConfigPath: s.config, StateDir: s.state, Listen: listen, stderr: &lockedBuffer{limit: agentStderrLimit}}
 	a.connect(s.tls)
 	info, err := a.Client.Agent(caseContext(t))
@@ -187,6 +250,9 @@ func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 		}
 		// A degraded replacement can still supply the process evidence.
 		t.Errorf("replacement service not ready: %+v (%v)", info, err)
+	}
+	if err == nil && (info.Elevated == nil || *info.Elevated != (s.account.uid == 0)) {
+		t.Fatalf("wrong elevation for UID %d: %+v", s.account.uid, info)
 	}
 	return a
 }
@@ -224,6 +290,10 @@ func (s *testService) process(t *testing.T, pid int, subgroup string) (int, uint
 	if err != nil || strings.TrimSpace(string(group)) != "0::/system.slice/"+s.name+subgroup {
 		t.Fatalf("pid %d outside %s: %q (%v)", pid, s.name, group, err)
 	}
+	status, err := os.ReadFile(filepath.Join(dir, "status"))
+	if err != nil || !s.account.matches(string(status)) {
+		t.Fatalf("pid %d: expected UID %d GID %d: %v", pid, s.account.uid, s.account.gid, err)
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "stat"))
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +329,7 @@ func (s *testService) workload(t *testing.T, pid int, id string) string {
 
 func TestServiceOverride(t *testing.T) {
 	covers(t, "ADR 0048")
-	got, err := serviceOverride("/package [1]/remote-agent", "/private dir/config")
+	got, err := (serviceAccount{}).override("/package [1]/remote-agent", "/private dir/config")
 	if err != nil || got != `[Service]
 ExecStart=
 ExecStart="/package [1]/remote-agent" serve --config "/private dir/config"
@@ -267,10 +337,10 @@ ExecStart="/package [1]/remote-agent" serve --config "/private dir/config"
 		t.Fatalf("override %q: %v", got, err)
 	}
 	for _, path := range []string{"relative", "/%n", "/$HOME", "/quote\"", "/line\n", "/escape\\"} {
-		if _, err := serviceOverride(path, "/config"); err == nil {
+		if _, err := (serviceAccount{}).override(path, "/config"); err == nil {
 			t.Errorf("accepted binary %q", path)
 		}
-		if _, err := serviceOverride("/binary", path); err == nil {
+		if _, err := (serviceAccount{}).override("/binary", path); err == nil {
 			t.Errorf("accepted config %q", path)
 		}
 	}
@@ -288,4 +358,41 @@ func TestServiceProcessIdentity(t *testing.T) {
 			t.Errorf("accepted stat %q", bad)
 		}
 	}
+}
+
+// The outcome can precede runner exit. Observe natural drain before
+// emergency cleanup can hide a leaked runner or empty command group.
+func (s *testService) requireDrained(t *testing.T, pid int) {
+	group := filepath.Join("/sys/fs/cgroup/system.slice", s.name)
+	w := observe(caseContext(t), time.Now(), *processLimit, processTimeout)
+	defer w.cancel()
+	var err error
+	for w.next() {
+		err = agentAlone(group, pid)
+		if err == nil && !w.expired() {
+			s.check(t, map[string]string{"MainPID": strconv.Itoa(pid), "ActiveState": "active", "InvocationID": s.invocation})
+			return
+		}
+	}
+	t.Fatalf("waiting for %s to drain (%s): %v", s.name, w, err)
+}
+
+func agentAlone(group string, pid int) error {
+	procs, err := os.ReadFile(filepath.Join(group, "cgroup.procs"))
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(procs)) != strconv.Itoa(pid) {
+		return fmt.Errorf("expected only agent %d, got %q", pid, procs)
+	}
+	entries, err := os.ReadDir(group)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			return fmt.Errorf("remaining subgroup %q", entry.Name())
+		}
+	}
+	return nil
 }

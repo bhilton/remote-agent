@@ -282,10 +282,11 @@ The design is in `docs/design.md`, and decisions are recorded in
   commands in its README. The integration exercise requires
   `CONTROLLER_INTEGRATION=1` and `go test -count=1` because Go's test
   cache does not track the Python sources. CI runs it on Linux and Windows.
-- Keep the Linux REL-4 case opt-in on disposable hosts. Install the shipped
-  unit with only an `ExecStart` override. A generated test unit can hide a
-  regression in `KillMode=process` (ADRs 0040 and 0048). Clean up surviving
-  commands even when the unit is inactive.
+- Keep Linux REL-4 tests opt-in on disposable hosts. Install the shipped
+  unit with only an `ExecStart` override for root. Only the ordinary service
+  also overrides `User` and `Group`. Never supply delegation or restart
+  policy in the fixture (ADRs 0040 and 0048). Clean up surviving commands
+  even when the unit is inactive.
 - `api/openapi.yaml`: the API description. Change it in the same commit as
   the endpoint, the client call and the acceptance case.
 
