@@ -15,7 +15,7 @@ func TestOutputIsReadByOffset(t *testing.T) {
 	covers(t, "PROC-3", "LOG-1", "ADR 0012")
 	t.Parallel()
 	agent := startAgent(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("bytes:", "out:the end")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("bytes:", "out:the end")})
 	finished := waitFinished(t, agent, started.ID)
 	requireExited(t, finished, 0)
 
@@ -62,7 +62,7 @@ func TestOutputIsFollowed(t *testing.T) {
 func outputIsFollowed(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
 	hold := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("line:first", "await:"+hold.path, "line:second", "out:third")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("line:first", "await:"+hold.path, "line:second", "out:third")})
 
 	// The follow starts right after the start request, most likely before
 	// the process has written anything or even has an output file.

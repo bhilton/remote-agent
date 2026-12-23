@@ -44,7 +44,7 @@ type cgroupTree struct {
 
 // All three children share the same command, deadline and grace period.
 // A separate gate lets retained children outlive the command.
-func newCgroupTree(t *testing.T, scenario string) *cgroupTree {
+func newCgroupTree(t *testing.T, a *Agent, scenario string) *cgroupTree {
 	dir := t.TempDir()
 	tree := &cgroupTree{
 		scenario: scenario,
@@ -67,9 +67,10 @@ func newCgroupTree(t *testing.T, scenario string) *cgroupTree {
 			"|await:"+tree.release.path+"|mark:"+path+".done")
 	}
 	tree.request = client.StartRequest{
-		RequestID:        scenario,
-		Argv:             append(argv, "await:"+tree.exit.path, "exit:4"),
-		LeftoverChildren: client.LeftoverKeep,
+		ExpectedInstanceID: a.InstanceID,
+		RequestID:          scenario,
+		Argv:               append(argv, "await:"+tree.exit.path, "exit:4"),
+		LeftoverChildren:   client.LeftoverKeep,
 	}
 	switch scenario {
 	case "exit":

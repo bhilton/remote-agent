@@ -21,16 +21,17 @@ const maxEmptyBody = 1 << 10
 
 // startBody is the body of POST /v1/processes.
 type startBody struct {
-	RequestID        *string           `json:"request_id"`
-	Argv             []string          `json:"argv"`
-	Script           *string           `json:"script"`
-	Cwd              *string           `json:"cwd"`
-	Env              map[string]string `json:"env"`
-	Capture          *captureBody      `json:"capture"`
-	Labels           map[string]string `json:"labels"`
-	TimeoutSeconds   *int64            `json:"timeout_seconds"`
-	GraceSeconds     *int64            `json:"grace_seconds"`
-	LeftoverChildren *string           `json:"leftover_children"`
+	ExpectedInstanceID json.RawMessage   `json:"expected_instance_id"`
+	RequestID          *string           `json:"request_id"`
+	Argv               []string          `json:"argv"`
+	Script             *string           `json:"script"`
+	Cwd                *string           `json:"cwd"`
+	Env                map[string]string `json:"env"`
+	Capture            *captureBody      `json:"capture"`
+	Labels             map[string]string `json:"labels"`
+	TimeoutSeconds     *int64            `json:"timeout_seconds"`
+	GraceSeconds       *int64            `json:"grace_seconds"`
+	LeftoverChildren   *string           `json:"leftover_children"`
 }
 
 type captureBody struct {
@@ -100,6 +101,13 @@ func bodyError(err error) error {
 // checked where the request is used.
 func (b *startBody) request() (*process.Request, error) {
 	request := &process.Request{Argv: b.Argv, Env: b.Env, Labels: b.Labels}
+	// Only omission permits historical replay. A *string would also
+	// decode an explicit null as an absent field.
+	if b.ExpectedInstanceID != nil {
+		if err := json.Unmarshal(b.ExpectedInstanceID, &request.ExpectedInstanceID); err != nil || request.ExpectedInstanceID == "" {
+			return nil, invalidRequest("expected_instance_id: must be a nonempty string")
+		}
+	}
 	for _, field := range []struct {
 		name   string
 		given  *string

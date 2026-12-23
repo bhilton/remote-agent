@@ -28,8 +28,9 @@ func startIsSafeToRepeat(t *testing.T, mode agentMode) {
 	agent := mode.start(t, inConfigDir(configDir))
 	marks := filepath.Join(t.TempDir(), "marks")
 	request := client.StartRequest{
-		RequestID: "3f6b1a52-0000-4000-8000-5d0a2b7c9e11",
-		Argv:      steps("mark:"+marks, "exit:4"),
+		ExpectedInstanceID: agent.InstanceID,
+		RequestID:          "3f6b1a52-0000-4000-8000-5d0a2b7c9e11",
+		Argv:               steps("mark:"+marks, "exit:4"),
 	}
 
 	first := startProcess(t, agent, request)
@@ -64,7 +65,7 @@ func TestAbandonedProcessCreation(t *testing.T) {
 	t.Parallel()
 	configDir := t.TempDir()
 	agent := startAgent(t, inConfigDir(configDir))
-	request := client.StartRequest{RequestID: "staged", Argv: steps("exit:4")}
+	request := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "staged", Argv: steps("exit:4")}
 	first := startProcess(t, agent, request)
 	requireExited(t, waitFinished(t, agent, first.ID), 4)
 	agent.Stop()
@@ -85,6 +86,7 @@ func TestAbandonedProcessCreation(t *testing.T) {
 	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("abandoned creation still present: %v", err)
 	}
+	request.ExpectedInstanceID = restarted.InstanceID
 	next := startProcess(t, restarted, request)
 	requireExited(t, waitFinished(t, restarted, next.ID), 4)
 }
@@ -96,7 +98,7 @@ func TestRetryWithDamagedRequestDetails(t *testing.T) {
 	configDir := t.TempDir()
 	agent := startAgent(t, inConfigDir(configDir))
 	marks := filepath.Join(t.TempDir(), "marks")
-	request := client.StartRequest{RequestID: "retained", Argv: steps("mark:"+marks, "exit:4")}
+	request := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "retained", Argv: steps("mark:"+marks, "exit:4")}
 	first := startProcess(t, agent, request)
 	requireExited(t, waitFinished(t, agent, first.ID), 4)
 	agent.Stop()
@@ -134,7 +136,7 @@ func TestRetryWithUnreadableJournal(t *testing.T) {
 	configDir := t.TempDir()
 	agent := startAgent(t, inConfigDir(configDir))
 	marks := filepath.Join(t.TempDir(), "marks")
-	request := client.StartRequest{RequestID: "retained", Argv: steps("mark:"+marks, "exit:4")}
+	request := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "retained", Argv: steps("mark:"+marks, "exit:4")}
 	first := startProcess(t, agent, request)
 	requireExited(t, waitFinished(t, agent, first.ID), 4)
 	agent.Stop()
@@ -149,7 +151,7 @@ func TestRetryWithUnreadableJournal(t *testing.T) {
 	request.Argv = steps("mark:"+marks, "exit:5")
 	_, _, conflictErr := restarted.Client.StartProcess(t.Context(), request, opts)
 
-	other := startProcess(t, restarted, client.StartRequest{RequestID: "other", Argv: steps("exit:6")})
+	other := startProcess(t, restarted, client.StartRequest{ExpectedInstanceID: restarted.InstanceID, RequestID: "other", Argv: steps("exit:6")})
 	requireExited(t, waitFinished(t, restarted, other.ID), 6)
 	requireLocal(t, marks, "run\n")
 	requireErrorCode(t, retryErr, http.StatusInternalServerError, "internal")
@@ -180,13 +182,13 @@ func TestRequestIDCannotBeReusedForAnotherRequest(t *testing.T) {
 	covers(t, "ADR 0027")
 	t.Parallel()
 	agent := startAgent(t)
-	first := startProcess(t, agent, client.StartRequest{RequestID: "one", Argv: steps("exit:0")})
-	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{RequestID: "one", Argv: steps("exit:1")}, client.ProcessOptions{})
+	first := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "one", Argv: steps("exit:0")})
+	_, _, err := agent.Client.StartProcess(context.Background(), client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "one", Argv: steps("exit:1")}, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
 	requireExited(t, waitFinished(t, agent, first.ID), 0)
 
 	// Without a request_id every request starts a process of its own.
-	same := client.StartRequest{Argv: steps("exit:0")}
+	same := client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")}
 	a, b := startProcess(t, agent, same), startProcess(t, agent, same)
 	if a.ID == b.ID {
 		t.Errorf("two requests without a request_id returned the same process, %s", a.ID)
@@ -203,6 +205,10 @@ func TestInvalidStartRequestsAreRefused(t *testing.T) {
 	covers(t, "ADR 0012", "ADR 0027")
 	t.Parallel()
 	agent := startAgent(t)
+	id, err := json.Marshal(agent.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	bodies := map[string]string{
 		"no command":              `{}`,
 		"empty argument list":     `{"argv": []}`,
@@ -234,6 +240,12 @@ func TestInvalidStartRequestsAreRefused(t *testing.T) {
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {
+			// A missing identity would mask the validation error under test.
+			if body == "{}" {
+				body = `{"expected_instance_id":` + string(id) + "}"
+			} else if strings.HasPrefix(body, "{") {
+				body = `{"expected_instance_id":` + string(id) + "," + body[1:]
+			}
 			status, code := sendRaw(t, agent, http.MethodPost, "/v1/processes", body)
 			if status != http.StatusBadRequest || code != "invalid_request" {
 				t.Errorf("got status %d with code %q, want 400 with invalid_request", status, code)
@@ -251,7 +263,7 @@ func TestUnknownQueryParametersAreRefused(t *testing.T) {
 	covers(t, "ADR 0012", "ADR 0027")
 	t.Parallel()
 	agent := startAgent(t)
-	p := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
+	p := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")})
 	waitFinished(t, agent, p.ID)
 	paths := map[string]string{
 		"agent":             "/v1/agent?verbose=true",

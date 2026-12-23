@@ -103,6 +103,7 @@ class _Peer:
                 "key",
                 "--results",
                 str(self.root),
+                "--expected-instance-id=Live-ID",
                 "--live",
                 *flags,
                 "--",
@@ -531,7 +532,14 @@ def test_cancelled_submission() -> None:
 
     pool.urlopen.side_effect = lose
     with pytest.raises(ProtocolError):
-        processes.start(pool, "r", ["program"], live=True, cancelled=stopped)
+        processes.start(
+            pool,
+            "r",
+            ["program"],
+            expected_instance_id="original",
+            live=True,
+            cancelled=stopped,
+        )
     assert pool.urlopen.call_count == 1
 
 
@@ -611,6 +619,9 @@ def test_late_submission(peer: _Peer, monkeypatch: pytest.MonkeyPatch) -> None:
         nonlocal clock
         reply = peer.request(method, url, **opts)
         if method == "POST":
+            body = opts["body"]
+            assert isinstance(body, bytes)
+            assert json.loads(body)["expected_instance_id"] == "Live-ID"
             if peer.posts == 1:
                 raise ConnectionRefusedError("down")
             clock = 2

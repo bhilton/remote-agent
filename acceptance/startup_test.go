@@ -211,19 +211,18 @@ func TestContainmentSettings(t *testing.T) {
 	if err != nil || info.ProcessContainment != client.ContainmentCgroup || !info.RequestIndexComplete {
 		t.Fatalf("normal default: %+v (%v)", info, err)
 	}
-	req := client.StartRequest{RequestID: "retry", Argv: steps("exit:0")}
+	req := client.StartRequest{ExpectedInstanceID: a.InstanceID, RequestID: "retry", Argv: steps("exit:0")}
 	if !info.ProcessContainmentAvailable {
 		for _, id := range []string{req.RequestID, ""} {
-			_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{RequestID: id, Argv: req.Argv}, client.ProcessOptions{})
+			_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{ExpectedInstanceID: a.InstanceID, RequestID: id, Argv: req.Argv}, client.ProcessOptions{})
 			requireErrorCode(t, err, http.StatusServiceUnavailable, "containment_unavailable")
 		}
-		if entries, err := os.ReadDir(filepath.Join(a.StateDir, "processes")); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
-			t.Fatalf("unexpected process records: %v (%v)", entries, err)
-		}
+		requireNoProcessRecords(t, a)
 	}
 	a.Stop()
 	repaired := startWithCredentials(t, cfg, append(s.settings(), setting(client.ContainmentProcessGroup))...)
 	requireGroupWarning(t, repaired)
+	req.ExpectedInstanceID = repaired.InstanceID
 	p := startProcess(t, repaired, req)
 	requireExited(t, waitFinished(t, repaired, p.ID), 0)
 	dev := startAgent(t, setting(client.ContainmentCgroup))

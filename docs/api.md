@@ -37,6 +37,7 @@
   | 405 | `method_not_allowed` | The endpoint does not support the method. The `Allow` header lists the ones it does. |
   | 409 | `process_record_unresolved` | Startup recovery protects this process from removal. |
   | 409 | `cleanup_unconfirmed` | Linux cgroup cleanup or intentional release is unconfirmed. |
+  | 409 | `agent_instance_changed` | The command targets another serving instance. An earlier attempt may have executed. |
   | 409 | `request_id_reused` | The `request_id` belongs to an earlier start request with different content. |
   | 409 | `not_a_file` | The operation needs a regular file, and the path names something else. |
   | 409 | `not_a_directory` | The operation needs a directory, and the path names something else. On Unix also: the path leads through something that is not a directory. Windows reports that as `file_not_found`. |
@@ -115,7 +116,7 @@ Agent description:
   receive 503 `request_index_incomplete` until [repair and restart](configuration.md#incomplete-request-recovery).
   An earlier submission may have run. Unambiguous repeats still work.
 - Check the [containment selection and availability](configuration.md#command-containment)
-  before preparing a workspace. With a complete index, an unavailable
+  before preparing a workspace. With a complete index and matching instance, an unavailable
   selection refuses new starts with 503 `containment_unavailable` while
   preserving retries of retained IDs.
 - Also require `process_cleanup_ready: true`. This can change between
@@ -199,6 +200,7 @@ with the same body and `request_id` can change either option.
 Start request:
 ```json
 {
+  "expected_instance_id": "example-instance",
   "request_id": "9f1c6c1e-...",
   "argv": ["/opt/tests/run", "--suite", "smoke"],
   "cwd": "/opt/tests",
@@ -209,6 +211,11 @@ Start request:
   "labels": {"task": "1234"}
 }
 ```
+- Every new command needs the `instance_id` inspected in the intended
+  environment as `expected_instance_id`. Preserve it across retries. A
+  replacement can return a retained result. It refuses new work with
+  the old ID before checking containment or cleanup. Never automatically
+  update the ID on an uncertain submission ([ADR 0053](adr/0053-serving-instance-identity.md)).
 - `request_id` makes the request safe to repeat while the intended target
   retains a unique record for the ID. If the client did not see the
   response and sends the same request again, it gets the process that was
@@ -257,6 +264,7 @@ Start request:
 Start request with a script:
 ```json
 {
+  "expected_instance_id": "example-instance",
   "request_id": "5d0a2b7c-...",
   "script": "cd /opt/tests && ./run --suite smoke > run.log 2>&1",
   "timeout_seconds": 3600,

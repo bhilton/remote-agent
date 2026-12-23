@@ -35,7 +35,7 @@ func TestProcessListDefaultsToAPageOf100(t *testing.T) {
 	// forced to disk.
 	ids := make([]string, 0, defaultListLimit+1)
 	for range defaultListLimit + 1 {
-		ids = append(ids, api.start(`{"argv":["prog"]}`).ID)
+		ids = append(ids, api.start(testStartBody).ID)
 	}
 
 	_, page := api.list("")
@@ -66,14 +66,14 @@ type processListBody struct {
 
 func TestPageBudgetIncludesContinuationAndNewline(t *testing.T) {
 	server := newTestAPI(t)
-	first := server.start(`{"argv":["a"],"labels":{"x":"<&>"}}`)
-	second := server.start(`{"argv":["b"]}`)
-	server.start(`{"argv":["c"]}`)
+	first := server.start(`{"expected_instance_id":"instance-a","argv":["a"],"labels":{"x":"<&>"}}`)
+	second := server.start(`{"expected_instance_id":"instance-a","argv":["b"]}`)
+	server.start(`{"expected_instance_id":"instance-a","argv":["c"]}`)
 	raw, _ := server.list("limit=2")
 	if !strings.Contains(raw, "<&>") || !strings.HasSuffix(raw, "\n") {
 		t.Fatal("page escapes HTML or lacks newline")
 	}
-	tr, err := tracker.New(tracker.Options{Store: process.NewStore(server.root), Log: slog.Default()})
+	tr, err := tracker.New(tracker.Options{InstanceID: testInfo.InstanceID, Store: process.NewStore(server.root), Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestProcessResponseOverCeiling(t *testing.T) {
 
 func TestProcessDiagnosticPresentation(t *testing.T) {
 	server := newTestAPI(t)
-	p := server.start(`{"argv":["<&>"]}`)
+	p := server.start(`{"expected_instance_id":"instance-a","argv":["<&>"]}`)
 	dir := process.NewStore(server.root).Dir(p.ID)
 	for _, detail := range []string{strings.Repeat("a", 64<<10), "prefix" + strings.Repeat("文", 30000) + "suffix"} {
 		if err := dir.WriteVerdict(process.Verdict{Outcome: process.OutcomeStartFailed, Detail: detail, Time: time.Now().UTC()}); err != nil {

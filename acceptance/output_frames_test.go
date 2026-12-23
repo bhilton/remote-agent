@@ -28,7 +28,7 @@ func TestResumeOutputFrames(t *testing.T) {
 		}
 		gate := newGate(t)
 		argv = append(argv, "await:"+gate.path, "err:after")
-		p := startProcess(t, a, client.StartRequest{Argv: argv})
+		p := startProcess(t, a, client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: argv})
 		ctx, cancel := context.WithTimeout(caseContext(t), requestLimit.or(processTimeout))
 		defer cancel()
 		live, stop := context.WithCancel(ctx)

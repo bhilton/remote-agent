@@ -88,14 +88,15 @@ Preserve the [start and retry rules](0027-start-requests.md) in this order.
    conflicts and unreadable records. A repeat launches nothing.
 2. If request recovery is incomplete, return 503 `request_index_incomplete`
    for every remaining start.
-3. If containment is unavailable, return 503 `containment_unavailable`
+3. Require the original serving instance for new work (ADR 0053).
+4. If containment is unavailable, return 503 `containment_unavailable`
    for all remaining starts, including anonymous requests. Create no
    record, reserve no ID and start no runner. Keep diagnostics, files and
-   management of readable processes available. Repair and restart before
-   retrying with the same request and ID.
-4. Before admitting new work also check for unresolved abandoned work
+   management of readable processes available. After repair and restart,
+   reconcile any uncertain submission before authorizing new work.
+5. Before admitting new work also check for unresolved abandoned work
    (ADR 0052). This condition can clear without a restart.
-5. After acceptance any supplied ID remains reserved. If placement fails
+6. After acceptance any supplied ID remains reserved. If placement fails
    before execution, record `start_failed` with a diagnostic. A matching
    retry with that ID returns the same process. Never retry with a weaker
    mechanism or infer non-execution from runner loss (ADR 0029).

@@ -113,10 +113,22 @@ paths:
         and request content.
 
 
-        With a complete index but unavailable containment, new starts
+        For new work after index recovery, require `expected_instance_id`
+        from inspection of the intended environment, even without a
+        `request_id` and in developer mode. Omission returns 400
+        `invalid_request`. A mismatch returns 409 `agent_instance_changed`
+        before containment or cleanup checks. Neither refusal reserves an
+        ID or launches a command. An earlier attempt may have executed.
+        Keep the original instance on every retry, including after a restart.
+        Only an unambiguous retained request can resolve without authorizing
+        new execution. Historical requests can repeat with the field omitted.
+
+
+        With a matching instance but unavailable containment, new starts
         return 503 `containment_unavailable` without reserving an ID or
         creating a process. Unambiguous repeats and conflicts still work.
-        Repair and restart before retrying with the same ID and content.
+        Repair and restart, then reconcile any uncertain submission
+        before authorizing new work.
         If placement fails after acceptance, the process is recorded as
         `start_failed` and its ID remains reserved.
 
@@ -146,8 +158,8 @@ paths:
         and the request ID remains reserved. The command may have run.
         Keep the same ID and content for a retry. Without an ID another
         submission can execute the command again.
-        After removal, expiry or state loss, the same request can start
-        new work.
+        After removal or expiry the same request can start new work
+        if the original instance is still serving.
         If a request uses an unambiguous retained ID but its content differs from
         the earlier request, the answer is status 409 with the code
         `request_id_reused`. Query options affect only the response and may
@@ -1323,6 +1335,14 @@ components:
         never runs without something it asked for.
       additionalProperties: false
       properties:
+        expected_instance_id:
+          type: string
+          minLength: 1
+          description: >
+            Required for every new command. Use the exact `instance_id`
+            from GET /v1/agent after verifying the target and environment.
+            Part of the request fingerprint. Omit only for historical replay.
+            Explicit null and empty strings are invalid.
         request_id:
           type: string
           minLength: 1
@@ -1906,6 +1926,8 @@ components:
                 whose body did not arrive in full.
                 `request_too_large`: the request body is over the limit of
                 16 MiB.
+                `agent_instance_changed`: new execution refused because
+                the serving instance differs from the one requested.
                 `request_id_reused`: the `request_id` was used before for a
                 request with different content.
                 `request_index_incomplete`: incomplete recovery prevents

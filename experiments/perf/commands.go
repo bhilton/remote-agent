@@ -62,7 +62,7 @@ func (e *experiment) measureCommands(ctx context.Context, a agent) error {
 }
 
 func tracked(ctx context.Context, a agent, argv []string) (float64, float64, error) {
-	req := client.StartRequest{Argv: argv}
+	req := client.StartRequest{ExpectedInstanceID: a.ready.InstanceID, Argv: argv}
 	opts := client.ProcessOptions{Wait: true, IncludeOutput: true}
 	start := time.Now()
 	p, created, err := a.StartProcess(ctx, req, opts)

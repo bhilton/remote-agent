@@ -15,7 +15,7 @@ import (
 // TestStandaloneContainment runs the agent directly in a harness whose
 // ordinary account cannot create cgroups (ADR 0051).
 func TestStandaloneContainment(t *testing.T) {
-	covers(t, "OPS-1", "OPS-7", "OPS-8", "PRIV-1", "PROC-2", "PROC-3", "PROC-5", "REL-4", "FILE-1", "ADR 0051")
+	covers(t, "OPS-1", "OPS-7", "OPS-8", "PRIV-1", "PROC-2", "PROC-3", "PROC-5", "REL-4", "FILE-1", "ADR 0051", "ADR 0053")
 	if os.Getenv("REMOTE_AGENT_NO_DELEGATION") != "1" {
 		t.Skip("requires an ordinary account without cgroup delegation")
 	}
@@ -30,7 +30,7 @@ func TestStandaloneContainment(t *testing.T) {
 	t.Run("dev_default", func(t *testing.T) {
 		a := startAgent(t)
 		requireGroupWarning(t, a)
-		p := startProcess(t, a, client.StartRequest{Argv: steps("exit:0")})
+		p := startProcess(t, a, client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("exit:0")})
 		requireExited(t, waitFinished(t, a, p.ID), 0)
 	})
 	t.Run("dev_cgroup", func(t *testing.T) {
@@ -84,7 +84,7 @@ func standaloneLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	parent, child := filepath.Join(dir, "parent"), filepath.Join(dir, "child")
 	hold := newGate(t)
-	req := client.StartRequest{RequestID: "survivor", Argv: steps(
+	req := client.StartRequest{ExpectedInstanceID: first.InstanceID, RequestID: "survivor", Argv: steps(
 		"out:before", "handle:"+parent+".asked", "listen:"+parent,
 		"spawn:handle:"+child+".asked|listen:"+child+"|await:"+hold.path,
 		"await:"+hold.path,
@@ -124,9 +124,12 @@ func standaloneLifecycle(t *testing.T) {
 	}
 
 	mark, anonymous := filepath.Join(dir, "retry"), filepath.Join(dir, "anonymous")
-	retry := client.StartRequest{RequestID: "retry", Argv: steps("mark:" + mark)}
+	stale := client.StartRequest{ExpectedInstanceID: first.InstanceID, Argv: steps("mark:" + anonymous)}
+	_, _, err = next.Client.StartProcess(t.Context(), stale, client.ProcessOptions{})
+	requireErrorCode(t, err, http.StatusConflict, "agent_instance_changed")
+	retry := client.StartRequest{ExpectedInstanceID: next.InstanceID, RequestID: "retry", Argv: steps("mark:" + mark)}
 	requireDeniedStart(t, next, retry)
-	requireDeniedStart(t, next, client.StartRequest{Argv: steps("mark:" + anonymous)})
+	requireDeniedStart(t, next, client.StartRequest{ExpectedInstanceID: next.InstanceID, Argv: steps("mark:" + anonymous)})
 	requireOnlyOriginal(t, next, p.ID, mark, anonymous)
 	stopProcess(t, next, p.ID)
 	requireStopped(t, waitFinished(t, next, p.ID), client.OutcomeStopped, client.StopReasonClient, false)
@@ -141,6 +144,7 @@ func standaloneLifecycle(t *testing.T) {
 	next.Stop()
 
 	repaired := startGroups()
+	retry.ExpectedInstanceID = repaired.InstanceID
 	fresh := startProcess(t, repaired, retry)
 	requireExited(t, waitFinished(t, repaired, fresh.ID), 0)
 	requireRepeat(t, repaired, retry, fresh.ID)
@@ -158,7 +162,7 @@ func requireStandaloneRefusal(t *testing.T, a *Agent) {
 		!info.ProcessCleanupReady || !info.RequestIndexComplete || info.Elevated == nil || *info.Elevated {
 		t.Fatalf("expected unavailable cgroups on an otherwise ready ordinary account: %+v (%v)", info, err)
 	}
-	requireDeniedStart(t, a, client.StartRequest{Argv: steps("exit:0")})
+	requireDeniedStart(t, a, client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("exit:0")})
 }
 
 func requireDeniedStart(t *testing.T, a *Agent, req client.StartRequest) {

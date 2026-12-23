@@ -19,7 +19,7 @@ func TestStartReturnsOutcomeAndOutputInOneRequest(t *testing.T) {
 
 func startReturnsOutcomeAndOutputInOneRequest(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
-	req := client.StartRequest{RequestID: "short", Argv: steps("out:answer", "err:diagnostic", "exit:7")}
+	req := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "short", Argv: steps("out:answer", "err:diagnostic", "exit:7")}
 	body, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)

@@ -24,6 +24,17 @@ import (
 const rebootProcessPrefix = `{"id":"process-1","request_id":"request-1","accepted_at":"2026-01-01T00:00:00Z","capture":{},"labels":{},"grace_seconds":10,"leftover_children":"stop","leftover_children_stopped":0,`
 const rebootRunning = rebootProcessPrefix + `"state":"running"}`
 
+func checkSubmittedInstance(t *testing.T, r *http.Request, want string) client.StartRequest {
+	t.Helper()
+	var req client.StartRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		t.Errorf("decode submission: %v", err)
+	} else if req.ExpectedInstanceID != want {
+		t.Errorf("expected_instance_id = %q, want %q", req.ExpectedInstanceID, want)
+	}
+	return req
+}
+
 // TestRebootController checks decisions against simulated evidence. No guest is rebooted.
 func TestRebootController(t *testing.T) {
 	covers(t, "QA-1", "PLAT-1", "REL-2", "ADR 0022", "ADR 0023", "ADR 0029", "ADR 0047")
@@ -74,9 +85,9 @@ func TestRebootController(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"version":"0.0.0-dev","os":"linux","arch":"arm64","instance_id":"instance-%d","started_at":"2026-01-01T00:00:0%dZ","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"process_cleanup_ready":true,"boot_id":%s,"boot_mode":"normal"}`, n, n, id)
 				case n == 2 && r.Method == "POST" && r.URL.Path == "/v1/processes":
-					var start client.StartRequest
-					if err := json.NewDecoder(r.Body).Decode(&start); err != nil || start.RequestID != "request-1" || len(start.Argv) == 0 {
-						t.Errorf("invalid submission %+v: %v", start, err)
+					start := checkSubmittedInstance(t, r, "instance-1")
+					if start.RequestID != "request-1" || len(start.Argv) == 0 {
+						t.Errorf("invalid submission %+v", start)
 					}
 					w.WriteHeader(201)
 					fmt.Fprint(w, rebootRunning)

@@ -14,6 +14,38 @@ import (
 	"github.com/bhilton/remote-agent/internal/testproc"
 )
 
+func TestTrackerRequiresInstanceID(t *testing.T) {
+	if _, err := New(Options{Store: process.NewStore(storeRoot(t))}); err == nil {
+		t.Fatal("accepted an empty serving instance ID")
+	}
+}
+
+func TestStartRequiresServingInstance(t *testing.T) {
+	f := fixtureWith(t, storeRoot(t), func(o *Options) {
+		o.RunnerCommand = func(process.Dir) *exec.Cmd { t.Fatal("unexpected launch"); return nil }
+	})
+	before := f.ids
+	for _, id := range []string{"", "fresh"} {
+		for _, instance := range []string{"", "INSTANCE-A"} {
+			r := &process.Request{RequestID: id, ExpectedInstanceID: instance, Argv: []string{"prog"}}
+			p, created, err := f.Start(r)
+			if created || p != nil {
+				t.Fatalf("unexpected start: %v, created %t", p, created)
+			}
+			if instance == "" {
+				if invalid, ok := errors.AsType[*process.InvalidError](err); !ok || invalid.Field != "expected_instance_id" {
+					t.Errorf("missing instance: %v", err)
+				}
+			} else if !errors.Is(err, ErrAgentInstanceChanged) {
+				t.Errorf("mismatched instance: %v", err)
+			}
+		}
+	}
+	if _, err := os.Stat(f.root); !errors.Is(err, os.ErrNotExist) || f.ids != before || len(f.byRequestID) != 0 {
+		t.Fatalf("refusal consumed state: %v, %v", f.byRequestID, err)
+	}
+}
+
 func TestStartRunsTheProcess(t *testing.T) {
 	f := newFixture(t)
 	p := f.start(standIn("out:hello;err:problem;exit:3"))
@@ -52,13 +84,18 @@ func TestStartIsSafeToRepeat(t *testing.T) {
 	}
 	f.waitFinished(first.ID)
 
-	restarted := fixtureAt(t, f.root, "")
+	restarted := fixtureWith(t, f.root, func(o *Options) { o.InstanceID = "replacement" })
 	again, created, err = restarted.Start(request())
 	if err != nil || created || again.ID != first.ID {
 		t.Fatalf("after a restart the repeated request gave %+v, created %v, %v; want the process %s", again, created, err, first.ID)
 	}
 	if !again.Finished() {
 		t.Errorf("the repeated request reports the process as %s, want it as it is now", again.State)
+	}
+	changed := request()
+	changed.ExpectedInstanceID = restarted.instanceID
+	if _, _, err := restarted.Start(changed); !errors.Is(err, ErrRequestIDReused) {
+		t.Fatalf("changed instance on replay: %v", err)
 	}
 	requirePage(t, "after repeat", restarted.page(Filter{}, "", 100), "", first.ID)
 }

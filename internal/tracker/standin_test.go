@@ -115,7 +115,8 @@ func awaitFile(path string) bool {
 // standIn returns a request that runs the command stand-in with the steps.
 func standIn(steps string) *process.Request {
 	return &process.Request{
-		Argv: []string{os.Args[0]},
-		Env:  map[string]string{commandVar: steps},
+		ExpectedInstanceID: "instance-a",
+		Argv:               []string{os.Args[0]},
+		Env:                map[string]string{commandVar: steps},
 	}
 }

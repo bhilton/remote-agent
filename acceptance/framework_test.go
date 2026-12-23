@@ -87,7 +87,8 @@ func frameworkWorkflow(t *testing.T, mode agentMode) {
 	}
 	gate := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		RequestID: "framework-run", Cwd: workspace,
+		ExpectedInstanceID: agent.InstanceID,
+		RequestID:          "framework-run", Cwd: workspace,
 		Argv: steps("hold:"+log, "put:"+fresh, "release:", "await:"+gate.path,
 			"hold:result.log", "put:failed", "hold:debug.log", "put:extra", "hold:other.LOG", "put:wrong case",
 			"hold:summary.txt", "put:one failure", "hold:dump.bin", fmt.Sprintf("repeat:%d:input/seed.bin", frameworkDumpRepeats), "release:", "exit:7"),

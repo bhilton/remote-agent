@@ -41,9 +41,11 @@ provisioning, checked on each new connection before sending work. Account
 for authorized renewal (ADR 0041) and discard pooled connections when the
 assignment changes. Stop recovery if continuity is uncertain.
 
-A replacement trusted by the same CA could accept a repeated command or
-upload, or supply unrelated logs or download bytes. Even on the intended
-target, recovery depends on retained process records and stable sources.
+The serving instance check ([ADR 0053](0053-serving-instance-identity.md))
+prevents a replacement from launching a command addressed to its predecessor.
+It cannot detect inspection of the wrong target. A replacement trusted by
+the same CA could accept an upload or supply unrelated logs or download
+bytes. Recovery depends on retained process records and stable sources.
 
 ## Alternatives considered
 - Probing an agent-generated installation ID adds a request and leaves a

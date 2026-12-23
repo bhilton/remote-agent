@@ -49,7 +49,7 @@ func (e *experiment) idle(ctx context.Context, a agent, count int) (result error
 	}
 	pids := map[string]int{"agent": a.pid}
 	for i := range count {
-		p, created, err := a.StartProcess(ctx, client.StartRequest{Argv: []string{self, "sleep"}, GraceSeconds: client.Seconds(0)}, client.ProcessOptions{})
+		p, created, err := a.StartProcess(ctx, client.StartRequest{ExpectedInstanceID: a.ready.InstanceID, Argv: []string{self, "sleep"}, GraceSeconds: client.Seconds(0)}, client.ProcessOptions{})
 		if err != nil {
 			return err
 		}

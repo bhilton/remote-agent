@@ -50,7 +50,7 @@ func controllerCases(t *testing.T, mode string) {
 	}
 	command := func(t *testing.T, results string, argv []string, options ...string) *exec.Cmd {
 		t.Helper()
-		args := append([]string{"--results", results}, options...)
+		args := append([]string{"--results", results, "--expected-instance-id=" + a.InstanceID}, options...)
 		args = append(args, "--")
 		return controller(t, append(args, argv...)...)
 	}

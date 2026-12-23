@@ -256,6 +256,9 @@ func (s *testService) connect(t *testing.T, previous ListenFile) *Agent {
 	if err == nil && (info.Elevated == nil || *info.Elevated != (s.account.uid == 0)) {
 		t.Fatalf("wrong elevation for UID %d: %+v", s.account.uid, info)
 	}
+	if err == nil {
+		a.InstanceID = info.InstanceID
+	}
 	return a
 }
 

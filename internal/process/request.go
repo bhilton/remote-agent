@@ -65,6 +65,9 @@ type Request struct {
 	// LeftoverChildren is LeftoverKeep, or empty for the default,
 	// LeftoverStop.
 	LeftoverChildren string `json:"leftover_children,omitempty"`
+	// ExpectedInstanceID binds new execution to the inspected agent.
+	// Historical requests omit it, including in their fingerprints.
+	ExpectedInstanceID string `json:"expected_instance_id,omitempty"`
 }
 
 // Limits for the times in a request. They keep a duration in seconds well

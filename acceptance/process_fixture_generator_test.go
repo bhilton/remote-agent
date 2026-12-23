@@ -59,6 +59,7 @@ func TestGenerateProcessFixtures(t *testing.T) {
 	var interrupted string
 	for i := range set.Cases {
 		c := &set.Cases[i]
+		c.Request.ExpectedInstanceID = a.InstanceID
 		c.ID = startProcess(t, a, c.Request).ID
 		switch c.Name {
 		case "stopped":
@@ -124,6 +125,7 @@ func TestFixtureScriptOutput(t *testing.T) {
 	t.Parallel()
 	a := startAgent(t)
 	c := fixtureScript()
+	c.Request.ExpectedInstanceID = a.InstanceID
 	c.ID = startProcess(t, a, c.Request).ID
 	recordFixtureResult(t, a, &c)
 }

@@ -367,7 +367,7 @@ func (r *rehearsal) exercise(setup, ctx, cleanup context.Context, d *delivery) (
 	// Even a lost POST reply can leave a runner waiting for the gate.
 	r.releaseNeeded = true
 	until := time.Now().Add(r.lifetime)
-	id := r.startWork(ctx)
+	id := r.startWork(ctx, agent.InstanceID)
 	if id == "" {
 		return errors.New("running workload not established")
 	}

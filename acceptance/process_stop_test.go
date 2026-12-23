@@ -22,8 +22,9 @@ func TestStopAsksTheProcessToEnd(t *testing.T) {
 	asked, ready := filepath.Join(scratch, "asked"), filepath.Join(scratch, "ready")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
-		GraceSeconds: client.Seconds(30),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
+		GraceSeconds:       client.Seconds(30),
 	})
 	if started.GraceSeconds != 30 || started.Stop != nil {
 		t.Errorf("the started process has grace_seconds %d and stop %+v, want 30 and none", started.GraceSeconds, started.Stop)
@@ -69,8 +70,9 @@ func TestStopKillsAProcessThatDoesNotEnd(t *testing.T) {
 	asked, address := filepath.Join(scratch, "asked"), filepath.Join(scratch, "address")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("ignore:"+asked, "listen:"+address, "await:"+never.path),
-		GraceSeconds: client.Seconds(1),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("ignore:"+asked, "listen:"+address, "await:"+never.path),
+		GraceSeconds:       client.Seconds(1),
 	})
 	awaitFile(t, address)
 	stopProcess(t, agent, started.ID)
@@ -101,8 +103,9 @@ func TestStopWithoutAGracePeriodKillsAtOnce(t *testing.T) {
 	asked, ready := filepath.Join(scratch, "asked"), filepath.Join(scratch, "ready")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
-		GraceSeconds: client.Seconds(0),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
+		GraceSeconds:       client.Seconds(0),
 	})
 	awaitFile(t, ready)
 	stopProcess(t, agent, started.ID)
@@ -130,8 +133,9 @@ func TestStopAfterTheCommandHasEnded(t *testing.T) {
 	asked, address, done := filepath.Join(scratch, "asked"), filepath.Join(scratch, "address"), filepath.Join(scratch, "done")
 	release := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("spawn:ignore:"+asked+"|listen:"+address+"|await:"+release.path+"|mark:"+done, "await:"+address, "exit:4"),
-		GraceSeconds: client.Seconds(60),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("spawn:ignore:"+asked+"|listen:"+address+"|await:"+release.path+"|mark:"+done, "await:"+address, "exit:4"),
+		GraceSeconds:       client.Seconds(60),
 	})
 	// The program that is left is asked to end only once the command has
 	// ended.
@@ -171,6 +175,7 @@ func TestStopReachesTheWholeTree(t *testing.T) {
 	asked := filepath.Join(scratch, "asked")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
+		ExpectedInstanceID: agent.InstanceID,
 		Argv: steps(
 			"spawn:ignore:"+childAsked+"|listen:"+childAddress+"|await:"+never.path,
 			"ignore:"+asked, "await:"+childAddress, "await:"+never.path),
@@ -199,7 +204,7 @@ func TestInvalidStopRequestsAreRefused(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t)
 	hold := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:3")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+hold.path, "exit:3")})
 	stop := "/v1/processes/" + started.ID + "/stop"
 	cases := map[string]struct {
 		path, body string
@@ -225,7 +230,7 @@ func TestInvalidStopRequestsAreRefused(t *testing.T) {
 	requireExited(t, waitFinished(t, agent, started.ID), 3)
 
 	// An empty object is the same as no body.
-	second := startProcess(t, agent, client.StartRequest{Argv: steps("await:" + newGate(t).path), GraceSeconds: client.Seconds(0)})
+	second := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:" + newGate(t).path), GraceSeconds: client.Seconds(0)})
 	waitRunning(t, agent, second.ID)
 	if status, code := sendRaw(t, agent, http.MethodPost, "/v1/processes/"+second.ID+"/stop", `{}`); status != http.StatusAccepted {
 		t.Errorf("a stop request with an empty object got status %d with code %q, want 202", status, code)
@@ -240,8 +245,9 @@ func TestStopRequestsAtTheSameMoment(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("await:" + newGate(t).path),
-		GraceSeconds: client.Seconds(0),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("await:" + newGate(t).path),
+		GraceSeconds:       client.Seconds(0),
 	})
 	waitRunning(t, agent, started.ID)
 

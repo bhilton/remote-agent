@@ -127,6 +127,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   does with processes: start, repeat, list, wait, output, stop, settle,
   remove). The agent keeps no process state in memory; `tracker` reads the
   records on every request.
+- Bind commands to the inspected serving instance at construction. Never
+  fill in or refresh the ID on a retry, even in the harness. Recovery of a
+  retained request depends on its original fingerprint (ADR 0053).
 - Track unambiguous request IDs and keep startup recovery protections
   fixed for the life of the tracker. A successful reread at expiry cannot
   establish that removal is safe (ADR 0027). Whenever `Tracker.mu` is free,

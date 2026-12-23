@@ -16,8 +16,9 @@ func TestStopDuringRecordPublication(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv:         steps("await:" + newGate(t).path),
-		GraceSeconds: client.Seconds(0),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("await:" + newGate(t).path),
+		GraceSeconds:       client.Seconds(0),
 	})
 	waitRunning(t, agent, started.ID)
 

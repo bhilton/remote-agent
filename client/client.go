@@ -6,13 +6,16 @@
 //	c, err := client.New("http://127.0.0.1:8443")
 //	if err != nil { ... }
 //	info, err := c.Agent(ctx)
+//	if err != nil { ... }
 //
-// Starting a process and waiting for it:
+// Verify the assigned target, version, boot mode and readiness before
+// starting work. Keep both IDs unchanged on an uncertain submission.
 //
 //	opts := client.ProcessOptions{Wait: true}
 //	p, _, err := c.StartProcess(ctx, client.StartRequest{
-//		RequestID: requestID, // deduplicates while this target retains the record
-//		Argv:      []string{"/opt/tests/run", "--suite", "smoke"},
+//		ExpectedInstanceID: info.InstanceID,
+//		RequestID:          requestID, // deduplicates while this target retains the record
+//		Argv:               []string{"/opt/tests/run", "--suite", "smoke"},
 //	}, opts)
 //	for err == nil && p.State != client.StateFinished {
 //		p, err = c.Process(ctx, p.ID, opts)

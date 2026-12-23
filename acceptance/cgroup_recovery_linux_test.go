@@ -13,7 +13,7 @@ import (
 // TestCgroupRecovery observes recovery without polling the API. An inherited
 // runner can disappear while the controller is between requests.
 func TestCgroupRecovery(t *testing.T) {
-	covers(t, "PROC-2", "PROC-5", "PROC-9", "PROC-11", "REL-4", "ADR 0052")
+	covers(t, "PROC-2", "PROC-5", "PROC-9", "PROC-11", "REL-4", "ADR 0052", "ADR 0053")
 	if os.Getenv("REMOTE_AGENT_CGROUP") != "1" {
 		t.Skip("requires delegated cgroup v2")
 	}
@@ -25,7 +25,7 @@ func TestCgroupRecovery(t *testing.T) {
 	requireDelegatedAgent(t, a)
 	scratch := t.TempDir()
 	sibling := startSibling(t, a)
-	tree := newCgroupTree(t, "mixed")
+	tree := newCgroupTree(t, a, "mixed")
 	tree.request.RequestID = "recover"
 	// Keep the holdout alive through the blocking checks and second runner loss.
 	tree.request.GraceSeconds = client.Seconds(5)
@@ -35,8 +35,9 @@ func TestCgroupRecovery(t *testing.T) {
 	// A long grace must not hold up a second, locally reaped command.
 	localPID := filepath.Join(scratch, "local")
 	local := startProcess(t, b, client.StartRequest{
-		Argv:         steps("ignore:"+localPID+".asked", "ppid:"+localPID, "await:"+newGate(t).path),
-		GraceSeconds: client.Seconds(0),
+		ExpectedInstanceID: b.InstanceID,
+		Argv:               steps("ignore:"+localPID+".asked", "ppid:"+localPID, "await:"+newGate(t).path),
+		GraceSeconds:       client.Seconds(0),
 	})
 	awaitFile(t, localPID)
 	requireCleanupReady(t, b, true)
@@ -51,8 +52,11 @@ func TestCgroupRecovery(t *testing.T) {
 	requireErrorCode(t, b.Client.DeleteProcess(t.Context(), p.ID), http.StatusConflict, "cleanup_unconfirmed")
 	requireRepeat(t, b, tree.request, p.ID)
 	requireCleanupReady(t, b, false)
-	fresh := client.StartRequest{RequestID: "after-drain", Argv: steps("exit:0")}
-	for _, request := range []client.StartRequest{fresh, {Argv: fresh.Argv}} {
+	stale := client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("exit:0")}
+	_, _, err := b.Client.StartProcess(t.Context(), stale, client.ProcessOptions{})
+	requireErrorCode(t, err, http.StatusConflict, "agent_instance_changed")
+	fresh := client.StartRequest{ExpectedInstanceID: b.InstanceID, RequestID: "after-drain", Argv: steps("exit:0")}
+	for _, request := range []client.StartRequest{fresh, {ExpectedInstanceID: b.InstanceID, Argv: fresh.Argv}} {
 		_, _, err := b.Client.StartProcess(t.Context(), request, client.ProcessOptions{})
 		requireErrorCode(t, err, http.StatusServiceUnavailable, "cleanup_unconfirmed")
 	}
@@ -68,6 +72,7 @@ func TestCgroupRecovery(t *testing.T) {
 	c := launch()
 	awaitReclaimed(t, c, p.ID)
 	requireCleanupReady(t, c, true)
+	fresh.ExpectedInstanceID = c.InstanceID
 	requireExited(t, waitFinished(t, c, startProcess(t, c, fresh).ID), 0)
 	tree.checkChildren(t, true, false)
 	requireSignalMark(t, tree.parent, true)
@@ -110,7 +115,7 @@ func TestCgroupReplacedLock(t *testing.T) {
 	requireDelegatedAgent(t, a)
 	hold := newGate(t)
 	pid := filepath.Join(t.TempDir(), "pid")
-	p := startProcess(t, a, client.StartRequest{Argv: steps("ppid:"+pid, "await:"+hold.path), GraceSeconds: client.Seconds(0)})
+	p := startProcess(t, a, client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("ppid:"+pid, "await:"+hold.path), GraceSeconds: client.Seconds(0)})
 	awaitFile(t, pid)
 	a.Stop()
 	dir := filepath.Join(a.StateDir, "processes", p.ID)
@@ -124,7 +129,7 @@ func TestCgroupReplacedLock(t *testing.T) {
 	// Selecting process groups for new work cannot bypass an old owner.
 	b := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentProcessGroup}))
 	requireCleanupReady(t, b, false)
-	_, _, err := b.Client.StartProcess(t.Context(), client.StartRequest{Argv: steps("exit:0")}, client.ProcessOptions{})
+	_, _, err := b.Client.StartProcess(t.Context(), client.StartRequest{ExpectedInstanceID: b.InstanceID, Argv: steps("exit:0")}, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusServiceUnavailable, "cleanup_unconfirmed")
 	if _, err := os.Stat(filepath.Join(dir, "verdict.json")); !os.IsNotExist(err) {
 		t.Fatalf("replacement lock allowed a verdict on live work: %v", err)
@@ -161,7 +166,7 @@ func TestCgroupConcurrentAdmission(t *testing.T) {
 		t.Run("controller", func(t *testing.T) {
 			t.Parallel()
 			for i := range 25 {
-				p, created, err := a.Client.StartProcess(t.Context(), client.StartRequest{Argv: steps("exit:0")}, client.ProcessOptions{Wait: true})
+				p, created, err := a.Client.StartProcess(t.Context(), client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("exit:0")}, client.ProcessOptions{Wait: true})
 				if err != nil || !created {
 					t.Fatalf("fresh start created %t, error %v", created, err)
 				}

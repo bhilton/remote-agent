@@ -30,7 +30,10 @@ Leave the decision about assignment, environment and readiness to the
 orchestrator so it can inspect an agent that refuses new work.
 
 For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, submit an argument list
-with a fresh request ID and separate capture. In the default mode, ask for
+with a fresh request ID and separate capture. Require the orchestrator's
+`--expected-instance-id` for commands and keep that value on every attempt.
+A replacement cannot authorize a retry by supplying its own identity.
+In the default mode, ask for
 completion and inline output on start (ADR 0043). Once the process ID
 is known, wait without inline output. If a wait reports completion,
 retain the outcome before requesting the final prefixes by ID (Q86).
@@ -59,9 +62,11 @@ reply from an outstanding attempt even after expiry because it resolves
 the uncertainty. On exhaustion report the request ID and warn that the
 command may have started. Include the transport failure in diagnostics.
 Cancellation stops retries even during backoff. A single immediate replay
-can miss the whole restart. Unlimited retries risk running stale work. Even a finite budget
-cannot prevent duplicate execution if the record disappears through
-cleanup, state loss or target replacement (ADRs 0027 and 0030).
+can miss the whole restart. Unlimited retries risk running stale work.
+Even a finite budget cannot prevent duplicate execution if a record
+disappears while the same instance serves (ADRs 0027 and 0030).
+A replacement can recover a retained request. Its refusal to launch
+new work leaves the outcome of earlier attempts uncertain (ADR 0053).
 
 Default process waits use the same recovery policy as live lookups,
 including an immediate lookup without waiting after failure. Keep

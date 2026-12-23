@@ -146,7 +146,7 @@ Report `process_cleanup_ready` dynamically on `GET /v1/agent`. Check
 outstanding work again at admission, including launches in progress
 and inherited runners. A background observation can miss a runner
 that disappeared since the last check. After the existing request
-index and containment checks, return 503 `cleanup_unconfirmed` if
+index, instance and containment checks, return 503 `cleanup_unconfirmed` if
 abandoned work might remain.
 
 Use one read-only assessment for status and admission. Track candidates

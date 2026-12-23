@@ -27,13 +27,27 @@ The controller must verify that the reported environment is the intended
 one before adopting the ID. A controller that needs this guarantee
 cannot use an absent or empty identity from an older agent.
 
-### Command admission contract for subsequent slices
+### Command admission (Q99.2a)
 
 Require `expected_instance_id` in the JSON body for new command execution,
 including anonymous starts and developer mode. Unknown body fields are
 rejected by older agents. Never drop this field to work around a refusal.
 Keep the original value in the request fingerprint and across retries.
 Preserve historical fingerprints when the field is absent.
+
+Generate the ID once and supply the same value to inspection and the
+tracker. The tracker checks admission under its existing lock. Checking
+in the HTTP handler would prevent recovery after a restart. The stored
+fingerprint already binds the request to its instance, so there is no
+separate identity record.
+
+Validate the request as usual first. A request valid on one OS can be
+invalid on another, for example because of its working directory.
+Reject explicit null, empty and non-string identities as invalid requests.
+Omission preserves historical replay. A new command with no identity
+receives 400 `invalid_request` after the index check. The Go client always
+sends the field, even when empty, so an older agent cannot silently
+execute an unguarded request.
 
 Resolve unambiguous retained repeats and conflicts before applying
 launch checks ([ADR 0027](0027-start-requests.md)). Keep incomplete
@@ -57,14 +71,13 @@ before authorizing new work.
 
 ## Consequences
 
-Inspection alone cannot prevent execution after a transition. Enforcing
-the admission contract will require a new authorization decision when
-a replacement cannot find an accepted request. A retained request can
+A transition requires a new authorization decision when a replacement
+cannot find an accepted request. A retained request can
 still recover its outcome. Losing a record within the same serving
 lifetime remains subject to the retention limits of ADR 0027.
 
 Use independent normal and recovery state directories so a damaged
 normal index need not prevent rescue commands. Each directory must
-enforce its own recovery checks. Qualify this layout after admission
-is guarded. Evidence retrieval, reconciliation across environments
+enforce its own recovery checks. Qualification of this layout remains
+open. Evidence retrieval, reconciliation across environments
 and failure of the underlying volume still need separate treatment.

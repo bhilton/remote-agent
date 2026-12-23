@@ -146,7 +146,7 @@ func (r *rebootRun) execute(ctx context.Context) {
 		r.result.classification = "infrastructure_error"
 		return
 	}
-	id := r.startWork(ctx)
+	id := r.startWork(ctx, before.InstanceID)
 	if id == "" || ctx.Err() != nil || !r.record("disruption_requested", map[string]any{"action": "full reboot", "recovery": r.recovery.String()}) {
 		return
 	}
@@ -184,7 +184,8 @@ func (r *rebootRun) lookup(ctx context.Context, id string, recovering bool) (*cl
 	})
 }
 
-func (r *rebootRun) startWork(ctx context.Context) string {
+func (r *rebootRun) startWork(ctx context.Context, instanceID string) string {
+	r.workload.ExpectedInstanceID = instanceID
 	w := observe(ctx, time.Now(), *processLimit, processTimeout)
 	defer w.cancel()
 	// Each remote observation opens a new TLS connection.

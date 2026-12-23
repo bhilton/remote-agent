@@ -22,7 +22,7 @@ func TestCgroupLifecycle(t *testing.T) {
 		a := startAgent(t, config, settings)
 		requireDelegatedAgent(t, a)
 		sibling := startSibling(t, a)
-		tree := newCgroupTree(t, "graceful")
+		tree := newCgroupTree(t, a, "graceful")
 		p := tree.start(t, a)
 		replay := func(a *Agent) {
 			requireDelegatedAgent(t, a)
@@ -47,7 +47,7 @@ func TestCgroupLifecycle(t *testing.T) {
 	for _, name := range []string{"forced", "zero_grace", "deadline", "exit", "mixed"} {
 		t.Run(name, func(t *testing.T) {
 			sibling := startSibling(t, a)
-			tree := newCgroupTree(t, name)
+			tree := newCgroupTree(t, a, name)
 			p := tree.start(t, a)
 			exerciseLifecycle(t, a, tree, p.ID, sibling)
 		})
@@ -98,7 +98,7 @@ func exerciseLifecycle(t *testing.T, a *Agent, tree *cgroupTree, id string, sibl
 	// Wait reports the outcome before the agent necessarily confirms drain.
 	awaitConfirmed(t, a, id)
 	requireCleanupReady(t, a, true)
-	fresh := startProcess(t, a, client.StartRequest{Argv: steps("exit:0")})
+	fresh := startProcess(t, a, client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("exit:0")})
 	requireExited(t, waitFinished(t, a, fresh.ID), 0)
 	sibling.finish(t, a)
 }
@@ -129,7 +129,7 @@ type cgroupSibling struct {
 func startSibling(t *testing.T, a *Agent) *cgroupSibling {
 	address := filepath.Join(t.TempDir(), "sibling")
 	hold := newGate(t)
-	p := startProcess(t, a, client.StartRequest{Argv: steps("listen:"+address, "await:"+hold.path)})
+	p := startProcess(t, a, client.StartRequest{ExpectedInstanceID: a.InstanceID, Argv: steps("listen:"+address, "await:"+hold.path)})
 	awaitFile(t, address)
 	s := &cgroupSibling{p.ID, address, hold}
 	s.requireLive(t)

@@ -54,7 +54,7 @@ func (s *testService) requireMark(t *testing.T, name string) {
 }
 
 func (s *testService) startCommand(t *testing.T, a *Agent, name string, mixed bool) *serviceTree {
-	req := client.StartRequest{RequestID: rand.Text(), Cwd: s.work}
+	req := client.StartRequest{ExpectedInstanceID: a.InstanceID, RequestID: rand.Text(), Cwd: s.work}
 	steps := []string{"handle:" + name + ".asked", "pid:" + name + ".pid"}
 	if name == "parent" {
 		steps = append(steps, "mark:runs", "line:before")

@@ -32,7 +32,8 @@ func processOutlivesTheAgent(t *testing.T, mode agentMode) {
 	agent := mode.start(t, inConfigDir(configDir))
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv: steps("line:before", "await:"+hold.path, "line:after", "exit:6"),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("line:before", "await:"+hold.path, "line:after", "exit:6"),
 	})
 	reader, err := agent.Client.ProcessOutput(context.Background(), started.ID, client.Stdout, client.OutputOptions{Follow: true})
 	if err != nil {
@@ -75,7 +76,8 @@ func restartedAgentStopsAProcess(t *testing.T, mode agentMode) {
 	asked, ready := filepath.Join(scratch, "asked"), filepath.Join(scratch, "ready")
 	never := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv: steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("handle:"+asked, "mark:"+ready, "await:"+never.path),
 	})
 	awaitFile(t, ready)
 	agent.Kill()
@@ -107,7 +109,7 @@ func TestContainmentChangeKeepsRunner(t *testing.T) {
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ready")
 	hold := newGate(t)
-	request := client.StartRequest{RequestID: "survivor", Argv: steps("handle:"+filepath.Join(dir, "asked"), "mark:"+ready, "await:"+hold.path)}
+	request := client.StartRequest{ExpectedInstanceID: first.InstanceID, RequestID: "survivor", Argv: steps("handle:"+filepath.Join(dir, "asked"), "mark:"+ready, "await:"+hold.path)}
 	p := startProcess(t, first, request)
 	awaitFile(t, ready)
 	first.Kill()
@@ -145,7 +147,8 @@ func TestProcessWhoseRunnerIsLostIsInterrupted(t *testing.T) {
 	runnerPID, done := filepath.Join(scratch, "runner-pid"), filepath.Join(scratch, "done")
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv: steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
 	awaitFile(t, runnerPID)
 	killRunner(t, runnerPID)
@@ -206,7 +209,8 @@ func TestRunnerLostWhileTheAgentIsDown(t *testing.T) {
 	runnerPID, done := filepath.Join(scratch, "runner-pid"), filepath.Join(scratch, "done")
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
-		Argv: steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
 	awaitFile(t, runnerPID)
 	agent.Kill()
@@ -246,12 +250,13 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	// A signal-like code alone says nothing about whether a reboot ended the work.
 	earlier := make(map[string]int64)
 	for _, code := range []int64{0, 5, 143} {
-		p := startProcess(t, agent, client.StartRequest{Argv: steps("exit:" + strconv.FormatInt(code, 10))})
+		p := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:" + strconv.FormatInt(code, 10))})
 		requireExited(t, waitFinished(t, agent, p.ID), code)
 		earlier[p.ID] = code
 	}
 	started := startProcess(t, agent, client.StartRequest{
-		Argv: steps("line:before", "ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
+		ExpectedInstanceID: agent.InstanceID,
+		Argv:               steps("line:before", "ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
 	awaitFile(t, runnerPID)
 	agent.Kill()
@@ -290,7 +295,7 @@ func TestLivingRunnerIsBelievedOverTheBootIdentity(t *testing.T) {
 	configDir := t.TempDir()
 	agent := startAgent(t, inConfigDir(configDir), simulatedBoot("one"))
 	hold := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:6")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+hold.path, "exit:6")})
 	waitRunning(t, agent, started.ID)
 	agent.Kill()
 

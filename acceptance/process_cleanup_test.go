@@ -26,10 +26,10 @@ func TestDeleteRemovesAFinishedProcess(t *testing.T) {
 	t.Parallel()
 	agent := startAgent(t)
 	ctx := context.Background()
-	request := client.StartRequest{RequestID: "run-1", Argv: steps("line:kept until removed", "exit:0")}
+	request := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "run-1", Argv: steps("line:kept until removed", "exit:0")}
 	started := startProcess(t, agent, request)
 	requireExited(t, waitFinished(t, agent, started.ID), 0)
-	other := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
+	other := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")})
 	waitFinished(t, agent, other.ID)
 	directory := filepath.Join(agent.StateDir, "processes", started.ID)
 	if !exists(directory) {
@@ -69,7 +69,7 @@ func TestDeleteRefusesAProcessThatHasNotFinished(t *testing.T) {
 	agent := startAgent(t)
 	ctx := context.Background()
 	hold := newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:3")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+hold.path, "exit:3")})
 	// Both before and after the command is started.
 	requireErrorCode(t, agent.Client.DeleteProcess(ctx, started.ID), http.StatusConflict, "process_not_finished")
 	waitRunning(t, agent, started.ID)
@@ -101,8 +101,8 @@ func TestFinishedProcessesPastTheAgeLimitAreRemoved(t *testing.T) {
 	agent := startAgent(t, ageLimit(1))
 	ctx := context.Background()
 	hold := newGate(t)
-	running := startProcess(t, agent, client.StartRequest{Argv: steps("await:"+hold.path, "exit:3")})
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
+	running := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+hold.path, "exit:3")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")})
 	finished := waitFinished(t, agent, started.ID)
 
 	w := observe(caseContext(t), time.Now(), *processLimit, processTimeout)
@@ -140,7 +140,7 @@ func TestAgeLimitIsAppliedWhenTheAgentStarts(t *testing.T) {
 	t.Parallel()
 	configDir := t.TempDir()
 	agent := startAgent(t, inConfigDir(configDir), ageLimit(0))
-	started := startProcess(t, agent, client.StartRequest{Argv: steps("exit:0")})
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("exit:0")})
 	waitFinished(t, agent, started.ID)
 	select {
 	case <-time.After(1500 * time.Millisecond):

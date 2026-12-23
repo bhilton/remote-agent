@@ -60,7 +60,7 @@ func TestAgentsOwnFailureNamesItsFiles(t *testing.T) {
 	}
 	writeTestFile(t, api.root, "in the way")
 
-	response := api.do(http.MethodPost, "/v1/processes", `{"argv":["true"]}`)
+	response := api.do(http.MethodPost, "/v1/processes", `{"expected_instance_id":"instance-a","argv":["true"]}`)
 	message := requireError(t, "start", response, http.StatusInternalServerError, codeInternal)
 	if !strings.Contains(message, api.root) {
 		t.Errorf("the message %q does not name %q", message, api.root)

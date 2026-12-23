@@ -50,6 +50,15 @@ func startProcess(t *testing.T, agent *Agent, request client.StartRequest) *clie
 	return p
 }
 
+func requireNoProcessRecords(t *testing.T, a *Agent) {
+	t.Helper()
+	// A refusal can precede creation of the processes directory.
+	entries, err := os.ReadDir(filepath.Join(a.StateDir, "processes"))
+	if (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
+		t.Fatalf("unexpected process records: %v (%v)", entries, err)
+	}
+}
+
 // waitFinished waits for a process the way a client is meant to: one waiting
 // request after another until the state is finished.
 func waitFinished(t *testing.T, agent *Agent, id string) *client.Process {
@@ -372,6 +381,6 @@ func killRunner(t *testing.T, pidFile string) {
 
 func requireRetainedConflict(t *testing.T, a *Agent, id string) {
 	t.Helper()
-	_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{RequestID: id, Argv: []string{"fixture-conflict"}}, client.ProcessOptions{})
+	_, _, err := a.Client.StartProcess(t.Context(), client.StartRequest{ExpectedInstanceID: a.InstanceID, RequestID: id, Argv: []string{"fixture-conflict"}}, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
 }

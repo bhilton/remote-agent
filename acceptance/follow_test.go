@@ -69,7 +69,7 @@ func followSurvivesRotationByAProgram(t *testing.T, mode agentMode) {
 	dir := t.TempDir()
 	log, rotated := filepath.Join(dir, "app.log"), filepath.Join(dir, "app.log.1")
 	written, rotate, finish := filepath.Join(dir, "written"), newGate(t), newGate(t)
-	started := startProcess(t, agent, client.StartRequest{Argv: steps(
+	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps(
 		"hold:"+log, `put:one\n`, "mark:"+written, "await:"+rotate.path,
 		`put:two\n`, "release:", "move:"+log+">"+rotated, "hold:"+log, `put:three\n`,
 		"await:"+finish.path, `put:four\n`,

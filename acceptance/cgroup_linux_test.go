@@ -21,7 +21,7 @@ func TestCgroupRetention(t *testing.T) {
 	config := inConfigDir(t.TempDir())
 	a := startAgent(t, config, withSetting("processes", map[string]any{"containment": client.ContainmentCgroup, "max_age_seconds": 0}))
 	requireDelegatedAgent(t, a)
-	tree := newCgroupTree(t, "retained")
+	tree := newCgroupTree(t, a, "retained")
 	p := tree.start(t, a)
 	req := tree.request
 	path := filepath.Join(a.StateDir, "cgroups", p.ID+".json")
@@ -94,7 +94,7 @@ func TestCgroupRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireUnknown(t, b, p.ID)
-	other := startProcess(t, b, client.StartRequest{RequestID: req.RequestID, Argv: steps("exit:0")})
+	other := startProcess(t, b, client.StartRequest{ExpectedInstanceID: b.InstanceID, RequestID: req.RequestID, Argv: steps("exit:0")})
 	plain := waitFinished(t, b, other.ID)
 	requireExited(t, plain, 0)
 	if plain.Cleanup != "" {

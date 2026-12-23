@@ -281,7 +281,7 @@ func TestExclusiveStateOwner(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	owner := startAgent(t, inConfigDir(dir), ageLimit(0))
-	req := client.StartRequest{RequestID: "retained", Argv: steps("exit:0")}
+	req := client.StartRequest{ExpectedInstanceID: owner.InstanceID, RequestID: "retained", Argv: steps("exit:0")}
 	first := startProcess(t, owner, req)
 	requireExited(t, waitFinished(t, owner, first.ID), 0)
 	select {
@@ -306,7 +306,7 @@ func TestExclusiveStateOwner(t *testing.T) {
 		requireRepeat(t, owner, req, first.ID)
 	}
 	hold := newGate(t)
-	live := startProcess(t, owner, client.StartRequest{Argv: steps("await:"+hold.path, "exit:7")})
+	live := startProcess(t, owner, client.StartRequest{ExpectedInstanceID: owner.InstanceID, Argv: steps("await:"+hold.path, "exit:7")})
 	if p := waitRunning(t, owner, live.ID); p.State != client.StateRunning {
 		t.Fatalf("expected a live runner before killing the agent, got %s", p.State)
 	}

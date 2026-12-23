@@ -35,7 +35,7 @@ func TestFullStateVolume(t *testing.T) {
 	}
 	hold := newGate(t)
 	marks := filepath.Join(scratch, "prior")
-	prior := client.StartRequest{RequestID: "prior", Argv: steps("out:prefix", "mark:"+marks, "await:"+hold.path, "err:late", "exit:6")}
+	prior := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "prior", Argv: steps("out:prefix", "mark:"+marks, "await:"+hold.path, "err:late", "exit:6")}
 	first := startProcess(t, agent, prior)
 	awaitFile(t, marks)
 	if waitRunning(t, agent, first.ID).State != client.StateRunning {
@@ -43,7 +43,7 @@ func TestFullStateVolume(t *testing.T) {
 	}
 	filler := leaveOnePage(t, dir, fsid)
 	lastMark := filepath.Join(scratch, "last")
-	last := client.StartRequest{RequestID: "last", Argv: steps("mark:"+lastMark, "exit:7")}
+	last := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "last", Argv: steps("mark:"+lastMark, "exit:7")}
 	lost := startProcess(t, agent, last)
 	awaitFile(t, lastMark)
 	var fs unix.Statfs_t
@@ -51,7 +51,7 @@ func TestFullStateVolume(t *testing.T) {
 		t.Fatalf("expected full filesystem, free blocks %d, error %v", fs.Bavail, err)
 	}
 	blockedMark := filepath.Join(scratch, "blocked")
-	blocked := client.StartRequest{RequestID: "blocked", Argv: steps("mark:"+blockedMark, "exit:8")}
+	blocked := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "blocked", Argv: steps("mark:"+blockedMark, "exit:8")}
 	ctx := caseContext(t)
 	processes := filepath.Join(agent.StateDir, "processes")
 	before := namesIn(t, processes)
@@ -62,7 +62,7 @@ func TestFullStateVolume(t *testing.T) {
 	}
 	// A script needs space before the request itself. Neither failure may
 	// leave a published directory that looks like a damaged acceptance.
-	script := client.StartRequest{RequestID: "blocked-script", Script: "echo run >> \"$MARK\"", Env: map[string]string{"MARK": blockedMark}}
+	script := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "blocked-script", Script: "echo run >> \"$MARK\"", Env: map[string]string{"MARK": blockedMark}}
 	_, _, err = agent.Client.StartProcess(ctx, script, client.ProcessOptions{Wait: true})
 	requireErrorCode(t, err, http.StatusInternalServerError, "disk_full")
 	if !strings.Contains(err.Error(), "script file") {
@@ -126,7 +126,7 @@ func TestFullStateVolume(t *testing.T) {
 	_, _, err = recovered.Client.StartProcess(ctx, changed, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusConflict, "request_id_reused")
 	requireIDs(t, "after restart", list(t, recovered, client.ProcessFilter{}), first.ID, lost.ID)
-	fresh := startProcess(t, recovered, client.StartRequest{RequestID: "fresh", Argv: steps("exit:0")})
+	fresh := startProcess(t, recovered, client.StartRequest{ExpectedInstanceID: recovered.InstanceID, RequestID: "fresh", Argv: steps("exit:0")})
 	requireExited(t, waitFinished(t, recovered, fresh.ID), 0)
 	requireLocal(t, marks, "run\n")
 	requireLocal(t, lastMark, "run\n")
@@ -155,7 +155,7 @@ func TestFullStateInodes(t *testing.T) {
 		writeLocal(t, filepath.Join(dir, strconv.FormatUint(i, 10)), "")
 	}
 	ctx := caseContext(t)
-	req := client.StartRequest{RequestID: "last-inode", Argv: steps("mark:"+mark, "exit:5")}
+	req := client.StartRequest{ExpectedInstanceID: agent.InstanceID, RequestID: "last-inode", Argv: steps("mark:"+mark, "exit:5")}
 	_, _, err := agent.Client.StartProcess(ctx, req, client.ProcessOptions{})
 	requireErrorCode(t, err, http.StatusInternalServerError, "disk_full")
 	if !strings.Contains(err.Error(), "verdict.json") {

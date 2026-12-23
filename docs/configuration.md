@@ -152,8 +152,9 @@ by `GET /v1/agent` and changes nothing else.
 The same response includes an opaque `instance_id` generated at startup.
 It changes whenever the agent restarts, even on the same boot. Replacing
 credentials while the agent runs leaves it unchanged. A controller can
-detect a replacement by comparing two responses. Command submission
-does not yet check this value ([ADR 0053](adr/0053-serving-instance-identity.md)).
+detect a replacement by comparing two responses. For every new command,
+send the inspected value as `expected_instance_id`. Keep the original
+value on retries ([ADR 0053](adr/0053-serving-instance-identity.md)).
 
 **`developer`** is allowed only together with `--dev`. A file that contains
 it stops an agent that was started without `--dev`.
@@ -506,10 +507,11 @@ as the serving account and checks placement, signaling and cleanup.
 If it fails, inspect the agent log and check delegation, the cgroup v2
 mount and permissions. The agent never switches mechanisms on failure.
 Diagnostics, files and management of existing commands remain available.
-With a complete request index, new starts return 503
+With a complete request index and matching instance, new starts return 503
 `containment_unavailable` without reserving an ID. Repair the installation,
-restart the agent and recheck readiness. Retry with the same request ID
-and content, since an earlier submission could have succeeded.
+restart the agent and recheck readiness. Preserve the original request ID
+and instance when recovering an uncertain submission. Only authorize new
+work on the replacement after reconciling the earlier attempt.
 
 Placement can still fail after acceptance. In that case the recorded
 `start_failed` result keeps the request ID. A matching retry returns the
