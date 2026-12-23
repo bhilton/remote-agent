@@ -14,6 +14,8 @@ type AgentInfo struct {
 	OS string `json:"os"`
 	// Arch is the processor architecture, as Go names it ("amd64", "arm64").
 	Arch string `json:"arch"`
+	// InstanceID identifies one serving lifetime (ADR 0053).
+	InstanceID string `json:"instance_id"`
 	// StartedAt is when this agent process started, in UTC.
 	StartedAt time.Time `json:"started_at"`
 	// DeveloperMode is true when authentication and encryption are off.

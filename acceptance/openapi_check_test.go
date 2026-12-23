@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true,"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,"process_cleanup_ready":true,` +
+	goodAgent = `{"version":"1.5.0","os":"linux","arch":"amd64","instance_id":"instance-a","started_at":"2026-12-07T10:15:00.123Z","developer_mode":true,"request_index_complete":true,"process_containment":"process_group","process_containment_available":true,"process_cleanup_ready":true,` +
 		`"boot_id":"linux:6f1c3c0e","boot_mode":"normal"}`
 	notFound  = `{"error":{"code":"not_found","message":"no such endpoint"}}`
 	wrongVerb = `{"error":{"code":"method_not_allowed","message":"not supported"}}`
@@ -164,6 +164,8 @@ func TestCheckRefusesWrongResponses(t *testing.T) {
 	}{
 		"undocumented property":        {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"os"`, `"hostname":"x","os"`)), `property "hostname" is unsupported`},
 		"misspelled property":          {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"started_at"`, `"start_time"`)), `property "start_time" is unsupported`},
+		"missing instance ID":          {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"instance_id":"instance-a",`, ``)), `property "instance_id" is missing`},
+		"empty instance ID":            {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`instance-a`, ``)), `minimum string length is 1`},
 		"missing containment":          {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"process_containment":"process_group",`, ``)), `property "process_containment" is missing`},
 		"missing readiness":            {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"process_containment_available":true,`, ``)), `property "process_containment_available" is missing`},
 		"missing cleanup readiness":    {http.MethodGet, "/v1/agent", 200, jsonHeader(), agent(replace(`"process_cleanup_ready":true,`, ``)), `property "process_cleanup_ready" is missing`},

@@ -149,6 +149,12 @@ file says `"boot_mode": "recovery"`
 ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). The value is reported
 by `GET /v1/agent` and changes nothing else.
 
+The same response includes an opaque `instance_id` generated at startup.
+It changes whenever the agent restarts, even on the same boot. Replacing
+credentials while the agent runs leaves it unchanged. A controller can
+detect a replacement by comparing two responses. Command submission
+does not yet check this value ([ADR 0053](adr/0053-serving-instance-identity.md)).
+
 **`developer`** is allowed only together with `--dev`. A file that contains
 it stops an agent that was started without `--dev`.
 

@@ -72,7 +72,7 @@ func TestRebootController(t *testing.T) {
 							id = "null"
 						}
 					}
-					fmt.Fprintf(w, `{"version":"0.0.0-dev","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:0%dZ","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"process_cleanup_ready":true,"boot_id":%s,"boot_mode":"normal"}`, n, id)
+					fmt.Fprintf(w, `{"version":"0.0.0-dev","os":"linux","arch":"arm64","instance_id":"instance-%d","started_at":"2026-01-01T00:00:0%dZ","developer_mode":false,"request_index_complete":true,"process_containment":"cgroup","process_containment_available":true,"process_cleanup_ready":true,"boot_id":%s,"boot_mode":"normal"}`, n, n, id)
 				case n == 2 && r.Method == "POST" && r.URL.Path == "/v1/processes":
 					var start client.StartRequest
 					if err := json.NewDecoder(r.Body).Decode(&start); err != nil || start.RequestID != "request-1" || len(start.Argv) == 0 {

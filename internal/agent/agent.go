@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -187,6 +188,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg *config.Config, layout sta
 		Version:                     buildinfo.Version,
 		OS:                          runtime.GOOS,
 		Arch:                        runtime.GOARCH,
+		InstanceID:                  rand.Text(),
 		StartedAt:                   started,
 		DeveloperMode:               cfg.DeveloperMode,
 		RequestIndexComplete:        processes.RequestIndexComplete(),

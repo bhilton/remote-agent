@@ -167,7 +167,7 @@ func TestUbuntuController(t *testing.T) {
 							}
 						}
 						ready := scenario != "initial unavailable" && !(recovered && scenario == "recovery unavailable")
-						fmt.Fprintf(w, `{"version":"0.0.0-dev","os":"linux","arch":"arm64","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":%t,"process_containment":"cgroup","process_containment_available":%t,"process_cleanup_ready":%t,"boot_id":%q,"boot_mode":"normal"}`, ready, ready, ready, boot)
+						fmt.Fprintf(w, `{"version":"0.0.0-dev","os":"linux","arch":"arm64","instance_id":"instance-%t","started_at":"2026-01-01T00:00:00Z","developer_mode":false,"request_index_complete":%t,"process_containment":"cgroup","process_containment_available":%t,"process_cleanup_ready":%t,"boot_id":%q,"boot_mode":"normal"}`, recovered, ready, ready, ready, boot)
 					case "POST /v1/processes":
 						if recovered {
 							t.Error("resubmission")

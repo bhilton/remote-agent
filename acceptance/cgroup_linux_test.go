@@ -14,7 +14,7 @@ import (
 
 // TestCgroupRetention checks the handoff to the agent before history disappears.
 func TestCgroupRetention(t *testing.T) {
-	covers(t, "PROC-11", "REL-4", "OPS-6", "ADR 0052")
+	covers(t, "PROC-11", "REL-4", "OPS-6", "OPS-8", "ADR 0052", "ADR 0053")
 	if os.Getenv("REMOTE_AGENT_CGROUP") != "1" {
 		t.Skip("requires delegated cgroup v2")
 	}
@@ -42,13 +42,15 @@ func TestCgroupRetention(t *testing.T) {
 		return filepath.Join(record.Parent, "command-"+p.ID)
 	}
 	group := check("managed")
-	requireCleanupReady(t, a, true)
+	instance := requireCleanupReady(t, a, true).InstanceID
 	// Lose access to the owner before ordinary exit. Neither removal nor
 	// request ID reuse is safe until the handoff can be completed.
 	if err := os.Rename(path, path+".hidden"); err != nil {
 		t.Fatal(err)
 	}
-	requireCleanupReady(t, a, false)
+	if got := requireCleanupReady(t, a, false).InstanceID; got != instance {
+		t.Fatalf("instance ID changed from %q to %q when cleanup became unavailable", instance, got)
+	}
 	tree.exit.open()
 	finished := waitFinished(t, a, p.ID)
 	requireExited(t, finished, 4)

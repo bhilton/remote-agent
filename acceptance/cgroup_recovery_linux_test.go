@@ -138,12 +138,13 @@ func TestCgroupReplacedLock(t *testing.T) {
 	awaitReclaimed(t, b, p.ID)
 }
 
-func requireCleanupReady(t *testing.T, a *Agent, want bool) {
+func requireCleanupReady(t *testing.T, a *Agent, want bool) *client.AgentInfo {
 	t.Helper()
 	info, err := a.Client.Agent(t.Context())
 	if err != nil || info.ProcessCleanupReady != want {
 		t.Fatalf("want cleanup ready %t, got %+v, error %v", want, info, err)
 	}
+	return info
 }
 
 // TestCgroupConcurrentAdmission overlaps readiness and withdrawal with

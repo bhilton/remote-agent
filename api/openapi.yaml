@@ -76,8 +76,8 @@ paths:
       description: >
         Checks `process_cleanup_ready` on every request. Fetch it before
         preparing a workspace. A false value still returns HTTP 200.
-        Other values are fixed when the agent starts. `started_at`
-        changes when the agent restarts, and `boot_id` when the system does.
+        Other values are fixed when the agent starts. Compare `instance_id`
+        to detect agent replacement and `boot_id` to detect a new kernel session.
         Unavailable startup observations are omitted. An absent `elevated`
         means unknown. A reported path does not guarantee writability or
         existence, and elevation does not establish access.
@@ -1207,6 +1207,7 @@ components:
         - os
         - arch
         - started_at
+        - instance_id
         - developer_mode
         - request_index_complete
         - process_containment
@@ -1233,6 +1234,14 @@ components:
           format: date-time
           description: When this agent process started, in UTC.
           example: "2026-12-07T10:15:00.123Z"
+        instance_id:
+          type: string
+          minLength: 1
+          description: >
+            Opaque identifier for this serving lifetime. Compare for exact
+            equality. It changes on every agent restart and stays fixed
+            across connections and credential renewal. It does not identify
+            a machine or authenticate a caller.
         process_containment:
           type: string
           enum: [cgroup, process_group, job_object]

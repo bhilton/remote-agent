@@ -1,4 +1,4 @@
-# Run a command or transfer a file
+# Inspect the agent, run a command or transfer a file
 
 From this directory, use uv with Python 3.14 or later. Supply the HTTPS
 origin, the issuing agent CA bundle, and a client certificate and matching
@@ -20,13 +20,33 @@ the assignment again before resuming a download. The example cannot
 detect reassignment. A retry could run work or replace a file on another
 machine, and collected evidence could mix data from different machines.
 
-Before preparing a production workspace, have the orchestrator read
-`GET /v1/agent`. Require the pinned `version`, `request_index_complete: true`,
+## Inspect the agent
+
+```sh
+uv run --locked controller.py --agent https://127.0.0.1:8443 \
+  --ca agent-ca.pem --cert client.pem --key client-key.pem --inspect
+```
+
+This action makes one `GET /v1/agent` without redirects or retries. It prints
+the full JSON object and exits 0 even when readiness is false. A request
+failure, unexpected status, malformed response or missing, empty or
+non-string `instance_id` gives exit 2.
+
+Check the intended environment, including `boot_mode`, before recording
+`instance_id`. Compare this opaque string for exact equality to detect a
+restart even on the same boot. It cannot establish machine identity.
+Command submission and retries do not check it, so an agent replacement
+after inspection can still cause work to run in another environment.
+
+Before preparing a production workspace, have the orchestrator inspect
+the agent. Require the pinned `version`, `request_index_complete: true`,
 the expected `process_containment` (for example, `cgroup` on Linux),
 `process_containment_available: true` and
 `process_cleanup_ready: true`. Reject missing fields. The example
 leaves this check to the orchestrator. Do not gate recovery of an earlier
 submission on current readiness. It describes new launches only.
+
+## Run a command
 
 Choose a new results directory for each run. The controller refuses even
 an empty existing directory before starting the command. It writes the
