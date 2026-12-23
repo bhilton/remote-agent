@@ -233,22 +233,29 @@ func TestContainmentSettings(t *testing.T) {
 	}
 }
 
-func requireGroupWarning(t *testing.T, a *Agent) {
+func requireGroupWarning(t *testing.T, a *Agent) *client.AgentInfo {
 	t.Helper()
 	info, err := a.Client.Agent(t.Context())
 	if err != nil || info.ProcessContainment != client.ContainmentProcessGroup || !info.ProcessContainmentAvailable {
 		t.Fatalf("expected available process groups: %+v (%v)", info, err)
 	}
+	for _, line := range startupLogLines(t, a) {
+		msg, _ := line["msg"].(string)
+		if line["level"] == "WARN" && strings.Contains(msg, "process group") && strings.Contains(msg, "outlive") && strings.Contains(msg, "leftover") {
+			return info
+		}
+	}
+	t.Error("missing warning about descendants changing groups")
+	return info
+}
+
+// These cases use fresh state, so all log sequences have the same width.
+func startupLogLines(t *testing.T, a *Agent) []map[string]any {
+	t.Helper()
 	dir := filepath.Join(a.StateDir, "agent", "log")
 	names := fileNames(t, dir)
 	if len(names) == 0 {
 		t.Fatal("missing startup log")
 	}
-	for _, line := range readLogLines(t, filepath.Join(dir, names[len(names)-1])) {
-		msg, _ := line["msg"].(string)
-		if line["level"] == "WARN" && strings.Contains(msg, "process group") && strings.Contains(msg, "outlive") && strings.Contains(msg, "leftover") {
-			return
-		}
-	}
-	t.Error("missing warning about descendants changing groups")
+	return readLogLines(t, filepath.Join(dir, names[len(names)-1]))
 }

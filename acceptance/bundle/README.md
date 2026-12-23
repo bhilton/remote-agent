@@ -115,7 +115,7 @@ trap 'rm -rf "$dir"' EXIT
 go run ./acceptance/bundle -target "linux/$(go env GOARCH)" -o "$dir/suite.tar.gz"
 tar -xzf "$dir/suite.tar.gz" -C "$dir"
 CGO_ENABLED=0 go test -c -o "$dir/" ./internal/runner ./internal/cgroup ./internal/cli
-bash acceptance/bundle/check-delegated.sh "$dir"
+bash acceptance/bundle/check-cgroups.sh delegated "$dir"
 ```
 
 Each account gets a separate transient service with `Delegate=yes`.
@@ -139,6 +139,36 @@ Require all five cases to pass. Check `inherited`, `new_group` and
 grace, deadline, exit and mixed), retention and recovery. Check
 `controller` and `controller#01` through `controller#07` under concurrent
 admission.
+
+## Linux standalone tests without delegation
+
+Use the same disposable host and ordinary account. With the script
+and the extracted Linux bundle alone, run
+
+```sh
+bash acceptance/bundle/check-cgroups.sh standalone ./suite
+```
+
+The service runs the harness with `Delegate=no`. The harness verifies
+that the account cannot create a child cgroup and launches the agent
+directly. A root account could still have permission to create groups.
+The check fails if the account has access, if a case skips or if the
+service has survivors before teardown.
+
+To run just the portable case in an already restricted cgroup v2
+environment, use an ordinary account and opt in explicitly.
+
+```sh
+REMOTE_AGENT_NO_DELEGATION=1 ./suite/acceptance.test -test.v -test.count=1 \
+    -test.timeout=4m -test.run='^TestStandaloneContainment$'
+```
+
+Require passes for `lifecycle`, `normal_cgroup`, `dev_default` and
+`dev_cgroup`. The lifecycle uses mutual TLS and one state directory.
+It checks that a failed default probe blocks new commands while the
+controller can still manage earlier work. Explicit process groups allow
+the controller to retry a refused request. Only the script verifies
+the service settings and checks for survivors.
 
 ## Linux service restart case
 

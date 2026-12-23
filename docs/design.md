@@ -401,6 +401,10 @@ Settled so far:
   while unrelated work survives. Replay a live request across agent
   restart and check cleanup separately from the command outcome
   (PROC-2, PROC-5, PROC-6, PROC-9, PROC-11, REL-4, OPS-8, ADRs 0051 and 0052).
+- **Q51.5b.2b** Require standalone checks under an ordinary account
+  denied cgroup creation on both Ubuntu architectures. Verify refusal
+  of new work, continued management and explicit process group selection
+  (OPS-1, OPS-7, OPS-8, PRIV-1, PROC-2, PROC-5, REL-4, ADR 0051).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -646,9 +650,9 @@ evidence for each.
   (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
   admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
   support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
-  Mandatory checks without delegation and service restart coverage
-  remain open (Q51.5b.2b and Q51.5b.3).
-  Standalone, desktop and recovery installations need separate validation.
+  Service restart coverage remains open (Q51.5b.3).
+  The controlled permission check does not qualify individual standalone
+  installations, desktop sessions or recovery environments.
 - **Q52** Stopping and the boot identity on Windows are measured on a hosted
   Windows Server machine only. Still to confirm on a real machine: Windows 10
   itself, programs with windows in an interactive desktop session, a standard

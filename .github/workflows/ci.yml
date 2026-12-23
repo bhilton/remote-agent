@@ -88,7 +88,17 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           tar -xzf "$ARCHIVE" -C "$dir"
           go test -c -o "$dir/" ./internal/runner ./internal/cgroup ./internal/cli
-          bash acceptance/bundle/check-delegated.sh "$dir"
+          bash acceptance/bundle/check-cgroups.sh delegated "$dir"
+      - name: Require standalone containment tests without delegation
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        env:
+          ARCHIVE: ${{ steps.portable.outputs.archive }}
+        run: |
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          tar -xzf "$ARCHIVE" -C "$dir"
+          bash acceptance/bundle/check-cgroups.sh standalone "$dir"
       # The race detector needs cgo and a C compiler. It instruments the test
       # binaries; the agent that the acceptance suite starts is still built
       # without cgo and is not instrumented.
