@@ -663,12 +663,13 @@ Q56 to Q69 come from the review after M3
 evidence for each.
 
 ### Connectivity and security
-- **Q99.4b** The [VM experiment](experiments/2026-12-recovery-roots.md)
-  verified cache continuity across separate Ubuntu roots. Does the
-  [independent state layout](recovery.md) preserve
-  rescue availability, evidence access, credentials and installation
-  across a real recovery boot and reimage with the intended mounts
-  (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?
+- **Q99.4b** The [storage experiment](experiments/2026-12-recovery-roots.md)
+  and [service qualification](experiments/2026-12-rescue-service.md)
+  verified recovery across Ubuntu guests with the intended cache mounted.
+  Do the services refuse to start with missing or incorrect storage?
+  Does the [independent state layout](recovery.md) preserve rescue
+  availability, evidence, credentials and installation across reimaging
+  and physical boot fallback (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?
 - **Q4** Is there anything the agent must refuse to do even when fully
   privileged? File requests refuse one thing so far, the removal of a
   file-system root, as a guard against a mistyped path

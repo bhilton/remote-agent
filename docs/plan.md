@@ -176,6 +176,8 @@ the case. The [Q99.4b.1 storage experiment](experiments/2026-12-recovery-roots.m
 verified separate Ubuntu 24.04 and 26.04 boots with a shared cache on VZ.
 Q99.4b.2a adds an opt-in [service qualification](recovery-qualification.md)
 for automatic startup, evidence collection and repair across both guests.
+The [qualification results](experiments/2026-12-rescue-service.md)
+cover three consecutive runs and the hosted cost of the scripted tests.
 Storage failure injection, reimaging and physical deployment qualification
 remain open (Q99.4b.2b through Q99.4b.4).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
