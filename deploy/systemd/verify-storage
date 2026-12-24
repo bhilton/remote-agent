@@ -1,0 +1,63 @@
+#!/bin/sh
+# systemd ExecCondition for an installation on one persistent filesystem.
+# Exit 1 skips this start without triggering Restart=on-failure.
+set -eu
+export LC_ALL=C
+
+refuse() {
+    echo "Storage verification failed: $1" >&2
+    exit 1
+}
+
+[ "$#" -eq 2 ] || refuse "usage: verify-storage MOUNTPOINT UUID"
+target=$1
+expected=$2
+case "$target" in
+    /*) ;;
+    *) refuse "mount path must be absolute" ;;
+esac
+case "$target/" in
+    *[!a-zA-Z0-9_./-]*|*//*|*/./*|*/../*) refuse "invalid mount path" ;;
+esac
+case "$expected" in
+    *[!0-9a-f-]*) refuse "invalid UUID" ;;
+esac
+printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ||
+    refuse "invalid UUID"
+
+# Filtering by UUID or taking the first match can select a hidden mount.
+# Check findmnt itself before parsing so partial output never authorizes a start.
+mounts=$(findmnt --kernel -rn -o TARGET,UUID,VFS-OPTIONS,FS-OPTIONS,FSROOT,ID) ||
+    refuse "cannot inspect mounts"
+mount_id=
+while read -r path uuid vfs fs root id; do
+    case "$path" in
+        "$target"/*) refuse "nested mount under $target" ;;
+        "$target") ;;
+        *) continue ;;
+    esac
+    [ -z "$mount_id" ] || refuse "ambiguous mounts at $target"
+    case "$id" in
+        ''|*[!0-9]*) refuse "malformed mount information for $target" ;;
+    esac
+    mount_id=$id
+    [ "$uuid" = "$expected" ] || refuse "unexpected filesystem UUID at $target"
+    [ "$root" = / ] || refuse "$target is not the filesystem root"
+    for options in "$vfs" "$fs"; do
+        case ",$options," in
+            *,ro,*) refuse "$target is read-only" ;;
+            *,rw,*) ;;
+            *) refuse "cannot verify $target is writable" ;;
+        esac
+    done
+done <<MOUNTS
+$mounts
+MOUNTS
+[ -n "$mount_id" ] || refuse "$target is not mounted"
+
+# A parent mount can hide a valid entry even when its target is unique.
+# Match the actual directory's mount ID, including for same-device binds.
+[ -d "$target" ] || refuse "cannot open $target"
+visible=$(awk '$1 == "mnt_id:" { print $2 }' /proc/self/fdinfo/3 3<"$target") ||
+    refuse "cannot inspect $target"
+[ "$visible" = "$mount_id" ] || refuse "mount at $target is hidden or unverifiable"

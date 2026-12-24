@@ -180,7 +180,12 @@ The [qualification results](experiments/2026-12-rescue-service.md)
 cover three consecutive runs and the hosted cost of the scripted tests.
 The [Q99.4b.2b.1 experiment](experiments/2026-12-storage-failures.md)
 measures startup with missing, incorrect and read-only storage.
-Implement and qualify the deployment check before execution (Q99.4b.2b.2).
+The [Ubuntu storage profile](configuration.md#ubuntu-with-persistent-state)
+checks the mounted volume before execution on normal and rescue boots
+(Q99.4b.2b.2a). The [measurements](experiments/2026-12-storage-guard.md)
+cover the four faults, restoration, healthy recovery and hosted test cost.
+Repeatable host qualification of the four storage faults
+remains open (Q99.4b.2b.2b).
 Reimaging and physical deployment qualification remain open
 (Q99.4b.3 and Q99.4b.4).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other

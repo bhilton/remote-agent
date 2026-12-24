@@ -178,6 +178,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   mount, its independently provisioned identity and writable mount
   options before executing the agent in either environment. Leave the
   service down when verification fails or is uncertain.
+  When Ubuntu can boot without the cache, make the mount optional
+  for OS startup and mandatory for the agent. Check it on each
+  service start (ADR 0048).
 - **OPS-5** Binaries, configuration with credentials, and state must live in
   separately configurable locations, so that binaries can be updated while
   configuration and credentials carry over
@@ -672,8 +675,9 @@ evidence for each.
   verified recovery across Ubuntu guests with the intended cache mounted.
   The [storage failure experiment](experiments/2026-12-storage-failures.md)
   showed that mount ordering alone can allow unintended startup.
-  Can the deployment prevent execution in both environments under
-  all four storage faults and recover after restoration?
+  The [guarded profile](experiments/2026-12-storage-guard.md) prevented
+  execution under all four faults and recovered after restoration.
+  Can the host repeat this qualification automatically in both environments?
   Does the [independent state layout](recovery.md) preserve rescue
   availability, evidence, credentials and installation across reimaging
   and physical boot fallback (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?

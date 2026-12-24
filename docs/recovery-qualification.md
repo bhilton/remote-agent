@@ -56,7 +56,7 @@ additionalDisks:
 
    ```sh
    mkdir /srv/cache
-   printf 'UUID=%s /srv/cache ext4 defaults 0 2\n' "$uuid" >> /etc/fstab
+   printf 'UUID=%s /srv/cache ext4 defaults,nofail 0 2\n' "$uuid" >> /etc/fstab
    systemctl daemon-reload
    mount /srv/cache
    findmnt -M /srv/cache -o SOURCE,UUID,FSTYPE,OPTIONS
@@ -78,7 +78,10 @@ additionalDisks:
 ## Run from the host
 
 Use a clean checkout. The suite checks that the Linux ARM64 bundle,
-unit and API description match the checkout. Supply a new journal
+unit and API description match the checkout. The host installs the
+[storage verifier](../deploy/systemd/verify-storage) from that checkout
+directly on each OS and verifies its digest and successful execution.
+The cache must have no nested mounts. Supply a new journal
 outside the repository every time.
 
 ```sh

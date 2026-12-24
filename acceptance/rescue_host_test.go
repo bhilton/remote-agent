@@ -31,6 +31,7 @@ type rescueRun struct {
 	*rehearsal
 	rescueStorage
 	base          string
+	verifier      []byte
 	d             *delivery
 	instances     map[string]bool
 	guests        map[string]*limavm.Guest
@@ -75,6 +76,13 @@ func TestUbuntuRescue(t *testing.T) {
 	r.bootUnit, err = shippedBootUnit(*rebootBundle)
 	if err != nil {
 		t.Fatal(err)
+	}
+	r.verifier, err = os.ReadFile(filepath.Join(contractRoot, "deploy", "systemd", "verify-storage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.verifier) == 0 {
+		t.Fatal("empty storage verifier")
 	}
 	// Use a short path for the private Unix sockets on macOS.
 	r.private, err = os.MkdirTemp("/tmp", "rescue-")

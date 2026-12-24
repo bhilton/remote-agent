@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -91,18 +92,26 @@ func rescueConfig(mode string) string {
 }
 
 func (r *rescueRun) install(ctx context.Context, mode string) error {
-	if !r.record("enable_service", map[string]any{"mode": mode, "unit": r.unit, "directory": r.dir}) {
+	if !r.record("enable_service", map[string]any{
+		"mode": mode, "unit": r.unit, "directory": r.dir,
+		"verifier_sha256": fmt.Sprintf("%x", sha256.Sum256(r.verifier)),
+	}) {
 		return r.result.evidenceErr
 	}
 	if mode == client.BootModeNormal {
+		// A parent mount can hide the expected UUID. Run the trusted verifier
+		// before writing the first marker, reserving stdin for the archive.
 		script := fmt.Sprintf(`umask 077
-test "$(findmnt -rn -M /srv/cache -o UUID)" = %s
 test "$(cat /proc/sys/kernel/random/boot_id)" = %s
+(
+set -- /srv/cache %s
+%s
+) </dev/null
 mkdir "${d%%/*}"
 cd "${d%%/*}"
 echo %s >marker
 tar -xpf - --no-same-owner
-`, r.cacheUUID, r.kernel, r.marker)
+`, r.kernel, r.cacheUUID, r.verifier, r.marker)
 		if _, err := r.command(ctx, r.rootScript(script), &r.d.archive); err != nil {
 			return err
 		}
@@ -113,17 +122,29 @@ for path in "$f" "$f.d" "$w"; do test ! -e "$path" && test ! -L "$path" || exit 
 set -C
 mkdir "$d"
 echo '%s' >"$d/agent.json"
-cat >"$d/unit"
+head -c %d >"$d/unit"
 echo "%x  $d/unit" | sha256sum -c --status -
-printf '[Unit]\nRequiresMountsFor=/srv/cache\n[Service]\nExecStart=\nExecStart=%%s/remote-agent serve --config %%s/agent.json\n' "$b" "$d" >"$d/override"
 mkdir "$f.d"
+cat >"$f.d/verify-storage"
+%s
+chmod 700 "$f.d/verify-storage"
+cat >"$d/override" <<OVERRIDE
+[Unit]
+Requires=srv-cache.mount
+After=srv-cache.mount
+[Service]
+ExecCondition=$f.d/verify-storage /srv/cache %s
+ExecStart=
+ExecStart=$b/remote-agent serve --config $d/agent.json
+OVERRIDE
 cat "$d/override" >"$f.d/override.conf"
 cat "$d/unit" >"$f"
 systemctl daemon-reload
 systemctl enable "$u"
 test "$(systemctl show -p ActiveState --value "$u")" = inactive
-sync`, rescueConfig(mode), sha256.Sum256(r.bootUnit))
-	_, err := r.command(ctx, r.rootScript(script), bytes.NewReader(r.bootUnit))
+sync`, rescueConfig(mode), len(r.bootUnit), sha256.Sum256(r.bootUnit), verifierCheck(r.verifier), r.cacheUUID)
+	// Deliver the trusted verifier directly to the OS, outside the volume it checks.
+	_, err := r.command(ctx, r.rootScript(script), io.MultiReader(bytes.NewReader(r.bootUnit), bytes.NewReader(r.verifier)))
 	return err
 }
 
@@ -133,12 +154,18 @@ func (r *rescueRun) verifyService(ctx context.Context, mode string) error {
 	script := r.cacheGuard() + "cd \"$b\"\n" + r.d.verifyFiles() + fmt.Sprintf(`p=/proc/%d
 echo '%s' | cmp - "$d/agent.json"
 echo "%x  $f" | sha256sum -c --status -
+%s
+condition=$(systemctl show "$u" -p ExecCondition --value)
+case "$condition" in
+ *"argv[]=$f.d/verify-storage /srv/cache %s ; ignore_errors=no ; "*"code=exited ; status=0 }") ;;
+ *) echo "unexpected ExecCondition: $condition" >&2; exit 1 ;;
+esac
 printf '%%s\0' "$b/remote-agent" serve --config "$d/agent.json" | cmp - "$p/cmdline"
 for prop in Requires After; do
  systemctl show "$u" -p "$prop" --value | tr ' ' '\n' | grep -Fxq srv-cache.mount
 done
 readlink "$p/exe"
-sha256sum "$p/exe"`, r.pid, rescueConfig(mode), sha256.Sum256(r.bootUnit))
+sha256sum "$p/exe"`, r.pid, rescueConfig(mode), sha256.Sum256(r.bootUnit), verifierCheck(r.verifier), r.cacheUUID)
 	out, err := r.command(ctx, r.rootScript(script), nil)
 	if err != nil {
 		return err
@@ -207,7 +234,7 @@ func (r *rescueRun) cleanupService(ctx context.Context, mode string) error {
 		return r.result.evidenceErr
 	}
 	r.created = true
-	if err := r.cleanBootUnitWithGuard(ctx, r.cacheGuard()); err != nil {
+	if err := r.cleanBootUnitWithGuard(ctx, r.cacheGuard(), r.verifier); err != nil {
 		return err
 	}
 	if mode == client.BootModeRecovery {
