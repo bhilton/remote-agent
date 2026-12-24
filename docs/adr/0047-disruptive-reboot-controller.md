@@ -330,3 +330,27 @@ to remain blocked until exact repair and restart. Read the original
 outcome without resubmission, execute fresh work and confirm retained
 rescue history. Use external execution markers. Script negative
 observations in ordinary CI. Actual boots require explicit opt-in.
+
+### Guest storage faults (Q99.4b.2b.2b.1)
+
+Use a separate opt-in case for the [Ubuntu persistent storage
+profile](../configuration.md#ubuntu-with-persistent-state). Require both
+assigned guests and two distinct exclusive disks with formatting disabled.
+Keep both disks attached. Never infer permission to change mount
+configuration from a healthy recovery invocation.
+
+For each guest establish a completed command, then exercise a missing
+mount declaration, a populated substitute volume and a read-only cache.
+Use a fixture-owned baseline for the mount table configuration. Check
+the exact expected file before every change. Leave the configuration
+untouched on drift. Require fresh boot and fault evidence, a settled
+dependency or condition refusal, no agent execution or restart and
+unchanged state. An unavailable listener alone proves none of these.
+
+Record the observation on the host before restoring the declared
+configuration. Stop on uncertain actions or lost trust. After each
+restoration require automatic service startup, the original result and
+output by process ID, a single execution and successful fresh work.
+Keep Python interface checks independent of Lima. The controller can
+observe an unavailable service and inspect a returning instance but
+cannot diagnose a mount through an absent listener.

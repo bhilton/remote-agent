@@ -184,8 +184,11 @@ The [Ubuntu storage profile](configuration.md#ubuntu-with-persistent-state)
 checks the mounted volume before execution on normal and rescue boots
 (Q99.4b.2b.2a). The [measurements](experiments/2026-12-storage-guard.md)
 cover the four faults, restoration, healthy recovery and hosted test cost.
-Repeatable host qualification of the four storage faults
-remains open (Q99.4b.2b.2b).
+The [storage fault case](recovery-qualification.md#storage-faults)
+checks missing declarations, substitute volumes and read-only mounts
+on both guests (Q99.4b.2b.2b.1). Python integration checks inspection
+across service unavailability and return at the same address.
+Automating the detached cache case remains open (Q99.4b.2b.2b.2).
 Reimaging and physical deployment qualification remain open
 (Q99.4b.3 and Q99.4b.4).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other

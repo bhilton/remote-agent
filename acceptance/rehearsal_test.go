@@ -26,6 +26,7 @@ var (
 	rehearsalInstance = flag.String("rehearsal-instance", "", "exclusively assigned disposable Lima instance")
 	rehearsalBundle   = flag.String("rehearsal-bundle", "", "extracted Linux ARM64 bundle")
 	rehearsalEvidence = flag.String("rehearsal-evidence", "", "new private journal outside checkout")
+	guestName         = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 	errAgentMismatch  = errors.New("agent certificate does not match assignment")
 )
 
@@ -48,7 +49,7 @@ func pinAgent(cfg *tls.Config, leaf *x509.Certificate) string {
 }
 
 func validateRehearsal(instance, bundle, evidence string) error {
-	if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(instance) || bundle == "" || evidence == "" {
+	if !guestName.MatchString(instance) || bundle == "" || evidence == "" {
 		return errors.New("supply a valid instance, bundle and evidence file together")
 	}
 	root, err := os.Stat(contractRoot)
@@ -128,6 +129,8 @@ var (
 func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
 	var selected string
 	var targets, rehearsal, reboot, rescue int
+	var storage, enabled bool
+	var substitute, cache string
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "force-stop-instance", "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance", "service-boot-instance", "rescue-instance":
@@ -135,13 +138,22 @@ func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
 			selected = f.Name
 		case "rescue-normal", "rescue-cache":
 			rescue++
+			if f.Name == "rescue-cache" {
+				cache = f.Value.String()
+			}
+		case "storage-faults":
+			storage = true
+			enabled = f.Value.String() == "true"
+		case "rescue-substitute":
+			storage = true
+			substitute = f.Value.String()
 		case "rehearsal-bundle", "rehearsal-evidence":
 			rehearsal++
 		case "reboot-bundle", "reboot-evidence":
 			reboot++
 		}
 	})
-	if targets+rehearsal+reboot+rescue == 0 {
+	if !storage && targets+rehearsal+reboot+rescue == 0 {
 		return false, nil
 	}
 	if rescue != 0 || selected == "rescue-instance" {
@@ -151,6 +163,12 @@ func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
 	}
 	if targets != 1 || rehearsal+reboot != 2 || (selected == "rehearsal-instance" && rehearsal != 2) || (selected != "rehearsal-instance" && reboot != 2) {
 		return false, errors.New("supply one instance flag and its matching bundle and evidence flags")
+	}
+	if storage {
+		if selected != "rescue-instance" || !enabled || !guestName.MatchString(substitute) || !guestName.MatchString(cache) || substitute == cache {
+			return false, errors.New("storage faults require the rescue flags, -storage-faults=true and a distinct rescue-substitute disk")
+		}
+		selected = "storage-faults"
 	}
 	return action == selected, nil
 }

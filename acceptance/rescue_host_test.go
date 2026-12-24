@@ -36,18 +36,30 @@ type rescueRun struct {
 	instances     map[string]bool
 	guests        map[string]*limavm.Guest
 	disk, private string
+	substitute    string
 }
 
 // TestUbuntuRescue qualifies independent state with a cache disk handed
 // between two explicitly assigned guests. Both must already be provisioned.
 func TestUbuntuRescue(t *testing.T) {
 	covers(t, "QA-1", "PLAT-4", "OPS-4", "OPS-5", "REL-3", "REL-4", "PROC-2", "SEC-5", "ADR 0047", "ADR 0048", "ADR 0053")
-	if enabled, err := guestOptIn(flag.CommandLine, "rescue-instance"); err != nil {
+	runRescue(t, "rescue-instance")
+}
+
+func runRescue(t *testing.T, action string) {
+	t.Helper()
+	if enabled, err := guestOptIn(flag.CommandLine, action); err != nil {
 		t.Fatal(err)
 	} else if !enabled {
 		t.Skip("no assigned recovery guests")
 	}
-	for _, name := range []string{*rescueNormal, *rescueInstance, *rescueCache} {
+	limit := 5 * time.Minute
+	names := []string{*rescueNormal, *rescueInstance, *rescueCache}
+	if action == "storage-faults" {
+		names = append(names, *rescueSubstitute)
+		limit = 15 * time.Minute
+	}
+	for _, name := range names {
 		if err := validateRehearsal(name, *rebootBundle, *rebootEvidence); err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +67,7 @@ func TestUbuntuRescue(t *testing.T) {
 	if *rescueNormal == *rescueInstance {
 		t.Fatal("assign distinct normal and recovery guests")
 	}
-	ctx, cancel := context.WithTimeout(caseContext(t), recoveryLimit.or(5*time.Minute))
+	ctx, cancel := context.WithTimeout(caseContext(t), recoveryLimit.or(limit))
 	defer cancel()
 	s := provision(t)
 	d, err := prepareDelivery(ctx, *rebootBundle, s)
@@ -63,7 +75,7 @@ func TestUbuntuRescue(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &rescueRun{
-		rehearsal: newRehearsal(t, s, *rescueNormal), d: d, disk: *rescueCache,
+		rehearsal: newRehearsal(t, s, *rescueNormal), d: d, disk: *rescueCache, substitute: *rescueSubstitute,
 		guests: map[string]*limavm.Guest{
 			client.BootModeNormal:   {Name: *rescueNormal},
 			client.BootModeRecovery: {Name: *rescueInstance},
@@ -100,7 +112,11 @@ func TestUbuntuRescue(t *testing.T) {
 	}
 	err = r.pinGuests(ctx)
 	if err == nil {
-		err = r.lifecycle(ctx)
+		if action == "storage-faults" {
+			err = r.storageFailures(ctx)
+		} else {
+			err = r.lifecycle(ctx)
+		}
 	}
 	err = errors.Join(err, ctx.Err())
 	if err = r.finishRescue(err); err != nil {
@@ -109,11 +125,16 @@ func TestUbuntuRescue(t *testing.T) {
 }
 
 func (r *rescueRun) pinGuests(ctx context.Context) error {
-	if !r.record("case", map[string]any{
+	details := map[string]any{
 		"case": "independent recovery", "simulated": false, "revision": r.d.revision,
 		"sha256": r.d.sums, "agent_sha256": r.fingerprint, "directory": r.base,
 		"marker": r.marker, "unit": r.unit, "disk": r.disk,
-	}) {
+	}
+	if r.substitute != "" {
+		details["case"] = "storage faults"
+		details["substitute"] = r.substitute
+	}
+	if !r.record("case", details) {
 		return r.result.evidenceErr
 	}
 	var firstKey string
@@ -142,6 +163,15 @@ func (r *rescueRun) pinGuests(ctx context.Context) error {
 }
 
 func (r *rescueRun) visit(ctx context.Context, mode string, body func() error) error {
+	return r.visitGuest(ctx, mode, func() error {
+		if err := r.checkRoot(ctx, mode); err != nil {
+			return err
+		}
+		return body()
+	})
+}
+
+func (r *rescueRun) visitGuest(ctx context.Context, mode string, body func() error) error {
 	vm := r.guests[mode]
 	r.target = vm.Name
 	r.dir = r.base + "/" + mode
@@ -157,12 +187,7 @@ func (r *rescueRun) visit(ctx context.Context, mode string, body func() error) e
 		r.socket = filepath.Join(r.private, rand.Text())
 		return vm.Forward(ctx, r.socket, address, r.request)
 	}
-	return r.handoff(ctx, r.checkHandoff, limaAction, func() error {
-		if err := r.checkRoot(ctx, mode); err != nil {
-			return err
-		}
-		return body()
-	})
+	return r.handoff(ctx, r.checkHandoff, limaAction, body)
 }
 
 // A timeout can leave both a running guest and a disk reservation. Never
@@ -223,7 +248,7 @@ func (r *rescueRun) checkHandoff(ctx context.Context, active string) error {
 		if err != nil {
 			return err
 		}
-		if err = checkRescueDisk(g, r.disk); err != nil {
+		if err = checkRescueDisk(g, r.disks()...); err != nil {
 			return err
 		}
 	}
@@ -231,19 +256,48 @@ func (r *rescueRun) checkHandoff(ctx context.Context, active string) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("disk inventory: %w: %s", err, diag)
 	}
-	if err := checkCacheOwner(out.String(), r.disk, active, dir); err != nil {
+	if err := r.checkDiskOwners(out.String(), active, dir); err != nil {
 		return err
 	}
-	if !r.record("handoff", map[string]any{"disk": r.disk, "active_guest": active}) {
+	handoff := map[string]any{"disk": r.disk, "active_guest": active}
+	if r.substitute != "" {
+		handoff["substitute"] = r.substitute
+	}
+	if !r.record("handoff", handoff) {
 		return r.result.evidenceErr
 	}
 	return ctx.Err()
 }
 
-func checkRescueDisk(g limavm.Instance, disk string) error {
-	disks := g.AdditionalDisks
-	if len(disks) != 1 || disks[0].Name != disk || disks[0].Format == nil || *disks[0].Format {
-		return fmt.Errorf("expected only disk %s with format disabled on %s", disk, g.Name)
+func (r *rescueRun) disks() []string {
+	if r.substitute != "" {
+		return []string{r.disk, r.substitute}
+	}
+	return []string{r.disk}
+}
+
+func checkRescueDisk(g limavm.Instance, expected ...string) error {
+	pending := make(map[string]bool)
+	for _, disk := range expected {
+		pending[disk] = true
+	}
+	for _, disk := range g.AdditionalDisks {
+		if !pending[disk.Name] || disk.Format == nil || *disk.Format {
+			return fmt.Errorf("unexpected disk or format setting for %s on %s", disk.Name, g.Name)
+		}
+		delete(pending, disk.Name)
+	}
+	if len(pending) != 0 {
+		return fmt.Errorf("expected disks %v on %s", expected, g.Name)
+	}
+	return nil
+}
+
+func (r *rescueRun) checkDiskOwners(inventory, active, dir string) error {
+	for _, disk := range r.disks() {
+		if err := checkCacheOwner(inventory, disk, active, dir); err != nil {
+			return err
+		}
 	}
 	return nil
 }

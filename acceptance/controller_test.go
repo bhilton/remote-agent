@@ -23,7 +23,7 @@ func TestController(t *testing.T) {
 	if os.Getenv("CONTROLLER_INTEGRATION") != "1" {
 		t.Skip("run with the Python controller exercise")
 	}
-	for _, mode := range []string{"files", "submission", "submission-retained", "submission-independent", "live-restart", "commands"} {
+	for _, mode := range []string{"files", "submission", "submission-retained", "submission-independent", "live-restart", "inspect", "commands"} {
 		t.Run(mode, func(t *testing.T) { controllerCases(t, mode) })
 	}
 }
@@ -91,27 +91,43 @@ func controllerCases(t *testing.T, mode string) {
 		controllerLive(t, command, a.Kill, restart)
 		return
 	}
-	t.Run("inspect", func(t *testing.T) {
+	if mode == "inspect" {
 		covers(t, "OPS-8", "ADR 0053")
-		want, err := a.Client.Agent(t.Context())
-		if err != nil {
-			t.Fatal(err)
+		inspect := func(a *Agent) {
+			t.Helper()
+			want, err := a.Client.Agent(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := controller(t, "--inspect").Output()
+			if exit, ok := err.(*exec.ExitError); ok {
+				t.Fatalf("inspect: %v: %s", exit, exit.Stderr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				InstanceID string `json:"instance_id"`
+				BootMode   string `json:"boot_mode"`
+			}
+			if err := json.Unmarshal(out, &got); err != nil || got.InstanceID == "" || got.InstanceID != want.InstanceID || got.BootMode != want.BootMode {
+				t.Fatalf("unexpected inspection %s (%v)", out, err)
+			}
 		}
-		out, err := controller(t, "--inspect").Output()
-		if exit, ok := err.(*exec.ExitError); ok {
-			t.Fatalf("inspect: %v: %s", exit, exit.Stderr)
+		inspect(a)
+		a.Kill()
+		out, err := controller(t, "--inspect", "--connect-timeout", "2").Output()
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok || exit.ExitCode() != 2 || len(out) != 0 || !bytes.Contains(exit.Stderr, []byte("inspect:")) {
+			t.Fatalf("unexpected inspection during outage: stdout %q, error %+v", out, err)
 		}
-		if err != nil {
-			t.Fatal(err)
+		b := startWithCredentials(t, cfg, settings...)
+		if b.BaseURL != a.BaseURL || b.InstanceID == a.InstanceID {
+			t.Fatalf("unexpected restart from %s %s to %s %s", a.BaseURL, a.InstanceID, b.BaseURL, b.InstanceID)
 		}
-		var got struct {
-			InstanceID string `json:"instance_id"`
-			BootMode   string `json:"boot_mode"`
-		}
-		if err := json.Unmarshal(out, &got); err != nil || got.InstanceID == "" || got.InstanceID != want.InstanceID || got.BootMode != want.BootMode {
-			t.Fatalf("unexpected inspection %s (%v)", out, err)
-		}
-	})
+		inspect(b)
+		return
+	}
 	t.Run("live", func(t *testing.T) { controllerLive(t, command, nil, nil) })
 	run := func(t *testing.T, results string, argv []string, status int) ([]byte, string) {
 		t.Helper()
