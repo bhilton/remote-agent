@@ -417,7 +417,9 @@ directory to agent:agent mode 0700. Keep the binary and unit root-owned.
 
 For reimaging, put the binary and configuration with credentials on the
 persistent volume. Use this drop-in so systemd mounts it before starting
-the agent. Keep state on the OS volume for normal write performance.
+the agent. Use OS-local state for write performance when history
+can be discarded. To retain evidence across reimaging, provision
+[separate persistent directories](recovery.md) for normal and rescue state.
 
 ```ini
 [Unit]
@@ -518,6 +520,9 @@ Placement can still fail after acceptance. In that case the recorded
 same process.
 
 ## Incomplete request recovery
+
+For machines with a rescue OS, provision [independent normal and recovery
+state](recovery.md) so a damaged normal index cannot block rescue commands.
 
 If `GET /v1/agent` reports `request_index_complete: false`, the agent
 cannot rule out repeating an earlier command. New starts and ambiguous
