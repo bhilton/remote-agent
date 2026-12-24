@@ -19,6 +19,8 @@ import (
 
 type rescueStorage struct {
 	cacheUUID string
+	spareUUID string
+	fstabSHA  string
 	roots     map[string]string
 	boots     []string
 	savedSHA  string
@@ -186,6 +188,7 @@ timeout 5 sh -eu -c '` + bootDrain + `' sh "/sys/fs/cgroup/system.slice/$u"
 `
 
 // Reject untrusted path components before passing a process ID to a shell.
+var rescueSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var rescueProcessID = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 func (r *rescueRun) damage(ctx context.Context, id string) (string, string, error) {
@@ -213,7 +216,7 @@ systemctl start "$u"`, log, id, log)
 }
 
 func (r *rescueRun) repair(ctx context.Context, id string) error {
-	if !rescueProcessID.MatchString(id) || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(r.savedSHA) {
+	if !rescueProcessID.MatchString(id) || !rescueSHA256.MatchString(r.savedSHA) {
 		return errors.New("invalid repair identity")
 	}
 	if !r.record("restore_request", map[string]any{"process_id": id}) {

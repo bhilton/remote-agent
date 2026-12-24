@@ -12,6 +12,8 @@ Use an ARM64 Mac with Lima 2.3.1 and VZ. Reserve both guests and the
 cache for this test alone. Do not run any other manager or reuse an
 ordinary development guest. Keep the Lima home private, separate from
 the checkout and available for the entire run.
+For [storage faults](#storage-faults), read the extra provisioning
+steps before creating the guests.
 
 ```sh
 export LIMA_HOME="$(mktemp -d /private/tmp/rescue.XXXXXX)"
@@ -128,3 +130,45 @@ assignment and trust. Preserve the private cache until evidence has
 been collected. If state is uncertain, retire the disposable fixture
 and provision a fresh pair before another run. Never reuse its test
 credentials for a real deployment.
+
+## Storage faults
+
+Use a separate pair. This case changes `/etc/fstab` on both roots and
+puts working copies of the test installation and credentials on the
+underlying directory and a substitute disk. An agent starting there
+could appear healthy while losing access to prior work.
+
+1. Before creating the guests, run
+   `limactl disk create spare --size 768MiB --format raw` in the private
+   Lima home. Add `- {name: spare, format: false}` under `additionalDisks`
+   in both files. Verify both disks are free before each handoff.
+2. In step 2 identify the blank 768 MiB disk separately. Format it once
+   as ext4 and record its distinct UUID. Leave it unmounted.
+3. Before step 3 on **each** guest, verify that the original
+   `/etc/fstab` ends with a newline and contains no `/srv/cache`.
+   As root, run `cp /etc/fstab /root/qualification-fstab` and
+   `printf '%s\n' "$spare_uuid" > /root/qualification-substitute`
+   using the verified substitute UUID. Complete the normal mount setup.
+
+Build the bundle above, then use this invocation in place of the
+single-disk test.
+
+```sh
+go test -count=1 -timeout=20m -v -run '^TestUbuntuStorageFailures$' ./acceptance -args \
+  -rescue-normal normal -rescue-instance rescue -rescue-cache cache \
+  -storage-faults -rescue-substitute spare \
+  -reboot-bundle "$run/suite" -reboot-evidence "$run/faults.jsonl"
+```
+
+On each OS the host runs a command, then boots with the declaration
+missing, the substitute mounted and the cache read-only in turn.
+It checks systemd's refusal and unchanged state twice per fault. A
+missing declaration also requires one explicit start to fail on the
+missing dependency. After each restoration the host retrieves the
+original result and output, checks for duplicate execution and runs
+fresh work. Both disks stay attached throughout.
+
+On an incomplete run preserve the journal and both disks. The mount
+table may still describe a fault. Check assignment and the exact table
+against the saved baseline before intervention. Retire the pair if
+uncertain. Never replay a start or overwrite unexpected changes.
