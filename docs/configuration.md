@@ -430,8 +430,17 @@ ExecStart=
 ExecStart=/mnt/persistent/agent/bin/remote-agent serve --config /mnt/persistent/agent/config/agent.json
 ```
 
-The empty assignment clears the installed command. Restore the unit,
-drop-in, mount configuration and account permissions after reimaging.
+The empty assignment clears the installed command. This example establishes
+mount ordering only. With persistent state, **do not enable automatic
+startup with this drop-in alone**. An ordinary directory or the wrong
+volume can contain a working installation with an empty history
+([measured behavior](experiments/2026-12-storage-failures.md)).
+Require the deployment to verify the exact mount, expected filesystem
+identity and writable mount before each start. Keep that check and
+the expected identity outside the cache.
+
+After reimaging, restore the unit, drop-in, storage check, mount
+configuration and account permissions.
 After manual edits, run `sudo systemctl daemon-reload` and
 `sudo systemctl restart remote-agent.service`.
 
