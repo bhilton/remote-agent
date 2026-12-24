@@ -186,7 +186,8 @@ checks the mounted volume before execution on normal and rescue boots
 cover the four faults, restoration, healthy recovery and hosted test cost.
 The [storage fault case](recovery-qualification.md#storage-faults)
 checks missing declarations, substitute volumes and read-only mounts
-on both guests (Q99.4b.2b.2b.1). Python integration checks inspection
+on both guests (Q99.4b.2b.2b.1). See the [two runs and CI costs](experiments/2026-12-storage-guard.md#automated-storage-faults-q994b2b2b1).
+Python integration checks inspection
 across service unavailability and return at the same address.
 Automating the detached cache case remains open (Q99.4b.2b.2b.2).
 Reimaging and physical deployment qualification remain open

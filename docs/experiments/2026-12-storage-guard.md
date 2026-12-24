@@ -74,7 +74,6 @@ authenticated service identity, refusal during damage, independent
 recovery, exact evidence, repair and one execution per accepted helper.
 These runs and the manual fault experiment cover PLAT-4, OPS-4,
 OPS-5, REL-3, REL-4, PROC-2, SEC-5 and QA-1 on this fixture.
-Repeatable host automation of the four faults remains Q99.4b.2b.2b.
 Physical boot and reimaging remain separate qualifications.
 
 ## Hosted CI cost
@@ -84,8 +83,8 @@ at `4105dc8`. Use the CI runner matrix and run both commands from the
 repository root.
 
 ```sh
-CGO_ENABLED=0 go test -count=5 -json -run '^Test(StorageGuard|RescueCondition|RescueCleanup) ./acceptance
-CGO_ENABLED=1 go test -race -count=5 -json -run '^Test(StorageGuard|RescueCondition|RescueCleanup) ./acceptance
+CGO_ENABLED=0 go test -count=5 -json -run '^Test(StorageGuard|RescueCondition|RescueCleanup)$' ./acceptance
+CGO_ENABLED=1 go test -race -count=5 -json -run '^Test(StorageGuard|RescueCondition|RescueCleanup)$' ./acceptance
 ```
 
 | Runner | Ordinary | Race | Estimated cost per job |
@@ -102,3 +101,49 @@ verifier tests. The estimate includes the existing cleanup test.
 It excludes compilation, shared setup and the temporary measurement
 step. Parallel jobs and runner load prevent inferring an elapsed CI
 change. The portable suite excludes these tests.
+
+## Automated storage faults (Q99.4b.2b.2b.1)
+
+On 2026-12-24 UTC the [two-disk case](../recovery-qualification.md#storage-faults)
+ran twice at `9d0d836` on the same disposable ARM64 VZ guests with
+Lima 2.3.1. The host recorded 214.88 and 214.33 seconds. Each run
+used fresh credentials and a new journal. Both disks stayed attached.
+A missing declaration exercises a different systemd failure from an
+absent device with a declared mount. Only the manual experiment above
+covers the absent device.
+
+Each run recorded 16 distinct boots across Ubuntu 24.04 normal and
+26.04 recovery. On each OS the missing mount dependency blocked an
+explicit start. The verifier refused the populated substitute and the
+read-only cache for the expected reasons. All 12 samples showed zero
+main process start time, PID and restarts. Neither decoy acquired state.
+The read-only state file hashes matched the pre-boot hashes.
+
+All six restorations returned the original command's outcome and output
+by process ID with one execution. Eight distinct agent instances accepted
+one command each, two controls and six fresh commands. Both guests ended
+stopped and both disks free.
+
+Separately, the Python example inspected a real HTTPS agent, returned
+exit code 2 with no JSON during an outage and reported the replacement
+instance at the same address. This verifies what a controller can
+observe. The host needs separate access to diagnose the storage fault.
+
+### Hosted cost of the new cases
+
+The [timing run](https://github.com/bhilton/remote-agent/actions/runs/51634284335)
+at `705f032` measured the six scripted storage tests and
+`TestController/inspect`. Windows skips the shell comparison of mount
+tables. No hosted job boots a guest.
+
+| Runner | Ordinary | Race | Python inspection |
+| --- | ---: | ---: | ---: |
+| Ubuntu 24.04 x86-64 | 65.71 ms | 69.54 ms | 409 ms |
+| Ubuntu 24.04 ARM64 | 75.67 ms | 79.70 ms | 448 ms |
+| Windows latest | 14.36 ms | 19.72 ms | 2618 ms |
+| Windows Server 2022 | 26.54 ms | 37.08 ms | 2763 ms |
+
+Use the same event spans as above for five storage repetitions and
+three Python repetitions per runner. The Python median includes the
+healthy inspection already covered by CI. These are case durations.
+They do not measure the change in total workflow time.
