@@ -119,6 +119,20 @@ jobs:
         run: go test -count=1 -run '^TestController$' ./acceptance
         env:
           CONTROLLER_INTEGRATION: "1"
+      - name: Measure storage checks
+        shell: bash
+        run: |
+          set -eo pipefail
+          for race in false true; do
+            echo "Sampling race=$race"
+            if [[ "$race" == true ]]; then export CGO_ENABLED=1; fi
+            go test -race="$race" -count=5 -json -run '^TestStorage(Assignments|Fixture|TableDrift|OptIn|Refusal|MissingStart)$' ./acceptance |
+              grep -E '"Action":"(run|pass|fail)"' | grep -E '"Test":"TestStorage[A-Za-z]+"'
+          done
+          export CGO_ENABLED=0
+          echo "Sampling python"
+          CONTROLLER_INTEGRATION=1 go test -count=3 -json -run '^TestController$/^inspect$' ./acceptance |
+            grep -E '"Action":"(run|pass|fail)"' | grep -F '"Test":"TestController/inspect"'
       - name: Probe Windows junctions and a mounted volume
         if: runner.os == 'Windows'
         shell: pwsh
