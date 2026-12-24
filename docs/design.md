@@ -428,6 +428,13 @@ Settled so far:
   state directories because neither agent can report the other's history
   when state is separate (PROC-2, REL-4, SEC-5, SEC-6, PLAT-4, OPS-8,
   [ADR 0053](adr/0053-serving-instance-identity.md)).
+- **Q99.4a** Give normal and recovery agents independent persistent
+  state directories. Each checks its own request index. After exclusive
+  handoff, collect accessible logs and output through the file API.
+  Reconcile outcomes through the original process API. Keep unresolved
+  work uncertain and authorize rescue commands separately
+  ([recovery procedure](recovery.md), PROC-2, REL-4, PLAT-4, OPS-4, SEC-5,
+  [ADR 0053](adr/0053-serving-instance-identity.md)).
 - A runner holds a lock for as long as it lives. The agent tells a living
   runner from a lost one by that lock, and gives every process without a
   runner its outcome. The agent asks a runner to act by writing a file
@@ -650,11 +657,10 @@ Q56 to Q69 come from the review after M3
 evidence for each.
 
 ### Connectivity and security
-- **Q99** [ADR 0053](adr/0053-serving-instance-identity.md) specifies how to
-  bind new execution to an inspected serving lifetime. How should recovery
-  retrieve evidence and reconcile work across independent state
-  directories, including when the normal index cannot be read? See the [Q79.1 experiment](experiments/2026-12-target-continuity.md)
-  (SEC-5, PROC-2, REL-4, PLAT-4, OPS-4).
+- **Q99.4b** Does the [independent state layout](recovery.md) preserve
+  rescue availability, evidence access, credentials and installation
+  across a real recovery boot and reimage with the intended mounts
+  (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?
 - **Q4** Is there anything the agent must refuse to do even when fully
   privileged? File requests refuse one thing so far, the removal of a
   file-system root, as a guard against a mistyped path
@@ -966,7 +972,9 @@ evidence for each.
 - **Q28** Safe mode: networking is available; the launcher service is
   registered to start there (PLAT-3).
 - **Q31** Persistent volume file system: one that both Windows and Linux can
-  write (for example NTFS). State goes on the operating system volume.
+  write (for example NTFS). State normally goes on the operating system
+  volume. To retain it across reimaging, use [independent persistent
+  state directories](recovery.md).
   [ADR 0010](adr/0010-storage-layout.md)
 - **Q32** Protocol: versioned HTTP API. [ADR 0012](adr/0012-http-api.md)
 - **Q11** Interactive input: not needed (non-goal).

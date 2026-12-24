@@ -18,7 +18,9 @@ The agent uses three separately configurable locations:
 Binaries normally live on the persistent volume. State normally lives on the
 operating system volume, because the persistent volume is slower to write.
 State is then lost at a reimage, which is the usual expectation. Either can be
-placed elsewhere by configuration.
+placed elsewhere by configuration. When history must survive reimaging,
+use [independent persistent state directories](0053-serving-instance-identity.md)
+for normal and recovery. Each agent interprets only its own history.
 
 ## Alternatives considered
 - **One directory for everything.** Simpler, but an update that replaces the
@@ -28,8 +30,7 @@ placed elsewhere by configuration.
 
 ## Consequences
 - The volume can hold builds for more than one operating system side by side.
-- Captured output is written at the speed of the operating system volume, so
-  capture does not slow the process under test (PERF-1).
+- Capture performance depends on the chosen state volume (PERF-1).
 - If state is placed on the persistent volume instead, an agent running under
   one operating system can see records written under another. Record formats
   must therefore not depend on the OS, and each record must say which boot it

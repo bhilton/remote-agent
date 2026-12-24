@@ -58,6 +58,22 @@ attempt may still have run. Never refresh an uncertain submission's ID
 automatically. After a planned transition, inspect the new environment
 before authorizing new work.
 
+### Independent recovery state (Q99.4a)
+
+Provision distinct, persistent `state_dir` paths for normal and recovery
+mode. Each agent owns only its configured history and applies all admission
+checks there. An incomplete normal index must leave healthy recovery
+available. An incomplete recovery index blocks new rescue commands.
+The orchestrator verifies the mount and exclusive handoff first. A new
+instance or a free agent lock cannot establish that old runners are gone.
+
+Use the [recovery procedure](../recovery.md) to collect accessible logs
+and output through the file API. Consult the original environment's
+process API for authoritative outcomes. An absent record, an unavailable
+index or a refusal by a replacement cannot rule out an earlier execution.
+Keep unresolved work uncertain. Authorize recovery commands separately
+with fresh request IDs bound to the inspected recovery instance.
+
 ## Alternatives considered
 
 - Inspecting before each submission leaves a race before acceptance.
@@ -68,6 +84,10 @@ before authorizing new work.
   A fresh serving ID avoids depending on the state it helps protect.
 - A PID can recur and the wall clock can move backwards. Neither a PID
   nor a startup timestamp reliably distinguishes two serving lifetimes.
+- Sharing state or a second execution ledger couples recovery availability
+  to the integrity of records from the failed environment. A foreign
+  process reader would also have to interpret incomplete records from
+  another release. File access suffices for evidence collection.
 
 ## Consequences
 
@@ -76,8 +96,6 @@ cannot find an accepted request. A retained request can
 still recover its outcome. Losing a record within the same serving
 lifetime remains subject to the retention limits of ADR 0027.
 
-Use independent normal and recovery state directories so a damaged
-normal index need not prevent rescue commands. Each directory must
-enforce its own recovery checks. Qualification of this layout remains
-open. Evidence retrieval, reconciliation across environments
-and failure of the underlying volume still need separate treatment.
+Separate directories isolate index failures. They share the fate of the
+underlying volume. Each lock and cleanup check covers only local state.
+A real boot and reimage with the provisioned mounts remain to be qualified.
