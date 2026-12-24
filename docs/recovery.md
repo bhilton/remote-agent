@@ -5,6 +5,9 @@ A damaged normal request index then blocks new normal commands while a
 healthy recovery agent can still collect evidence and run repair work.
 A failure of the shared volume can affect both environments.
 
+For a disposable test of startup, handoff and repair, see the
+[Ubuntu recovery qualification](recovery-qualification.md).
+
 ## Provision the two environments
 
 ```text

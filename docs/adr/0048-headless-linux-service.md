@@ -159,3 +159,16 @@ Uncertain identity or missing evidence cannot establish a pass. Never
 clean through an untrusted connection or after a possible disruption
 without confirming continuity. Disable and remove only this case's
 installation and private data. Incomplete cleanup prevents a pass.
+
+## Persistent recovery installation (Q99.4b.2a)
+
+For the [two-guest case](0047-disruptive-reboot-controller.md), use
+the shipped unit in both installations. A drop-in declares the cache
+mount dependency and selects the shared binary and per-environment
+configuration. Both agents use the same disposable credentials and
+separate private state directories. Enable the units without starting
+them. Observe automatic startup on a subsequent boot before intervening.
+Check the effective service settings, live executable, state lock, mount
+and authenticated listener. Stop the service and confirm its cgroup
+drained before fault injection or trusted repair. Missing storage and
+actual reimaging require separate qualification.

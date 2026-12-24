@@ -127,20 +127,27 @@ var (
 
 func guestOptIn(flags *flag.FlagSet, action string) (bool, error) {
 	var selected string
-	var targets, rehearsal, reboot int
+	var targets, rehearsal, reboot, rescue int
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "force-stop-instance", "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance", "service-boot-instance":
+		case "force-stop-instance", "rehearsal-instance", "force-restart-instance", "graceful-reboot-instance", "service-boot-instance", "rescue-instance":
 			targets++
 			selected = f.Name
+		case "rescue-normal", "rescue-cache":
+			rescue++
 		case "rehearsal-bundle", "rehearsal-evidence":
 			rehearsal++
 		case "reboot-bundle", "reboot-evidence":
 			reboot++
 		}
 	})
-	if targets+rehearsal+reboot == 0 {
+	if targets+rehearsal+reboot+rescue == 0 {
 		return false, nil
+	}
+	if rescue != 0 || selected == "rescue-instance" {
+		if rescue != 2 || selected != "rescue-instance" || targets != 1 {
+			return false, errors.New("supply rescue-normal, rescue-instance and rescue-cache together without another guest case")
+		}
 	}
 	if targets != 1 || rehearsal+reboot != 2 || (selected == "rehearsal-instance" && rehearsal != 2) || (selected != "rehearsal-instance" && reboot != 2) {
 		return false, errors.New("supply one instance flag and its matching bundle and evidence flags")

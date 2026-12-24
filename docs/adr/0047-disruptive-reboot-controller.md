@@ -303,3 +303,30 @@ A real run still needs an assignment guarantee, independent event
 evidence and a workload known to be running at disruption. Choose the
 controls and delivery mechanism with that environment. Scripted cases
 cannot establish actual reboot behavior or platform coverage.
+
+## Independent recovery qualification (Q99.4b.2a)
+
+Use a separate opt-in host case outside the portable suite. The
+[storage probe](../experiments/2026-12-recovery-roots.md) supports two
+prepared plain VZ ARM64 guests, Ubuntu 24.04 normal and Ubuntu 26.04
+recovery. The operator assigns both stopped guests and one exclusive
+cache disk, with formatting disabled. Pin both SSH identities before
+boot. Require an unused disk and both guests stopped before every start.
+Record intent before each action. Bound the sequence and never repeat
+an ambiguous action, unlock a disk or continue after a trust failure.
+Leave uncertain resources for independent inspection.
+
+Record the assignments, boot and storage observations, service and
+process identities, outcomes and execution counts outside both guests.
+Check each root, the cache UUID and a fresh run marker across handoffs.
+A guest's identity can establish only its own assignment. This case
+cannot establish continuity of one physical target or firmware fallback.
+
+Exercise [independent state](0053-serving-instance-identity.md) with a
+missing normal request after a completed helper. Verify refusal in
+normal, stale submission refusal and byte-exact evidence in recovery,
+and a separately authorized rescue command. On return require normal
+to remain blocked until exact repair and restart. Read the original
+outcome without resubmission, execute fresh work and confirm retained
+rescue history. Use external execution markers. Script negative
+observations in ordinary CI. Actual boots require explicit opt-in.

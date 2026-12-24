@@ -634,6 +634,12 @@ marker and changed kernel session before starting one recovery agent on
 the original state. It checks the original process and boot identities
 over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
 
+The opt-in [two-guest qualification](adr/0047-disruptive-reboot-controller.md)
+checks unattended [service startup](adr/0048-headless-linux-service.md),
+persistent cache identity, exclusive handoff, evidence retrieval and
+repair across normal and rescue boots (Q99.4b.2a, PLAT-4, OPS-4, OPS-5,
+REL-3, REL-4, PROC-2, SEC-5, QA-1). It does not reimage either guest.
+
 Simulated reboot cases verify that the API preserves recorded outcomes
 and reports interruption for unfinished work without a runner (Q88).
 The forced restart case requires interruption. The Ubuntu orderly reboot
@@ -657,12 +663,13 @@ Q56 to Q69 come from the review after M3
 evidence for each.
 
 ### Connectivity and security
-- **Q99.4b** The [VM experiment](experiments/2026-12-recovery-roots.md)
-  verified cache continuity across separate Ubuntu roots. Does the
-  [independent state layout](recovery.md) preserve
-  rescue availability, evidence access, credentials and installation
-  across a real recovery boot and reimage with the intended mounts
-  (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?
+- **Q99.4b** The [storage experiment](experiments/2026-12-recovery-roots.md)
+  and [service qualification](experiments/2026-12-rescue-service.md)
+  verified recovery across Ubuntu guests with the intended cache mounted.
+  Do the services refuse to start with missing or incorrect storage?
+  Does the [independent state layout](recovery.md) preserve rescue
+  availability, evidence, credentials and installation across reimaging
+  and physical boot fallback (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?
 - **Q4** Is there anything the agent must refuse to do even when fully
   privileged? File requests refuse one thing so far, the removal of a
   file-system root, as a guard against a mistyped path

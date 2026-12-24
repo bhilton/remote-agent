@@ -56,8 +56,8 @@ func TestNonReturnOptIn(t *testing.T) {
 // TestGuestOptIn checks all entry points before any can reach Lima.
 func TestGuestOptIn(t *testing.T) {
 	covers(t, "QA-1", "ADR 0022", "ADR 0047")
-	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance", "force-stop-instance", "service-boot-instance"}
-	valid := map[int]string{7: names[0], 56: names[3], 70: names[6], 134: names[7], 262: names[8]}
+	names := []string{"force-restart-instance", "reboot-bundle", "reboot-evidence", "rehearsal-instance", "rehearsal-bundle", "rehearsal-evidence", "graceful-reboot-instance", "force-stop-instance", "service-boot-instance", "rescue-instance", "rescue-normal", "rescue-cache"}
+	valid := map[int]string{7: names[0], 56: names[3], 70: names[6], 134: names[7], 262: names[8], 3590: names[9]}
 	for mask := range 1 << len(names) {
 		f := flag.NewFlagSet("guest", flag.ContinueOnError)
 		for i, name := range names {
@@ -73,7 +73,7 @@ func TestGuestOptIn(t *testing.T) {
 			want := mask == expected
 			invalid := mask != 0 && valid[mask] == ""
 			if enabled != want || (err != nil) != invalid {
-				t.Errorf("flags %09b action %s enabled %t err %v", mask, restart, enabled, err)
+				t.Errorf("flags %012b action %s enabled %t err %v", mask, restart, enabled, err)
 			}
 		}
 	}
