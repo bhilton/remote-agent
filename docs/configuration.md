@@ -369,8 +369,10 @@ Start with the JSON example above. Set `state_dir` to
 remote controller. The example binds only to loopback. Provision the
 server certificate for the address the controller will use. Keep the
 certificate, private key and trusted client CA beside `agent.json`.
-From the repository root with the built Linux binary and these files
-available locally, install them as follows.
+For [persistent state](#ubuntu-with-persistent-state), follow the
+separate installation steps below before enabling the unit.
+For a local installation, run these commands from the repository root
+with the built Linux binary and credentials available.
 
 ```sh
 sudo install -m 0755 remote-agent /usr/local/bin/remote-agent
@@ -415,34 +417,87 @@ private state directory. For example, set the configuration directory
 to root:agent mode 0750, its files to root:agent mode 0640, and the state
 directory to agent:agent mode 0700. Keep the binary and unit root-owned.
 
-For reimaging, put the binary and configuration with credentials on the
-persistent volume. Use this drop-in so systemd mounts it before starting
-the agent. Use OS-local state for write performance when history
-can be discarded. To retain evidence across reimaging, provision
-[separate persistent directories](recovery.md) for normal and rescue state.
+### Ubuntu with persistent state
 
-```ini
-[Unit]
-RequiresMountsFor=/mnt/persistent/agent
+Use this profile on both the normal and rescue OS when the agent,
+credentials and [independent state directories](recovery.md) live
+on one local ext4 filesystem. The OS must be able to boot without
+that disk. For local state, the standard installation above is enough
+when history can be discarded.
 
-[Service]
-ExecStart=
-ExecStart=/mnt/persistent/agent/bin/remote-agent serve --config /mnt/persistent/agent/config/agent.json
-```
+Provision the service as root. **Install the drop-in before enabling
+the unit.** A working copy under an unmounted directory or on a
+different disk can appear ready with an empty history
+([storage experiment](experiments/2026-12-storage-failures.md)).
 
-The empty assignment clears the installed command. This example establishes
-mount ordering only. With persistent state, **do not enable automatic
-startup with this drop-in alone**. An ordinary directory or the wrong
-volume can contain a working installation with an empty history
-([measured behavior](experiments/2026-12-storage-failures.md)).
-Require the deployment to verify the exact mount, expected filesystem
-identity and writable mount before each start. Keep that check and
-the expected identity outside the cache.
+1. Reserve a root-owned mount point such as `/srv/cache`. Keep the
+   paths to the agent, configuration and state on that filesystem
+   without symlinks, stacked mounts or submounts. Restrict writes to
+   trusted principals. Verify the assigned volume independently at
+   provisioning and record its lowercase filesystem UUID outside it.
+2. Add the following entry to `/etc/fstab`. Replace `<uuid>` here and
+   in the drop-in with the recorded value. Never learn the expected
+   identity from the active mount during startup.
 
-After reimaging, restore the unit, drop-in, storage check, mount
-configuration and account permissions.
-After manual edits, run `sudo systemctl daemon-reload` and
-`sudo systemctl restart remote-agent.service`.
+   ```fstab
+   UUID=<uuid> /srv/cache ext4 defaults,nofail 0 2
+   ```
+
+3. Install the [verifier](../deploy/systemd/verify-storage) on each
+   OS from the trusted release. Keep the verifier and the service's
+   tool search path independent of the cache. The helper needs Linux
+   procfs, util-linux `findmnt`, `grep` and `awk`.
+
+   ```sh
+   sudo install -D -m 0755 deploy/systemd/verify-storage /usr/local/libexec/remote-agent/verify-storage
+   sudo systemctl daemon-reload
+   sudo systemctl start srv-cache.mount
+   sudo /usr/local/libexec/remote-agent/verify-storage /srv/cache '<uuid>'
+   ```
+
+4. Only after verification succeeds, provision the shared executable
+   and separate configurations and state. Install the shipped unit
+   and open the override for editing.
+
+   ```sh
+   sudo install -m 0644 deploy/systemd/remote-agent.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl edit remote-agent.service
+   ```
+
+   Add this override. Select the recovery configuration on the rescue OS.
+   For another mount point, derive its unit name with
+   `systemd-escape --path --suffix=mount /srv/cache` and update all
+   paths. Use a simple absolute path without spaces.
+
+   ```ini
+   [Unit]
+   Requires=srv-cache.mount
+   After=srv-cache.mount
+
+   [Service]
+   ExecCondition=/usr/local/libexec/remote-agent/verify-storage /srv/cache <uuid>
+   ExecStart=
+   ExecStart=/srv/cache/bin/remote-agent serve --config /srv/cache/normal/agent.json
+   ```
+
+5. Run `sudo systemctl daemon-reload` and
+   `sudo systemctl enable --now remote-agent.service`. Verify the
+   service is active and inspect the authenticated agent before use.
+   Restore the unit, verifier, expected UUID, drop-in, fstab entry
+   and permissions when reimaging.
+
+`nofail` allows OS startup to continue. The explicit mount dependency
+still gates the agent. The empty `ExecStart=` clears the local command.
+A failed condition can skip the service without failing the start
+command. Inspect `systemctl status srv-cache.mount remote-agent.service`
+and `journalctl -b -u srv-cache.mount -u remote-agent.service`.
+Keep the machine out of service until the intended mount is restored.
+Then start the mount and service explicitly or reboot and verify both.
+
+The check verifies mount flags at startup. It cannot guarantee later
+writes, detect disk replacement during execution or authenticate a
+cloned disk. Keep independent assignment and exclusive handoff checks.
 
 ## Command containment
 

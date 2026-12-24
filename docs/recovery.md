@@ -29,8 +29,8 @@ Never copy one history into the other or select an empty directory to
 clear an admission failure.
 
 Verify the intended volume is mounted before starting the service.
-On Linux declare the mount dependencies in the
-[service drop-in](configuration.md#account-and-storage-overrides). A missing mount
+On Ubuntu use the [persistent storage profile](configuration.md#ubuntu-with-persistent-state)
+to check mount identity and writability before each service start. A missing mount
 can leave an ordinary directory at the same path with an empty history.
 Record where the rescue OS can read normal logs and captured output.
 Keep the controller's job records and collected evidence off the machine.

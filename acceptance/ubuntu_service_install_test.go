@@ -97,17 +97,26 @@ while :; do
 done`
 
 func (r *rehearsal) cleanBootUnit(ctx context.Context) error {
-	return r.cleanBootUnitWithGuard(ctx, "")
+	return r.cleanBootUnitWithGuard(ctx, "", nil)
+}
+
+func verifierCheck(verifier []byte) string {
+	return fmt.Sprintf(`echo "%x  $f.d/verify-storage" | sha256sum -c --status -`, sha256.Sum256(verifier))
 }
 
 // A previous SSH connection cannot establish which boot owns the cache
 // when this command runs. Check the assignment before any mutation.
-func (r *rehearsal) cleanBootUnitWithGuard(ctx context.Context, guard string) error {
+func (r *rehearsal) cleanBootUnitWithGuard(ctx context.Context, guard string, verifier []byte) error {
 	if !r.created {
 		return nil
 	}
 	if r.untrusted || r.disrupted && !r.confirmed {
 		return errors.New("unsafe cleanup, private installation remains")
+	}
+	var removeVerifier string
+	if len(verifier) > 0 {
+		guard += verifierCheck(verifier) + "\n"
+		removeVerifier = " rm \"$f.d/verify-storage\"\n"
 	}
 	_, err := r.command(ctx, r.rootScript(guard+`if test -e "$f"; then
  cmp "$f" "$d/unit"
@@ -127,7 +136,7 @@ if test -d "$f.d"; then
   cmp "$f.d/override.conf" "$d/override"
   rm "$f.d/override.conf"
  fi
- rmdir "$f.d"
+`+removeVerifier+` rmdir "$f.d"
 fi
 systemctl daemon-reload
 test "$(systemctl show -p LoadState --value "$u")" = not-found

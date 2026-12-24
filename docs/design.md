@@ -178,6 +178,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   mount, its independently provisioned identity and writable mount
   options before executing the agent in either environment. Leave the
   service down when verification fails or is uncertain.
+  When Ubuntu can boot without the cache, make the mount optional
+  for OS startup and mandatory for the agent. Check it on each
+  service start (ADR 0048).
 - **OPS-5** Binaries, configuration with credentials, and state must live in
   separately configurable locations, so that binaries can be updated while
   configuration and credentials carry over

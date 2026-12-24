@@ -197,3 +197,24 @@ UUID can be copied. It cannot authenticate the contents of a writable
 cache or replace independent machine assignment. The check cannot
 detect a later mount change. Loss of the shared installation can leave
 both services unavailable, requiring intervention outside the agent.
+
+### Ubuntu persistent storage profile (Q99.4b.2b.2a)
+
+When the OS can run without the cache, use `nofail` in fstab and
+keep the default device timeout. Make the service itself require and
+start after the specific mount unit. The OS can then reach other
+management services even if the agent's mount job fails.
+
+Run a root-owned OS-local verifier as an `ExecCondition` on every
+start. Pass the absolute mount point and the UUID recorded at
+provisioning. Require a single unambiguous writable filesystem at
+that path. A normal refusal logs the reason and skips execution
+without invoking the service's crash restart policy. Restore the
+intended storage and explicitly start the service or reboot.
+
+A filtered UUID query can select a hidden filesystem. Inspect the
+kernel mount table without that filter and require one exact mount
+of the filesystem root with no mounts beneath it. Check both the
+mount and filesystem flags. Compare the mount ID with the directory
+opened at that path because a mount over its parent can hide even a
+unique entry. Keep this Linux-specific check outside the agent.
