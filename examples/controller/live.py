@@ -46,7 +46,15 @@ class _Job(Backoff):
     attempt: _Attempt | None = None
 
 
-type Message = dict[str, object] | bytes | frames.Batch | BaseException | str | None
+type Message = (
+    processes.Submission
+    | dict[str, object]
+    | bytes
+    | frames.Batch
+    | BaseException
+    | str
+    | None
+)
 
 
 @dataclass
@@ -208,7 +216,7 @@ class _Collection:
     def _fail(self, name: str, error: BaseException) -> None:
         self._stop(name)
         self._report(name, error)
-        if name in ("start", "process") or (
+        if name == "process" or (
             name == "logs" and not self.pid and "start" not in self.jobs
         ):
             raise ValueError(f"{name} failed") from error
@@ -220,9 +228,7 @@ class _Collection:
         if job and job.attempt:
             job.attempt.cancel()
 
-    def _process(self, record: dict[str, object]) -> None:
-        first = not self.pid
-        self.pid = processes.identity(record, self.request_id, self.pid)
+    def _process(self, record: dict[str, object], *, first: bool) -> None:
         if record["state"] == "finished":
             self.summary.update(processes.summary(record))
             if "logs" in self.jobs:
@@ -245,9 +251,11 @@ class _Collection:
     def _receive(self, job: _Job, message: Message) -> None:
         name = job.name
         if isinstance(message, BaseException):
-            if not isinstance(message, Exception):
+            if name == "start" or not isinstance(message, Exception):
+                if isinstance(message, processes.SubmissionRefused):
+                    del self.jobs[name]
                 raise message
-            if name != "start" and transient(message):
+            if transient(message):
                 if not job.ceiling:
                     self._report(name, f"connection lost: {message}")
                 job.lost(self.args.recovery_timeout, monotonic())
@@ -266,10 +274,17 @@ class _Collection:
             del self.jobs[name]
             self.summary[name + "_complete"] = name != "logs" or self.logs.complete
             return
-        if isinstance(message, dict):
-            del self.jobs[name]
+        if isinstance(message, (processes.Submission, dict)):
             try:
-                self._process(message)
+                if isinstance(message, processes.Submission):
+                    self.pid = message.pid
+                    message.report_recovery()
+                    record = message.record
+                else:
+                    processes.identity(message, self.request_id, self.pid)
+                    record = message
+                del self.jobs[name]
+                self._process(record, first=name == "start")
             except ValueError as exc:
                 self._report(name, exc)
                 raise
@@ -340,8 +355,12 @@ class _Collection:
             if "outcome" not in self.summary:
                 raise ValueError("results storage unavailable") from exc
         finally:
+            # The coordinator can exit while the POST worker is still blocked.
+            pending = "start" in self.jobs and not self.pid
             for name in list(self.jobs):
                 self._stop(name)
+            if pending:
+                print(processes.SUBMISSION_UNKNOWN, file=sys.stderr)
 
 
 def collect(

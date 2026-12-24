@@ -93,13 +93,22 @@ stream.
 A wait can repeat indefinitely. Ctrl+C and communication failures leave
 the remote command alone. Ctrl+C exits with status 130 and prints a
 summary only if the outcome is already known. Unconfirmed streams are
-marked incomplete. Diagnostics on standard error include known
-request and process IDs. After a transient submission failure,
+marked incomplete. Submission diagnostics on standard error include
+`request_id`, `expected_instance_id` and the process ID when known.
+After a transient submission failure,
 the controller retries with the same request ID and body for up to
 300 seconds by default. Set `--submission-recovery-timeout` to a positive,
 finite number of seconds. The interval starts at the first failure and
 limits when retries begin. An outstanding reply can still identify the
-process after expiry. If recovery expires, the command may have started.
+process after expiry. The controller reports `submission recovered` only
+after validating the request ID, process ID and state.
+
+- `Submission refused` means the agent rejected the first attempt before
+  launching the command.
+- `Submission outcome unknown` means the command may have started.
+  This includes a refusal after a lost reply, an invalid response and
+  cancellation during submission. Reconcile the original request before
+  authorizing new work. Without a result, standard output stays empty.
 
 Retain process records through recovery. If a record expires or is removed
 while the original instance is serving, a retry can run the command again.

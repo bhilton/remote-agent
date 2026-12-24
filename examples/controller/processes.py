@@ -2,6 +2,7 @@
 
 import json
 import sys
+from dataclasses import dataclass
 from threading import Event
 from time import monotonic
 
@@ -14,6 +15,28 @@ from recovery import Backoff, Recovery, transient
 DEFAULT_SUBMISSION_TIMEOUT = 300
 WAIT = "?wait=finished&timeout=60"
 WAIT_WITH_OUTPUT = WAIT + "&include_output=true"
+SUBMISSION_UNKNOWN = (
+    "Submission outcome unknown. The command may have started. "
+    "Reconcile this request before authorizing new work."
+)
+
+# Only these responses guarantee that this POST launched nothing.
+_REFUSALS = {
+    (400, "invalid_request"),
+    (403, "origin_not_allowed"),
+    (403, "host_not_allowed"),
+    (409, "agent_instance_changed"),
+    (409, "request_id_reused"),
+    (413, "request_too_large"),
+    (415, "unsupported_media_type"),
+    (503, "request_index_incomplete"),
+    (503, "containment_unavailable"),
+    (503, "cleanup_unconfirmed"),
+}
+
+
+class SubmissionRefused(ValueError):
+    """The agent refused this attempt to submit the command."""
 
 
 class _InternalError(ValueError):
@@ -40,16 +63,16 @@ def request(
     with response:
         try:
             error = response.json()["error"]
-            reason = f"{error['code']}: {error['message']}"
+            code, message = error["code"], error["message"]
+            reason = f"{code}: {message}"
         except (HTTPError, OSError, ValueError, TypeError, KeyError) as exc:
             reason = f"invalid error response: {exc}"
         else:
-            if (
-                response.status == 500
-                and error["code"] == "internal"
-                and isinstance(error["message"], str)
-            ):
-                raise _InternalError(f"HTTP 500: {reason}")
+            if isinstance(code, str) and isinstance(message, str):
+                if is_start and (response.status, code) in _REFUSALS:
+                    raise SubmissionRefused(f"HTTP {response.status}: {reason}")
+                if response.status == 500 and code == "internal":
+                    raise _InternalError(f"HTTP 500: {reason}")
         raise ValueError(f"HTTP {response.status}: {reason}")
 
 
@@ -66,6 +89,20 @@ def process(
     return process
 
 
+@dataclass(frozen=True)
+class Submission:
+    """A verified submission reply awaiting adoption by the controller."""
+
+    record: dict[str, object]
+    pid: str
+    recovery_label: str | None
+
+    def report_recovery(self) -> None:
+        """Report recovery only once cancellation can also report the process ID."""
+        if self.recovery_label:
+            print(f"{self.recovery_label} recovered id={self.pid}", file=sys.stderr)
+
+
 def start(
     pool: HTTPSConnectionPool,
     request_id: str,
@@ -75,7 +112,7 @@ def start(
     live: bool = False,
     timeout: float = DEFAULT_SUBMISSION_TIMEOUT,
     cancelled: Event | None = None,
-) -> dict[str, object]:
+) -> Submission:
     """Replay only an uncertain submission with the identical body."""
     path = "" if live else WAIT_WITH_OUTPUT
     body = json.dumps(
@@ -87,11 +124,17 @@ def start(
         }
     ).encode()
     stopped = cancelled or Event()
-    job = Backoff(f"request_id={request_id} submission")
+    ids = f"request_id={request_id} expected_instance_id={expected_instance_id}"
+    job = Backoff(f"{ids} submission")
     while True:
         try:
             # A late submission reply still resolves the outstanding request.
             record = process(pool, path, body)
+        except SubmissionRefused as exc:
+            # A refusal cannot rule out execution of an earlier attempt.
+            if job.ceiling:
+                raise ValueError(str(exc)) from exc
+            raise
         except (HTTPError, OSError) as exc:
             if stopped.is_set() or not transient(exc):
                 raise
@@ -106,13 +149,10 @@ def start(
             if stopped.wait(max(0, delay)):
                 raise
             if monotonic() >= job.deadline:
-                raise ValueError(
-                    f"submission recovery timeout, command may have started: {exc}"
-                ) from exc
+                raise ValueError(f"submission recovery timeout: {exc}") from exc
         else:
-            if job.ceiling:
-                print(f"{job.name} recovered", file=sys.stderr)
-            return record
+            pid = identity(record, request_id, "")
+            return Submission(record, pid, job.name if job.ceiling else None)
 
 
 def wait(
