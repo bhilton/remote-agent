@@ -174,6 +174,10 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   The headless Linux unit uses conventional local paths. A systemd
   drop-in can select a persistent binary and configuration and declare
   their mount dependencies ([ADR 0048](adr/0048-headless-linux-service.md)).
+  Deployments that depend on persistent state must verify the exact
+  mount, its independently provisioned identity and writable mount
+  options before executing the agent in either environment. Leave the
+  service down when verification fails or is uncertain.
 - **OPS-5** Binaries, configuration with credentials, and state must live in
   separately configurable locations, so that binaries can be updated while
   configuration and credentials carry over
@@ -666,7 +670,10 @@ evidence for each.
 - **Q99.4b** The [storage experiment](experiments/2026-12-recovery-roots.md)
   and [service qualification](experiments/2026-12-rescue-service.md)
   verified recovery across Ubuntu guests with the intended cache mounted.
-  Do the services refuse to start with missing or incorrect storage?
+  The [storage failure experiment](experiments/2026-12-storage-failures.md)
+  showed that mount ordering alone can allow unintended startup.
+  Can the deployment prevent execution in both environments under
+  all four storage faults and recover after restoration?
   Does the [independent state layout](recovery.md) preserve rescue
   availability, evidence, credentials and installation across reimaging
   and physical boot fallback (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?

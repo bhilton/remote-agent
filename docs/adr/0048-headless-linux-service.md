@@ -170,5 +170,30 @@ separate private state directories. Enable the units without starting
 them. Observe automatic startup on a subsequent boot before intervening.
 Check the effective service settings, live executable, state lock, mount
 and authenticated listener. Stop the service and confirm its cgroup
-drained before fault injection or trusted repair. Missing storage and
-actual reimaging require separate qualification.
+drained before fault injection or trusted repair. This case assumes
+healthy storage and leaves the OS images intact.
+
+## Verify persistent storage before execution (Q99.4b.2b)
+
+For normal and rescue services that require persistent state, the
+deployment must check the exact mount point, expected filesystem
+identity and writable mount before systemd runs the agent on each
+start. Keep the check and its expected identity on trusted storage
+independent of the volume being checked. Keep the mount dependency
+for ordering. If verification fails or is uncertain, leave the agent
+down until storage is restored and verified. Never fall back to an
+empty history.
+
+The [storage experiment](../experiments/2026-12-storage-failures.md)
+shows why ordering alone is insufficient. By the time the controller
+can inspect a listener, the service may have opened unintended state.
+An agent setting would also be too late to choose which executable
+systemd runs, and the configuration itself can be on the wrong volume.
+Keep this policy in the deployment so the generic unit can also serve
+installations with local storage.
+
+This check addresses provisioning mistakes at startup. A filesystem
+UUID can be copied. It cannot authenticate the contents of a writable
+cache or replace independent machine assignment. The check cannot
+detect a later mount change. Loss of the shared installation can leave
+both services unavailable, requiring intervention outside the agent.
