@@ -675,8 +675,9 @@ evidence for each.
   verified recovery across Ubuntu guests with the intended cache mounted.
   The [storage failure experiment](experiments/2026-12-storage-failures.md)
   showed that mount ordering alone can allow unintended startup.
-  Can the deployment prevent execution in both environments under
-  all four storage faults and recover after restoration?
+  The [guarded profile](experiments/2026-12-storage-guard.md) prevented
+  execution under all four faults and recovered after restoration.
+  Can the host repeat this qualification automatically in both environments?
   Does the [independent state layout](recovery.md) preserve rescue
   availability, evidence, credentials and installation across reimaging
   and physical boot fallback (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?

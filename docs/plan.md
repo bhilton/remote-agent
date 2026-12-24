@@ -182,7 +182,9 @@ The [Q99.4b.2b.1 experiment](experiments/2026-12-storage-failures.md)
 measures startup with missing, incorrect and read-only storage.
 The [Ubuntu storage profile](configuration.md#ubuntu-with-persistent-state)
 checks the mounted volume before execution on normal and rescue boots
-(Q99.4b.2b.2a). Repeatable host qualification of the four storage faults
+(Q99.4b.2b.2a). The [measurements](experiments/2026-12-storage-guard.md)
+cover the four faults, restoration, healthy recovery and hosted test cost.
+Repeatable host qualification of the four storage faults
 remains open (Q99.4b.2b.2b).
 Reimaging and physical deployment qualification remain open
 (Q99.4b.3 and Q99.4b.4).
