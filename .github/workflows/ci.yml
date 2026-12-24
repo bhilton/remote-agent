@@ -106,14 +106,6 @@ jobs:
         run: go test -race ./...
         env:
           CGO_ENABLED: "1"
-      - name: Measure Q99.4a in isolation
-        shell: bash
-        run: |
-          go test -count=3 -v -run '^TestIndependentRecovery$' ./acceptance
-          CGO_ENABLED=1 go test -race -count=3 -v -run '^TestIndependentRecovery$' ./acceptance
-          dir=$(mktemp -d)
-          tar -xzf "${{ steps.portable.outputs.archive }}" -C "$dir"
-          "$dir/acceptance.test$(go env GOEXE)" -test.v -test.count=3 -test.run='^TestIndependentRecovery$'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check the Python controller
         shell: bash

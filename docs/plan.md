@@ -171,7 +171,9 @@ from an uncertain outcome in Python and exercises disconnects with
 retained and independent state. [Controller test timings](experiments/2026-12-controller-recovery-ci.md)
 cover the new cases. Q99.4a exercises [independent recovery state](recovery.md)
 with damaged request indexes and evidence collection over mutual TLS.
-Qualification across a real recovery boot and reimage remains open (Q99.4b).
+[Hosted timings](experiments/2026-12-independent-recovery-ci.md) cover
+the case. Qualification across a real recovery boot and reimage remains
+open (Q99.4b).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
