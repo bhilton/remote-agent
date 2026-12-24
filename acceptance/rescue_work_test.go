@@ -182,7 +182,10 @@ func (r *rescueRun) replyFailure(err error) error {
 	if err == nil {
 		err = errors.New("no response within observation budget")
 	}
-	if _, ok := errors.AsType[*client.Error](err); ok || errors.Is(err, invalidReply) {
+	// Missing evidence and an unexplained server error cannot by themselves
+	// establish that a previously observed command violated its contract.
+	e, response := errors.AsType[*client.Error](err)
+	if errors.Is(err, invalidReply) || response && e.StatusCode != http.StatusNotFound && e.StatusCode != http.StatusInternalServerError {
 		r.result.classification = "failed"
 	} else if r.result.classification != "failed" {
 		r.result.classification = "inconclusive"
