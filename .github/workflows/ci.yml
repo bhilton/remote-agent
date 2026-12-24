@@ -106,6 +106,14 @@ jobs:
         run: go test -race ./...
         env:
           CGO_ENABLED: "1"
+      - name: Measure storage checks
+        shell: bash
+        run: |
+          for race in false true; do
+            echo "Sampling race=$race"
+            if [[ "$race" == true ]]; then export CGO_ENABLED=1; fi
+            go test -race="$race" -count=5 -json -run '^Test(StorageGuard|RescueCondition|RescueCleanup)$' ./acceptance | grep -E '"Action":"(run|pass|fail)"' | grep -E '"Test":"Test[A-Za-z]+"'
+          done
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check the Python controller
         shell: bash
