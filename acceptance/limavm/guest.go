@@ -63,6 +63,10 @@ type Instance struct {
 	Name, Status, VMType, Arch, Dir, SSHAddress, SSHConfigFile string
 	SSHLocalPort                                               int
 	Config                                                     struct{ Plain bool }
+	AdditionalDisks                                            []struct {
+		Name   string
+		Format *bool
+	}
 }
 
 // ErrTransient indicates a temporarily unavailable guest.
@@ -78,6 +82,19 @@ func (x *Guest) Inspect(ctx context.Context) (Instance, error) {
 		return g, errors.Join(ErrTrust, err)
 	}
 	return g, err
+}
+
+// Stopped checks a provisioned guest before pinning its last SSH configuration
+// or transferring its disk. An unreachable running guest is not stopped.
+func (x *Guest) Stopped(ctx context.Context) (Instance, error) {
+	g, err := x.list(ctx, true)
+	if err != nil {
+		return g, err
+	}
+	if g.Status != "Stopped" {
+		return g, fmt.Errorf("expected stopped guest %s, got %s", x.Name, g.Status)
+	}
+	return g, checkProfile(g)
 }
 
 // Status checks the pinned assignment even when there is no SSH endpoint.
@@ -128,6 +145,10 @@ func checkSSH(g Instance) error {
 	if g.Status != "Running" {
 		return fmt.Errorf("%w: %s", ErrTransient, g.Status)
 	}
+	return checkProfile(g)
+}
+
+func checkProfile(g Instance) error {
 	if g.VMType != "vz" || g.Arch != "aarch64" || !g.Config.Plain ||
 		g.SSHAddress != "127.0.0.1" || g.SSHLocalPort < 1 || g.SSHLocalPort > 65535 || g.SSHConfigFile != filepath.Join(g.Dir, "ssh.config") {
 		return errors.New("expected a plain VZ ARM64 instance with local SSH")

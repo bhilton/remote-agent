@@ -97,13 +97,19 @@ while :; do
 done`
 
 func (r *rehearsal) cleanBootUnit(ctx context.Context) error {
+	return r.cleanBootUnitWithGuard(ctx, "")
+}
+
+// A previous SSH connection cannot establish which boot owns the cache
+// when this command runs. Check the assignment before any mutation.
+func (r *rehearsal) cleanBootUnitWithGuard(ctx context.Context, guard string) error {
 	if !r.created {
 		return nil
 	}
 	if r.untrusted || r.disrupted && !r.confirmed {
 		return errors.New("unsafe cleanup, private installation remains")
 	}
-	_, err := r.command(ctx, r.rootScript(`if test -e "$f"; then
+	_, err := r.command(ctx, r.rootScript(guard+`if test -e "$f"; then
  cmp "$f" "$d/unit"
  cmp "$f.d/override.conf" "$d/override"
  group=$(systemctl show -p ControlGroup --value "$u")

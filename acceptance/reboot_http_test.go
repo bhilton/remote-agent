@@ -66,7 +66,12 @@ func (tr rebootTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, oversizedReply
 	}
 	// Validation errors can contain the entire response, including workload data.
-	if !json.Valid(body) || tr.api.check(req, resp.StatusCode, resp.Header, body) != nil {
+	if resp.Header.Get("Content-Type") == byteStream {
+		if req.Method != http.MethodGet || req.URL.Path != "/v1/files/content" ||
+			tr.api.checkStream(req, resp.StatusCode, byteStream) != nil {
+			return nil, invalidReply
+		}
+	} else if !json.Valid(body) || tr.api.check(req, resp.StatusCode, resp.Header, body) != nil {
 		return nil, invalidReply
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))

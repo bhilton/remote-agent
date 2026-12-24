@@ -634,6 +634,12 @@ marker and changed kernel session before starting one recovery agent on
 the original state. It checks the original process and boot identities
 over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
 
+The opt-in [two-guest qualification](adr/0047-disruptive-reboot-controller.md)
+checks unattended [service startup](adr/0048-headless-linux-service.md),
+persistent cache identity, exclusive handoff, evidence retrieval and
+repair across normal and rescue boots (Q99.4b.2a, PLAT-4, OPS-4, OPS-5,
+REL-3, REL-4, PROC-2, SEC-5, QA-1). It does not reimage either guest.
+
 Simulated reboot cases verify that the API preserves recorded outcomes
 and reports interruption for unfinished work without a runner (Q88).
 The forced restart case requires interruption. The Ubuntu orderly reboot
