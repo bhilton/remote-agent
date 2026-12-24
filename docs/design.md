@@ -515,11 +515,22 @@ An interrupted outcome is final (REL-2, ADR 0029).
 The example consumes the published HTTP contract. Record any gap under Open
 questions before building on the affected operation.
 
-The project will ship a small, supported Python client (Q35, ADR 0021).
-It will provide typed HTTP operations, mutual TLS, structured errors and
-streaming with offsets and cursors. Callers control connection reuse,
-timeouts and retries. The example will use the package and retain its
-own recovery budgets, verification policy and evidence storage.
+### Supported Python client
+
+The planned Python package provides synchronous typed operations over
+mutual TLS, structured errors and streams with byte offsets and opaque
+cursors ([ADR 0054](adr/0054-python-client.md)). Threads may share a
+client within a worker process. Losing a worker leaves its remote
+commands tracked and other clients able to manage them. The caller
+controls connection reuse, timeouts and retries. An explicit replay
+keeps the immutable request and its inspected instance ID.
+
+The framework checks the exact agent pin before preparing a workspace.
+Inspection, operational diagnostics and the M8 release switch must work
+across supported pin pairs. The controller deployment includes the
+matching wheel and separate binaries for all target platforms. The
+example will consume the installed wheel while retaining its own
+recovery budgets, verification policy and evidence storage.
 
 ## 5. Testing strategy
 The acceptance suite is written in Go and tests the agent only through its
@@ -860,11 +871,13 @@ evidence for each.
 - **Q19** What is explicitly out of scope (scheduling, provisioning, power
   control, result parsing, managing cached test assets)?
 - **Q20** License and distribution model.
-- **Q87** How should the supported Python client expose calls and streams,
-  and which Python and agent versions will it support? Decide packaging,
-  distribution and compatibility before implementation (Q20, Q35).
 
 ### Resolved
+- **Q87** [ADR 0054](adr/0054-python-client.md) settles the Python
+  interface, runtime support, mixed-version recovery and release artifacts
+  for Q35. The [implementation plan](plan.md#supported-python-client)
+  starts with inspection through an installed wheel. Q20 remains open
+  for licensing and wider distribution.
 - **Q67** Recovery and publication rules protect request identity
   (Q67.1–3, ADR 0027). The runner verifies its selected release (Q67.4,
   ADR 0009). Historical records and cursors exercise compatibility
