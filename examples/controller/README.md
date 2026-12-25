@@ -1,6 +1,8 @@
 # Inspect the agent, run a command or transfer a file
 
-From this directory, use uv with Python 3.14 or later. Supply the HTTPS
+Run the example from this directory in the repository's uv workspace
+with Python 3.14 or later. It uses the matching [Python client](../../python/README.md)
+for inspection and HTTPS setup. Supply the HTTPS
 origin, the issuing agent CA bundle, and a client certificate and matching
 unencrypted private key. For a command, use an argument list after `--`. The executable
 and arguments refer to the target machine. First [inspect the agent](#inspect-the-agent)
@@ -31,9 +33,12 @@ uv run --locked controller.py --agent https://127.0.0.1:8443 \
 ```
 
 This action makes one `GET /v1/agent` without redirects or retries. It prints
-the full JSON object and exits 0 even when readiness is false. A request
-failure, unexpected status, malformed response or missing, empty or
-non-string `instance_id` gives exit 2.
+the full JSON object, including fields added by newer agents, and exits
+0 even when readiness is false. The client validates version, OS,
+architecture and any other known fields present. The CLI also requires
+a nonempty string `instance_id`. A failed request, unexpected status or
+invalid description gives exit 2 with a diagnostic on stderr and empty
+stdout. The library alone can identify a release without an instance ID.
 
 Check the intended environment, including `boot_mode`, before recording
 `instance_id`. Compare this opaque string for exact equality to detect a
@@ -298,9 +303,10 @@ uv run --locked mypy .
 uv run --locked pytest
 ```
 
-For the native integration exercise set `CONTROLLER_INTEGRATION=1` in the
-environment and run `go test -count=1 -run '^TestController$' ../../acceptance`.
-The harness builds the agent and a test command and provisions temporary
-credentials. Set `UV_PYTHON` to select the same interpreter for all steps.
+For the native integration exercise set `PYTHON_CLIENT_INTEGRATION=1` in the
+environment and run `go test -count=1 -run '^TestPythonClient$' ../../acceptance`.
+The harness installs the wheel in a fresh environment for both the client
+and the example. It builds the agent and a test command and provisions
+temporary credentials. Set `UV_PYTHON` to select the interpreter for all steps.
 Where Make is available, `make help` lists shortcuts and `make all` runs
 the checks and integration exercise.

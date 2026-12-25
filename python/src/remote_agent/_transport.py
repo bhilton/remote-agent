@@ -42,6 +42,36 @@ def _origin(value: str) -> tuple[str, int | None]:
     return origin.hostname, port
 
 
+def _pool(
+    origin: str,
+    *,
+    ca: Path,
+    cert: Path,
+    key: Path,
+    connect_timeout: float,
+    read_timeout: float,
+) -> HTTPSConnectionPool:
+    host, port = _origin(origin)
+    for timeout in (connect_timeout, read_timeout):
+        # Even finite values can overflow the socket's native time type.
+        if isinstance(timeout, bool) or not 0 < timeout <= TIMEOUT_MAX:
+            raise ConfigurationError(
+                f"timeouts must be positive and at most {TIMEOUT_MAX} seconds"
+            )
+    # urllib3 validates host syntax both here and when opening the socket.
+    try:
+        return HTTPSConnectionPool(
+            host,
+            port=port,
+            ssl_context=tls_context(ca, cert, key),
+            assert_hostname=False,
+            timeout=Timeout(connect=connect_timeout, read=read_timeout),
+            block=False,
+        )
+    except exceptions.LocationParseError as exc:
+        raise ConfigurationError("invalid HTTPS origin") from exc
+
+
 class Transport:
     """Own the connection pool for one client."""
 
@@ -55,34 +85,23 @@ class Transport:
         connect_timeout: float,
         read_timeout: float,
     ) -> None:
-        host, port = _origin(origin)
-        for timeout in (connect_timeout, read_timeout):
-            # Even finite values can overflow the socket's native time type.
-            if isinstance(timeout, bool) or not 0 < timeout <= TIMEOUT_MAX:
-                raise ConfigurationError(
-                    f"timeouts must be positive and at most {TIMEOUT_MAX} seconds"
-                )
         # Pool closure checks and detaches its queue in separate steps.
         self._close_lock = Lock()
-        # urllib3 validates host syntax both here and when opening the socket.
-        try:
-            self._pool = HTTPSConnectionPool(
-                host,
-                port=port,
-                ssl_context=tls_context(ca, cert, key),
-                assert_hostname=False,
-                timeout=Timeout(connect=connect_timeout, read=read_timeout),
-                block=False,
-            )
-        except exceptions.LocationParseError as exc:
-            raise ConfigurationError("invalid HTTPS origin") from exc
+        self._pool = _pool(
+            origin,
+            ca=ca,
+            cert=cert,
+            key=key,
+            connect_timeout=connect_timeout,
+            read_timeout=read_timeout,
+        )
 
     def close(self) -> None:
         """Discard idle connections and refuse further requests."""
         with self._close_lock:
             self._pool.close()
 
-    def inspect(self) -> object:
+    def inspect(self) -> dict[str, object]:
         """Fetch one JSON description without retrying or following redirects."""
         try:
             with self._pool.urlopen(
@@ -111,6 +130,8 @@ class Transport:
         except (ValueError, RecursionError) as exc:
             raise ProtocolError(f"invalid JSON in HTTP {status} response") from exc
         if status == 200:
+            if not isinstance(data, dict):
+                raise ProtocolError("expected an agent object")
             return data
         if 400 <= status < 600:
             match data:

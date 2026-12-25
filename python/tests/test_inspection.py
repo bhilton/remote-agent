@@ -87,9 +87,3 @@ def test_invalid_observation(field: str, value: object) -> None:
     """Do not coerce incompatible values or silently discard them."""
     with pytest.raises(ProtocolError, match=field):
         _decode({**FULL, field: value})
-
-
-def test_non_object() -> None:
-    """An inspection reply must be a single object."""
-    with pytest.raises(ProtocolError):
-        _decode([FULL])

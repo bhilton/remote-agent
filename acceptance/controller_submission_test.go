@@ -23,8 +23,7 @@ func controllerSubmission(t *testing.T, a *Agent, command func(*testing.T, strin
 	root := t.TempDir()
 	mark, results := filepath.Join(root, "ran"), filepath.Join(root, "results")
 	gate := newGate(t)
-	// On failure uv can exit before Python closes the pipes. Bound both
-	// the controller's retry loop and the wait for inherited handles.
+	// Bound both the controller's retry loop and the wait for inherited handles.
 	cmd := command(t, results, steps("mark:"+mark, "await:"+gate.path, "out:done"),
 		"--submission-recovery-timeout", strconv.Itoa(int(processTimeout/time.Second)))
 	cmd.WaitDelay = processTimeout

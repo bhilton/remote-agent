@@ -1,6 +1,7 @@
 """Typed inspection snapshots for current agents and mixed-version recovery."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -51,10 +52,7 @@ def _check_timestamp(value: str) -> None:
         raise ProtocolError("invalid started_at") from exc
 
 
-def _decode(data: object) -> AgentInfo:
-    if not isinstance(data, dict):
-        raise ProtocolError("expected an agent object")
-
+def _decode(data: Mapping[str, object]) -> AgentInfo:
     def text(name: str, *choices: str) -> str:
         value = data.get(name)
         if not isinstance(value, str) or (not value and name != "boot_id"):

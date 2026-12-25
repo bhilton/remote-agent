@@ -7,7 +7,7 @@ help:
 	@echo 'typecheck    Run strict mypy'
 	@echo 'test         Run pytest'
 	@echo 'check        Run lint, typecheck and test'
-	@echo 'integration  Exercise the controller against the agent'
+	@echo 'integration  Exercise the installed wheel and controller against the agent'
 	@echo 'all          Run check and integration'
 
 sync:
@@ -30,6 +30,6 @@ test:
 check: lint typecheck test
 
 integration:
-	CONTROLLER_INTEGRATION=1 go test -count=1 -run '^TestController$$' ../../acceptance
+	PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$$' ../../acceptance
 
 all: check integration

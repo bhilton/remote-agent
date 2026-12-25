@@ -4,106 +4,41 @@ import argparse
 import base64
 import json
 import math
-import re
 import ssl
 import sys
 import uuid
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
-from cryptography import x509
-from cryptography.exceptions import UnsupportedAlgorithm
-from urllib3 import HTTPSConnectionPool, Timeout
-from urllib3.exceptions import (
-    HTTPError,
-    SSLError,
-)
+from urllib3 import HTTPSConnectionPool
+from urllib3.exceptions import HTTPError, SSLError
 
 import live
 import processes
 import transfers
 from recovery import Recovery, storage_failed
-
-CERTIFICATE = re.compile(
-    rb"-----BEGIN CERTIFICATE-----\s+[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----"
-)
+from remote_agent import Client, RemoteAgentError, TLSError, _transport
 
 
-def _reject_password() -> str:
-    # Without a callback OpenSSL prompts on the controlling terminal.
-    raise ValueError("client key must be unencrypted")
-
-
-def _tls(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    # An explicitly trusted issuing CA can itself be an intermediate.
-    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-    try:
-        bundle = ca.read_bytes()
-        # Both PEM readers can skip unrelated text between valid blocks.
-        blocks = CERTIFICATE.findall(bundle)
-        if not blocks or CERTIFICATE.sub(b"", bundle).strip():
-            raise ValueError("expected only PEM certificates")
-        for block in blocks:
-            certificate = x509.load_pem_x509_certificate(block)
-            constraints = certificate.extensions.get_extension_for_class(
-                x509.BasicConstraints
-            )
-            if not constraints.value.ca:
-                raise ValueError("certificate is not a CA")
-        context.load_verify_locations(cadata=b"\n".join(blocks).decode("ascii"))
-    except (
-        OSError,
-        ValueError,
-        x509.ExtensionNotFound,
-        x509.DuplicateExtension,
-        UnsupportedAlgorithm,
-    ) as exc:
-        raise ValueError(f"invalid CA bundle: {exc}") from exc
-    context.load_cert_chain(cert, key, password=_reject_password)
-    return context
-
-
-def _connect(
-    agent: str, ca: Path, cert: Path, key: Path, connect: float, read: float
-) -> HTTPSConnectionPool:
-    origin = urlsplit(agent)
-    if (
-        origin.scheme != "https"
-        or not origin.hostname
-        or origin.username is not None
-        or origin.query
-        or origin.fragment
-        or origin.path not in ("", "/")
-    ):
-        raise ValueError("--agent requires an HTTPS origin")
-    return HTTPSConnectionPool(
-        origin.hostname,
-        port=origin.port,
-        ssl_context=_tls(ca, cert, key),
-        assert_hostname=False,
-        timeout=Timeout(
-            connect=connect,
-            read=read,
-        ),
+def _connect(args: argparse.Namespace) -> Client | HTTPSConnectionPool:
+    # Share the client's pool setup until the remaining workflows migrate.
+    factory = Client if args.inspect else _transport._pool
+    return factory(
+        args.agent,
+        ca=args.ca,
+        cert=args.cert,
+        key=args.key,
+        connect_timeout=args.connect_timeout,
+        read_timeout=args.read_timeout,
     )
 
 
-def _inspect(pool: HTTPSConnectionPool) -> dict[str, object]:
-    # Preloading can close the response before entering its context manager.
-    with pool.urlopen(
-        "GET", "/v1/agent", retries=False, redirect=False, preload_content=False
-    ) as response:
-        if response.status != 200:
-            raise ValueError(f"HTTP {response.status}")
-        info = response.json()
-    if not isinstance(info, dict):
-        raise ValueError("expected an agent object")
-    instance = info.get("instance_id")
-    if not isinstance(instance, str) or not instance:
+def _inspect(client: Client) -> dict[str, object]:
+    info, document = client._inspect_document()
+    # The CLI supplies the identity used to bind a later command.
+    if not info.instance_id:
         raise ValueError("missing or invalid instance_id")
-    return info
+    return document
 
 
 def _size(stream: object) -> int:
@@ -339,19 +274,12 @@ def main(argv: list[str]) -> int:
     elif args.download:
         diagnostic = f"download (partial path {args.download[1]}.part)"
     try:
-        with _connect(
-            args.agent,
-            args.ca,
-            args.cert,
-            args.key,
-            args.connect_timeout,
-            args.read_timeout,
-        ) as pool:
+        with _connect(args) as pool:
+            if isinstance(pool, Client):
+                print(json.dumps(_inspect(pool)))
+                return 0
             if not args.results:
-                result = (
-                    _inspect(pool) if args.inspect else transfers.transfer(pool, args)
-                )
-                print(json.dumps(result))
+                print(json.dumps(transfers.transfer(pool, args)))
                 return 0
             args.results.mkdir()
             if args.live or args.log:
@@ -395,10 +323,10 @@ def main(argv: list[str]) -> int:
             print(json.dumps(summary))
         print(f"{diagnostic}: cancelled", file=sys.stderr)
         return 130
-    except (SSLError, ssl.SSLError) as exc:
+    except (TLSError, SSLError, ssl.SSLError) as exc:
         print(f"{diagnostic}: TLS failure: {exc}", file=sys.stderr)
         return 2
-    except (ValueError, OSError, HTTPError) as exc:
+    except (RemoteAgentError, ValueError, OSError, HTTPError) as exc:
         print(f"{diagnostic}: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(summary))

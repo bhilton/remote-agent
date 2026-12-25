@@ -100,4 +100,5 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks an untrusted CA and
-an unavailable agent.
+an unavailable agent. The [example controller](../examples/controller/README.md)
+then runs its HTTPS workflows using the same installed wheel.

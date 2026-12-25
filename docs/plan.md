@@ -197,8 +197,9 @@ disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Q87.1 settled the [supported Python client](#supported-python-client)
 design. Q87.2a delivers [inspection and explicit version checks](../python/README.md)
-through an installed wheel. Next, migrate the example's inspection and
-shared transport in Q87.2b.
+through an installed wheel. Q87.2b shares inspection and HTTPS setup
+with the example and exercises both consumers against the same wheel.
+Next, implement command execution and process management in Q87.3.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -447,7 +448,7 @@ policies and exercise each migrated workflow against real agents.
   environment. Check consumer type information and exercise mutual TLS,
   transport timeouts, structured errors, inspection and explicit version
   checks on Python 3.14 and 3.15 on Linux and Windows (SEC-5, OPS-8).
-- [ ] **Q87.2b — Migrate the example.** Use the installed client for
+- [x] **Q87.2b — Migrate the example.** Use the installed client for
   inspection and share transport and credential handling. Preserve the
   CLI's instance ID requirement. Remove duplicate code, complete lifecycle
   and compatibility coverage and measure the combined CI cost.

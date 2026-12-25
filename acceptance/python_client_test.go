@@ -12,14 +12,19 @@ import (
 	"testing"
 )
 
-// TestPythonClient checks the built wheel against an independently decoded
-// HTTPS response, including all observations available on this platform.
+// TestPythonClient exercises one installed wheel directly and through the example.
 func TestPythonClient(t *testing.T) {
-	covers(t, "SEC-5", "OPS-8", "QA-1", "ADR 0054")
+	covers(t, "CONN-4", "SEC-5", "OPS-8", "QA-1", "ADR 0054")
 	if os.Getenv("PYTHON_CLIENT_INTEGRATION") != "1" {
 		t.Skip("run with the installed Python client exercise")
 	}
 	python, consumer := installPythonClient(t)
+	t.Run("consumer", func(t *testing.T) { pythonConsumer(t, python, consumer) })
+	t.Run("controller", func(t *testing.T) { pythonController(t, python) })
+}
+
+// Compare every observation available on this platform with the Go client's.
+func pythonConsumer(t *testing.T, python, consumer string) {
 	dir := filepath.Dir(consumer)
 	s := provision(t)
 	cfg := s.config(t)

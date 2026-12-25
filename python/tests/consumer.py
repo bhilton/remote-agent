@@ -2,9 +2,11 @@
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
+from threading import Barrier
 from typing import assert_type
 
 import remote_agent
@@ -52,6 +54,18 @@ def main() -> None:
             assert (error.expected, error.actual) == ("different", info.version)
         else:
             raise AssertionError("accepted a different release")
+
+        # A failed version check must leave inspection available to all workers.
+        ready = Barrier(2, timeout=5)
+
+        def inspect() -> AgentInfo:
+            ready.wait()
+            return agent.inspect()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            inspections = [pool.submit(inspect) for _ in range(2)]
+            for future in inspections:
+                assert future.result() == info
         print(json.dumps({k: v for k, v in asdict(info).items() if v is not None}))
 
 

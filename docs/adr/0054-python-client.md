@@ -40,6 +40,23 @@ and context management. Close streams and the client deterministically.
 Discard an interrupted connection before reuse. There is no guarantee
 that closing a client interrupts every blocked call in another thread.
 
+### Example integration (Q87.2b)
+
+`Client.inspect()` is the sole public inspection method. The
+[example CLI](0045-first-controller.md) must preserve fields unknown to
+the wheel and distinguish an absent observation from a JSON null.
+Reconstructing the document from a snapshot loses that distinction.
+A second request could reach a replacement agent. A private helper
+therefore returns both the validated snapshot and the original object
+from one response. Keep the object out of the immutable snapshot.
+
+The example and wheel come from the same revision. Confine the example's
+private imports to its connection and inspection adapter. Share pool
+construction until the remaining workflows use typed operations in
+Q87.3 through Q87.5. Keep their response handling and retry decisions
+in the example during migration. Neither the pool nor the wire document
+is part of the supported framework interface.
+
 ### Submission and observation
 
 Build a frozen, keyword-only `StartRequest` before calling

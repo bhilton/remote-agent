@@ -24,8 +24,11 @@ including validity, and disable only hostname matching in both the context
 and urllib3 (ADR 0008). Present the supplied client chain and unencrypted
 key. A bad credential fails without prompting.
 
-For OPS-8, `--inspect` reads `GET /v1/agent` once and prints the agent
-description. Require a nonempty string `instance_id` ([ADR 0053](0053-serving-instance-identity.md)).
+For OPS-8, `--inspect` uses the [Python client](0054-python-client.md)
+to read `GET /v1/agent` once. Print the complete object, including
+unknown fields. Require valid version, OS and architecture, valid
+known observations and a nonempty string `instance_id`
+([ADR 0053](0053-serving-instance-identity.md)).
 Leave the decision about assignment, environment and readiness to the
 orchestrator so it can inspect an agent that refuses new work.
 

@@ -282,14 +282,13 @@ The design is in `docs/design.md`, and decisions are recorded in
 - `python/`: the typed Python client (ADR 0054). Use the root uv workspace
   lock for both Python projects. Run the [client checks](python/README.md#development)
   including `PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$' ./acceptance`
-  from the repository root for the installed wheel. Workspace imports
-  can hide missing package files or type information.
-- `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
-  contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
-  mypy and pytest. From that directory run `make all` or the portable
-  commands in its README. The integration exercise requires
-  `CONTROLLER_INTEGRATION=1` and `go test -count=1` because Go's test
-  cache does not track the Python sources. CI runs it on Linux and Windows.
+  from the repository root. The consumer and example must use the same
+  installed wheel because workspace imports can hide packaging failures.
+  Go's test cache does not track the Python sources.
+- `examples/controller/`: Python 3.14+ consumer of the client and HTTPS
+  contract (ADR 0045). Run `make all` there or use its README. Keep
+  private package access confined to inspection and connection setup
+  (ADR 0054). Remove direct pool use as each workflow migrates.
 - Keep Linux REL-4 tests opt-in on disposable hosts. Install the shipped
   unit with only an `ExecStart` override for root. Only the ordinary service
   also overrides `User` and `Group`. Never supply delegation or restart

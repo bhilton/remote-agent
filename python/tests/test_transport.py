@@ -1,5 +1,6 @@
 """Exercise request, response and lifecycle rules without a live agent."""
 
+import json
 import ssl
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,9 @@ from urllib3 import HTTPResponse, exceptions
 from remote_agent import (
     AgentConnectionError,
     AgentError,
+    AgentInfo,
     AgentTimeoutError,
+    Client,
     ConfigurationError,
     ProtocolError,
     TLSError,
@@ -109,6 +112,33 @@ def test_inspect(pool: MagicMock) -> None:
     )
 
 
+def test_inspection_document(pool: MagicMock) -> None:
+    """Keep the example's complete response and typed snapshot from one request."""
+    identity = {"os": "linux", "arch": "arm64"}
+    expected = {
+        **identity,
+        "version": "2",
+        "request_index_complete": False,
+        "future": {"observations": [None, False]},
+    }
+    pool.urlopen.side_effect = [
+        _reply(json.dumps({**identity, "version": "1"}).encode()),
+        _reply(json.dumps(expected).encode()),
+    ]
+    with Client(
+        "https://target", ca=Path("ca"), cert=Path("cert"), key=Path("key")
+    ) as client:
+        assert client.inspect().version == "1"
+        info, document = client._inspect_document()
+        assert pool.urlopen.call_count == 2
+        assert document == expected
+        document.clear()
+        assert info == AgentInfo(
+            os="linux", arch="arm64", version="2", request_index_complete=False
+        )
+    pool.close.assert_called_once_with()
+
+
 def test_concurrent_requests(pool: MagicMock) -> None:
     """One pending request must allow another to make progress."""
     both = Barrier(2, timeout=5)
@@ -175,6 +205,7 @@ def test_agent_error(pool: MagicMock) -> None:
         (302, b"{}"),
         (200, b"\xff"),
         (200, b"{"),
+        (200, b'[{"version":"1","os":"linux","arch":"arm64"}]'),
         (500, b"{}"),
         (503, b'{"error":{"code":1,"message":"detail"}}'),
         (500, b'{"error":{"code":"internal"}}'),
