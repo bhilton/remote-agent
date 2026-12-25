@@ -1,0 +1,94 @@
+//go:build !acceptance_bundle
+
+package acceptance
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"testing"
+)
+
+// TestPythonClient checks the built wheel against an independently decoded
+// HTTPS response, including all observations available on this platform.
+func TestPythonClient(t *testing.T) {
+	covers(t, "SEC-5", "OPS-8", "QA-1", "ADR 0054")
+	if os.Getenv("PYTHON_CLIENT_INTEGRATION") != "1" {
+		t.Skip("run with the installed Python client exercise")
+	}
+	python, consumer := installPythonClient(t)
+	dir := filepath.Dir(consumer)
+	s := provision(t)
+	cfg := s.config(t)
+	settings := append(s.settings(), portableContainment)
+	a := startWithCredentials(t, cfg, settings...)
+	inspect := func(target *Agent) {
+		t.Helper()
+		info, err := target.Client.Agent(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := json.Marshal(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := runPythonCommand(t, dir, python, "-I", consumer, target.BaseURL, s.dir, "inspect")
+		var expected, actual map[string]any
+		if json.Unmarshal(want, &expected) != nil || json.Unmarshal(got, &actual) != nil || !reflect.DeepEqual(actual, expected) {
+			t.Fatalf("inspection %s, want %s", got, want)
+		}
+	}
+	inspect(a)
+	runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "untrusted")
+	a.Kill()
+	runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "offline")
+	b := startWithCredentials(t, cfg, append(settings, withSetting("listen", a.Listen.Address))...)
+	if b.BaseURL != a.BaseURL || b.InstanceID == a.InstanceID {
+		t.Fatalf("unexpected replacement from %s %s to %s %s", a.BaseURL, a.InstanceID, b.BaseURL, b.InstanceID)
+	}
+	inspect(b)
+}
+
+func installPythonClient(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	runPythonCommand(t, "..", "uv", "build", "--package", "remote-agent-client", "--wheel", "--out-dir", dir)
+	wheels, err := filepath.Glob(filepath.Join(dir, "*.whl"))
+	if err != nil || len(wheels) != 1 {
+		t.Fatalf("expected one wheel, got %v: %v", wheels, err)
+	}
+	constraints := filepath.Join(dir, "constraints.txt")
+	runPythonCommand(t, "..", "uv", "export", "--locked", "--package", "remote-agent-client", "--no-dev", "--no-emit-workspace", "--no-hashes", "--output-file", constraints)
+	runPythonCommand(t, "..", "uv", "venv", filepath.Join(dir, "env"))
+	python := filepath.Join(dir, "env", "bin", "python")
+	if runtime.GOOS == "windows" {
+		python = filepath.Join(dir, "env", "Scripts", "python.exe")
+	}
+	runPythonCommand(t, dir, "uv", "pip", "install", "--python", python, "--constraints", constraints, wheels[0])
+	// Keep both imports and type resolution outside the source tree.
+	source, err := os.ReadFile("../python/tests/consumer.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer := filepath.Join(dir, "consumer.py")
+	if err := os.WriteFile(consumer, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	runPythonCommand(t, "..", "uv", "run", "--locked", "--package", "remote-agent-client", "mypy", "--strict", "--python-executable", python, consumer)
+	return python, consumer
+}
+
+func runPythonCommand(t *testing.T, cwd, name string, args ...string) []byte {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), name, args...)
+	cmd.Dir = cwd
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+	}
+	return out
+}

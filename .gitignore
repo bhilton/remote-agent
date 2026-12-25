@@ -9,3 +9,12 @@
 /testprog
 *.exe
 *.test
+
+# Python workspace
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+/dist/
+/python/dist/
