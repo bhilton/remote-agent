@@ -110,10 +110,11 @@ Do not silently repeat operations that can cause side effects.
 The application owns outage budgets, verification policy, evidence
 layout, orchestration and integration with other backends.
 
-Design packaging, supported versions, compatibility, distribution and
-the execution model separately. Once the package is available, use it
-in the example and keep exercising the workflows against real agents.
-The example's modules have no public import contract.
+[ADR 0054](0054-python-client.md) defines packaging, supported versions,
+compatibility, distribution and the execution model. Move each workflow
+to the installed package as its operations become available and keep
+exercising it against real agents. The example's modules have no public
+import contract.
 
 ### Application readiness (Q93)
 

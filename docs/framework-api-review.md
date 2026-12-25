@@ -27,8 +27,9 @@ The guarantee does not extend to arbitrary historical downgrades.
 
 ## Proposed client experience
 
-The examples below illustrate a possible Python interface for Q87. They
-are design sketches. The [example controller](../examples/controller/README.md)
+The examples below are design sketches. See [ADR 0054](adr/0054-python-client.md)
+for the agreed Python interface and the [plan](plan.md#supported-python-client)
+for implementation status. The [example controller](../examples/controller/README.md)
 does not implement these calls. The framework supplies an assigned absolute
 path, builds paths with the target OS rules and retains its attempt record
 outside the target.

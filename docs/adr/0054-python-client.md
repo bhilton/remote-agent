@@ -1,0 +1,171 @@
+# 0054. Python client for the test framework
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+
+## Context
+
+A controller runs synchronous tasks, sometimes in parallel on one assigned
+device. A worker can disappear while its remote command continues. The
+controller also needs to inspect and update a device before a job, even
+when the installed agent differs from the pinned release.
+
+[ADR 0021](0021-repository-layout-and-client.md) sets the boundary between
+protocol and application. Q87 defines the interface, compatibility and
+delivery of that client (CONN-4, SEC-5, OPS-8, PROC-2, PROC-4, REL-4,
+FILE-1 to FILE-5 and LOG-1 to LOG-4).
+
+## Decision
+
+### Calls and resource lifetime
+
+Build a handwritten, typed, synchronous `remote-agent-client` package in
+`python/` with the import name `remote_agent`. Use the mutual TLS and
+connection handling exercised by the [example](0045-first-controller.md)
+with urllib3 and cryptography. Disable automatic retries and redirects.
+Callers control reuse, connect and read timeouts, and recovery budgets.
+
+Use a context-managed `Client` with `inspect()`, `processes`, `files` and
+`logs`. Group release operations under `releases` when M8 defines them.
+Return immutable snapshots. Take explicit process IDs so another client
+can resume observation. Keep process deadlines separate from the wait
+on a response and from transport timeouts. An expired wait can return a
+running process.
+
+Create a client inside each worker process. Never pass live connections
+or pools across a process boundary. Threads may share a client. Open
+streams and waits must leave independent requests such as stop and
+inspection able to proceed. Give each stream one reader, explicit close
+and context management. Close streams and the client deterministically.
+Discard an interrupted connection before reuse. There is no guarantee
+that closing a client interrupts every blocked call in another thread.
+
+### Submission and observation
+
+Build a frozen, keyword-only `StartRequest` before calling
+`client.processes.start(request)`. Require an explicit request ID and
+the instance ID from a verified inspection. Accept exactly one of
+`argv` and `script`. Copy a list or tuple of arguments into a tuple,
+reject strings and bytes as argument sequences, and copy and freeze
+mappings and nested options. Mutating the caller's inputs must never
+change a replay. Provide a helper for generating request IDs.
+
+Each call makes one attempt. Keep wait and inline output preferences
+on the call so recovery can change them without changing the request
+fingerprint. After a lost reply the caller may explicitly repeat the
+original request under the [retention rules](0027-start-requests.md).
+Never refresh its instance ID. A later refusal or an unsuccessful search
+cannot disprove earlier execution. Once the process ID is known, use it
+for lookup. Defer a public request serialization format.
+
+Distinguish transport, TLS, protocol and agent API errors. Preserve the
+HTTP status, agent code and diagnostic for an API error. Return outcomes
+including nonzero exit, timeout, interruption and launch failure as
+process data. A later output error leaves a known outcome intact.
+
+Stream binary data with byte offsets. Validate framing across arbitrary
+HTTP chunks. Expose complete log groups with opaque cursors. An
+incomplete group cannot advance the cursor. The consumer saves progress
+after saving the corresponding data. It owns retries, verification,
+application readiness and evidence layout.
+
+### Worker loss
+
+Closing a connection or terminating a worker leaves remote process
+management to explicit stop requests and agent deadlines. The framework
+can stop admitting tasks, let siblings finish within their deadlines,
+collect evidence and reboot before continuing. It verifies the new boot,
+assignment, environment, pinned version and readiness. A reconnect alone
+cannot establish recovery.
+
+Keep scheduling, resource assignment and reboot policy in the framework.
+Separate clients and labels confer no ownership. Every authenticated
+client can manage every command ([ADR 0007](0007-every-authenticated-client-has-full-access.md)).
+
+### Version checks and recovery
+
+Expose the package version and `client.require_version(info, expected_version)`.
+Compare the supplied release strings exactly without network access or
+cached approval. Raise `VersionMismatchError` with both values on mismatch.
+The framework checks fresh inspection before workspace preparation and
+again after a transition. Normal test operations require the pinned
+release. A matching version proves neither assignment nor continuity.
+Bind new commands to the inspected instance ([ADR 0053](0053-serving-instance-identity.md)).
+The shared development version cannot identify a release.
+
+For the actual preceding and new controller pins, guarantee the following
+in both directions, even if the controller skipped published releases.
+
+| Purpose | Operations during a mismatch |
+| --- | --- |
+| Identify the target | Authenticate and inspect version, OS and architecture |
+| Diagnose and stop work | List and look up processes, request stop, read captured stdout and stderr |
+| Recover evidence | Stat, list and read files, including agent logs |
+| Switch releases (M8) | Upload the selected binary with its checksum, request an idle switch and inspect the outcome |
+
+Read the common fields, tolerate absent optional additions and ignore
+unknown response fields. Identification can proceed without an instance
+ID, but new work requires a valid inspected ID. Never silently drop requested
+options. The guarantee excludes new commands, live following, archives,
+checksums of arbitrary files, general writes and removal. It describes
+tested interoperability. The client does not gate calls implicitly.
+
+Exercise both clients against the opposite pin before rollout. Verify
+the direct upgrade and rollback with retained state under
+[ADR 0013](0013-self-update.md). The release pair policy leaves the
+additive HTTP contract and state compatibility rules in force.
+
+### Packaging and release
+
+Declare `requires-python = ">=3.14"`. Initially test 3.14 and 3.15 on
+Linux and Windows. Advance the two-minor support window after the
+framework migrates and the new combination passes. Keep runtime
+constraints separate from the locked uv development environment.
+Use Ruff, strict mypy, pytest and a `py.typed` marker.
+
+Derive the wheel and agent versions from one release identifier. Build
+and test one pure Python wheel and promote those exact bytes to the
+package index downstream. Publish the wheel without a source distribution.
+Publish the executables separately because one controller serves multiple
+target platforms.
+
+| Target | Release artifact |
+| --- | --- |
+| Linux x86-64 | `remote-agent-linux-amd64` |
+| Linux ARM64 | `remote-agent-linux-arm64` |
+| Windows x86-64 | `remote-agent-windows-amd64.exe` |
+
+Produce `manifest.json` with the release `version` and an `artifacts`
+array. Each agent entry gives `os`, `arch`, `filename` and `sha256`.
+Use the OS and architecture values from inspection. Include the wheel,
+manifest and binaries in `SHA256SUMS`. Keep repository locations and
+credentials out of the manifest and package.
+
+Downstream CI assembles the controller with all target binaries. Check
+the version, target coverage and digests before deployment. At job time
+the framework selects a local binary for the target. M8 will accept the
+binary and checksum without requiring package repository access.
+
+## Alternatives considered
+
+- A generated binding still needs custom streaming and recovery semantics.
+  Publishing the example would also commit callers to its evidence policy.
+- A flat namespace grows with every endpoint. Remote handles complicate
+  reconstruction after a disconnect. Explicit IDs work across clients.
+- Variadic command factories complicate passing an existing argument list.
+  A single validated request also keeps mutable inputs out of retries.
+- Async APIs and cancellation tokens add a second execution model or
+  cooperative cancellation requirements to a process-based framework.
+- Implicit version gates can prevent the very inspection and diagnostics
+  needed to repair a mismatch. Testing every operation across arbitrary
+  releases would exceed the supported deployment paths.
+- Bundling binaries in the wheel ties distribution of target executables
+  to installation of the controller's Python dependencies.
+
+## Consequences
+
+Exercise the installed wheel through the example and independently
+cover operations outside its workflows against the
+[HTTP contract](../../api/openapi.yaml). Test type information from a
+clean consumer environment. The [plan](../plan.md#supported-python-client)
+tracks delivery. This decision defines no new agent endpoints.

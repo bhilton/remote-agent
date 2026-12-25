@@ -189,14 +189,17 @@ checks missing declarations, substitute volumes and read-only mounts
 on both guests (Q99.4b.2b.2b.1). See the [two runs and CI costs](experiments/2026-12-storage-guard.md#automated-storage-faults-q994b2b2b1).
 Python integration checks inspection
 across service unavailability and return at the same address.
-Automating the detached cache case remains open (Q99.4b.2b.2b.2).
+Automation of the detached cache case is deferred (Q99.4b.2b.2b.2).
 Reimaging and physical deployment qualification remain open
 (Q99.4b.3 and Q99.4b.4).
 Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
-Continue with the Windows 10 checks in the
-[combined workflow](#verify-the-combined-workflow). Resolve M7.19 before
+Q87.1 settled the [supported Python client](#supported-python-client)
+design. Implementation starts next with Q87.2 so the framework can
+exercise the agent through an installed package.
+The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
+remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
@@ -429,9 +432,35 @@ the Windows 10 checks.
 **Scope boundaries.** Q92 leaves occasional tree uploads to the framework
 and Q93 keeps message matching and readiness there. Q97 and Q98 inform
 compatibility checks now. Update handover and direct rollback between
-controller pins remain in M8 after the Q34, Q66 and Q67 work. The supported
-Python package remains in M10 under Q87. The client sketches in the
-review are examples for that decision.
+controller pins remain in M8 after the Q34, Q66 and Q67 work.
+
+### Supported Python client
+
+Move the [example controller](../examples/controller/README.md) to the
+installed wheel as each operation becomes available. Keep its recovery
+policies and exercise each migrated workflow against real agents.
+
+- [x] **Q87.1 — Design.** [ADR 0054](adr/0054-python-client.md) defines
+  the interface, compatibility guarantees and release artifacts (Q35).
+- [ ] **Q87.2 — Package and inspect.** Install the typed wheel in a clean
+  environment. Check consumer type information and exercise mutual TLS,
+  transport timeouts, structured errors, inspection and explicit version
+  checks on Python 3.14 and 3.15 on Linux and Windows (SEC-5, OPS-8).
+- [ ] **Q87.3 — Run commands.** Submit immutable requests, list, look up,
+  wait, stop and remove processes and read captured output. Check uncertain
+  submissions and recovery after restart (PROC-2, REL-4). At this point
+  try the framework's command workflow through the installed wheel.
+- [ ] **Q87.4 — Manage files.** Prepare directories, inspect files and
+  space, transfer files, resume reads, verify checksums, collect archives
+  and remove artifacts (FILE-1 to FILE-5).
+- [ ] **Q87.5 — Follow output and logs.** Exercise interrupted streams,
+  byte offsets, rotation and complete cursor groups (PROC-4, LOG-1 to LOG-4).
+- [ ] **Q87.6 — Qualify the client.** Complete the example migration and
+  document usage. Verify wheel coverage of all 18 current
+  [HTTP operations](../api/openapi.yaml), including those outside the
+  example (QA-1). Check that waits and open streams leave inspection and
+  stop available on the same client. Terminate one worker abruptly and
+  verify sibling clients continue and remote work stays tracked (CONN-4).
 
 ### Remaining machine and launcher work
 
@@ -483,6 +512,8 @@ review are examples for that decision.
   A and restart. Check that retained outcomes are readable and repeating
   a retained request returns the same process without executing it again
   (Q97, Q98, [ADR 0013](adr/0013-self-update.md)).
+  Exercise each pin's Python client against the opposite agent for the
+  [guaranteed recovery operations](adr/0054-python-client.md#version-checks-and-recovery).
 - Fixed entry path that starts the current version.
 - **Spike first:** handing over the listening port on Windows.
 
@@ -496,8 +527,8 @@ Until it exists a controller learns of a restart by asking the agent.
 ## M10. Release readiness
 - OpenAPI document complete and published.
 - Command-line client.
-- Design the Python package interface and compatibility policy (Q87)
-  before building the supported client (Q35, ADR 0021). Exercise the
-  package through the example and cover operations outside its workflows.
+- Publish the tested wheel and separate agent binaries from one release
+  identifier. Verify target coverage, manifest and checksums against
+  [ADR 0054](adr/0054-python-client.md#packaging-and-release).
 - macOS: what is weaker there, documented (PLAT-2).
 - Installation and operations documentation. License (Q20).
