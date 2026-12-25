@@ -2,10 +2,13 @@
 name = "remote-agent-controller"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["cryptography>=51.0.1", "urllib3>=2.8.0"]
+dependencies = ["remote-agent-client", "urllib3>=2.8.0"]
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+remote-agent-client = { workspace = true }
 
 [dependency-groups]
 dev = ["mypy", "pytest", "ruff"]

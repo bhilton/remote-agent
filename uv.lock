@@ -440,7 +440,7 @@ name = "remote-agent-controller"
 version = "0.1.0"
 source = { virtual = "examples/controller" }
 dependencies = [
-    { name = "cryptography" },
+    { name = "remote-agent-client" },
     { name = "urllib3" },
 ]
 
@@ -453,7 +453,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=51.0.1" },
+    { name = "remote-agent-client", editable = "python" },
     { name = "urllib3", specifier = ">=2.8.0" },
 ]
 

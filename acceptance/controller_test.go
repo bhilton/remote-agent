@@ -17,18 +17,14 @@ import (
 	"github.com/bhilton/remote-agent/client"
 )
 
-// TestController exercises the standalone Python consumer of the HTTPS API.
-func TestController(t *testing.T) {
+func pythonController(t *testing.T, python string) {
 	covers(t, "SEC-1", "SEC-5", "SEC-7", "PROC-1", "PROC-2", "PROC-3", "PROC-9", "PROC-12", "ADR 0045")
-	if os.Getenv("CONTROLLER_INTEGRATION") != "1" {
-		t.Skip("run with the Python controller exercise")
-	}
 	for _, mode := range []string{"files", "submission", "submission-retained", "submission-independent", "live-restart", "inspect", "commands"} {
-		t.Run(mode, func(t *testing.T) { controllerCases(t, mode) })
+		t.Run(mode, func(t *testing.T) { controllerCases(t, python, mode) })
 	}
 }
 
-func controllerCases(t *testing.T, mode string) {
+func controllerCases(t *testing.T, python, mode string) {
 	s := provision(t)
 	cfg := s.config(t)
 	settings := append(s.settings(), portableContainment)
@@ -43,15 +39,16 @@ func controllerCases(t *testing.T, mode string) {
 	}
 	controller := func(t *testing.T, options ...string) *exec.Cmd {
 		t.Helper()
+		// Ignore PYTHONPATH and user packages but keep the CLI's sibling modules.
 		args := []string{
-			"run", "--locked", "controller.py",
+			"-E", "-s", "controller.py",
 			"--agent", a.BaseURL,
 			"--ca", filepath.Join(s.dir, "agent-ca.crt"),
 			"--cert", filepath.Join(s.dir, "client.crt"),
 			"--key", filepath.Join(s.dir, "client.key"),
 		}
 		args = append(args, options...)
-		cmd := exec.CommandContext(t.Context(), "uv", args...)
+		cmd := exec.CommandContext(t.Context(), python, args...)
 		cmd.Dir = filepath.Join("..", "examples", "controller")
 		return cmd
 	}
@@ -193,7 +190,7 @@ func controllerCases(t *testing.T, mode string) {
 			}
 		})
 	}
-	// An exit status alone could also mean that uv failed to run the controller.
+	// Python also exits with status 2 when it cannot open the script.
 	refused := func(t *testing.T, dir string, reasons ...string) {
 		t.Helper()
 		mark := filepath.Join(t.TempDir(), "ran")

@@ -1,7 +1,6 @@
 """Exercise failure paths that need a scripted peer or local credentials."""
 
 import base64
-import datetime as dt
 import errno
 import http.client
 import io
@@ -13,9 +12,6 @@ from threading import Event, Thread, current_thread
 from unittest.mock import MagicMock, patch
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from urllib3 import HTTPResponse
 from urllib3.exceptions import ProtocolError, ReadTimeoutError, SSLError
 
@@ -53,7 +49,9 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Intercept only transport setup, keeping real response parsing and reads."""
     connection = MagicMock()
     connection.__enter__.return_value = connection
-    monkeypatch.setattr(controller, "_connect", lambda *args: connection)
+    monkeypatch.setattr(
+        "remote_agent._transport._pool", lambda *args, **kwargs: connection
+    )
     monkeypatch.setattr("controller.uuid.uuid4", lambda: "request")
     return connection
 
@@ -70,11 +68,36 @@ _CONNECTION = [
 ]
 
 
-def test_inspect(pool: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+_TARGET = {"version": "1.2.3", "os": "linux", "arch": "arm64"}
+
+
+@pytest.mark.parametrize(
+    ("flags", "connect", "read"),
+    [([], 15, 90), (["--connect-timeout", "2", "--read-timeout", "5"], 2, 5)],
+)
+def test_inspect(
+    capsys: pytest.CaptureFixture[str], flags: list[str], connect: float, read: float
+) -> None:
     """Report the full agent description even when new work is blocked."""
-    info = {"instance_id": "Opaque-ID", "process_cleanup_ready": False}
-    pool.urlopen.return_value = _response(info)
-    assert controller.main([*_CONNECTION, "--inspect", "--read-timeout", "5"]) == 0
+    info = {
+        **_TARGET,
+        "instance_id": "Opaque-ID",
+        "process_cleanup_ready": False,
+        "future": {"items": [None, 7]},
+    }
+    with patch("remote_agent._transport._pool") as factory:
+        pool = factory.return_value
+        pool.urlopen.return_value = _response(info)
+        assert controller.main([*_CONNECTION, "--inspect", *flags]) == 0
+    factory.assert_called_once_with(
+        "https://localhost",
+        ca=Path("ca"),
+        cert=Path("cert"),
+        key=Path("key"),
+        connect_timeout=connect,
+        read_timeout=read,
+    )
+    pool.close.assert_called_once_with()
     assert json.loads(capsys.readouterr().out) == info
     pool.urlopen.assert_called_once_with(
         "GET", "/v1/agent", retries=False, redirect=False, preload_content=False
@@ -84,13 +107,15 @@ def test_inspect(pool: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.parametrize(
     ("status", "body"),
     [
-        (302, {"instance_id": "other"}),
-        (503, {"instance_id": "unavailable"}),
+        (302, {**_TARGET, "instance_id": "other"}),
+        (503, {**_TARGET, "instance_id": "unavailable"}),
         (200, b"{"),
         (200, []),
-        (200, {}),
-        (200, {"instance_id": ""}),
-        (200, {"instance_id": 42}),
+        (200, _TARGET),
+        (200, {**_TARGET, "instance_id": ""}),
+        (200, {**_TARGET, "instance_id": 42}),
+        (200, {"instance_id": "id-only"}),
+        (200, {**_TARGET, "instance_id": "valid", "process_cleanup_ready": 1}),
     ],
 )
 def test_inspect_failure(
@@ -422,34 +447,18 @@ def test_truncated_output(
     assert (tmp_path / "results/stderr").read_bytes() == b"\xff"
 
 
-def test_encrypted_key(tmp_path: Path) -> None:
-    """Verify the SSL loader rejects encryption without invoking a terminal."""
-    key = ed25519.Ed25519PrivateKey.generate()
-    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "test")])
-    now = dt.datetime.now(dt.UTC)
-    cert = (
-        x509.CertificateBuilder()
-        .issuer_name(name)
-        .subject_name(name)
-        .public_key(key.public_key())
-        .serial_number(1)
-        .not_valid_before(now)
-        .not_valid_after(now + dt.timedelta(days=1))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .sign(key, None)
-    )
-    ca = tmp_path / "cert.pem"
-    ca.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    encrypted = tmp_path / "key.pem"
-    encrypted.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.BestAvailableEncryption(b"temporary"),
-        )
-    )
-    with pytest.raises(ValueError, match="unencrypted"):
-        controller._tls(ca, ca, encrypted)
+@pytest.mark.parametrize("action", [["--inspect"], ["--upload", "local", "remote"]])
+def test_missing_ca(
+    action: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Report client setup failures before inspection or file transfer."""
+    connection = _CONNECTION.copy()
+    connection[connection.index("--ca") + 1] = str(tmp_path / "missing.pem")
+    assert controller.main([*connection, *action]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert action[0][2:] in captured.err
+    assert "CA bundle" in captured.err
 
 
 @pytest.mark.parametrize("live", [True, False])

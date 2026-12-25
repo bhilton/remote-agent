@@ -531,8 +531,10 @@ The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work
 across supported pin pairs. The controller deployment includes the
 matching wheel and separate binaries for all target platforms. The
-example will consume the installed wheel while retaining its own
-recovery budgets, verification policy and evidence storage.
+example uses the client's inspection and HTTPS setup. Its CLI requires
+a serving instance ID and reports the complete inspection document from
+the same request. The example owns its recovery budgets, verification
+policy and evidence storage.
 
 ## 5. Testing strategy
 The acceptance suite is written in Go and tests the agent only through its

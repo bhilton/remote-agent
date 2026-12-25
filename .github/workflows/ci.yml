@@ -115,21 +115,18 @@ jobs:
           uv run --locked ruff check .
           uv run --locked mypy .
           uv run --locked pytest
-      - name: Exercise the controller against the agent
-        run: go test -count=1 -run '^TestController$' ./acceptance
-        env:
-          CONTROLLER_INTEGRATION: "1"
-      - name: Check the Python client and exercise the installed wheel
+      - name: Check the Python client
         shell: bash
         working-directory: python
-        env:
-          PYTHON_CLIENT_INTEGRATION: "1"
         run: |
           uv run --locked ruff format --check .
           uv run --locked ruff check .
           uv run --locked mypy .
           uv run --locked pytest
-          go test -count=1 -run '^TestPythonClient$' ../acceptance
+      - name: Exercise the installed wheel and controller against the agent
+        run: go test -count=1 -run '^TestPythonClient$' ./acceptance
+        env:
+          PYTHON_CLIENT_INTEGRATION: "1"
       - name: Probe Windows junctions and a mounted volume
         if: runner.os == 'Windows'
         shell: pwsh

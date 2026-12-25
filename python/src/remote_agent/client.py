@@ -52,7 +52,13 @@ class Client:
 
     def inspect(self) -> AgentInfo:
         """Read a fresh inspection snapshot even when command admission is blocked."""
-        return _decode(self._transport.inspect())
+        info, _ = self._inspect_document()
+        return info
+
+    def _inspect_document(self) -> tuple[AgentInfo, dict[str, object]]:
+        # A second request for the example's full JSON could reach a new agent.
+        document = self._transport.inspect()
+        return _decode(document), document
 
     @staticmethod
     def require_version(info: AgentInfo, expected_version: str) -> None:
