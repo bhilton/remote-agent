@@ -27,10 +27,12 @@ owner approval.
   Run `go mod tidy -diff` to check the result. Investigate a
   [shipped dependency check](../acceptance/dependencies_test.go) failure
   before changing the allowlist.
-- **Python.** Review the weekly `examples/controller/uv.lock` refresh for
-  major changes too. The declared ranges allow them. Keep changes to the
-  supported Python versions deliberate. Check the locked tests and the
-  controller integration jobs on Linux and Windows.
+- **Python.** The client and example share the workspace `uv.lock` at the
+  repository root. Review its weekly refresh for major changes too. The
+  declared ranges allow them. Keep changes to supported Python versions
+  deliberate. Verify both projects with `uv lock --check` at the root
+  and check the installed wheel and controller integration on Linux and
+  Windows. The wheel declares runtime ranges independently of this lock.
 - **Actions.** Verify the full commit against the upstream release tag.
   Keep the version comment beside the pin. The runner images define
   platform coverage and change separately.
@@ -98,8 +100,9 @@ alerts enabled. Leave Dependabot security PRs off to avoid duplicates.
 4. Once the workflow is on the default branch, choose **Actions → Renovate
    → Run workflow** on that branch. Manual runs still respect the schedule.
    Check the Dependency Dashboard for the workflows, the
-   `golang.org/x/vuln` scanner pin, `go.mod` and
-   `examples/controller/pyproject.toml`. Check that CI starts on an update PR.
+   `golang.org/x/vuln` scanner pin, `go.mod`, `python/pyproject.toml` and
+   `examples/controller/pyproject.toml`. Check for workspace lock maintenance
+   and confirm CI starts on an update PR.
 
 Before expiry, replace the environment secret, run the workflow and revoke
 the old token after verifying success. After a transfer, confirm the

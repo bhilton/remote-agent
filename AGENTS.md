@@ -279,6 +279,11 @@ The design is in `docs/design.md`, and decisions are recorded in
   ambiguous disruption or agent launch. Either may already have taken effect.
   For guest non-return, finalize the host verdict before any separate
   restoration so the case can finish without the guest (ADR 0022).
+- `python/`: the typed Python client (ADR 0054). Use the root uv workspace
+  lock for both Python projects. Run the [client checks](python/README.md#development)
+  including `PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$' ./acceptance`
+  from the repository root for the installed wheel. Workspace imports
+  can hide missing package files or type information.
 - `examples/controller/`: standalone Python 3.14+ consumer of the HTTPS
   contract (ADR 0045). Use uv with the committed lockfile, Ruff, strict
   mypy and pytest. From that directory run `make all` or the portable

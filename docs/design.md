@@ -517,10 +517,12 @@ questions before building on the affected operation.
 
 ### Supported Python client
 
-The planned Python package provides synchronous typed operations over
-mutual TLS, structured errors and streams with byte offsets and opaque
-cursors ([ADR 0054](adr/0054-python-client.md)). Threads may share a
-client within a worker process. Losing a worker leaves its remote
+The [Python client](../python/README.md) supports typed, synchronous
+inspection over mutual TLS, explicit version checks and structured
+errors. Identification requires version, OS and architecture. Missing
+readiness observations remain unknown. Planned operations include
+streams with byte offsets and opaque cursors ([ADR 0054](adr/0054-python-client.md)).
+Threads may share a client within a worker process. Losing a worker leaves its remote
 commands tracked and other clients able to manage them. The caller
 controls connection reuse, timeouts and retries. An explicit replay
 keeps the immutable request and its inspected instance ID.
@@ -876,7 +878,7 @@ evidence for each.
 - **Q87** [ADR 0054](adr/0054-python-client.md) settles the Python
   interface, runtime support, mixed-version recovery and release artifacts
   for Q35. The [implementation plan](plan.md#supported-python-client)
-  starts with inspection through an installed wheel. Q20 remains open
+  tracks delivery through an installed wheel. Q20 remains open
   for licensing and wider distribution.
 - **Q67** Recovery and publication rules protect request identity
   (Q67.1–3, ADR 0027). The runner verifies its selected release (Q67.4,

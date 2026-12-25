@@ -196,8 +196,9 @@ Two group ownership cases on ARM64, desktop sessions, hard hangs, other
 disruptions and Ubuntu x86-64 and Windows 10 guest runs remain open.
 
 Q87.1 settled the [supported Python client](#supported-python-client)
-design. Implementation starts next with Q87.2 so the framework can
-exercise the agent through an installed package.
+design. Q87.2a delivers [inspection and explicit version checks](../python/README.md)
+through an installed wheel. Next, migrate the example's inspection and
+shared transport in Q87.2b.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -442,10 +443,14 @@ policies and exercise each migrated workflow against real agents.
 
 - [x] **Q87.1 — Design.** [ADR 0054](adr/0054-python-client.md) defines
   the interface, compatibility guarantees and release artifacts (Q35).
-- [ ] **Q87.2 — Package and inspect.** Install the typed wheel in a clean
+- [x] **Q87.2a — Package and inspect.** Install the typed wheel in a clean
   environment. Check consumer type information and exercise mutual TLS,
   transport timeouts, structured errors, inspection and explicit version
   checks on Python 3.14 and 3.15 on Linux and Windows (SEC-5, OPS-8).
+- [ ] **Q87.2b — Migrate the example.** Use the installed client for
+  inspection and share transport and credential handling. Preserve the
+  CLI's instance ID requirement. Remove duplicate code, complete lifecycle
+  and compatibility coverage and measure the combined CI cost.
 - [ ] **Q87.3 — Run commands.** Submit immutable requests, list, look up,
   wait, stop and remove processes and read captured output. Check uncertain
   submissions and recovery after restart (PROC-2, REL-4). At this point

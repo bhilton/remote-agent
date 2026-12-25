@@ -9,13 +9,3 @@ package = false
 
 [dependency-groups]
 dev = ["mypy", "pytest", "ruff"]
-
-[tool.ruff]
-target-version = "py314"
-
-[tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
-
-[tool.mypy]
-python_version = "3.14"
-strict = true
