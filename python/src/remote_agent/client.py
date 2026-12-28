@@ -6,6 +6,7 @@ from typing import Self
 
 from ._transport import Transport
 from .errors import VersionMismatchError
+from .files import Files
 from .inspection import AgentInfo, _decode
 from .processes import Processes
 
@@ -36,6 +37,7 @@ class Client:
             read_timeout=read_timeout,
         )
 
+        self.files = Files(self._transport)
         self.processes = Processes(self._transport)
 
     def __enter__(self) -> Self:

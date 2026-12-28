@@ -40,6 +40,22 @@ and context management. Close streams and the client deterministically.
 Discard an interrupted connection before reuse. There is no guarantee
 that closing a client interrupts every blocked call in another thread.
 
+### File inspection (Q87.4a)
+
+Use `Client.files.stat(path)`, `space(path)` and `checksum(path)` for
+independent observations (FILE-1, OPS-8). Return frozen `FileInfo`,
+`FilesystemSpace` and `FileChecksum` snapshots respectively. Pass target
+paths as strings. Local path rules can change a Windows path on a Unix
+controller or the reverse. Send the caller's spelling and keep the
+agent's cleaned path in each result that carries one. Preserve the
+original UTC modification timestamp string because a conversion to
+Python datetime can discard sub-microsecond precision.
+
+Each call makes one request. A checksum reads the entire remote file
+and returns its own byte count. A separate stat could describe another
+revision. Capacity is an observation for the agent account and reserves
+no space.
+
 ### Example integration (Q87.2b)
 
 `Client.inspect()` is the sole public inspection method. The

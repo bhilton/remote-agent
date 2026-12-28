@@ -114,7 +114,11 @@ class Transport:
 
     def inspect(self) -> dict[str, object]:
         """Fetch one JSON description without retrying or following redirects."""
-        _, reply = self._request("GET", "/v1/agent", _MAX_JSON)
+        return self.get_json("/v1/agent")
+
+    def get_json(self, path: str) -> dict[str, object]:
+        """Read one bounded JSON object from a successful HTTP 200 response."""
+        _, reply = self._request("GET", path, _MAX_JSON)
         return _object(reply)
 
     def process(self, path: str, body: bytes | None = None) -> dict[str, object]:

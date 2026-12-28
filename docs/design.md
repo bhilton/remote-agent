@@ -561,6 +561,11 @@ delivering bytes and expose the absolute end offset. The controller
 can then distinguish how much output it observed from how much it
 saved before a disconnect. Recovery is explicit.
 
+Use `Client.files` to inspect a target path, query directory space and
+compute a file checksum (FILE-1, OPS-8, ADR 0054). The target interprets
+path strings. Keep the agent's returned spelling and timestamp precision
+in immutable results.
+
 The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work
 across supported pin pairs. The controller deployment includes the

@@ -1,10 +1,9 @@
 """Typed inspection snapshots for current agents and mixed-version recovery."""
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 
+from ._fields import _check_timestamp
 from .errors import ProtocolError
 
 
@@ -36,20 +35,6 @@ class AgentInfo:
     cwd: str | None = None
     state_dir: str | None = None
     temp_dir: str | None = None
-
-
-def _check_timestamp(value: str, name: str) -> None:
-    # fromisoformat accepts local times and non-UTC offsets. The API requires UTC.
-    if not re.fullmatch(
-        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-        r"(?:\.[0-9]+)?(?:Z|\+00:00)",
-        value,
-    ):
-        raise ProtocolError(f"invalid {name}")
-    try:
-        datetime.fromisoformat(value)
-    except ValueError as exc:
-        raise ProtocolError(f"invalid {name}") from exc
 
 
 def _decode(data: Mapping[str, object]) -> AgentInfo:
