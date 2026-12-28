@@ -1533,9 +1533,9 @@ components:
             ended before it had to be ended by force, even if children needed
             force. If the command exits concurrently with forced termination
             and its status cannot be distinguished from a forced exit, the
-            code is omitted. A command that a
-            signal ended has 128 plus the signal number, as a shell reports
-            it. On Windows the code is an unsigned 32-bit number.
+            code is omitted. A command that a signal ended has 128 plus the
+            signal number, as a shell reports it. On Windows the code is
+            an unsigned 32-bit number.
         detail:
           type: string
           description: >

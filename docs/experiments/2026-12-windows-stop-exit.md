@@ -90,3 +90,29 @@ kill event to the journal. It discards results that arrive during the
 append, even when only the child is subsequently killed. This conflicts
 with the [API description of exit_code](https://github.com/bhilton/remote-agent/blob/c71b355789d085456ff1ede474e4319c2f22f874/api/openapi.yaml#L1527).
 The original CI log cannot distinguish these paths.
+
+## Verification and CI cost
+
+[Hosted comparison at a1998d4](https://github.com/bhilton/remote-agent/actions/runs/52399386523)
+built the runner tests from `c71b355` and `f12da8d` on the same host for
+each image. The revised mixed tree test skips the parent's marker and
+allows three seconds for graceful exit. The child still has to publish
+its marker and be forcibly stopped. All 192 race-enabled stress trials
+per image passed with 16 workers running 12 trials each. This bounds the
+load below the earlier memory exhaustion case.
+
+Each entry below is the mean of three serial trials in seconds. The
+last column sums the means of the three new regression tests, including
+the delayed Windows wait with a voluntary exit of 1.
+
+| Image | Build | Original tree test | Revised tree test | New regressions |
+| --- | --- | ---: | ---: | ---: |
+| windows-latest | Ordinary | 1.32 | 3.33 | 0.16 |
+| windows-latest | Race | 1.33 | 3.33 | 0.20 |
+| windows-2022 | Ordinary | 1.38 | 3.34 | 0.24 |
+| windows-2022 | Race | 1.34 | 3.36 | 0.30 |
+
+Across both builds the affected tests added about 4.4 seconds on
+windows-latest and 4.5 seconds on windows-2022. Other packages run in
+parallel, so these figures measure runner test time only. The stress
+workflow is separate from regular CI.

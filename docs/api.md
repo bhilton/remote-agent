@@ -300,9 +300,10 @@ Process record:
 - `outcome` is `exited`, `stopped`, `timed_out`, `start_failed` or
   `interrupted`.
 - `exit_code` is there when the outcome is `exited`, and for `stopped` and
-  `timed_out` when the command ended before it had to be ended by force. On
-  Unix a command that a signal ended has 128 plus the signal number, as a
-  shell reports it.
+  `timed_out` when the command ended before force, even if children required
+  force. It is omitted if the command's status cannot be distinguished
+  from a forced exit. On Unix a command that a signal ended has 128 plus
+  the signal number, as a shell reports it.
 - `stop` is there from the moment a stop is asked for or the deadline
   passes, and stays. `reason` is `client` or `timeout`, and `forced` says
   whether anything was ended by force. It says that a stop was asked for;
