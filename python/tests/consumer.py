@@ -146,42 +146,61 @@ def _invalid_output(agent: Client) -> None:
     assert isinstance(result.stderr, CapturedOutput) and result.stderr.data == b"B"
 
 
+# Leave more than one read beyond the inline prefix for resume and restart.
+_BLOCKS = 513
+_PREFIX_SIZE = 65536
+_EXPECTED_OUTPUT = bytes(range(256)) * _BLOCKS + b"tail"
+
+
 def _output(agent: Client, instance: str, steps: list[str]) -> None:
     """Recover from an early close, including output beyond the inline prefix."""
     commands = agent.processes
     request = StartRequest(
         request_id=new_request_id(),
         expected_instance_id=instance,
-        argv=[*steps, *(["bytes:"] * 513), "err:tail"],
+        argv=[*steps, *(["bytes:"] * _BLOCKS), "err:tail"],
         capture=Capture(stderr="stdout"),
     )
     result = commands.start(request, wait_seconds=15, include_output=True)
     assert result.exit_code == 0
     assert isinstance(result.stdout, CapturedOutput) and result.stdout.more
-    expected = bytes(range(256)) * 513 + b"tail"
     prefix = result.stdout.data
-    assert prefix == expected[:65536]
+    assert prefix == _EXPECTED_OUTPUT[:_PREFIX_SIZE]
     with assert_type(
         commands.stdout(result.id, offset=len(prefix)), OutputStream
     ) as stream:
-        assert assert_type(stream.end_offset, int) == len(expected)
+        assert assert_type(stream.end_offset, int) == len(_EXPECTED_OUTPUT)
         first = assert_type(next(stream), bytes)
-        assert first and len(first) < len(expected) - len(prefix)
+        assert first and len(first) < len(_EXPECTED_OUTPUT) - len(prefix)
     saved = prefix + first
     with commands.stdout(result.id, offset=len(saved)) as resumed:
         assert resumed.end_offset == stream.end_offset
-        assert saved + b"".join(resumed) == expected
-    with commands.stdout(result.id, offset=len(expected)) as empty:
-        assert empty.end_offset == len(expected) and list(empty) == []
+        assert saved + b"".join(resumed) == _EXPECTED_OUTPUT
+    with commands.stdout(result.id, offset=len(_EXPECTED_OUTPUT)) as empty:
+        assert empty.end_offset == len(_EXPECTED_OUTPUT) and list(empty) == []
     for open_stream, offset, status, code in (
         (commands.stderr, 0, 404, "output_not_captured"),
-        (commands.stdout, len(expected) + 1, 416, "offset_out_of_range"),
+        (commands.stdout, len(_EXPECTED_OUTPUT) + 1, 416, "offset_out_of_range"),
     ):
         try:
             with open_stream(result.id, offset=offset):
                 raise AssertionError(f"expected {code} on open")
         except AgentError as exc:
             assert (exc.status, exc.code) == (status, code)
+    # Give a fresh consumer only the identities the framework would retain.
+    print(json.dumps([result.id, request.request_id]))
+
+
+def _recover(agent: Client, saved: str) -> None:
+    """Collect evidence by known process ID after both peers have restarted."""
+    process_id, request_id = json.loads(saved)
+    result = agent.processes.get(process_id)
+    assert result.request_id == request_id
+    assert result.outcome == "exited" and result.exit_code == 0
+    assert result.stdout == CapturedOutput(size=len(_EXPECTED_OUTPUT))
+    with agent.processes.stdout(process_id, offset=_PREFIX_SIZE) as stream:
+        assert stream.end_offset == len(_EXPECTED_OUTPUT)
+        assert b"".join(stream) == _EXPECTED_OUTPUT[_PREFIX_SIZE:]
 
 
 def _manage(
@@ -290,6 +309,9 @@ def main() -> None:
             if mode == "offline":
                 return
             raise
+        if mode == "recover":
+            _recover(agent, steps[0])
+            return
         if mode == "commands":
             assert info.instance_id
             _commands(agent, info.instance_id, steps, root)

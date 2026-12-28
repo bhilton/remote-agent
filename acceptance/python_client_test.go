@@ -47,11 +47,15 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 		}
 	}
 	inspect(a)
+	var saved []byte
 	t.Run("commands", func(t *testing.T) {
 		covers(t, "PROC-1", "PROC-2", "PROC-3", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",
 			"OPS-6", "CONN-4", "ADR 0028", "ADR 0030", "ADR 0039", "ADR 0053", "ADR 0054")
 		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "commands"}, steps()...)
-		runPythonCommand(t, dir, python, args...)
+		saved = runPythonCommand(t, dir, python, args...)
+		if len(saved) == 0 {
+			t.Fatal("missing retained command identity")
+		}
 	})
 	runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "untrusted")
 	a.Kill()
@@ -61,6 +65,10 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 		t.Fatalf("unexpected replacement from %s %s to %s %s", a.BaseURL, a.InstanceID, b.BaseURL, b.InstanceID)
 	}
 	inspect(b)
+	if len(saved) != 0 {
+		covers(t, "REL-4", "PROC-2", "PROC-3", "ADR 0054")
+		runPythonCommand(t, dir, python, "-I", consumer, b.BaseURL, s.dir, "recover", string(saved))
+	}
 }
 
 func installPythonClient(t *testing.T) (string, string) {

@@ -52,9 +52,11 @@ from one response. Keep the object out of the immutable snapshot.
 
 The example and wheel come from the same revision. Confine the example's
 private imports to its connection and inspection adapter. Share pool
-construction until the remaining workflows use typed operations in
-Q87.3 through Q87.5. Keep their response handling and retry decisions
-in the example during migration. Neither the pool nor the wire document
+construction for file transfers and live frames until Q87.4 and Q87.5.
+Use typed operations for submission, observation and finite output in
+the example. The example checks the original request ID on lookup and
+owns retry decisions ([ADR 0045](0045-first-controller.md)).
+Neither the pool nor the wire document
 is part of the supported framework interface.
 
 ### Submission and observation

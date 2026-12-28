@@ -2,7 +2,9 @@
 
 Run the example from this directory in the repository's uv workspace
 with Python 3.14 or later. It uses the matching [Python client](../../python/README.md)
-for inspection and HTTPS setup. Supply the HTTPS
+for inspection, command submission and observation, finite output reads
+and HTTPS setup. The example handles live frames and file transfers.
+Supply the HTTPS
 origin, the issuing agent CA bundle, and a client certificate and matching
 unencrypted private key. For a command, use an argument list after `--`. The executable
 and arguments refer to the target machine. First [inspect the agent](#inspect-the-agent)
@@ -86,7 +88,11 @@ combined lookup returns HTTP 500 with code `internal`, the controller
 checks the process identity and result again before reading each stream
 separately from byte zero. A failed stream leaves the other eligible for
 collection while storage works. Unlimited retries can delay that second
-stream.
+stream. An invalid output observation leaves that stream incomplete.
+Malformed response headers prevent saving bytes from that response.
+Earlier bytes remain available. A valid response that ends before a
+previously observed size can still add partial evidence, but collection
+of that stream ends as incomplete.
 
 | Local exit | Meaning |
 | --- | --- |

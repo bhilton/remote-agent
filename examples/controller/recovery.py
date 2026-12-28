@@ -22,6 +22,8 @@ from urllib3.exceptions import (
     SSLError,
 )
 
+from remote_agent import TransientTransportError
+
 
 def storage_failed(results: Path, error: BaseException) -> bool:
     """Stop all collection only if the storage failure affects other streams."""
@@ -102,6 +104,8 @@ class Backoff:
 class Recovery(Backoff):
     """Recover synchronous requests while keeping local I/O failures terminal."""
 
+    _failure: type[Exception] = HTTPError
+
     def check(self) -> None:
         """Reject late reads before retaining bytes."""
         if self.deadline != inf and monotonic() >= self.deadline:
@@ -115,17 +119,23 @@ class Recovery(Backoff):
             self.reset()
 
     def run[T](self, limit: float, attempt: Callable[[], T]) -> T:
-        """Retry transport failures from urllib3 until the outage expires."""
+        """Retry transient communication failures until the outage expires."""
         while True:
             self.check()
             try:
                 result = attempt()
                 self.check()
                 return result
-            except HTTPError as exc:
-                if not transient(exc):
+            except self._failure as exc:
+                if isinstance(exc, HTTPError) and not transient(exc):
                     raise
                 if not self.ceiling:
                     print(f"{self.name} connection lost: {exc}", file=sys.stderr)
                 self.lost(limit, monotonic())
                 sleep(max(0, min(self.retry, self.deadline) - monotonic()))
+
+
+class CommandRecovery(Recovery):
+    """Only the client can identify interruptions on a typed command call."""
+
+    _failure = TransientTransportError
