@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -41,10 +41,11 @@ jobs:
             Write-Host "TOTAL $binary workers=$workers mode=$mode passed=$passed failed=$failed"
             if ($passed+$failed -ne $workers*$repeat) { throw 'missing tests' }
           }
-          Measure-Stop baseline 1 4 normal
-          Measure-Stop baseline 12 8 normal
-          Measure-Stop probe 1 4 normal
-          Measure-Stop probe 12 10 normal
-          Measure-Stop probe 20 8 normal
-          Measure-Stop probe 1 1 parent
-          Measure-Stop probe 1 1 wait
+          $suite = Start-Process go -ArgumentList @('test','-race','-count=1','./...') -RedirectStandardOutput suite.log -RedirectStandardError suite.err -PassThru
+          Measure-Stop probe 24 15 normal
+          Measure-Stop baseline 24 8 normal
+          Measure-Stop probe 32 12 normal
+          $suite.WaitForExit()
+          Write-Host "suite status $($suite.ExitCode)"
+          Get-Content suite.err
+          Get-Content suite.log | Select-String -Pattern 'FAIL|stop_test.go|runner_test.go'
