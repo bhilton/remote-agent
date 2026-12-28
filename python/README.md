@@ -4,8 +4,8 @@ Use `remote_agent` to inspect an assigned agent over HTTPS and check its
 release before preparing a workspace. Submit tracked commands and observe
 their outcomes, retrieve captured output, list processes, request stops
 and remove finished records. Inspect files, check disk space and compute
-checksums. Create directories, list entries and remove paths.
-[File transfers and live output and log
+checksums. Create directories, list entries, remove paths and resume
+file reads. [Uploads, archives and live output and log
 following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
@@ -98,6 +98,50 @@ The agent reads the entire file for `checksum()` without sending progress.
 Allow enough read timeout for that operation. Use `FileChecksum.size`
 with its SHA-256 digest because the file can change after `stat()`.
 A missing path raises `AgentError` with code `file_not_found`.
+
+## Resume a file download
+
+Use `agent.files.read(path, offset=0)` inside an open client context.
+It returns a `ReadStream`, the same single-reader iterator as captured
+stdout and stderr. Each call opens one HTTPS response and yields raw
+bytes in chunks of at most 64 KiB. Use a `with` block to release the
+connection even if you stop reading early.
+
+For a stable remote file, keep its expected size and identity with the
+partial download. In this example the caller owns the local file and
+has already verified that any saved prefix belongs to this source.
+
+```python
+from pathlib import Path
+
+from remote_agent import Client
+
+
+def resume(agent: Client, source: str, partial: Path, expected_size: int) -> None:
+    with partial.open("ab") as destination:
+        saved = destination.tell()
+        with agent.files.read(source, offset=saved) as stream:
+            if stream.end_offset != expected_size:
+                raise ValueError("Remote file size changed")
+            for chunk in stream:
+                destination.write(chunk)
+```
+
+`end_offset` is the absolute byte position after the last byte in the
+response. It is available before iteration and remains available after
+an error. Starting at EOF succeeds with no chunks. Starting beyond EOF
+raises `AgentError` with HTTP 416 and code `offset_out_of_range`.
+
+After a disconnect, reopen the partial file and resume from its actual
+length. A destination may have saved only part of the last chunk. The
+client leaves retries and publication of the completed file to you.
+
+The agent bounds the response at the size observed on open. Appends do
+not extend it. A rewrite can still change unread bytes, and a retry can
+open a replacement of the same size. Keep the source stable throughout
+collection. For stronger verification, compare the SHA-256 of the entire
+local file, including the saved prefix, with `agent.files.checksum(source)`
+before publishing it.
 
 ## Prepare a workspace and collect evidence
 
@@ -345,7 +389,7 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks file metadata, space,
-checksums, directory operations, command execution, replay, waiting,
+checksums, resumed reads, directory operations, command execution, replay, waiting,
 output, deadlines, an untrusted CA and an unavailable agent. The
 [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.

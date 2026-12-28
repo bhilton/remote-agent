@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from urllib.parse import quote, urlencode
 
-from ._output import OutputStream
 from ._process import (
     _STATES,
     Process,
@@ -12,6 +11,7 @@ from ._process import (
     decode_page,
     decode_process,
 )
+from ._read import ReadStream
 from ._start import StartRequest, _freeze
 from ._transport import Transport
 from .errors import ConfigurationError, ProtocolError
@@ -143,10 +143,10 @@ class Processes:
         """Delete a finished record and its output, releasing its request ID."""
         self._transport.remove(_path(process_id))
 
-    def stdout(self, process_id: str, *, offset: int = 0) -> OutputStream:
+    def stdout(self, process_id: str, *, offset: int = 0) -> ReadStream:
         """Open a snapshot of captured stdout starting at the given byte offset."""
-        return OutputStream(self._transport, _path(process_id) + "/stdout", offset)
+        return ReadStream(self._transport, _path(process_id) + "/stdout", offset)
 
-    def stderr(self, process_id: str, *, offset: int = 0) -> OutputStream:
+    def stderr(self, process_id: str, *, offset: int = 0) -> ReadStream:
         """Open a snapshot of separately captured stderr at the given byte offset."""
-        return OutputStream(self._transport, _path(process_id) + "/stderr", offset)
+        return ReadStream(self._transport, _path(process_id) + "/stderr", offset)

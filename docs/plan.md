@@ -207,7 +207,8 @@ invalid captured output by stream. Q87.3c.3 runs both example command
 modes through the installed client and exercises recovery across agent
 restarts. Q87.4a inspects target paths, available space and SHA-256
 checksums. Q87.4b creates directories, lists entries and removes paths.
-Next, implement resumable reads in Q87.4c.
+Q87.4c streams finite file reads and resumes from retained byte offsets.
+Next, implement uploads in Q87.4d.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -481,8 +482,8 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.4b — Manage directories.** List entries, create directories
   including exclusive creation, and remove artifacts (FILE-1, FILE-3,
   FILE-5). Keep in-place cleaning separate under M7.20.
-- [ ] **Q87.4c — Read files.** Stream a bounded snapshot and resume from
-  a byte offset (FILE-1, FILE-2).
+- [x] **Q87.4c — Read files.** Stream a bounded snapshot and resume from
+  a byte offset (FILE-1, FILE-2). See the [hosted read measurements](experiments/2026-12-python-file-reads.md).
 - [ ] **Q87.4d — Upload files.** Verify size and digest and leave retry
   decisions to the caller (FILE-1, FILE-2).
 - [ ] **Q87.4e — Collect archives.** Stream a directory archive from the
