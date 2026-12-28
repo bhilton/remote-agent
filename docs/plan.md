@@ -483,7 +483,7 @@ policies and exercise each migrated workflow against real agents.
   including exclusive creation, and remove artifacts (FILE-1, FILE-3,
   FILE-5). Keep in-place cleaning separate under M7.20.
 - [x] **Q87.4c — Read files.** Stream a bounded snapshot and resume from
-  a byte offset (FILE-1, FILE-2).
+  a byte offset (FILE-1, FILE-2). See the [hosted read measurements](experiments/2026-12-python-file-reads.md).
 - [ ] **Q87.4d — Upload files.** Verify size and digest and leave retry
   decisions to the caller (FILE-1, FILE-2).
 - [ ] **Q87.4e — Collect archives.** Stream a directory archive from the
