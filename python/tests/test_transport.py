@@ -16,11 +16,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 from urllib3 import HTTPResponse, exceptions
 
+import remote_agent
 from remote_agent import (
     AgentConnectionError,
     AgentError,
     AgentInfo,
     AgentTimeoutError,
+    CapturedOutput,
     Client,
     ConfigurationError,
     ProtocolError,
@@ -332,7 +334,7 @@ def test_start_replay(client: Client, pool: MagicMock) -> None:
     request = _request()
     assert client.processes.start(request).id == "p"
     replay = client.processes.start(request, wait_seconds=0, include_output=True)
-    assert replay.stdout and replay.stdout.data == b""
+    assert isinstance(replay.stdout, CapturedOutput) and replay.stdout.data == b""
     first, second = pool.urlopen.call_args_list
     assert first.args == ("POST", "/v1/processes")
     assert second.args == (
@@ -342,6 +344,43 @@ def test_start_replay(client: Client, pool: MagicMock) -> None:
     assert first.kwargs == second.kwargs
     assert first.kwargs["headers"] == {"Content-Type": "application/json"}
     assert json.loads(first.kwargs["body"])["expected_instance_id"] == "instance"
+
+
+@pytest.mark.parametrize("operation", ["start", "get", "wait"])
+def test_partial_capture(client: Client, pool: MagicMock, operation: str) -> None:
+    """A bad stream cannot hide acceptance or trigger a second request."""
+    pool.urlopen.return_value = _process_reply(
+        201 if operation == "start" else 200,
+        request_id="request",
+        stdout={"size": 1, "data": "YQ==", "more": False},
+        stderr={"size": 3},
+    )
+    if operation == "start":
+        result = client.processes.start(_request(), include_output=True)
+    elif operation == "get":
+        result = client.processes.get("p", include_output=True)
+    else:
+        result = client.processes.wait("p", include_output=True)
+    pool.urlopen.assert_called_once()
+    assert (
+        result.id == "p"
+        and result.request_id == "request"
+        and result.state == "accepted"
+    )
+    assert result.stdout == CapturedOutput(size=1, data=b"a", more=False)
+    assert isinstance(result.stderr, remote_agent.InvalidOutput)
+
+
+def test_identity_with_bad_output(client: Client, pool: MagicMock) -> None:
+    """Only an identified process can supply a partial snapshot."""
+    pool.urlopen.side_effect = [
+        _process_reply(request_id="other", stdout=None),
+        _process_reply(id="other", stderr=None),
+    ]
+    with pytest.raises(ProtocolError, match="different request ID"):
+        client.processes.start(_request())
+    with pytest.raises(ProtocolError, match="different process ID"):
+        client.processes.get("p")
 
 
 def test_lost_start(client: Client, pool: MagicMock) -> None:

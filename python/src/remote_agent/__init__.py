@@ -3,7 +3,7 @@
 from importlib.metadata import version
 
 from ._output import OutputStream
-from ._process import CapturedOutput, Process, ProcessPage, Stop
+from ._process import CapturedOutput, InvalidOutput, Process, ProcessPage, Stop
 from ._start import Capture, StartRequest, new_request_id
 from .client import Client
 from .errors import (
@@ -31,6 +31,7 @@ __all__ = [
     "CapturedOutput",
     "Client",
     "ConfigurationError",
+    "InvalidOutput",
     "OutputStream",
     "Process",
     "ProcessPage",

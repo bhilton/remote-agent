@@ -24,6 +24,14 @@ class CapturedOutput:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class InvalidOutput:
+    """An unusable capture with any known size retained for later reads."""
+
+    reason: str
+    size: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Stop:
     """A stop request can be recorded even for an ordinary exit."""
 
@@ -51,8 +59,8 @@ class Process:
     cwd: str | None
     capture: Capture
     labels: Mapping[str, str]
-    stdout: CapturedOutput | None
-    stderr: CapturedOutput | None
+    stdout: CapturedOutput | InvalidOutput | None
+    stderr: CapturedOutput | InvalidOutput | None
     timeout_seconds: int | None
     grace_seconds: int
     leftover_children: str
@@ -119,18 +127,23 @@ def _capture(value: object) -> Capture:
 
 def _output(
     data: dict[str, object], name: str, mode: str, include_output: bool
-) -> CapturedOutput | None:
+) -> CapturedOutput | InvalidOutput | None:
     if mode != "file":
         if name in data:
             raise ProtocolError(f"unexpected {name}")
         return None
     stream = data.get(name)
     if not isinstance(stream, dict):
-        raise ProtocolError(f"missing or invalid {name}")
-    size = _integer(stream, "size")
+        return InvalidOutput(reason=f"missing or invalid {name}")
+    try:
+        size = _integer(stream, "size")
+    except ProtocolError:
+        return InvalidOutput(reason=f"missing or invalid {name} size")
+    # A later read may be shorter. Preserve the observed size even if
+    # the prefix cannot be used to resume collection.
     if not include_output:
         if "data" in stream or "more" in stream:
-            raise ProtocolError(f"unexpected {name} prefix")
+            return InvalidOutput(reason=f"unexpected {name} prefix", size=size)
         return CapturedOutput(size=size)
 
     encoded = stream.get("data")
@@ -141,13 +154,13 @@ def _output(
         or len(encoded) != 4 * ((expected + 2) // 3)
         or not isinstance(more, bool)
     ):
-        raise ProtocolError(f"invalid {name} prefix")
+        return InvalidOutput(reason=f"invalid {name} prefix", size=size)
     try:
         prefix = b64decode(encoded, validate=True)
-    except ValueError as exc:
-        raise ProtocolError(f"invalid {name} base64") from exc
+    except ValueError:
+        return InvalidOutput(reason=f"invalid {name} base64", size=size)
     if len(prefix) != expected or more != (size > expected):
-        raise ProtocolError(f"inconsistent {name} prefix")
+        return InvalidOutput(reason=f"inconsistent {name} prefix", size=size)
     return CapturedOutput(size=size, data=prefix, more=more)
 
 

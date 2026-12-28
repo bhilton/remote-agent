@@ -125,6 +125,30 @@ and the `more` flag together on each separately captured stream
 differs from an empty prefix. Completion and containment cleanup are
 separate observations.
 
+### Independent capture observations (Q87.3c.2)
+
+An invalid output prefix must not hide command acceptance, a verified
+outcome or the other stream's evidence (PROC-2, PROC-3, PROC-12).
+Decode each stream independently on start, get, wait, list and stop.
+Use the same three states on every `Process` snapshot.
+
+- `None` means the stream has no separate capture.
+- `CapturedOutput` holds a valid size and, when requested, a valid prefix.
+- `InvalidOutput` is a frozen value with a diagnostic `reason: str` and
+  `size: int | None`. Keep any independently valid nonnegative int64
+  size so a subsequent shorter read cannot hide missing bytes. Expose
+  no prefix or continuation flag from an invalid stream.
+
+Missing file observations, invalid sizes, unexpected prefixes and
+inconsistent prefix data or flags affect only their stream. A distinct
+type lets callers narrow to a valid capture without guessing from
+nullable fields. Leave collection policy to the caller. No additional
+request can recreate the original observation reliably.
+
+Reject invalid process identity, lifecycle and capture configuration
+with `ProtocolError` as usual, including an output object for a discarded
+or merged stream. Separate raw reads retain their framing rules.
+
 ### Process management (Q87.3b.1)
 
 `client.processes.list(*, state=None, labels=None, limit=100, after=None)`

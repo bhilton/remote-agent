@@ -545,6 +545,11 @@ when filters leave a page empty. A stop request returns a snapshot.
 Observe the final outcome separately before explicitly removing a
 record and its captured output (PROC-2, PROC-5, OPS-6, ADR 0054).
 
+Decode captured stdout and stderr independently (PROC-2, PROC-3, PROC-12).
+Report missing or malformed file observations as `InvalidOutput` with
+any valid size. Preserve the verified process and healthy sibling stream.
+Capture mode contradictions remain protocol errors (ADR 0054).
+
 Read a finite snapshot of either captured stream from a byte offset
 with bounded memory (PROC-3, PROC-12). Validate raw framing before
 delivering bytes and expose the absolute end offset. The controller
