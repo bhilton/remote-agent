@@ -110,12 +110,18 @@ Keep requests and snapshots inside the worker. Their read-only mappings
 cannot be pickled. Return the process ID and the result fields your
 parent process needs, copying labels with `dict(process.labels)`.
 
-By default both streams are captured separately. With `include_output=True`,
-each captured stream has `data` containing up to the first 65,536 bytes
-and `more` indicating a longer snapshot. Without it both fields are
-`None`. A discarded or merged stream has no separate output object.
-For example, `Capture(stderr="stdout")` sends both streams to stdout.
+By default both streams are captured separately. Check `process.stdout`
+and `process.stderr` independently, even when the command succeeded.
+
+| Value | Meaning |
+| --- | --- |
+| `CapturedOutput` | Valid size and optional inline bytes. With `include_output=True`, `data` holds up to the first 65,536 bytes and `more` indicates a longer snapshot. Otherwise both fields are `None`. |
+| `InvalidOutput` | Missing or malformed capture information. Log `reason` and retain `size` when available as a minimum for later collection. |
+| `None` | No separate capture. For example, `Capture(stderr="stdout")` sends both streams to stdout. |
+
 An empty prefix is `b""`. More bytes may arrive after a snapshot.
+An invalid stream leaves the process outcome and the other stream
+available. The client makes no extra requests to recover it.
 
 ### Recover a lost response
 
@@ -142,6 +148,10 @@ For a finished process, save the outcome first. This example saves
 stdout to a new file, starting with any inline prefix already received.
 
 ```python
+from remote_agent import InvalidOutput
+
+if isinstance(process.stdout, InvalidOutput):
+    raise RuntimeError(process.stdout.reason)
 if process.stdout is None:
     raise RuntimeError("stdout was not captured separately")
 expected_end = process.stdout.size

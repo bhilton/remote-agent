@@ -5,7 +5,8 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from remote_agent import ProtocolError
+import remote_agent
+from remote_agent import CapturedOutput, ProtocolError
 from remote_agent._process import decode_process
 
 _NOW = "2026-12-23T10:00:00.123456789Z"
@@ -55,7 +56,8 @@ def test_snapshot() -> None:
     assert result.cleanup == "unconfirmed"
     assert result.timeout_seconds == 5 and result.cwd == "/work"
     assert result.started_at == _NOW and result.pid == 10
-    assert result.stdout and result.stdout.data is None and result.stdout.more is None
+    assert isinstance(result.stdout, CapturedOutput)
+    assert result.stdout.data is None and result.stdout.more is None
     assert "private" not in repr(result)
     with pytest.raises(TypeError):
         result.labels["other"] = ""  # type: ignore[index]
@@ -109,7 +111,8 @@ def test_inline(size: int) -> None:
     del reply["stderr"]
     result = decode_process(reply, include_output=True)
     assert result.stderr is None
-    assert result.stdout and result.stdout.data == data
+    assert isinstance(result.stdout, CapturedOutput)
+    assert result.stdout.data == data
     assert result.stdout.size == size and result.stdout.more is output["more"]
     assert "data=" not in repr(result.stdout)
 
@@ -127,6 +130,7 @@ def test_discard() -> None:
     assert result.argv is None and result.script_file == "/script"
 
 
+@pytest.mark.parametrize("name", ["stdout", "stderr"])
 @pytest.mark.parametrize(
     "output",
     [
@@ -138,18 +142,105 @@ def test_discard() -> None:
         {"size": 0, "data": "!", "more": False},
         {"size": 0, "data": None, "more": False},
         {"size": 0, "data": "YQ==", "more": False},
+        {"size": 3, "data": "!!!!", "more": False},
+        {"size": 3, "data": "éabc", "more": False},
+        {"size": 3, "data": "private" * 100, "more": False},
         {"size": 2, "data": "YQ==", "more": True},
+        # One and two decoded bytes have the same encoded width.
+        {"size": 2, "data": "YQ==", "more": False},
         {"size": 65537, "data": b64encode(bytes(65536)).decode(), "more": False},
         {"size": 65537, "data": b64encode(bytes(65537)).decode(), "more": False},
     ],
 )
-def test_invalid_prefix(output: object) -> None:
-    """Do not let inconsistent prefixes establish a resume offset."""
-    empty = {"size": 0, "data": "", "more": False}
-    with pytest.raises(ProtocolError):
-        decode_process(
-            {**_ACCEPTED, "stdout": output, "stderr": empty}, include_output=True
-        )
+def test_invalid_prefix(name: str, output: dict[str, object]) -> None:
+    """Only size remains trustworthy when the prefix is invalid."""
+    good = {"size": 1, "data": "YQ==", "more": False}
+    reply = {
+        **_FINISHED,
+        "outcome": "exited",
+        "exit_code": 7,
+        "cleanup": "unconfirmed",
+        "stdout": good,
+        "stderr": good,
+    }
+    reply[name] = output
+    result = decode_process(reply, include_output=True)
+    assert result.outcome == "exited" and result.exit_code == 7
+    assert result.cleanup == "unconfirmed"
+    bad, sibling = (
+        (result.stdout, result.stderr)
+        if name == "stdout"
+        else (result.stderr, result.stdout)
+    )
+    assert sibling == CapturedOutput(size=1, data=b"a", more=False)
+    assert isinstance(bad, remote_agent.InvalidOutput)
+    assert bad.size == output["size"]
+    assert name in bad.reason and len(bad.reason) < 100
+    assert "private" not in repr(bad)
+    assert not hasattr(bad, "data") and not hasattr(bad, "more")
+    with pytest.raises(FrozenInstanceError):
+        bad.size = None  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("name", ["stdout", "stderr"])
+@pytest.mark.parametrize(
+    ("output", "size"),
+    [
+        (None, None),
+        ([], None),
+        ({}, None),
+        ({"size": None}, None),
+        ({"size": -1}, None),
+        ({"size": True}, None),
+        ({"size": 1.0}, None),
+        ({"size": "1"}, None),
+        ({"size": 2**63}, None),
+        ({"size": 0, "data": "", "more": False}, 0),
+        ({"size": 1, "data": "YQ=="}, 1),
+        ({"size": 2**63 - 1, "more": True}, 2**63 - 1),
+    ],
+)
+def test_invalid_observation(name: str, output: object, size: int | None) -> None:
+    """A bad size or unsolicited prefix affects only its own file."""
+    result = decode_process({**_ACCEPTED, name: output}, include_output=False)
+    bad, sibling = (
+        (result.stdout, result.stderr)
+        if name == "stdout"
+        else (result.stderr, result.stdout)
+    )
+    assert sibling == CapturedOutput(size=0)
+    assert isinstance(bad, remote_agent.InvalidOutput)
+    assert name in bad.reason and bad.size == size
+
+
+@pytest.mark.parametrize("missing", ["stdout", "stderr"])
+def test_both_invalid(missing: str) -> None:
+    """Missing and incomplete captures leave the interruption verdict intact."""
+    reply = {**_FINISHED, "outcome": "interrupted", "interrupt_reason": "runner_lost"}
+    del reply[missing]
+    result = decode_process(reply, include_output=True)
+    assert result.outcome == "interrupted" and result.interrupt_reason == "runner_lost"
+    for name, stream in (("stdout", result.stdout), ("stderr", result.stderr)):
+        assert isinstance(stream, remote_agent.InvalidOutput)
+        assert name in stream.reason
+        assert stream.size == (None if name == missing else 0)
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"state": "finished", "stderr": None}, "missing outcome"),
+        ({"capture": {"stdout": "discard"}, "stderr": None}, "unexpected stdout"),
+        ({"capture": {"stderr": "stdout"}, "stdout": None}, "unexpected stderr"),
+        ({"capture": {"stderr": "discard"}, "stdout": None}, "unexpected stderr"),
+    ],
+)
+def test_invalid_snapshot_with_bad_output(
+    fields: dict[str, object], error: str
+) -> None:
+    """A malformed file cannot excuse a lifecycle or capture contradiction."""
+    with pytest.raises(ProtocolError, match=error):
+        decode_process(_ACCEPTED | fields, include_output=False)
 
 
 @pytest.mark.parametrize(
@@ -171,8 +262,6 @@ def test_invalid_prefix(output: object) -> None:
         {"leftover_children_stopped": -1},
         {"capture": {"stderr": "invalid"}},
         {"capture": {"stdout": "discard"}},
-        {"stdout": {"size": -1}},
-        {"stderr": {"size": 0, "data": "", "more": False}},
         {"stop": {**_STOP, "forced": 0}},
         {"stop": {**_STOP, "reason": "other"}},
         {"stop": {**_STOP, "requested_at": "yesterday"}},

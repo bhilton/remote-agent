@@ -5,17 +5,23 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from importlib.metadata import version
+from io import BytesIO
 from pathlib import Path
 from threading import Barrier
 from time import monotonic, sleep
 from typing import assert_type
+from unittest.mock import patch
+
+from urllib3 import HTTPResponse
 
 import remote_agent
 from remote_agent import (
     AgentError,
     AgentInfo,
     Capture,
+    CapturedOutput,
     Client,
+    InvalidOutput,
     OutputStream,
     Process,
     ProcessPage,
@@ -41,9 +47,9 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
         request("bytes:", "err:problem", "exit:7"), wait_seconds=15, include_output=True
     )
     assert short.outcome == "exited" and short.exit_code == 7
-    assert short.stdout and short.stdout.data == bytes(range(256))
-    assert short.stderr and short.stderr.data == b"problem"
-    assert short.stdout.more is False and short.stderr.more is False
+    expected_stdout = CapturedOutput(size=256, data=bytes(range(256)), more=False)
+    expected_stderr = CapturedOutput(size=7, data=b"problem", more=False)
+    assert short.stdout == expected_stdout and short.stderr == expected_stderr
     with commands.stderr(short.id, offset=2) as errors:
         assert errors.end_offset == 7 and b"".join(errors) == b"oblem"
 
@@ -58,11 +64,10 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
         gate.touch()
     result = assert_type(commands.wait(first.id, timeout_seconds=15), Process)
     assert result.outcome == "exited" and result.exit_code == 7
-    assert result.stdout and result.stdout.data is None
+    assert isinstance(result.stdout, CapturedOutput) and result.stdout.data is None
     replay = commands.start(original, wait_seconds=0, include_output=True)
     assert replay.id == first.id
-    assert replay.stdout and replay.stdout.data == bytes(range(256))
-    assert replay.stderr and replay.stderr.data == b"problem"
+    assert replay.stdout == expected_stdout and replay.stderr == expected_stderr
 
     script = StartRequest(
         request_id=new_request_id(),
@@ -108,6 +113,39 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
             raise AssertionError(f"expected {code}")
 
 
+def _invalid_output(agent: Client) -> None:
+    """A broken stdout prefix must leave the outcome and stderr usable."""
+    # A healthy agent cannot produce this response. Replace only the exchange.
+    reply = {
+        "id": "tracked",
+        "state": "finished",
+        "accepted_at": "2026-12-01T00:00:00Z",
+        "finished_at": "2026-12-01T00:00:01Z",
+        "outcome": "exited",
+        "exit_code": 7,
+        "argv": ["program"],
+        "labels": {},
+        "capture": {"stdout": "file", "stderr": "file"},
+        "stdout": {"size": 1, "data": "####", "more": False},
+        "stderr": {"size": 1, "data": "Qg==", "more": False},
+        "grace_seconds": 0,
+        "leftover_children": "stop",
+        "leftover_children_stopped": 0,
+    }
+    response = HTTPResponse(
+        body=BytesIO(json.dumps(reply).encode()), status=200, preload_content=False
+    )
+    with patch("urllib3.HTTPSConnectionPool.urlopen", return_value=response) as send:
+        result = agent.processes.get("tracked", include_output=True)
+        send.assert_called_once()
+    assert result.outcome == "exited" and result.exit_code == 7
+    assert_type(result.stdout, CapturedOutput | InvalidOutput | None)
+    assert isinstance(result.stdout, InvalidOutput)
+    assert assert_type(result.stdout.reason, str)
+    assert assert_type(result.stdout.size, int | None) == 1
+    assert isinstance(result.stderr, CapturedOutput) and result.stderr.data == b"B"
+
+
 def _output(agent: Client, instance: str, steps: list[str]) -> None:
     """Recover from an early close, including output beyond the inline prefix."""
     commands = agent.processes
@@ -118,7 +156,8 @@ def _output(agent: Client, instance: str, steps: list[str]) -> None:
         capture=Capture(stderr="stdout"),
     )
     result = commands.start(request, wait_seconds=15, include_output=True)
-    assert result.exit_code == 0 and result.stdout and result.stdout.more
+    assert result.exit_code == 0
+    assert isinstance(result.stdout, CapturedOutput) and result.stdout.more
     expected = bytes(range(256)) * 513 + b"tail"
     prefix = result.stdout.data
     assert prefix == expected[:65536]
@@ -213,7 +252,10 @@ def _manage(
     assert page.processes[0].id < last.processes[0].id == final.id
     for item in (*page.processes, *last.processes):
         evidence = commands.get(item.id, include_output=True)
-        assert evidence.stdout and evidence.stdout.data == b"evidence"
+        assert (
+            isinstance(evidence.stdout, CapturedOutput)
+            and evidence.stdout.data == b"evidence"
+        )
         commands.remove(item.id)
         try:
             commands.get(item.id)
@@ -252,6 +294,7 @@ def main() -> None:
             assert info.instance_id
             _commands(agent, info.instance_id, steps, root)
             _output(agent, info.instance_id, steps)
+            _invalid_output(agent)
             with Client(
                 url, ca=root / ca, cert=root / "client.crt", key=root / "client.key"
             ) as observer:

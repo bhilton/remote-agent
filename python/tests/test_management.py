@@ -43,6 +43,30 @@ def _reply(body: object, status: int = 200) -> HTTPResponse:
     return HTTPResponse(body=BytesIO(data), status=status, preload_content=False)
 
 
+def test_page_with_bad_capture(client: Client, send: MagicMock) -> None:
+    """A bad file cannot hide later matches or the continuation."""
+    bad = {**_PROCESS, "id": "c", "capture": {}, "stderr": {"size": 2}}
+    send.return_value = _reply({"processes": [bad, _PROCESS], "next": "q"})
+    page = client.processes.list(after="b")
+    send.assert_called_once()
+    assert [item.id for item in page.processes] == ["c", "p"] and page.next == "q"
+    assert isinstance(page.processes[0].stdout, remote_agent.InvalidOutput)
+    assert page.processes[0].stderr == remote_agent.CapturedOutput(size=2)
+
+
+def test_stop_with_bad_capture(client: Client, send: MagicMock) -> None:
+    """Keep the stop acknowledgement even when stderr has no valid size."""
+    send.return_value = _reply(
+        {**_PROCESS, "capture": {}, "stdout": {"size": 3}, "stderr": {}, "stop": _STOP},
+        202,
+    )
+    result = client.processes.stop("p")
+    send.assert_called_once()
+    assert result.stop and result.stop.reason == "client"
+    assert result.stdout == remote_agent.CapturedOutput(size=3)
+    assert isinstance(result.stderr, remote_agent.InvalidOutput)
+
+
 def test_filtered_page(client: Client, send: MagicMock) -> None:
     """Filtered gaps can advance the cursor even without a matching process."""
     labels = {"name +": "Δ=a&b#%", "empty": ""}
