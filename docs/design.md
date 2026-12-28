@@ -526,6 +526,9 @@ Threads may share a client within a worker process. Losing a worker leaves its r
 commands tracked and other clients able to manage them. The caller
 controls connection reuse, timeouts and retries. An explicit replay
 keeps the immutable request and its inspected instance ID.
+The client distinguishes transient communication failures from malformed
+replies and HTTP errors, even when an error body is interrupted. The
+caller decides whether replay is safe (PROC-2, REL-4, ADR 0054).
 
 The client submits commands, looks them up and waits once per call,
 optionally returning captured bytes (PROC-2, PROC-9, PROC-12). A wait

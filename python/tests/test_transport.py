@@ -1,6 +1,9 @@
 """Exercise request, response and lifecycle rules without a live agent."""
 
+import errno
 import json
+import pickle
+import socket
 import ssl
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -175,10 +178,43 @@ def test_closed() -> None:
         transport.inspect()
 
 
+def _connection_failure(cause: OSError) -> exceptions.NewConnectionError:
+    error = exceptions.NewConnectionError(MagicMock(), "failed")
+    error.__cause__ = cause
+    return error
+
+
 @pytest.mark.parametrize(
     ("failure", "expected"),
     [
-        (exceptions.NewConnectionError(MagicMock(), "failed"), AgentConnectionError),
+        (exceptions.NewConnectionError(MagicMock(), "failed"), TransportError),
+        (_connection_failure(ConnectionRefusedError()), AgentConnectionError),
+        (
+            _connection_failure(socket.gaierror(socket.EAI_AGAIN, "dns")),
+            AgentConnectionError,
+        ),
+        (
+            _connection_failure(socket.gaierror(socket.EAI_NONAME, "dns")),
+            TransportError,
+        ),
+        (
+            _connection_failure(OSError(errno.ENETUNREACH, "network")),
+            AgentConnectionError,
+        ),
+        (OSError(errno.EHOSTUNREACH, "host"), AgentConnectionError),
+        (OSError(errno.ENETDOWN, "network"), AgentConnectionError),
+        (OSError(errno.EACCES, "denied"), TransportError),
+        (
+            exceptions.ProtocolError("lost", ConnectionResetError()),
+            AgentConnectionError,
+        ),
+        (ConnectionAbortedError(), AgentConnectionError),
+        (BrokenPipeError(), AgentConnectionError),
+        (exceptions.ProtocolError("lost", TimeoutError()), AgentTimeoutError),
+        (ssl.SSLEOFError(), AgentConnectionError),
+        (exceptions.SSLError(ssl.SSLEOFError()), AgentConnectionError),
+        (exceptions.SSLError(ssl.SSLCertVerificationError()), TLSError),
+        (exceptions.ProtocolError("failed", ssl.SSLError()), TLSError),
         (exceptions.LocationParseError("a..b"), ConfigurationError),
         (exceptions.ConnectTimeoutError(), AgentTimeoutError),
         (exceptions.ReadTimeoutError(MagicMock(), "/", "timeout"), AgentTimeoutError),
@@ -194,7 +230,10 @@ def test_failure(
     pool.urlopen.side_effect = failure
     with pytest.raises(expected) as exc:
         _transport().inspect()
+    assert type(exc.value) is expected
     assert exc.value.__cause__ is failure
+    received = pickle.loads(pickle.dumps(exc.value))
+    assert type(received) is expected and received.args == exc.value.args
     assert pool.urlopen.call_count == 1
 
 
@@ -408,7 +447,8 @@ def test_unexpected_lookup(
 
 def test_response_limits(client: Client, pool: MagicMock) -> None:
     """Limit reads even when a faulty server omits Content-Length."""
-    response = pool.urlopen.return_value.__enter__.return_value
+    response = pool.urlopen.return_value
+    response.chunked = False
     response.status = 200
     response.read.return_value = b"{}"
     with pytest.raises(ProtocolError):

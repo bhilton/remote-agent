@@ -149,7 +149,7 @@ def test_disconnect(client: Client, send: MagicMock, remaining: bytes) -> None:
         assert first.end_offset == 5
         saved = next(first)
         assert saved == b"ab"
-        with pytest.raises(TransportError):
+        with pytest.raises(remote_agent.TransientTransportError):
             next(first)
         assert broken.closed and not list(first)
     send.assert_called_once()
@@ -323,3 +323,15 @@ def test_excess_bytes(client: Client, send: MagicMock) -> None:
     with pytest.raises(ProtocolError):
         next(stream)
     assert reply.closed and not list(stream)
+
+
+def test_early_eof(client: Client, send: MagicMock) -> None:
+    """The length still establishes loss if the reader returns EOF silently."""
+    reply = _reply(b"x")
+    send.return_value = reply
+    with (
+        patch.object(reply, "read1", return_value=b""),
+        pytest.raises(remote_agent.TransientTransportError),
+    ):
+        next(client.processes.stdout("p"))
+    assert reply.closed

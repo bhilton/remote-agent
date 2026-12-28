@@ -8,7 +8,12 @@ from typing import Self
 from urllib3.response import BaseHTTPResponse
 
 from ._transport import Transport, transport_errors
-from .errors import ConfigurationError, ProtocolError, RemoteAgentError, TransportError
+from .errors import (
+    ConfigurationError,
+    ProtocolError,
+    RemoteAgentError,
+    TransientTransportError,
+)
 
 _MAX_OFFSET = (1 << 63) - 1
 
@@ -103,7 +108,7 @@ class OutputStream(Iterator[bytes]):
             if len(chunk) > self._remaining:
                 raise ProtocolError("output exceeds declared length")
             if not chunk and self._remaining:
-                raise TransportError("incomplete process output")
+                raise TransientTransportError("incomplete process output")
             self._remaining -= len(chunk)
             if not self._remaining:
                 self.close()

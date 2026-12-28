@@ -216,10 +216,26 @@ subclasses. Keep inspection failures separate from a version mismatch.
 | --- | --- |
 | `ConfigurationError` | Invalid local settings, arguments or credentials, or use after close |
 | `TLSError` | TLS handshake or certificate verification failed |
-| `TransportError` | Communication failed, including `AgentConnectionError` and `AgentTimeoutError` |
+| `TransportError` | Communication failed |
+| `TransientTransportError` | A communication failure that may clear, including `AgentConnectionError` and `AgentTimeoutError` |
 | `ProtocolError` | The reply could not be interpreted safely |
 | `AgentError` | The agent returned an HTTP error with `status`, `code` and `message` |
 | `VersionMismatchError` | The supplied snapshot differs from the expected release |
+
+Catch `TransientTransportError` before its parent `TransportError`.
+Examples include connection refusal, temporary DNS failure, an unexpected
+disconnect and a timeout. Certificate failures, recognized protocol
+violations and HTTP error statuses are outside this category. The HTTP
+reader can report some malformed chunk headers as a disconnect, so the
+exception alone cannot establish that replay is safe. A permanent DNS failure or a
+connection failure with no recognized cause raises the broader
+`TransportError`. An interrupted error body raises
+`ProtocolError` with the HTTP status in the diagnostic.
+
+A transient failure can occur after a command starts. The client never
+retries automatically. Check the operation and your recovery budget
+before retrying. For an uncertain submission, keep the original request
+and instance ID. Once you have the process ID, use it for lookup.
 
 ## Development
 

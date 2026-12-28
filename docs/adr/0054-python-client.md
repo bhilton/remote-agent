@@ -86,6 +86,25 @@ incomplete group cannot advance the cursor. The consumer saves progress
 after saving the corresponding data. It owns retries, verification,
 application readiness and evidence layout.
 
+### Communication failures (Q87.3c.1)
+
+Expose `TransientTransportError` under `TransportError` for interruptions
+that may clear without a configuration change (PROC-2, REL-4). Include
+timeouts, temporary DNS failure, refused or lost connections, unreachable
+networks or hosts, premature disconnects and unexpected TLS EOF. Keep
+certificate failures, TLS alerts, permanent DNS failures, malformed
+replies and unclassified failures outside this category.
+
+A broken error body must not turn an HTTP refusal into a transient
+failure. Once an unexpected status is known, report a structured
+`AgentError` if available, otherwise a `ProtocolError` identifying the
+status. An unreadable reply cannot establish whether execution began.
+
+The client makes one attempt. The controller knows the operation,
+retention constraints and deadline. It decides whether to try again.
+Classifying failures in the client keeps callers independent of urllib3
+and avoids replaying a command on every transport error.
+
 ### Process calls (Q87.3a)
 
 Use `new_request_id()` once per intended command. Pass a `StartRequest`
