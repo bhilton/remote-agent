@@ -3,7 +3,9 @@
 import hashlib
 import json
 import sys
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import asdict
 from importlib.metadata import version
 from io import BytesIO
@@ -22,8 +24,10 @@ from remote_agent import (
     Capture,
     CapturedOutput,
     Client,
+    DirectoryResult,
     FileChecksum,
     FileInfo,
+    FileListing,
     FilesystemSpace,
     InvalidOutput,
     OutputStream,
@@ -35,6 +39,16 @@ from remote_agent import (
     VersionMismatchError,
     new_request_id,
 )
+
+
+@contextmanager
+def _expect_agent_error(status: int, code: str) -> Iterator[None]:
+    try:
+        yield
+    except AgentError as exc:
+        assert (exc.status, exc.code) == (status, code)
+    else:
+        raise AssertionError(f"expected HTTP {status} with {code}")
 
 
 def _files(agent: Client, root: Path) -> None:
@@ -52,12 +66,41 @@ def _files(agent: Client, root: Path) -> None:
     assert (digest.path, digest.size) == (str(path), len(payload))
     assert digest.sha256 == hashlib.sha256(payload).hexdigest()
     path.unlink()
-    try:
+    with _expect_agent_error(404, "file_not_found"):
         agent.files.stat(target)
-    except AgentError as exc:
-        assert (exc.status, exc.code) == (404, "file_not_found")
-    else:
-        raise AssertionError("removed file still visible")
+
+
+def _directories(agent: Client, root: Path) -> None:
+    files = agent.files
+    workspace = root / "tree +#%& 雪"
+    nested = workspace / "nested"
+    created = assert_type(files.mkdir(str(nested), exclusive=True), DirectoryResult)
+    assert created.created and created.info.type == "directory"
+    assert created.info.path == str(nested)
+    payload = nested / "a.bin"
+    payload.write_bytes(b"abc")
+    assert not files.mkdir(str(nested)).created
+    with _expect_agent_error(409, "already_exists"):
+        files.mkdir(str(nested), exclusive=True)
+
+    shallow = assert_type(files.list(str(workspace)), FileListing)
+    assert shallow.complete and tuple(item.path for item in shallow.entries) == (
+        str(nested),
+    )
+    tree = files.list(str(workspace), recursive=True)
+    assert tree.complete
+    assert [(item.path, item.type, item.size) for item in tree.entries] == [
+        (str(nested), "directory", 0),
+        (str(payload), "file", 3),
+    ]
+    with _expect_agent_error(409, "directory_not_empty"):
+        files.remove(str(workspace))
+    assert payload.read_bytes() == b"abc"
+    files.remove(str(workspace), recursive=True)
+    assert not workspace.exists()
+    with _expect_agent_error(404, "file_not_found"):
+        files.remove(str(workspace))
+    files.remove(str(workspace), missing_ok=True)
 
 
 def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> None:
@@ -341,6 +384,7 @@ def main() -> None:
             return
         if mode == "files":
             _files(agent, root)
+            _directories(agent, root)
             return
         if mode == "commands":
             assert info.instance_id

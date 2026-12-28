@@ -18,7 +18,7 @@ from .errors import (
     TransportError,
     VersionMismatchError,
 )
-from .files import FileChecksum, FileInfo, FilesystemSpace
+from .files import DirectoryResult, FileChecksum, FileInfo, FileListing, FilesystemSpace
 from .inspection import AgentInfo
 
 __version__ = version("remote-agent-client")
@@ -32,8 +32,10 @@ __all__ = [
     "CapturedOutput",
     "Client",
     "ConfigurationError",
+    "DirectoryResult",
     "FileChecksum",
     "FileInfo",
+    "FileListing",
     "FilesystemSpace",
     "InvalidOutput",
     "OutputStream",
