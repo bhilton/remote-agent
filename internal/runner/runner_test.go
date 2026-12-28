@@ -143,13 +143,8 @@ func onStopRequest(path string, exit bool) {
 	signal.Notify(requests, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		for sig := range requests {
-			received := time.Now().UnixMilli()
-			writeFile(path, fmt.Sprintf("%d %v", received, sig))
-			if exit {
-				fmt.Fprintf(os.Stderr, "parent received=%d written=%d race=%s", received, time.Now().UnixMilli(), os.Getenv("GORACE"))
-				if os.Getenv("STOP_PROBE") == "parent" {
-					time.Sleep(1500 * time.Millisecond)
-				}
+			if !exit || os.Getenv("STOP_PROBE") != "skip" {
+				writeFile(path, sig.String())
 			}
 			if exit {
 				os.Exit(handledExit)
