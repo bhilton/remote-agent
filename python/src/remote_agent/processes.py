@@ -1,0 +1,81 @@
+"""Submit commands and observe them by process ID."""
+
+from urllib.parse import quote
+
+from ._process import Process, decode_process
+from ._start import StartRequest
+from ._transport import Transport
+from .errors import ConfigurationError, ProtocolError
+
+
+def _query(wait_seconds: int | None, include_output: bool) -> str:
+    if not isinstance(include_output, bool):
+        raise ConfigurationError("include_output must be a boolean")
+    options = []
+    if wait_seconds is not None:
+        if type(wait_seconds) is not int or not 0 <= wait_seconds <= 3600:
+            raise ConfigurationError("wait must be 0 through 3600 whole seconds")
+        options.append(f"wait=finished&timeout={wait_seconds}")
+    if include_output:
+        options.append("include_output=true")
+    return "?" + "&".join(options) if options else ""
+
+
+class Processes:
+    """Manage commands through the owning client's HTTPS connection pool."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def start(
+        self,
+        request: StartRequest,
+        *,
+        wait_seconds: int | None = None,
+        include_output: bool = False,
+    ) -> Process:
+        """Submit once. After a lost reply, reuse the original request for recovery."""
+        if not isinstance(request, StartRequest):
+            raise ConfigurationError("start requires a StartRequest")
+        path = "/v1/processes" + _query(wait_seconds, include_output)
+        data = self._transport.process(path, request._encoded)
+        process = decode_process(data, include_output=include_output)
+        if process.request_id != request.request_id:
+            raise ProtocolError("start response has a different request ID")
+        return process
+
+    def get(
+        self,
+        process_id: str,
+        *,
+        wait_seconds: int | None = None,
+        include_output: bool = False,
+    ) -> Process:
+        """Look up a process, optionally waiting once for completion."""
+        # Quoting leaves dot segments intact, allowing path normalization.
+        if not isinstance(process_id, str) or process_id in ("", ".", ".."):
+            raise ConfigurationError("invalid process ID")
+        try:
+            segment = quote(process_id, safe="")
+        except UnicodeEncodeError as exc:
+            raise ConfigurationError("invalid process ID") from exc
+        path = f"/v1/processes/{segment}" + _query(wait_seconds, include_output)
+        data = self._transport.process(path)
+        process = decode_process(data, include_output=include_output)
+        if process.id != process_id:
+            raise ProtocolError("lookup response has a different process ID")
+        return process
+
+    def wait(
+        self,
+        process_id: str,
+        *,
+        timeout_seconds: int = 20,
+        include_output: bool = False,
+    ) -> Process:
+        """Wait once. The process may still be running when the wait expires."""
+        if timeout_seconds is None:
+            raise ConfigurationError("wait requires a timeout")
+        return self.get(
+            process_id, wait_seconds=timeout_seconds, include_output=include_output
+        )

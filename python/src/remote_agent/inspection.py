@@ -38,18 +38,18 @@ class AgentInfo:
     temp_dir: str | None = None
 
 
-def _check_timestamp(value: str) -> None:
+def _check_timestamp(value: str, name: str) -> None:
     # fromisoformat accepts local times and non-UTC offsets. The API requires UTC.
     if not re.fullmatch(
         r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
         r"(?:\.[0-9]+)?(?:Z|\+00:00)",
         value,
     ):
-        raise ProtocolError("invalid started_at")
+        raise ProtocolError(f"invalid {name}")
     try:
         datetime.fromisoformat(value)
     except ValueError as exc:
-        raise ProtocolError("invalid started_at") from exc
+        raise ProtocolError(f"invalid {name}") from exc
 
 
 def _decode(data: Mapping[str, object]) -> AgentInfo:
@@ -74,7 +74,7 @@ def _decode(data: Mapping[str, object]) -> AgentInfo:
 
     started_at = optional("started_at")
     if started_at is not None:
-        _check_timestamp(started_at)
+        _check_timestamp(started_at, "started_at")
     return AgentInfo(
         version=text("version"),
         os=text("os", "linux", "windows", "darwin"),

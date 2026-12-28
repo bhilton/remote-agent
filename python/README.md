@@ -1,9 +1,9 @@
 # Python client
 
 Use `remote_agent` to inspect an assigned agent over HTTPS and check its
-release before preparing a workspace. This development wheel implements
-inspection and version checks. [Command execution, file access and log
-following](../docs/plan.md#supported-python-client) are planned.
+release before preparing a workspace. Submit tracked commands and observe
+their outcomes. [Process management, streaming output, file access and
+log following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
 
@@ -69,6 +69,67 @@ execution. Before new work, check the intended environment, a nonempty
 development version cannot distinguish builds. The framework supplies
 its pin explicitly and decides how to handle a mismatch.
 
+## Run a command
+
+Run this inside the open client context after verifying the inspection
+above. Keep the request until you know the process ID. Choose `argv` for a direct invocation or
+`script` for shell text (Bash or Windows cmd.exe).
+
+```python
+from remote_agent import StartRequest, new_request_id
+
+if not info.instance_id:
+    raise RuntimeError("Cannot bind a command to this inspection")
+request = StartRequest(
+    request_id=new_request_id(),
+    expected_instance_id=info.instance_id,
+    script="echo ready",
+    timeout_seconds=60,
+)
+process = agent.processes.start(request, wait_seconds=5, include_output=True)
+while process.state != "finished":
+    process = agent.processes.wait(process.id, include_output=True)
+```
+
+Check `process.outcome` and `process.exit_code` before treating the command
+as successful. A nonzero exit, launch failure, timeout or interruption
+is a process result. An interrupted command may lack a recorded reason.
+A finished process can still have unconfirmed cleanup.
+
+| Setting | Effect |
+| --- | --- |
+| `StartRequest.timeout_seconds` | Agent deadline measured from command start. Omit for no deadline. |
+| `start` and `get` with `wait_seconds` | Wait once for 0–3600 whole seconds. Omit for an immediate snapshot. |
+| `wait(process_id, timeout_seconds=20)` | One bounded lookup. An unfinished process keeps running. |
+| `Client.read_timeout` | Socket inactivity limit. Allow room for the requested wait and network delays. |
+
+Closing the client leaves the command running. Bound the overall task on
+the controller's clock independently of the target and any wait loop.
+Keep requests and snapshots inside the worker. Their read-only mappings
+cannot be pickled. Return the process ID and the result fields your
+parent process needs, copying labels with `dict(process.labels)`.
+
+By default both streams are captured separately. With `include_output=True`,
+each captured stream has `data` containing up to the first 65,536 bytes
+and `more` indicating a longer snapshot. Without it both fields are
+`None`. A discarded or merged stream has no separate output object.
+For example, `Capture(stderr="stdout")` sends both streams to stdout.
+An empty prefix is `b""`. More bytes may arrive after a snapshot.
+
+### Recover a lost response
+
+Each call makes one attempt. A failed submission response can mean the
+command already ran. While the assigned target retains its record,
+`agent.processes.start(request)` with the original frozen request can
+recover the process even after an agent restart. Never refresh the
+instance ID on replay. Wait and output options can change. After record
+removal or expiry, replay on the same instance can launch the command
+again. A later refusal cannot disprove earlier execution.
+
+Once you know the process ID, use `agent.processes.get(process_id)`.
+To preserve an outcome independently of output retrieval, wait without
+output, record the outcome, then call `get(process_id, include_output=True)`.
+
 ## Errors
 
 Catch `RemoteAgentError` for all client failures or handle specific
@@ -76,7 +137,7 @@ subclasses. Keep inspection failures separate from a version mismatch.
 
 | Exception | Meaning |
 | --- | --- |
-| `ConfigurationError` | Invalid local settings or credentials, or use after close |
+| `ConfigurationError` | Invalid local settings, arguments or credentials, or use after close |
 | `TLSError` | TLS handshake or certificate verification failed |
 | `TransportError` | Communication failed, including `AgentConnectionError` and `AgentTimeoutError` |
 | `ProtocolError` | The reply could not be interpreted safely |
@@ -99,6 +160,7 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 `go test -count=1 -run '^TestPythonClient$' ../acceptance` to build
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
-before and after agent replacement. It also checks an untrusted CA and
-an unavailable agent. The [example controller](../examples/controller/README.md)
+before and after agent replacement. It also checks command execution,
+replay, waiting, output, deadlines, an untrusted CA and an unavailable
+agent. The [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.
