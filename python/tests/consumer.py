@@ -30,9 +30,9 @@ from remote_agent import (
     FileListing,
     FilesystemSpace,
     InvalidOutput,
-    OutputStream,
     Process,
     ProcessPage,
+    ReadStream,
     StartRequest,
     TLSError,
     TransientTransportError,
@@ -68,6 +68,39 @@ def _files(agent: Client, root: Path) -> None:
     path.unlink()
     with _expect_agent_error(404, "file_not_found"):
         agent.files.stat(target)
+
+
+def _read_file(agent: Client, root: Path) -> None:
+    path = root / "data +#%& 雪.bin"
+    target = str(path)
+    payload = bytes(range(256)) * 1025 + b"end"
+    path.write_bytes(payload)
+    with assert_type(agent.files.read(target), ReadStream) as stream:
+        assert stream.end_offset == len(payload)
+        first = next(stream)
+        assert 0 < len(first) <= 65536
+        assert agent.files.stat(target).size == len(payload)
+        # The destination can save fewer bytes than the stream delivered.
+        second = next(stream)
+        retained = first + second[: len(second) // 2]
+
+    assert agent.inspect().version
+    with agent.files.read(target, offset=len(retained)) as resumed:
+        assert resumed.end_offset == len(payload)
+        recovered = retained + b"".join(resumed)
+    assert recovered == payload
+    assert hashlib.sha256(recovered).hexdigest() == agent.files.checksum(target).sha256
+
+    with agent.files.read(target, offset=len(payload)) as eof:
+        assert eof.end_offset == len(payload) and list(eof) == []
+    with (
+        _expect_agent_error(416, "offset_out_of_range"),
+        agent.files.read(target, offset=len(payload) + 1),
+    ):
+        pass
+    path.write_bytes(b"")
+    with agent.files.read(target) as empty:
+        assert empty.end_offset == 0 and list(empty) == []
 
 
 def _directories(agent: Client, root: Path) -> None:
@@ -237,7 +270,7 @@ def _output(agent: Client, instance: str, steps: list[str]) -> None:
     prefix = result.stdout.data
     assert prefix == _EXPECTED_OUTPUT[:_PREFIX_SIZE]
     with assert_type(
-        commands.stdout(result.id, offset=len(prefix)), OutputStream
+        commands.stdout(result.id, offset=len(prefix)), ReadStream
     ) as stream:
         assert assert_type(stream.end_offset, int) == len(_EXPECTED_OUTPUT)
         first = assert_type(next(stream), bytes)
@@ -385,6 +418,7 @@ def main() -> None:
         if mode == "files":
             _files(agent, root)
             _directories(agent, root)
+            _read_file(agent, root)
             return
         if mode == "commands":
             assert info.instance_id

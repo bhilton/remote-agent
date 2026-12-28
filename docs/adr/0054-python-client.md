@@ -213,7 +213,7 @@ the request ID, so collect evidence and finish recovery first
 
 `client.processes.stdout(process_id, *, offset=0)` and `stderr` open
 one finite GET ([ADR 0028](0028-output-by-offset.md)). Both return
-an `OutputStream`, a single-reader context-managed iterator of bounded
+a `ReadStream`, a single-reader context-managed iterator of bounded
 binary chunks. This keeps memory independent of capture size and leaves
 decoding and storage to the caller. Expose the read-only `end_offset`
 before iteration, equal to the requested offset plus the response
@@ -234,6 +234,27 @@ Resume explicitly from the bytes retained, including any inline prefix.
 Remember the greatest observed end separately, even across failed reads.
 A surviving child can append after command completion. A shorter retry
 cannot establish that all previously observed bytes were collected.
+
+### Finite file reads (Q87.4c)
+
+`client.files.read(path, *, offset=0)` opens one finite GET using the
+target path and a nonnegative signed 64-bit byte offset (FILE-1, FILE-2,
+ADR 0032). It returns the same `ReadStream` as captured output. Apply
+the same framing and lifetime rules, with chunks of at most 64 KiB.
+Use the offset query alone. A partial-content status or Content-Range
+would introduce a second interpretation of the byte positions.
+
+The absolute `end_offset` is available before reading and after a
+disconnect. At EOF an empty response succeeds. An offset beyond EOF
+raises the agent's 416 error. The length at open bounds the transfer
+but does not identify the file or freeze its contents. A replacement
+or rewrite can change bytes without changing that length.
+
+Resume explicitly from the bytes retained by the destination. A
+consumer may have saved only part of the last chunk. The caller owns
+source stability, verification, persistence and retry policy. A separate
+stat or checksum cannot make a read atomic and would add work to every
+transfer. Leave following and archive delivery to their own protocols.
 
 ### Asynchronous supervision
 

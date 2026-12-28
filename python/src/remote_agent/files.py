@@ -6,6 +6,7 @@ from typing import TypeGuard
 from urllib.parse import quote
 
 from ._fields import _integer, _text, _timestamp
+from ._read import ReadStream
 from ._transport import Transport
 from .errors import AgentError, ConfigurationError, ProtocolError
 
@@ -123,6 +124,13 @@ class Files:
 
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
+
+    def read(self, path: str, *, offset: int = 0) -> ReadStream:
+        """Read from a byte offset up to the file size observed at open.
+
+        Keep the source stable across requests and resume from bytes saved.
+        """
+        return ReadStream(self._transport, "/v1/files/content" + _query(path), offset)
 
     def stat(self, path: str) -> FileInfo:
         """Describe the target of an absolute path, following symbolic links."""

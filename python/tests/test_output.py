@@ -1,4 +1,4 @@
-"""Exercise finite binary output and explicit recovery from a partial read."""
+"""Exercise finite file and output streams and recovery from partial reads."""
 
 import http.client
 from io import BytesIO
@@ -42,6 +42,8 @@ def test_invalid_offset(client: Client, send: MagicMock, offset: Any) -> None:
             open_stream("p", offset=offset)
         with pytest.raises(ConfigurationError):
             open_stream("..")
+    with pytest.raises(ConfigurationError):
+        client.files.read("/file", offset=offset)
     send.assert_not_called()
 
 
@@ -60,7 +62,7 @@ def test_binary(client: Client, send: MagicMock) -> None:
         patch.object(reply, "read1", wraps=reply.read1) as read,
         client.processes.stderr("a/b?", offset=7) as stream,
     ):
-        assert isinstance(stream, remote_agent.OutputStream)
+        assert isinstance(stream, remote_agent.ReadStream)
         assert iter(stream) is stream
         assert stream.end_offset == len(body) + 7
         with pytest.raises(AttributeError):
@@ -106,6 +108,7 @@ def test_status(client: Client, send: MagicMock, status: int) -> None:
         ("Content-Encoding", "gzip"),
         ("Transfer-Encoding", "identity"),
         ("Transfer-Encoding", "chunked"),
+        ("Content-Range", "bytes 1-1/2"),
         ("Content-Length", None),
         ("Content-Length", ""),
         ("Content-Length", "+1"),
@@ -335,3 +338,106 @@ def test_early_eof(client: Client, send: MagicMock) -> None:
     ):
         next(client.processes.stdout("p"))
     assert reply.closed
+
+
+@pytest.mark.parametrize(
+    ("path", "encoded"),
+    [
+        ("/a +#%雪?&offset=1", "%2Fa%20%2B%23%25%E9%9B%AA%3F%26offset%3D1"),
+        (r"C:\dir\data", "C%3A%5Cdir%5Cdata"),
+        (r"\\server\share\data", "%5C%5Cserver%5Cshare%5Cdata"),
+    ],
+)
+def test_file_eof(client: Client, send: MagicMock, path: str, encoded: str) -> None:
+    """Keep the target spelling and use only the offset query, even at EOF."""
+    reply = _reply(b"")
+    send.return_value = reply
+    with client.files.read(path, offset=_MAX) as stream:
+        assert stream.end_offset == _MAX and not list(stream)
+    assert reply.closed
+    send.assert_called_once_with(
+        "GET",
+        f"/v1/files/content?path={encoded}&offset={_MAX}",
+        body=None,
+        headers=None,
+        retries=False,
+        redirect=False,
+        preload_content=False,
+    )
+
+
+def test_file_past_eof(client: Client, send: MagicMock) -> None:
+    """A 416 may carry the current length without changing the agent error."""
+    reply = _reply(
+        b'{"error":{"code":"offset_out_of_range","message":"past end"}}',
+        416,
+        **{"Content-Range": "bytes */2", "Content-Type": "application/json"},
+    )
+    send.return_value = reply
+    with pytest.raises(AgentError) as error:
+        client.files.read("/file", offset=3)
+    assert (error.value.status, error.value.code) == (416, "offset_out_of_range")
+    assert reply.closed
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("status", "headers"),
+    [
+        (206, {}),
+        (200, {"Content-Range": "bytes 0-0/2"}),
+        (200, {"Content-Length": "-1"}),
+    ],
+)
+def test_invalid_file_response(
+    client: Client, send: MagicMock, status: int, headers: dict[str, str]
+) -> None:
+    """Refuse ambiguous byte positions before exposing the body."""
+    reply = _reply(b"x", status, **headers)
+    send.return_value = reply
+    with pytest.raises(ProtocolError):
+        client.files.read("/file")
+    assert reply.closed and reply.tell() == 0
+
+
+def test_large_file(client: Client, send: MagicMock) -> None:
+    """Stream beyond the JSON limit without reading ahead."""
+    body = bytes(range(256)) * 65537
+    reply = _reply(body)
+    send.return_value = reply
+    with client.files.read("/file") as stream:
+        assert isinstance(stream, remote_agent.ReadStream)
+        assert stream.end_offset == len(body) and reply.tell() == 0
+        saved = 0
+        for chunk in stream:
+            assert 0 < len(chunk) <= 65536
+            assert chunk == body[saved : saved + len(chunk)]
+            saved += len(chunk)
+            assert reply.tell() == saved
+        assert saved == len(body)
+    assert reply.closed
+    send.assert_called_once()
+
+
+def test_file_resume(client: Client, send: MagicMock) -> None:
+    """Resume from retained bytes and detect a shorter retry before appending."""
+    broken = _reply(b"abcd", **{"Content-Length": "6"})
+    shorter = _reply(b"cde")
+    send.side_effect = [broken, shorter, _reply(b"cdef")]
+    with client.files.read("/file") as first:
+        chunk = next(first)
+        assert chunk == b"abcd"
+        saved = chunk[:2]
+        with pytest.raises(remote_agent.TransientTransportError):
+            next(first)
+        assert broken.closed and first.end_offset == 6
+    send.assert_called_once()
+    with client.files.read("/file", offset=len(saved)) as retry:
+        assert retry.end_offset == 5 < first.end_offset
+    assert shorter.closed and shorter.tell() == 0
+    with client.files.read("/file", offset=len(saved)) as resumed:
+        assert resumed.end_offset == first.end_offset
+        assert saved + b"".join(resumed) == b"abcdef"
+    assert [call.args[1] for call in send.call_args_list] == [
+        f"/v1/files/content?path=%2Ffile&offset={offset}" for offset in (0, 2, 2)
+    ]

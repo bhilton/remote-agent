@@ -2,8 +2,8 @@
 
 from importlib.metadata import version
 
-from ._output import OutputStream
 from ._process import CapturedOutput, InvalidOutput, Process, ProcessPage, Stop
+from ._read import ReadStream
 from ._start import Capture, StartRequest, new_request_id
 from .client import Client
 from .errors import (
@@ -38,10 +38,10 @@ __all__ = [
     "FileListing",
     "FilesystemSpace",
     "InvalidOutput",
-    "OutputStream",
     "Process",
     "ProcessPage",
     "ProtocolError",
+    "ReadStream",
     "RemoteAgentError",
     "StartRequest",
     "Stop",

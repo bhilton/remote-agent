@@ -561,6 +561,11 @@ delivering bytes and expose the absolute end offset. The controller
 can then distinguish how much output it observed from how much it
 saved before a disconnect. Recovery is explicit.
 
+Use `Client.files.read` to stream a finite range from an explicit byte
+offset through the same `ReadStream` as captured output (FILE-1, FILE-2,
+ADR 0054). Check the absolute end before appending to a partial download.
+The caller keeps the source stable and resumes from bytes retained.
+
 Use `Client.files` to inspect a target path, query directory space and
 compute a file checksum (FILE-1, OPS-8, ADR 0054). The target interprets
 path strings. Keep the agent's returned spelling and timestamp precision

@@ -85,6 +85,8 @@ def test_invalid_path(client: Client, send: MagicMock, path: object) -> None:
     """Malformed input fails before the transport opens a connection."""
     with pytest.raises(ConfigurationError):
         client.files.stat(path)  # type: ignore[arg-type]
+    with pytest.raises(ConfigurationError):
+        client.files.read(path)  # type: ignore[arg-type]
     send.assert_not_called()
 
 

@@ -168,8 +168,8 @@ class Transport:
             response = self._open(method, path, body)
             return _reply(response, limit, success)
 
-    def output(self, path: str) -> BaseHTTPResponse:
-        """Hand ownership of a successful response to the output reader."""
+    def open_binary(self, path: str) -> BaseHTTPResponse:
+        """Hand ownership of a successful response to the stream reader."""
         with transport_errors():
             response = self._open("GET", path, None)
             if response.status != 200:
