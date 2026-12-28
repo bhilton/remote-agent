@@ -47,6 +47,10 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 		}
 	}
 	inspect(a)
+	t.Run("files", func(t *testing.T) {
+		covers(t, "FILE-1", "OPS-8", "ADR 0054")
+		runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "files")
+	})
 	var saved []byte
 	t.Run("commands", func(t *testing.T) {
 		covers(t, "PROC-1", "PROC-2", "PROC-3", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",

@@ -3,7 +3,8 @@
 Use `remote_agent` to inspect an assigned agent over HTTPS and check its
 release before preparing a workspace. Submit tracked commands and observe
 their outcomes, retrieve captured output, list processes, request stops
-and remove finished records. [File access and live output and log
+and remove finished records. Inspect files, check disk space and compute
+checksums. [File transfers, directory management and live output and log
 following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
@@ -69,6 +70,33 @@ execution. Before new work, check the intended environment, a nonempty
 `require_version` compares strings exactly and makes no request. The
 development version cannot distinguish builds. The framework supplies
 its pin explicitly and decides how to handle a mismatch.
+
+## Inspect files and available space
+
+Inside the open client context, pass absolute paths as strings in the
+target's syntax. The agent cleans paths and follows symbolic links.
+A controller on Linux can pass a Windows path such as `r"C:\work\input.bin"`.
+
+```python
+space = agent.files.space("/var/tmp/work")
+print(space.available_bytes, space.total_bytes)
+
+item = agent.files.stat("/var/tmp/work/input.bin")
+if item.type == "file":
+    digest = agent.files.checksum(item.path)
+    print(digest.path, digest.size, digest.sha256)
+```
+
+Each call returns a fresh immutable snapshot. `FilesystemSpace` reports
+what the agent account can use. Zero available bytes is valid and a
+check reserves no space. `FileInfo.modified_at` preserves the UTC timestamp
+as text, including fractional seconds. `mode` is a four-digit octal string
+when reported and `None` on Windows.
+
+The agent reads the entire file for `checksum()` without sending progress.
+Allow enough read timeout for that operation. Use `FileChecksum.size`
+with its SHA-256 digest because the file can change after `stat()`.
+A missing path raises `AgentError` with code `file_not_found`.
 
 ## Run a command
 
@@ -263,7 +291,7 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 `go test -count=1 -run '^TestPythonClient$' ../acceptance` to build
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
-before and after agent replacement. It also checks command execution,
-replay, waiting, output, deadlines, an untrusted CA and an unavailable
-agent. The [example controller](../examples/controller/README.md)
+before and after agent replacement. It also checks file metadata, space,
+checksums, command execution, replay, waiting, output, deadlines, an
+untrusted CA and an unavailable agent. The [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.

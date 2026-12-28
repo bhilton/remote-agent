@@ -205,7 +205,8 @@ processes. Q87.3b.2 reads finite stdout and stderr snapshots by offset.
 Q87.3c.1 classifies transient communication failures. Q87.3c.2 isolates
 invalid captured output by stream. Q87.3c.3 runs both example command
 modes through the installed client and exercises recovery across agent
-restarts. Next, implement file management in Q87.4.
+restarts. Q87.4a inspects target paths, available space and SHA-256
+checksums. Next, implement directory operations in Q87.4b.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -474,9 +475,20 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.3c.3 — Recover commands.** Migrate the example command workflow.
   Check uncertain submissions and recovery after restart (PROC-2, REL-4).
   Try the framework's command workflow through the installed wheel.
-- [ ] **Q87.4 — Manage files.** Prepare directories, inspect files and
-  space, transfer files, resume reads, verify checksums, collect archives
-  and remove artifacts (FILE-1 to FILE-5).
+- [x] **Q87.4a — Inspect files.** Read metadata, directory space and
+  file checksums through the installed wheel (FILE-1, OPS-8).
+- [ ] **Q87.4b — Manage directories.** List entries, create directories
+  including exclusive creation, and remove artifacts (FILE-1, FILE-3,
+  FILE-5). Keep in-place cleaning separate under M7.20.
+- [ ] **Q87.4c — Read files.** Stream a bounded snapshot and resume from
+  a byte offset (FILE-1, FILE-2).
+- [ ] **Q87.4d — Upload files.** Verify size and digest and leave retry
+  decisions to the caller (FILE-1, FILE-2).
+- [ ] **Q87.4e — Collect archives.** Stream a directory archive from the
+  beginning (FILE-4).
+- [ ] **Q87.4f — Migrate transfers.** Exercise the example and framework
+  file workflow through the installed wheel and measure the CI cost
+  (FILE-1 to FILE-5).
 - [ ] **Q87.5 — Follow output and logs.** Exercise interrupted streams,
   byte offsets, rotation and complete cursor groups (PROC-4, LOG-1 to LOG-4).
   Observe an append-only event file while a command runs, resume after

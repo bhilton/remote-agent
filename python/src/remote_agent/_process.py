@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Literal, cast
 
+from ._fields import _integer, _text, _timestamp
 from ._start import Capture
 from .errors import ConfigurationError, ProtocolError
-from .inspection import _check_timestamp
 
 type _State = Literal["accepted", "running", "finished"]
 _STATES: tuple[_State, ...] = ("accepted", "running", "finished")
@@ -79,26 +79,6 @@ class ProcessPage:
 
     processes: tuple[Process, ...]
     next: str | None
-
-
-def _text(data: dict[str, object], name: str, *choices: str) -> str:
-    value = data.get(name)
-    if not isinstance(value, str) or not value or (choices and value not in choices):
-        raise ProtocolError(f"missing or invalid {name}")
-    return value
-
-
-def _timestamp(data: dict[str, object], name: str) -> str:
-    value = _text(data, name)
-    _check_timestamp(value, name)
-    return value
-
-
-def _integer(data: dict[str, object], name: str, minimum: int = 0) -> int:
-    value = data.get(name)
-    if type(value) is not int or not minimum <= value < 2**63:
-        raise ProtocolError(f"missing or invalid {name}")
-    return value
 
 
 def _stop(value: object) -> Stop:

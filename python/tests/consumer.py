@@ -1,5 +1,6 @@
 """Exercise the installed wheel in an isolated downstream application."""
 
+import hashlib
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,9 @@ from remote_agent import (
     Capture,
     CapturedOutput,
     Client,
+    FileChecksum,
+    FileInfo,
+    FilesystemSpace,
     InvalidOutput,
     OutputStream,
     Process,
@@ -31,6 +35,29 @@ from remote_agent import (
     VersionMismatchError,
     new_request_id,
 )
+
+
+def _files(agent: Client, root: Path) -> None:
+    path = root / "input +#%& 雪.bin"
+    payload = bytes(range(256))
+    path.write_bytes(payload)
+    target = f"{root}/./{path.name}"
+    info = assert_type(agent.files.stat(target), FileInfo)
+    assert (info.path, info.type, info.size) == (str(path), "file", len(payload))
+    assert info.modified_at and (info.mode is None) == (sys.platform == "win32")
+    assert agent.files.stat(str(root)).type == "directory"
+    space = assert_type(agent.files.space(str(root)), FilesystemSpace)
+    assert space.total_bytes > 0 and space.available_bytes >= 0
+    digest = assert_type(agent.files.checksum(target), FileChecksum)
+    assert (digest.path, digest.size) == (str(path), len(payload))
+    assert digest.sha256 == hashlib.sha256(payload).hexdigest()
+    path.unlink()
+    try:
+        agent.files.stat(target)
+    except AgentError as exc:
+        assert (exc.status, exc.code) == (404, "file_not_found")
+    else:
+        raise AssertionError("removed file still visible")
 
 
 def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> None:
@@ -285,7 +312,7 @@ def _manage(
 
 
 def main() -> None:
-    """Exercise inspection and command execution through public types."""
+    """Exercise agent inspection, files and commands through public types."""
     url, directory, mode, *steps = sys.argv[1:]
     root = Path(directory)
     assert Path(remote_agent.__file__).is_relative_to(sys.prefix)
@@ -311,6 +338,9 @@ def main() -> None:
             raise
         if mode == "recover":
             _recover(agent, steps[0])
+            return
+        if mode == "files":
+            _files(agent, root)
             return
         if mode == "commands":
             assert info.instance_id
