@@ -125,6 +125,32 @@ only on successful deletion. Preserve refusals and missing records as
 the request ID, so collect evidence and finish recovery first
 ([ADR 0030](0030-removing-processes.md)).
 
+### Finite captured output (Q87.3b.2)
+
+`client.processes.stdout(process_id, *, offset=0)` and `stderr` open
+one finite GET ([ADR 0028](0028-output-by-offset.md)). Both return
+an `OutputStream`, a single-reader context-managed iterator of bounded
+binary chunks. This keeps memory independent of capture size and leaves
+decoding and storage to the caller. Expose the read-only `end_offset`
+before iteration, equal to the requested offset plus the response
+length. At the end of the capture the iterator is empty.
+
+Require HTTP 200, unencoded octets, no transfer encoding and one
+unambiguous decimal Content-Length. Require one application/octet-stream
+Content-Type without commas, even in parameters, so a combined header
+cannot hide a second media type. Reject malformed framing before
+delivering bytes. Salvaging bytes with an unreliable boundary could
+make the consumer resume at the wrong position. With valid headers,
+deliver partial reads as they arrive and report a premature disconnect
+as a transport failure. Release the connection on exhaustion. Discard
+unread responses on early close or failure. Closing is repeatable and
+never stops the command.
+
+Resume explicitly from the bytes retained, including any inline prefix.
+Remember the greatest observed end separately, even across failed reads.
+A surviving child can append after command completion. A shorter retry
+cannot establish that all previously observed bytes were collected.
+
 ### Asynchronous supervision
 
 An application can manage its own subprocesses and continue after

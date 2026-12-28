@@ -2,15 +2,13 @@
 
 import json
 from collections import UserString
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from enum import Enum
 from io import BytesIO
-from pathlib import Path
 from threading import Barrier
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -38,25 +36,6 @@ _PROCESS = {
     "leftover_children_stopped": 0,
 }
 _STOP = {"requested_at": _NOW, "reason": "client", "forced": False}
-
-
-@pytest.fixture
-def send() -> Iterator[MagicMock]:
-    """Substitute only the HTTPS exchange, preserving transport validation."""
-    with patch("urllib3.HTTPSConnectionPool.urlopen") as send:
-        yield send
-
-
-@pytest.fixture
-def client(send: MagicMock) -> Iterator[Client]:
-    """Share one connection pool across calls in a test."""
-    with (
-        patch("remote_agent._transport.tls_context"),
-        Client(
-            "https://target", ca=Path("ca"), cert=Path("cert"), key=Path("key")
-        ) as agent,
-    ):
-        yield agent
 
 
 def _reply(body: object, status: int = 200) -> HTTPResponse:

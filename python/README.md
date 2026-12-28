@@ -2,9 +2,9 @@
 
 Use `remote_agent` to inspect an assigned agent over HTTPS and check its
 release before preparing a workspace. Submit tracked commands and observe
-their outcomes, list processes, request stops and remove finished records.
-[Streaming output, file access and
-log following](../docs/plan.md#supported-python-client) are planned.
+their outcomes, retrieve captured output, list processes, request stops
+and remove finished records. [File access and live output and log
+following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
 
@@ -130,6 +130,46 @@ again. A later refusal cannot disprove earlier execution.
 Once you know the process ID, use `agent.processes.get(process_id)`.
 To preserve an outcome independently of output retrieval, wait without
 output, record the outcome, then call `get(process_id, include_output=True)`.
+
+## Retrieve captured output
+
+Use `agent.processes.stdout(process_id, offset=0)` or `stderr` for a
+finite snapshot. Opening the stream makes one request. Read it inside
+a `with` block so an early exit closes the response. Each chunk contains
+raw bytes. A running process can write more after the snapshot.
+
+For a finished process, save the outcome first. This example saves
+stdout to a new file, starting with any inline prefix already received.
+
+```python
+if process.stdout is None:
+    raise RuntimeError("stdout was not captured separately")
+expected_end = process.stdout.size
+with Path("stdout.bin").open("xb") as destination:
+    prefix = process.stdout.data or b""
+    destination.write(prefix)
+    saved = destination.tell()
+    with agent.processes.stdout(process.id, offset=saved) as output:
+        if output.end_offset < expected_end:
+            raise RuntimeError("Captured output shrank")
+        expected_end = output.end_offset
+        for chunk in output:
+            destination.write(chunk)
+```
+
+Keep `expected_end` separately from the number of bytes saved. A child
+can append output after the command exits. Even if the transfer breaks,
+the larger end advertised in its headers matters. On a transport failure,
+verify the target and process, reopen the partial file for append and
+resume from its actual retained length. Apply the same end check on
+each attempt. Retry policy and storage errors belong to the caller.
+
+An offset at the end returns an empty stream. An offset past it raises
+`AgentError` (416). A discarded stream or stderr merged into stdout
+has no separate capture (404). Invalid framing raises `ProtocolError`
+before iteration. A disconnect during a valid response raises
+`TransportError` and leaves previously delivered chunks available to save.
+Closing the stream leaves the command running.
 
 ## Manage tracked processes
 

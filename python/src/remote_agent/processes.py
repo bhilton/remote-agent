@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from urllib.parse import quote, urlencode
 
+from ._output import OutputStream
 from ._process import (
     _STATES,
     Process,
@@ -141,3 +142,11 @@ class Processes:
     def remove(self, process_id: str) -> None:
         """Delete a finished record and its output, releasing its request ID."""
         self._transport.remove(_path(process_id))
+
+    def stdout(self, process_id: str, *, offset: int = 0) -> OutputStream:
+        """Open a snapshot of captured stdout starting at the given byte offset."""
+        return OutputStream(self._transport, _path(process_id) + "/stdout", offset)
+
+    def stderr(self, process_id: str, *, offset: int = 0) -> OutputStream:
+        """Open a snapshot of separately captured stderr at the given byte offset."""
+        return OutputStream(self._transport, _path(process_id) + "/stderr", offset)
