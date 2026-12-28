@@ -521,7 +521,7 @@ The [Python client](../python/README.md) supports typed, synchronous
 inspection over mutual TLS, explicit version checks and structured
 errors. Identification requires version, OS and architecture. Missing
 readiness observations remain unknown. Planned operations include
-streams with byte offsets and opaque cursors ([ADR 0054](adr/0054-python-client.md)).
+live streams with byte offsets and opaque cursors ([ADR 0054](adr/0054-python-client.md)).
 Threads may share a client within a worker process. Losing a worker leaves its remote
 commands tracked and other clients able to manage them. The caller
 controls connection reuse, timeouts and retries. An explicit replay
@@ -541,6 +541,12 @@ List one page per call, continuing from the returned position even
 when filters leave a page empty. A stop request returns a snapshot.
 Observe the final outcome separately before explicitly removing a
 record and its captured output (PROC-2, PROC-5, OPS-6, ADR 0054).
+
+Read a finite snapshot of either captured stream from a byte offset
+with bounded memory (PROC-3, PROC-12). Validate raw framing before
+delivering bytes and expose the absolute end offset. The controller
+can then distinguish how much output it observed from how much it
+saved before a disconnect. Recovery is explicit.
 
 The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work

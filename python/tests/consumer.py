@@ -16,6 +16,7 @@ from remote_agent import (
     AgentInfo,
     Capture,
     Client,
+    OutputStream,
     Process,
     ProcessPage,
     StartRequest,
@@ -43,6 +44,8 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
     assert short.stdout and short.stdout.data == bytes(range(256))
     assert short.stderr and short.stderr.data == b"problem"
     assert short.stdout.more is False and short.stderr.more is False
+    with commands.stderr(short.id, offset=2) as errors:
+        assert errors.end_offset == 7 and b"".join(errors) == b"oblem"
 
     gate = root / "release"
     original = request(f"await:{gate}", "bytes:", "err:problem", "exit:7")
@@ -105,6 +108,43 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
             raise AssertionError(f"expected {code}")
 
 
+def _output(agent: Client, instance: str, steps: list[str]) -> None:
+    """Recover from an early close, including output beyond the inline prefix."""
+    commands = agent.processes
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=instance,
+        argv=[*steps, *(["bytes:"] * 513), "err:tail"],
+        capture=Capture(stderr="stdout"),
+    )
+    result = commands.start(request, wait_seconds=15, include_output=True)
+    assert result.exit_code == 0 and result.stdout and result.stdout.more
+    expected = bytes(range(256)) * 513 + b"tail"
+    prefix = result.stdout.data
+    assert prefix == expected[:65536]
+    with assert_type(
+        commands.stdout(result.id, offset=len(prefix)), OutputStream
+    ) as stream:
+        assert assert_type(stream.end_offset, int) == len(expected)
+        first = assert_type(next(stream), bytes)
+        assert first and len(first) < len(expected) - len(prefix)
+    saved = prefix + first
+    with commands.stdout(result.id, offset=len(saved)) as resumed:
+        assert resumed.end_offset == stream.end_offset
+        assert saved + b"".join(resumed) == expected
+    with commands.stdout(result.id, offset=len(expected)) as empty:
+        assert empty.end_offset == len(expected) and list(empty) == []
+    for open_stream, offset, status, code in (
+        (commands.stderr, 0, 404, "output_not_captured"),
+        (commands.stdout, len(expected) + 1, 416, "offset_out_of_range"),
+    ):
+        try:
+            with open_stream(result.id, offset=offset):
+                raise AssertionError(f"expected {code} on open")
+        except AgentError as exc:
+            assert (exc.status, exc.code) == (status, code)
+
+
 def _manage(
     agent: Client, observer: Client, instance: str, steps: list[str], root: Path
 ) -> None:
@@ -142,12 +182,17 @@ def _manage(
                 assert (exc.status, exc.code) == (409, "process_not_finished")
             else:
                 raise AssertionError("removed a running process")
-            with ThreadPoolExecutor(max_workers=1) as pool:
+            with (
+                commands.stdout(process.id) as output,
+                ThreadPoolExecutor(max_workers=1) as pool,
+            ):
+                assert observer.inspect().instance_id == instance
                 pending = pool.submit(agent.processes.wait, process.id)
                 stopped = assert_type(commands.stop(process.id), Process)
                 assert stopped.id == process.id and stopped.stop
                 assert stopped.stop.reason == "client"
                 final = pending.result()
+                assert b"".join(output) == b"evidence"
         finally:
             release.touch()
         assert final.outcome == "stopped" and final.stop
@@ -206,6 +251,7 @@ def main() -> None:
         if mode == "commands":
             assert info.instance_id
             _commands(agent, info.instance_id, steps, root)
+            _output(agent, info.instance_id, steps)
             with Client(
                 url, ca=root / ca, cert=root / "client.crt", key=root / "client.key"
             ) as observer:

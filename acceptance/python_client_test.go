@@ -49,7 +49,7 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 	inspect(a)
 	t.Run("commands", func(t *testing.T) {
 		covers(t, "PROC-1", "PROC-2", "PROC-3", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",
-			"OPS-6", "CONN-4", "ADR 0030", "ADR 0039", "ADR 0053", "ADR 0054")
+			"OPS-6", "CONN-4", "ADR 0028", "ADR 0030", "ADR 0039", "ADR 0053", "ADR 0054")
 		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "commands"}, steps()...)
 		runPythonCommand(t, dir, python, args...)
 	})

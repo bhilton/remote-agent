@@ -1,0 +1,325 @@
+"""Exercise finite binary output and explicit recovery from a partial read."""
+
+import http.client
+from io import BytesIO
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from urllib3 import HTTPResponse, exceptions
+
+import remote_agent
+from remote_agent import (
+    AgentError,
+    AgentTimeoutError,
+    Client,
+    ConfigurationError,
+    ProtocolError,
+    TransportError,
+)
+
+_MAX = (1 << 63) - 1
+
+
+def _reply(body: bytes, status: int = 200, /, **headers: str) -> HTTPResponse:
+    return HTTPResponse(
+        body=BytesIO(body),
+        status=status,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(len(body)),
+            **headers,
+        },
+        preload_content=False,
+    )
+
+
+@pytest.mark.parametrize("offset", [-1, _MAX + 1, True, 1.5, "1", None])
+def test_invalid_offset(client: Client, send: MagicMock, offset: Any) -> None:
+    """Only a nonnegative signed 64-bit integer names a position."""
+    for open_stream in (client.processes.stdout, client.processes.stderr):
+        with pytest.raises(ConfigurationError):
+            open_stream("p", offset=offset)
+        with pytest.raises(ConfigurationError):
+            open_stream("..")
+    send.assert_not_called()
+
+
+def test_binary(client: Client, send: MagicMock) -> None:
+    """Read arbitrary bytes incrementally from a single finite request."""
+    body = bytes(range(256)) * 10000
+    reply = _reply(
+        body,
+        **{
+            "Content-Type": "Application/Octet-Stream; param=value",
+            "Content-Encoding": "Identity",
+        },
+    )
+    send.return_value = reply
+    with (
+        patch.object(reply, "read1", wraps=reply.read1) as read,
+        client.processes.stderr("a/b?", offset=7) as stream,
+    ):
+        assert isinstance(stream, remote_agent.OutputStream)
+        assert iter(stream) is stream
+        assert stream.end_offset == len(body) + 7
+        with pytest.raises(AttributeError):
+            stream.end_offset = 1  # type: ignore[misc]
+        send.assert_called_once()
+        assert send.call_args.args == ("GET", "/v1/processes/a%2Fb%3F/stderr?offset=7")
+        for key in ("retries", "redirect", "preload_content"):
+            assert send.call_args.kwargs[key] is False
+        assert reply.tell() == 0
+        chunks = list(stream)
+        assert all(0 < len(chunk) <= 65536 for chunk in chunks)
+        assert b"".join(chunks) == body
+        assert read.called
+        for call in read.call_args_list:
+            assert 0 < call.args[0] <= 65536 and call.kwargs["decode_content"] is False
+    assert not list(stream)
+
+
+@pytest.mark.parametrize("status", [302, 206, 404, 416])
+def test_status(client: Client, send: MagicMock, status: int) -> None:
+    """Expose API errors at open, rejecting redirects and partial HTTP replies."""
+    reply = _reply(b'{"error":{"code":"future","message":"detail"}}', status)
+    send.return_value = reply
+    if status >= 400:
+        with pytest.raises(AgentError) as error:
+            client.processes.stdout("p")
+        exc = error.value
+        assert (exc.status, exc.code, exc.message) == (status, "future", "detail")
+    else:
+        with pytest.raises(ProtocolError):
+            client.processes.stdout("p")
+        assert reply.tell() == 0
+    assert reply.closed
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("Content-Type", None),
+        ("Content-Type", "text/plain"),
+        ("Content-Type", "application/octet-stream; p=x, text/plain"),
+        ("Content-Encoding", "gzip"),
+        ("Transfer-Encoding", "identity"),
+        ("Transfer-Encoding", "chunked"),
+        ("Content-Length", None),
+        ("Content-Length", ""),
+        ("Content-Length", "+1"),
+        ("Content-Length", "1_0"),
+        ("Content-Length", "\u0661"),
+        ("Content-Length", "1, 1"),
+        ("Content-Length", str(_MAX + 1)),
+        ("Content-Length", str(_MAX)),
+        pytest.param("Content-Length", "9" * 5000, id="integer-conversion-limit"),
+    ],
+)
+def test_invalid_headers(
+    client: Client, send: MagicMock, header: str, value: str | None
+) -> None:
+    """Never expose or read bytes with an unreliable boundary."""
+    reply = _reply(b"x")
+    if value is None:
+        del reply.headers[header]
+    else:
+        reply.headers[header] = value
+    send.return_value = reply
+    with pytest.raises(ProtocolError):
+        client.processes.stdout("p", offset=1)
+    assert reply.closed and reply.tell() == 0
+
+
+def test_conflict(client: Client, send: MagicMock) -> None:
+    """urllib3 can reject conflicting lengths before returning the response."""
+    send.side_effect = exceptions.InvalidHeader("conflicting lengths")
+    with pytest.raises(ProtocolError):
+        client.processes.stdout("p")
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize("remaining", [b"c", b"cdefg"])
+def test_disconnect(client: Client, send: MagicMock, remaining: bytes) -> None:
+    """Keep the observed end even if a later attempt is shorter or longer."""
+    broken = _reply(b"ab", **{"Content-Length": "5"})
+    send.side_effect = [broken, _reply(remaining)]
+    with client.processes.stdout("p") as first:
+        assert first.end_offset == 5
+        saved = next(first)
+        assert saved == b"ab"
+        with pytest.raises(TransportError):
+            next(first)
+        assert broken.closed and not list(first)
+    send.assert_called_once()
+    with client.processes.stdout("p", offset=len(saved)) as second:
+        assert second.end_offset == 2 + len(remaining)
+        assert b"".join(second) == remaining
+    assert first.end_offset == 5
+    assert [call.args[1] for call in send.call_args_list] == [
+        "/v1/processes/p/stdout?offset=0",
+        "/v1/processes/p/stdout?offset=2",
+    ]
+
+
+@pytest.mark.parametrize("body", [b"", b"x"])
+def test_exhaustion(client: Client, send: MagicMock, body: bytes) -> None:
+    """Even an empty response must return a usable connection to the pool."""
+    sock, pool, connection = MagicMock(), MagicMock(), MagicMock()
+    sock.makefile.return_value = BytesIO(
+        f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    raw = http.client.HTTPResponse(sock)
+    raw.begin()
+    send.return_value = HTTPResponse(
+        body=raw,
+        original_response=raw,
+        pool=pool,
+        connection=connection,
+        status=200,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Length": f"0{len(body)}",
+        },
+        preload_content=False,
+    )
+    stream = client.processes.stdout("p", offset=_MAX - len(body))
+    assert stream.end_offset == _MAX
+    assert b"".join(stream) == body
+    assert raw.isclosed()
+    pool._put_conn.assert_called_once_with(connection)
+    stream.close()
+    stream.close()
+    connection.close.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [OSError("write failed"), KeyboardInterrupt()])
+def test_consumer_error(
+    client: Client, send: MagicMock, failure: BaseException
+) -> None:
+    """Local exceptions escape unchanged while unread bytes are discarded."""
+    reply = _reply(b"x" * 100000)
+    send.return_value = reply
+    with pytest.raises(type(failure)) as error, client.processes.stdout("p") as stream:
+        next(stream)
+        raise failure
+    assert error.value is failure
+    assert reply.closed and reply.tell() < 100000
+    stream.close()
+    assert not list(stream)
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [(TimeoutError(), AgentTimeoutError), (KeyboardInterrupt(), KeyboardInterrupt)],
+)
+def test_read_failure(
+    client: Client,
+    send: MagicMock,
+    failure: BaseException,
+    expected: type[BaseException],
+) -> None:
+    """A cancelled or timed-out read must close even outside a with block."""
+    reply = _reply(b"x")
+    send.return_value = reply
+    stream = client.processes.stdout("p")
+    with patch.object(reply, "read1", side_effect=failure), pytest.raises(expected):
+        next(stream)
+    assert reply.closed and not list(stream)
+    send.assert_called_once()
+
+
+@pytest.fixture
+def connected(send: MagicMock) -> MagicMock:
+    """Give the response a connection whose close can be observed or interrupted."""
+    connection = MagicMock()
+    send.return_value = HTTPResponse(
+        body=BytesIO(b"x"),
+        connection=connection,
+        status=200,
+        headers={"Content-Type": "application/octet-stream", "Content-Length": "1"},
+        preload_content=False,
+    )
+    return connection
+
+
+def test_close_before_read(
+    client: Client, send: MagicMock, connected: MagicMock
+) -> None:
+    """Never put an unread response back into circulation on a live connection."""
+    reply = send.return_value
+    stream = client.processes.stdout("p")
+    stream.close()
+    stream.close()
+    assert not list(stream)
+    assert reply.closed and reply.tell() == 0
+    connected.close.assert_called_once()
+
+
+def test_close_failure(client: Client, connected: MagicMock) -> None:
+    """Report standalone cleanup errors once through the transport hierarchy."""
+    failure = OSError("close failed")
+    connected.close.side_effect = failure
+    stream = client.processes.stdout("p")
+    with pytest.raises(TransportError) as error:
+        stream.close()
+    assert error.value.__cause__ is failure
+    stream.close()
+    connected.close.assert_called_once()
+
+
+def test_close_during_cancellation(client: Client, connected: MagicMock) -> None:
+    """Preserve the caller's cancellation even if discarding the socket fails."""
+    connected.close.side_effect = OSError("close failed")
+    failure = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt) as error, client.processes.stdout("p"):
+        raise failure
+    assert error.value is failure
+    connected.close.assert_called_once()
+
+
+def test_close_after_invalid_headers(
+    client: Client, send: MagicMock, connected: MagicMock
+) -> None:
+    """A malformed response remains a protocol error even if close fails."""
+    connected.close.side_effect = OSError("close failed")
+    del send.return_value.headers["Content-Type"]
+    with pytest.raises(ProtocolError):
+        client.processes.stdout("p")
+    connected.close.assert_called_once()
+
+
+def test_close_after_timeout(
+    client: Client, send: MagicMock, connected: MagicMock
+) -> None:
+    """Keep a read timeout distinct from a subsequent cleanup failure."""
+    connected.close.side_effect = OSError("close failed")
+    stream = client.processes.stdout("p")
+    with (
+        patch.object(send.return_value, "read1", side_effect=TimeoutError),
+        pytest.raises(AgentTimeoutError),
+    ):
+        next(stream)
+    connected.close.assert_called_once()
+
+
+def test_duplicate_media(client: Client, send: MagicMock) -> None:
+    """A parameter on the first media type can hide a second header."""
+    reply = _reply(b"x")
+    reply.headers["Content-Type"] = "application/octet-stream; param=value"
+    reply.headers.add("Content-Type", "text/plain")
+    send.return_value = reply
+    with pytest.raises(ProtocolError):
+        client.processes.stdout("p")
+    assert reply.closed and reply.tell() == 0
+
+
+def test_excess_bytes(client: Client, send: MagicMock) -> None:
+    """Never deliver a chunk extending beyond the advertised end."""
+    reply = _reply(b"ab", **{"Content-Length": "1"})
+    send.return_value = reply
+    stream = client.processes.stdout("p")
+    with pytest.raises(ProtocolError):
+        next(stream)
+    assert reply.closed and not list(stream)

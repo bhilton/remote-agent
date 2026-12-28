@@ -2,11 +2,14 @@
 
 import json
 import ssl
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from threading import TIMEOUT_MAX, Lock
 from urllib.parse import urlsplit
 
 from urllib3 import HTTPSConnectionPool, Timeout, exceptions
+from urllib3.response import BaseHTTPResponse
 
 from ._tls import tls_context
 from .errors import (
@@ -144,44 +147,71 @@ class Transport:
         success: tuple[int, ...] = (200,),
         body: bytes | None = None,
     ) -> tuple[int, bytes]:
-        try:
-            with self._pool.urlopen(
-                method,
-                path,
-                body=body,
-                headers={"Content-Type": "application/json"}
-                if body is not None
-                else None,
-                retries=False,
-                redirect=False,
-                preload_content=False,
-            ) as response:
-                status = response.status
-                # One byte suffices to disprove an empty removal response.
-                reply = response.read(1 if status == 204 else limit + 1)
-        except exceptions.LocationParseError as exc:
-            raise ConfigurationError("invalid HTTPS origin") from exc
-        except exceptions.ClosedPoolError as exc:
-            raise ConfigurationError("client is closed") from exc
-        except (exceptions.SSLError, ssl.SSLError) as exc:
-            raise TLSError("agent TLS verification or handshake failed") from exc
-        # urllib3 derives NewConnectionError from ConnectTimeoutError.
-        except exceptions.NewConnectionError as exc:
-            raise AgentConnectionError("cannot connect to agent") from exc
-        except (exceptions.TimeoutError, TimeoutError) as exc:
-            raise AgentTimeoutError("agent request timed out") from exc
-        except (exceptions.HTTPError, OSError) as exc:
-            raise TransportError("agent request failed") from exc
+        with transport_errors(), self._open(method, path, body) as response:
+            return _reply(response, limit, success)
 
-        if len(reply) > limit:
-            raise ProtocolError(f"response exceeds {limit} bytes")
-        if status in success:
-            return status, reply
-        if 400 <= status < 600:
-            match _object(reply):
-                case {"error": {"code": str(code), "message": str(message)}}:
-                    raise AgentError(status, code, message)
-        raise ProtocolError(f"unexpected HTTP {status} response")
+    def output(self, path: str) -> BaseHTTPResponse:
+        """Hand ownership of a successful response to the output reader."""
+        with transport_errors():
+            response = self._open("GET", path, None)
+            if response.status != 200:
+                with response:
+                    if not 400 <= response.status < 600:
+                        raise ProtocolError(
+                            f"unexpected HTTP {response.status} response"
+                        )
+                    _reply(response, _MAX_JSON, ())
+            return response
+
+    def _open(self, method: str, path: str, body: bytes | None) -> BaseHTTPResponse:
+        return self._pool.urlopen(
+            method,
+            path,
+            body=body,
+            headers={"Content-Type": "application/json"} if body is not None else None,
+            retries=False,
+            redirect=False,
+            preload_content=False,
+        )
+
+
+@contextmanager
+def transport_errors() -> Iterator[None]:
+    """Translate failures only around the client's own network operations."""
+    try:
+        yield
+    except exceptions.InvalidHeader as exc:
+        raise ProtocolError("invalid response header") from exc
+    except exceptions.LocationParseError as exc:
+        raise ConfigurationError("invalid HTTPS origin") from exc
+    except exceptions.ClosedPoolError as exc:
+        raise ConfigurationError("client is closed") from exc
+    except (exceptions.SSLError, ssl.SSLError) as exc:
+        raise TLSError("agent TLS verification or handshake failed") from exc
+    # urllib3 derives NewConnectionError from ConnectTimeoutError.
+    except exceptions.NewConnectionError as exc:
+        raise AgentConnectionError("cannot connect to agent") from exc
+    except (exceptions.TimeoutError, TimeoutError) as exc:
+        raise AgentTimeoutError("agent request timed out") from exc
+    except (exceptions.HTTPError, OSError) as exc:
+        raise TransportError("agent request failed") from exc
+
+
+def _reply(
+    response: BaseHTTPResponse, limit: int, success: tuple[int, ...]
+) -> tuple[int, bytes]:
+    status = response.status
+    # One byte suffices to disprove an empty removal response.
+    reply = response.read(1 if status == 204 else limit + 1)
+    if len(reply) > limit:
+        raise ProtocolError(f"response exceeds {limit} bytes")
+    if status in success:
+        return status, reply
+    if 400 <= status < 600:
+        match _object(reply):
+            case {"error": {"code": str(code), "message": str(message)}}:
+                raise AgentError(status, code, message)
+    raise ProtocolError(f"unexpected HTTP {status} response")
 
 
 def _object(reply: bytes) -> dict[str, object]:
