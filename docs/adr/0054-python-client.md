@@ -56,6 +56,29 @@ and returns its own byte count. A separate stat could describe another
 revision. Capacity is an observation for the agent account and reserves
 no space.
 
+### Directory management (Q87.4b)
+
+Expose three single-request operations on `Client.files` (FILE-1,
+FILE-3, FILE-5). Options are keyword-only booleans, false by default.
+Keep the target responsible for path handling and traversal (ADR 0032).
+
+- `mkdir(path, *, exclusive=False)` returns an immutable `DirectoryResult`
+  with directory `info` and a `created` flag from the response status.
+  It creates missing parents. Require 201 for exclusive creation. A
+  preliminary check would race another creator, and a conflict after
+  a lost reply cannot prove who created the directory.
+- `list(path, *, recursive=False)` returns a frozen `FileListing` with
+  an ordered tuple of `FileInfo` entries. A nested directory read failure
+  sets that entry's `error` and makes `complete` false. Other entries
+  remain usable for evidence collection. Validate the entire JSON
+  document before exposing entries so a truncated response cannot be
+  mistaken for a finished traversal. Apply the client's 16 MiB decoded
+  JSON limit. Walk smaller directories separately for larger trees.
+- `remove(path, *, recursive=False, missing_ok=False)` returns `None`.
+  Only explicit `missing_ok` suppresses HTTP 404 with `file_not_found`.
+  A failed removal can leave a partial tree. Do not retry automatically
+  because new files could appear at the same path.
+
 ### Example integration (Q87.2b)
 
 `Client.inspect()` is the sole public inspection method. The

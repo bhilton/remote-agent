@@ -564,7 +564,10 @@ saved before a disconnect. Recovery is explicit.
 Use `Client.files` to inspect a target path, query directory space and
 compute a file checksum (FILE-1, OPS-8, ADR 0054). The target interprets
 path strings. Keep the agent's returned spelling and timestamp precision
-in immutable results.
+in immutable results. Create directories with optional exclusive
+creation, list entries with per-directory traversal errors, and remove
+paths with explicit recursion and missing-path handling (FILE-1, FILE-3,
+FILE-5, ADR 0054). A broken listing yields no result.
 
 The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work

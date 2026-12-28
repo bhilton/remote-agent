@@ -4,7 +4,8 @@ Use `remote_agent` to inspect an assigned agent over HTTPS and check its
 release before preparing a workspace. Submit tracked commands and observe
 their outcomes, retrieve captured output, list processes, request stops
 and remove finished records. Inspect files, check disk space and compute
-checksums. [File transfers, directory management and live output and log
+checksums. Create directories, list entries and remove paths.
+[File transfers and live output and log
 following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
@@ -97,6 +98,58 @@ The agent reads the entire file for `checksum()` without sending progress.
 Allow enough read timeout for that operation. Use `FileChecksum.size`
 with its SHA-256 digest because the file can change after `stat()`.
 A missing path raises `AgentError` with code `file_not_found`.
+
+## Prepare a workspace and collect evidence
+
+Use `exclusive=True` when a job needs a fresh directory. The agent creates
+missing parents and refuses any existing entry at the final path with
+`409 already_exists`. For a reusable directory, omit the option. Existing
+contents survive and `DirectoryResult.created` is false.
+
+```python
+workspace = agent.files.mkdir("/var/tmp/jobs/run-42", exclusive=True)
+results = agent.files.mkdir(workspace.info.path + "/results")
+```
+
+Creation does not lock the directory. If the reply is lost, a conflict
+on a later attempt cannot tell you who created it. Keep ownership and
+retry decisions in the framework.
+
+After the command finishes, list the immediate entries or pass
+`recursive=True` to descend into subdirectories.
+
+```python
+listing = agent.files.list(results.info.path, recursive=True)
+for entry in listing.entries:
+    if entry.error is not None:
+        print("Could not read", entry.path, entry.error)
+    elif entry.type == "file":
+        print(entry.path, entry.size)
+
+if not listing.complete:
+    print("Some evidence may be missing")
+```
+
+The agent follows a link at the requested root but reports child symbolic
+links as links. A nested directory read failure leaves other entries
+available. `complete` means no entry reported an error. Files can still
+change during traversal. Failure to open the root raises `AgentError`.
+A broken response yields no listing. The client validates the entire
+document before returning it and raises `ProtocolError` above 16 MiB of
+decoded JSON. List smaller subdirectories separately for larger trees.
+
+### Remove a path
+
+`agent.files.remove(path)` removes a file, a link itself or an empty
+directory. A nonempty directory raises `409 directory_not_empty`.
+Use `recursive=True` only when the whole tree is disposable and the
+framework has exclusive access. A failed removal may leave part of the
+tree. After a lost response, establish that removal has finished before
+reusing the path.
+
+`missing_ok=True` suppresses only `404 file_not_found`. On Windows this
+can also mean an intermediate component is a file. The client does not
+retry any of these operations.
 
 ## Run a command
 
@@ -292,6 +345,7 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks file metadata, space,
-checksums, command execution, replay, waiting, output, deadlines, an
-untrusted CA and an unavailable agent. The [example controller](../examples/controller/README.md)
+checksums, directory operations, command execution, replay, waiting,
+output, deadlines, an untrusted CA and an unavailable agent. The
+[example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.

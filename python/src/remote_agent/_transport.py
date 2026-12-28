@@ -143,6 +143,13 @@ class Transport:
             raise ProtocolError("process page exceeds 16 MiB")
         return data
 
+    def mkdir(self, path: str, *, exclusive: bool) -> tuple[int, dict[str, object]]:
+        """Keep the creation status and require a fresh directory when exclusive."""
+        body = b'{"exclusive":true}' if exclusive else b"{}"
+        success = (201,) if exclusive else (200, 201)
+        status, reply = self._request("POST", path, _MAX_JSON, success, body)
+        return status, _object(reply)
+
     def remove(self, path: str) -> None:
         """Require an empty HTTP 204 response for removal."""
         _, reply = self._request("DELETE", path, _MAX_JSON, (204,))

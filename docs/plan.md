@@ -206,7 +206,8 @@ Q87.3c.1 classifies transient communication failures. Q87.3c.2 isolates
 invalid captured output by stream. Q87.3c.3 runs both example command
 modes through the installed client and exercises recovery across agent
 restarts. Q87.4a inspects target paths, available space and SHA-256
-checksums. Next, implement directory operations in Q87.4b.
+checksums. Q87.4b creates directories, lists entries and removes paths.
+Next, implement resumable reads in Q87.4c.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -477,7 +478,7 @@ policies and exercise each migrated workflow against real agents.
   Try the framework's command workflow through the installed wheel.
 - [x] **Q87.4a — Inspect files.** Read metadata, directory space and
   file checksums through the installed wheel (FILE-1, OPS-8).
-- [ ] **Q87.4b — Manage directories.** List entries, create directories
+- [x] **Q87.4b — Manage directories.** List entries, create directories
   including exclusive creation, and remove artifacts (FILE-1, FILE-3,
   FILE-5). Keep in-place cleaning separate under M7.20.
 - [ ] **Q87.4c — Read files.** Stream a bounded snapshot and resume from
