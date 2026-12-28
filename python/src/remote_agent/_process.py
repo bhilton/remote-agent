@@ -11,6 +11,7 @@ from .errors import ConfigurationError, ProtocolError
 from .inspection import _check_timestamp
 
 type _State = Literal["accepted", "running", "finished"]
+_STATES: tuple[_State, ...] = ("accepted", "running", "finished")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -62,6 +63,14 @@ class Process:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "labels", MappingProxyType(dict(self.labels)))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProcessPage:
+    """One ordered page. Only an absent continuation ends the list."""
+
+    processes: tuple[Process, ...]
+    next: str | None
 
 
 def _text(data: dict[str, object], name: str, *choices: str) -> str:
@@ -225,7 +234,7 @@ def decode_process(data: dict[str, object], *, include_output: bool) -> Process:
     process = Process(
         id=_text(data, "id"),
         request_id=optional("request_id"),
-        state=cast(_State, _text(data, "state", "accepted", "running", "finished")),
+        state=cast(_State, _text(data, "state", *_STATES)),
         outcome=optional("outcome"),
         exit_code=_integer(data, "exit_code", -(2**63))
         if "exit_code" in data
@@ -254,3 +263,29 @@ def decode_process(data: dict[str, object], *, include_output: bool) -> Process:
     )
     _check_state(process)
     return process
+
+
+def decode_page(data: dict[str, object], limit: int, after: str | None) -> ProcessPage:
+    """Check ordering and progress independently of the number of matches."""
+    items = data.get("processes")
+    if not isinstance(items, list) or len(items) > limit:
+        raise ProtocolError("missing or invalid processes")
+    processes = []
+    previous = after
+    for item in items:
+        if not isinstance(item, dict):
+            raise ProtocolError("invalid process in page")
+        process = decode_process(item, include_output=False)
+        if previous is not None and process.id <= previous:
+            raise ProtocolError("process IDs out of order")
+        processes.append(process)
+        previous = process.id
+
+    position = _text(data, "next") if "next" in data else None
+    # A filtered record can advance the scan beyond the last match.
+    if position is not None and (
+        (after is not None and position <= after)
+        or (processes and position < processes[-1].id)
+    ):
+        raise ProtocolError("invalid process continuation")
+    return ProcessPage(processes=tuple(processes), next=position)

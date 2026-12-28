@@ -2,7 +2,7 @@
 
 from importlib.metadata import version
 
-from ._process import CapturedOutput, Process, Stop
+from ._process import CapturedOutput, Process, ProcessPage, Stop
 from ._start import Capture, StartRequest, new_request_id
 from .client import Client
 from .errors import (
@@ -30,6 +30,7 @@ __all__ = [
     "Client",
     "ConfigurationError",
     "Process",
+    "ProcessPage",
     "ProtocolError",
     "RemoteAgentError",
     "StartRequest",

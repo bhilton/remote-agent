@@ -105,28 +105,60 @@ class Transport:
 
     def inspect(self) -> dict[str, object]:
         """Fetch one JSON description without retrying or following redirects."""
-        return self._json("/v1/agent", _MAX_JSON)
+        _, reply = self._request("GET", "/v1/agent", _MAX_JSON)
+        return _object(reply)
 
     def process(self, path: str, body: bytes | None = None) -> dict[str, object]:
         """Submit a start body or look up one process."""
-        return self._json(path, _MAX_PROCESS, body)
+        if body is None:
+            _, reply = self._request("GET", path, _MAX_PROCESS)
+        else:
+            _, reply = self._request("POST", path, _MAX_PROCESS, (200, 201), body)
+        return _object(reply)
 
-    def _json(
-        self, path: str, limit: int, body: bytes | None = None
-    ) -> dict[str, object]:
-        post = body is not None
+    def stop(self, path: str) -> tuple[int, dict[str, object]]:
+        """Keep the status to distinguish an accepted stop from a finished process."""
+        status, reply = self._request("POST", path, _MAX_PROCESS, (200, 202), b"{}")
+        return status, _object(reply)
+
+    def process_page(self, path: str) -> dict[str, object]:
+        """Allow a page above the ordinary byte budget only for a singleton."""
+        _, reply = self._request("GET", path, _MAX_PROCESS)
+        data = _object(reply)
+        items = data.get("processes")
+        if len(reply) > _MAX_JSON and (not isinstance(items, list) or len(items) != 1):
+            raise ProtocolError("process page exceeds 16 MiB")
+        return data
+
+    def remove(self, path: str) -> None:
+        """Require an empty HTTP 204 response for removal."""
+        _, reply = self._request("DELETE", path, _MAX_JSON, (204,))
+        if reply:
+            raise ProtocolError("unexpected body in removal response")
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        limit: int,
+        success: tuple[int, ...] = (200,),
+        body: bytes | None = None,
+    ) -> tuple[int, bytes]:
         try:
             with self._pool.urlopen(
-                "POST" if post else "GET",
+                method,
                 path,
                 body=body,
-                headers={"Content-Type": "application/json"} if post else None,
+                headers={"Content-Type": "application/json"}
+                if body is not None
+                else None,
                 retries=False,
                 redirect=False,
                 preload_content=False,
             ) as response:
                 status = response.status
-                reply = response.read(limit + 1)
+                # One byte suffices to disprove an empty removal response.
+                reply = response.read(1 if status == 204 else limit + 1)
         except exceptions.LocationParseError as exc:
             raise ConfigurationError("invalid HTTPS origin") from exc
         except exceptions.ClosedPoolError as exc:
@@ -143,16 +175,20 @@ class Transport:
 
         if len(reply) > limit:
             raise ProtocolError(f"response exceeds {limit} bytes")
-        try:
-            data = json.loads(reply.decode("utf-8"))
-        except (ValueError, RecursionError) as exc:
-            raise ProtocolError(f"invalid JSON in HTTP {status} response") from exc
-        if status == 200 or (post and status == 201):
-            if not isinstance(data, dict):
-                raise ProtocolError("expected a JSON object")
-            return data
+        if status in success:
+            return status, reply
         if 400 <= status < 600:
-            match data:
+            match _object(reply):
                 case {"error": {"code": str(code), "message": str(message)}}:
                     raise AgentError(status, code, message)
         raise ProtocolError(f"unexpected HTTP {status} response")
+
+
+def _object(reply: bytes) -> dict[str, object]:
+    try:
+        data = json.loads(reply.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise ProtocolError("invalid JSON response") from exc
+    if not isinstance(data, dict):
+        raise ProtocolError("expected a JSON object")
+    return data

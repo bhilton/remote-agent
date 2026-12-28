@@ -537,6 +537,11 @@ append-only files asynchronously (LOG-2, LOG-3). Event delivery can
 lag execution, so operation watchdogs based on it are best effort.
 Applications can proceed without controller approval of each subprocess.
 
+List one page per call, continuing from the returned position even
+when filters leave a page empty. A stop request returns a snapshot.
+Observe the final outcome separately before explicitly removing a
+record and its captured output (PROC-2, PROC-5, OPS-6, ADR 0054).
+
 The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work
 across supported pin pairs. The controller deployment includes the
