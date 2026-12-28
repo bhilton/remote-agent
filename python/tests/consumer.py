@@ -70,6 +70,47 @@ def _files(agent: Client, root: Path) -> None:
         agent.files.stat(target)
 
 
+def _measure(agent: Client, root: Path) -> None:
+    import statistics
+    import tracemalloc
+
+    elapsed = []
+    for _ in range(10):
+        begin = monotonic()
+        _read_file(agent, root)
+        elapsed.append((monotonic() - begin) * 1000)
+    print(f"EXERCISE median_ms={statistics.median(elapsed):.3f}", file=sys.stderr)
+
+    path = root / "bench.bin"
+    block = bytes(range(256)) * 4096
+    for mib in (8, 128):
+        expected = hashlib.sha256()
+        with path.open("wb") as target:
+            for _ in range(mib):
+                target.write(block)
+                expected.update(block)
+        rates = []
+        for trial in range(4):
+            start = monotonic()
+            with agent.files.read(str(path)) as stream:
+                total = sum(len(chunk) for chunk in stream)
+            seconds = monotonic() - start
+            assert total == stream.end_offset == mib * 1024 * 1024
+            if trial:
+                rates.append(round(mib / seconds, 2))
+        actual = hashlib.sha256()
+        tracemalloc.start()
+        with agent.files.read(str(path)) as stream:
+            for chunk in stream:
+                assert 0 < len(chunk) <= 65536
+                actual.update(chunk)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert actual.digest() == expected.digest()
+        print(f"MEASURE mib={mib} rates={rates} peak_bytes={peak}", file=sys.stderr)
+    path.unlink()
+
+
 def _read_file(agent: Client, root: Path) -> None:
     path = root / "data +#%& 雪.bin"
     target = str(path)
@@ -418,7 +459,7 @@ def main() -> None:
         if mode == "files":
             _files(agent, root)
             _directories(agent, root)
-            _read_file(agent, root)
+            _measure(agent, root)
             return
         if mode == "commands":
             assert info.instance_id
