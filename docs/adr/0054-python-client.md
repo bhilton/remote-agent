@@ -86,6 +86,43 @@ incomplete group cannot advance the cursor. The consumer saves progress
 after saving the corresponding data. It owns retries, verification,
 application readiness and evidence layout.
 
+### Process calls (Q87.3a)
+
+Use `new_request_id()` once per intended command. Pass a `StartRequest`
+with that ID and `expected_instance_id` to `client.processes.start`.
+Both `start(request)` and `get(process_id)` accept keyword options
+`wait_seconds=None` and `include_output=False`. Omit the wait by
+default. Zero asks for an immediate wait. Accept 0 through 3600 whole
+seconds. `wait(process_id, timeout_seconds=20)` uses the same lookup
+with one bounded wait, leaving room under the default 30-second socket
+read timeout. Its keyword options also include `include_output`.
+Never extend a caller's transport timeout.
+
+Return a frozen `Process` for new and repeated starts and lookups.
+Check the echoed request ID on start and process ID on lookup.
+Preserve additive outcome and interruption strings. Keep inline bytes
+and the `more` flag together on each separately captured stream
+([ADR 0043](0043-wait-and-output-on-start.md)). Absence of inline data
+differs from an empty prefix. Completion and containment cleanup are
+separate observations.
+
+### Asynchronous supervision
+
+An application can manage its own subprocesses and continue after
+handling a local timeout. The controller enforces an overall deadline
+on its own clock and can request a stop of the tracked workload within
+the agent's containment boundary. An unreachable device may require
+external recovery. The controller may also observe progress or operation
+events from an append-only file. Delays and disconnections make timers
+based on those events best effort. A missing completion event alone
+cannot prove that an operation timed out.
+
+This allows work to proceed without a permission round trip for every
+subprocess. Synchronous grants would couple progress to connectivity
+and require reconciliation after a lost grant. Leave event formats,
+recovery and deadline policy to the application and controller. No
+bidirectional application channel is required.
+
 ### Worker loss
 
 Closing a connection or terminating a worker leaves remote process

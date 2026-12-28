@@ -1348,7 +1348,8 @@ components:
           minLength: 1
           maxLength: 128
           description: >
-            Chosen by the client, for example a UUID. Repeating the same
+            Chosen by the client, for example a UUID. The agent limits
+            this value to 128 UTF-8 bytes. Repeating the same
             request prevents duplicate execution only while the intended
             target retains the process record.
           example: 9f1c6c1e-5d0a-4b7c-8a55-0d2f6e1b3c44
@@ -1517,8 +1518,9 @@ components:
             passed its deadline and was stopped. `start_failed`: the command
             could not be started, so it did not run. `interrupted`: the
             system was restarted or the runner that owned the process was
-            lost, so the exit code is not known; `interrupt_reason` says
-            which. An interrupted process without `started_at` has no start
+            lost, or the runner could not collect the exit status.
+            `interrupt_reason` identifies a reboot or lost runner when
+            known. An interrupted process without `started_at` has no start
             on record. Its command may have run to completion because a
             full disk can prevent both the start and the exit from being
             recorded. Later versions add outcomes.

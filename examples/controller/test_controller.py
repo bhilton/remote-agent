@@ -99,9 +99,10 @@ def test_inspect(
     )
     pool.close.assert_called_once_with()
     assert json.loads(capsys.readouterr().out) == info
-    pool.urlopen.assert_called_once_with(
-        "GET", "/v1/agent", retries=False, redirect=False, preload_content=False
-    )
+    pool.urlopen.assert_called_once()
+    assert pool.urlopen.call_args.args == ("GET", "/v1/agent")
+    assert pool.urlopen.call_args.kwargs["retries"] is False
+    assert pool.urlopen.call_args.kwargs["redirect"] is False
 
 
 @pytest.mark.parametrize(

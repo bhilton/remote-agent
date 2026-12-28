@@ -527,6 +527,16 @@ commands tracked and other clients able to manage them. The caller
 controls connection reuse, timeouts and retries. An explicit replay
 keeps the immutable request and its inspected instance ID.
 
+The client submits commands, looks them up and waits once per call,
+optionally returning captured bytes (PROC-2, PROC-9, PROC-12). A wait
+may return an unfinished process. Applications manage local subprocess
+timeouts. A controller can independently bound the workload on its own
+clock, request a stop of the tracked process and escalate externally
+if necessary (PROC-5, PROC-6). It may observe structured events in
+append-only files asynchronously (LOG-2, LOG-3). Event delivery can
+lag execution, so operation watchdogs based on it are best effort.
+Applications can proceed without controller approval of each subprocess.
+
 The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work
 across supported pin pairs. The controller deployment includes the

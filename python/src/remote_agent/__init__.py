@@ -2,6 +2,8 @@
 
 from importlib.metadata import version
 
+from ._process import CapturedOutput, Process, Stop
+from ._start import Capture, StartRequest, new_request_id
 from .client import Client
 from .errors import (
     AgentConnectionError,
@@ -23,12 +25,18 @@ __all__ = [
     "AgentError",
     "AgentInfo",
     "AgentTimeoutError",
+    "Capture",
+    "CapturedOutput",
     "Client",
     "ConfigurationError",
+    "Process",
     "ProtocolError",
     "RemoteAgentError",
+    "StartRequest",
+    "Stop",
     "TLSError",
     "TransportError",
     "VersionMismatchError",
     "__version__",
+    "new_request_id",
 ]

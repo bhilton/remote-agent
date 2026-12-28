@@ -20,6 +20,8 @@ from .errors import (
 )
 
 _MAX_JSON = 16 << 20
+# One accepted process can exceed the ordinary page budget (ADR 0039).
+_MAX_PROCESS = 50 << 20
 
 
 def _origin(value: str) -> tuple[str, int | None]:
@@ -103,12 +105,28 @@ class Transport:
 
     def inspect(self) -> dict[str, object]:
         """Fetch one JSON description without retrying or following redirects."""
+        return self._json("/v1/agent", _MAX_JSON)
+
+    def process(self, path: str, body: bytes | None = None) -> dict[str, object]:
+        """Submit a start body or look up one process."""
+        return self._json(path, _MAX_PROCESS, body)
+
+    def _json(
+        self, path: str, limit: int, body: bytes | None = None
+    ) -> dict[str, object]:
+        post = body is not None
         try:
             with self._pool.urlopen(
-                "GET", "/v1/agent", retries=False, redirect=False, preload_content=False
+                "POST" if post else "GET",
+                path,
+                body=body,
+                headers={"Content-Type": "application/json"} if post else None,
+                retries=False,
+                redirect=False,
+                preload_content=False,
             ) as response:
                 status = response.status
-                body = response.read(_MAX_JSON + 1)
+                reply = response.read(limit + 1)
         except exceptions.LocationParseError as exc:
             raise ConfigurationError("invalid HTTPS origin") from exc
         except exceptions.ClosedPoolError as exc:
@@ -123,15 +141,15 @@ class Transport:
         except (exceptions.HTTPError, OSError) as exc:
             raise TransportError("agent request failed") from exc
 
-        if len(body) > _MAX_JSON:
-            raise ProtocolError("inspection response exceeds 16 MiB")
+        if len(reply) > limit:
+            raise ProtocolError(f"response exceeds {limit} bytes")
         try:
-            data = json.loads(body.decode("utf-8"))
+            data = json.loads(reply.decode("utf-8"))
         except (ValueError, RecursionError) as exc:
             raise ProtocolError(f"invalid JSON in HTTP {status} response") from exc
-        if status == 200:
+        if status == 200 or (post and status == 201):
             if not isinstance(data, dict):
-                raise ProtocolError("expected an agent object")
+                raise ProtocolError("expected a JSON object")
             return data
         if 400 <= status < 600:
             match data:

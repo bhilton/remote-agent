@@ -47,6 +47,11 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 		}
 	}
 	inspect(a)
+	t.Run("commands", func(t *testing.T) {
+		covers(t, "PROC-1", "PROC-2", "PROC-3", "PROC-6", "PROC-9", "PROC-10", "PROC-12", "ADR 0053", "ADR 0054")
+		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "commands"}, steps()...)
+		runPythonCommand(t, dir, python, args...)
+	})
 	runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "untrusted")
 	a.Kill()
 	runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "offline")
