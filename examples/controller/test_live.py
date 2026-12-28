@@ -18,6 +18,7 @@ from urllib3.exceptions import ProtocolError, ReadTimeoutError, SSLError
 import controller
 import frames
 import live
+from process_fixture import record
 
 
 def _frame(event: str, **fields: object) -> bytes:
@@ -49,19 +50,10 @@ def _stream(
 
 
 def _record(state: str = "finished", pid: str = "p", **fields: object) -> HTTPResponse:
-    return _stream(
-        json.dumps(
-            {
-                "id": pid,
-                "request_id": "r",
-                "state": state,
-                "outcome": "exited",
-                "exit_code": 7,
-                **fields,
-            }
-        ).encode(),
-        "json",
-    )
+    if state == "finished":
+        fields.setdefault("exit_code", 7)
+    fields.setdefault("request_id", "r")
+    return _stream(json.dumps(record(state, id=pid, **fields)).encode(), "json")
 
 
 class _Peer:
@@ -117,10 +109,9 @@ def peer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Peer:
     """Control responses by endpoint so scheduling order does not affect assertions."""
     peer = _Peer(tmp_path / "results")
     pool = MagicMock()
-    pool.__enter__.return_value = pool
     pool.urlopen.side_effect = peer.request
-    monkeypatch.setattr(controller, "_connect", lambda *args: pool)
-    monkeypatch.setattr("controller.uuid.uuid4", lambda: "r")
+    monkeypatch.setattr("remote_agent._transport._pool", lambda *args, **kwargs: pool)
+    monkeypatch.setattr("controller.new_request_id", lambda: "r")
     return peer
 
 
@@ -447,7 +438,13 @@ def test_drain_deadline(
 
 
 @pytest.mark.parametrize(
-    "failure", [KeyboardInterrupt(), _record(pid="other"), _record("unknown")]
+    "failure",
+    [
+        KeyboardInterrupt(),
+        _record(pid="other"),
+        _record(request_id="other"),
+        _record("unknown"),
+    ],
 )
 def test_stop_monitoring(peer: _Peer, failure: object) -> None:
     """Cancellation or invalid process lookup ends all streams locally."""
@@ -521,30 +518,6 @@ def test_bad_length(peer: _Peer) -> None:
     peer.replies["stdout"] = [response]
     assert peer.run() == 2
     assert len(peer.paths["stdout"]) == 1
-
-
-def test_cancelled_submission() -> None:
-    """A late failure of a cancelled submission cannot trigger another POST."""
-    import processes
-
-    pool = MagicMock()
-    stopped = Event()
-
-    def lose(*args: object, **kwargs: object) -> None:
-        stopped.set()
-        raise ProtocolError("Response ended prematurely")
-
-    pool.urlopen.side_effect = lose
-    with pytest.raises(ProtocolError):
-        processes.start(
-            pool,
-            "r",
-            ["program"],
-            expected_instance_id="original",
-            live=True,
-            cancelled=stopped,
-        )
-    assert pool.urlopen.call_count == 1
 
 
 def test_unknown_log_payload() -> None:
@@ -634,8 +607,10 @@ def test_late_submission(
         return reply
 
     connection = MagicMock()
-    connection.__enter__.return_value.urlopen.side_effect = send
-    monkeypatch.setattr(controller, "_connect", lambda *args: connection)
+    connection.urlopen.side_effect = send
+    monkeypatch.setattr(
+        "remote_agent._transport._pool", lambda *args, **kwargs: connection
+    )
     assert peer.run("--submission-recovery-timeout", "2") == 1
     assert peer.posts == 2
     out, err = capsys.readouterr()
@@ -664,3 +639,16 @@ def test_interrupt_collection(
         assert isinstance(summary["stderr_complete"], bool)
     else:
         assert not output
+
+
+def test_follow_invalid_size(peer: _Peer, capsys: pytest.CaptureFixture[str]) -> None:
+    """Only follow frames establish live completeness, even with invalid metadata."""
+    peer.start = _record("running", pid="a/b%?")
+    peer.replies["a%2Fb%25%3F"] = [_record(pid="a/b%?", stdout={"size": -1})]
+    peer.replies["stdout"] = [_stream(_data(0, b"ok"))]
+    assert peer.run() == 1
+    assert peer.paths["stdout"] == [
+        "/v1/processes/a%2Fb%25%3F/stdout?follow=true&offset=0&heartbeat_seconds=5"
+    ]
+    assert (peer.root / "stdout").read_bytes() == b"ok"
+    assert json.loads(capsys.readouterr().out)["stdout_complete"]

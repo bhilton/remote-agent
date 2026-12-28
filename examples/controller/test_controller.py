@@ -17,6 +17,8 @@ from urllib3.exceptions import ProtocolError, ReadTimeoutError, SSLError
 
 import controller
 import processes
+from process_fixture import record
+from remote_agent import Client, StartRequest, TransientTransportError
 
 
 def _response(data: object, status: int = 200) -> HTTPResponse:
@@ -24,35 +26,49 @@ def _response(data: object, status: int = 200) -> HTTPResponse:
     return HTTPResponse(body=io.BytesIO(body), status=status, preload_content=False)
 
 
-def _process(**fields: object) -> HTTPResponse:
-    return _response(
-        {
-            "request_id": "request",
-            "id": "process",
-            "state": "finished",
-            "outcome": "exited",
-            "exit_code": 0,
-            "stdout": {"data": "AA==", "size": 1, "more": False},
-            "stderr": {"data": "/w==", "size": 1, "more": False},
-            **fields,
-        }
+_PREFIX = bytes(65536)
+
+
+def _continued(remaining: int) -> dict[str, object]:
+    return {
+        "data": base64.b64encode(_PREFIX).decode(),
+        "size": len(_PREFIX) + remaining,
+        "more": True,
+    }
+
+
+def _process(state: str = "finished", **fields: object) -> HTTPResponse:
+    fields.setdefault("stdout", {"data": "AA==", "size": 1, "more": False})
+    fields.setdefault("stderr", {"data": "/w==", "size": 1, "more": False})
+    return _response(record(state, **fields))
+
+
+def _metadata(state: str = "finished", **fields: object) -> HTTPResponse:
+    """Return the metadata-only response to a wait or recovery probe."""
+    fields.setdefault("stdout", {"size": 1})
+    fields.setdefault("stderr", {"size": 1})
+    return _response(record(state, **fields))
+
+
+def _client() -> Client:
+    return Client(
+        "https://localhost", ca=Path("ca"), cert=Path("cert"), key=Path("key")
     )
 
 
-def _metadata(**fields: object) -> HTTPResponse:
-    """Return the metadata-only response to a wait or recovery probe."""
-    return _process(stdout={"size": 1}, stderr={"size": 1}, **fields)
+_REQUEST = StartRequest(
+    request_id="request", argv=["program"], expected_instance_id="original"
+)
 
 
 @pytest.fixture
 def pool(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Intercept only transport setup, keeping real response parsing and reads."""
     connection = MagicMock()
-    connection.__enter__.return_value = connection
     monkeypatch.setattr(
         "remote_agent._transport._pool", lambda *args, **kwargs: connection
     )
-    monkeypatch.setattr("controller.uuid.uuid4", lambda: "request")
+    monkeypatch.setattr("controller.new_request_id", lambda: "request")
     return connection
 
 
@@ -315,15 +331,18 @@ def test_lost_start_and_waits(
             ],
             "HTTP 503: cleanup_unconfirmed: repair",
         ),
-        ([ProtocolError("Connection aborted.", BadStatusLine("not HTTP"))], "not HTTP"),
+        (
+            [ProtocolError("Connection aborted.", BadStatusLine("not HTTP"))],
+            "not HTTP",
+        ),
         ([SSLError("bad certificate")], "TLS"),
         (
             [_response({"error": {"code": "disk_full", "message": "no space"}}, 500)],
             "HTTP 500: disk_full: no space",
         ),
         ([_response(b"not an error", 302)], "HTTP 302"),
-        ([_response(b"invalid")], "Expecting value"),
-        ([_process(exit_code=False)], "exit code"),
+        ([_response(b"invalid")], "invalid JSON response"),
+        ([_process(exit_code=False)], "invalid exit_code"),
         (
             [
                 _process(state="running"),
@@ -338,7 +357,11 @@ def test_lost_start_and_waits(
                 ProtocolError("Connection aborted.", RemoteDisconnected("lost")),
                 _process(id="different"),
             ],
-            "identity",
+            "different process ID",
+        ),
+        (
+            [_process(state="running"), _metadata(request_id="other")],
+            "inconsistent process identity",
         ),
     ],
 )
@@ -364,7 +387,7 @@ def test_interrupt(
     """Cancellation closes the pool without sending a stop."""
     pool.urlopen.side_effect = [_process(state="running"), KeyboardInterrupt()]
     assert _run(tmp_path) == 130
-    pool.__exit__.assert_called_once()
+    pool.close.assert_called_once_with()
     assert pool.urlopen.call_count == 2
     out, err = capsys.readouterr()
     assert not out
@@ -401,29 +424,31 @@ def test_remote_failure(
 
 
 @pytest.mark.parametrize(
-    ("length", "snapshot", "status"),
+    ("length", "remaining", "status", "retained"),
     [
-        ("x", 4, 2),
-        ("-1", 4, 2),
-        ("3", 5, 2),
-        ("3", 3, 0),
+        ("x", 3, 2, b""),
+        ("-1", 3, 2, b""),
+        ("3", 4, 2, b"abc"),
+        ("3", 2, 0, b"abc"),
     ],
 )
 def test_continuation_length(
     pool: MagicMock,
     tmp_path: Path,
     length: str,
-    snapshot: int,
+    remaining: int,
     status: int,
+    retained: bytes,
 ) -> None:
-    """The stream may grow but a complete download must cover the snapshot."""
+    """Reject bad framing but preserve valid partial evidence of a short snapshot."""
     pool.urlopen.side_effect = [
-        _process(stdout={"data": "AA==", "size": snapshot, "more": True}),
+        _process(stdout=_continued(remaining)),
         _raw(b"abc", length),
     ]
     assert _run(tmp_path) == status
     assert pool.urlopen.call_count == 2
-    assert (tmp_path / "results/stdout").read_bytes() == b"\x00abc"
+    assert (tmp_path / "results/stdout").read_bytes() == _PREFIX + retained
+    assert (tmp_path / "results/stderr").read_bytes() == b"\xff"
 
 
 def test_truncated_output(
@@ -433,18 +458,18 @@ def test_truncated_output(
     partial = b"x" * 123
     continuation = _raw(partial, 65537)
     pool.urlopen.side_effect = [
-        _process(stdout={"data": "AA==", "size": 65538, "more": True}),
+        _process(stdout=_continued(65537)),
         continuation,
         _response(b"", 416),
     ]
     assert _run(tmp_path) == 2
     assert pool.urlopen.call_args.args == (
         "GET",
-        "/v1/processes/process/stdout?offset=124",
+        "/v1/processes/process/stdout?offset=65659",
     )
     assert continuation.closed
     assert "incomplete output" in capsys.readouterr().err
-    assert (tmp_path / "results/stdout").read_bytes() == b"\x00" + partial
+    assert (tmp_path / "results/stdout").read_bytes() == _PREFIX + partial
     assert (tmp_path / "results/stderr").read_bytes() == b"\xff"
 
 
@@ -467,11 +492,10 @@ def test_submission_backoff(
     pool: MagicMock, live: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Keep replaying one body without waiting through repeated refusals."""
-    pool.urlopen.side_effect = [ConnectionRefusedError("down")] * 3 + [_process()]
-    with patch.object(Event, "wait", return_value=False):
-        processes.start(
-            pool, "request", ["program"], expected_instance_id="original", live=live
-        )
+    reply = _metadata() if live else _process()
+    pool.urlopen.side_effect = [ConnectionRefusedError("down")] * 3 + [reply]
+    with _client() as client, patch.object(Event, "wait", return_value=False):
+        processes.start(client, _REQUEST, live=live)
     first, *retries = pool.urlopen.call_args_list
     assert len(retries) == 3
     for retry in retries:
@@ -535,17 +559,30 @@ def test_cancel_backoff(pool: MagicMock) -> None:
 
     with (
         patch.object(stopped, "wait", side_effect=cancel),
-        pytest.raises(ConnectionRefusedError),
+        _client() as client,
+        pytest.raises(TransientTransportError),
     ):
         processes.start(
-            pool,
-            "request",
-            ["program"],
-            expected_instance_id="original",
+            client,
+            _REQUEST,
             live=True,
             cancelled=stopped,
         )
     assert pool.urlopen.call_count == 2
+
+
+def test_cancelled_submission(pool: MagicMock) -> None:
+    """A late failure of a cancelled submission cannot trigger another POST."""
+    stopped = Event()
+
+    def lose(*args: object, **kwargs: object) -> None:
+        stopped.set()
+        raise ProtocolError("Response ended prematurely")
+
+    pool.urlopen.side_effect = lose
+    with _client() as client, pytest.raises(TransientTransportError):
+        processes.start(client, _REQUEST, live=True, cancelled=stopped)
+    assert pool.urlopen.call_count == 1
 
 
 @pytest.mark.parametrize("reason", ["runner_lost", "reboot"])
@@ -583,15 +620,16 @@ def _raw(data: bytes, length: int | str) -> HTTPResponse:
 def test_resume_partial(pool: MagicMock, tmp_path: Path) -> None:
     """A short body advances the next offset by exactly the bytes kept."""
     pool.urlopen.side_effect = [
-        _process(stdout={"data": "AA==", "size": 5, "more": True}),
+        _process(stdout=_continued(4)),
         _raw(b"a", 4),
         _raw(b"bc", 3),
         _raw(b"d", 1),
     ]
     assert _run(tmp_path) == 0
-    assert (tmp_path / "results/stdout").read_bytes() == b"\x00abcd"
+    assert (tmp_path / "results/stdout").read_bytes() == _PREFIX + b"abcd"
     assert [call.args for call in pool.urlopen.call_args_list[1:]] == [
-        ("GET", f"/v1/processes/process/stdout?offset={offset}") for offset in (1, 2, 4)
+        ("GET", f"/v1/processes/process/stdout?offset={offset}")
+        for offset in (65536, 65537, 65539)
     ]
 
 
@@ -604,7 +642,7 @@ def test_output_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed stdout must leave stderr eligible for its own continuation."""
-    stream = {"data": "AA==", "size": 2, "more": True}
+    stream = _continued(1)
     replies: list[object] = [
         _process(stdout=None if failure == "prefix" else stream, stderr=stream)
     ]
@@ -621,9 +659,9 @@ def test_output_isolation(
     summary = json.loads(capsys.readouterr().out)
     assert summary["exit_code"] == 0 and not summary["stdout_complete"]
     assert summary["stderr_complete"]
-    assert (tmp_path / "results/stderr").read_bytes() == b"\x00y"
+    assert (tmp_path / "results/stderr").read_bytes() == _PREFIX + b"y"
     if failure == "late":
-        assert (tmp_path / "results/stdout").read_bytes() == b"\x00"
+        assert (tmp_path / "results/stdout").read_bytes() == _PREFIX
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), OSError(errno.ENOSPC, "full")])
@@ -635,7 +673,7 @@ def test_local_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Never retry a local timeout. Stop all streams on a full disk."""
-    stream = {"data": "AA==", "size": 2, "more": True}
+    stream = _continued(1)
     original = Path.open
 
     def open_file(path: Path, mode: str = "r", **kwargs: object) -> object:
@@ -703,7 +741,7 @@ def test_malformed_length_disconnect(pool: MagicMock, tmp_path: Path) -> None:
         response, "read1", side_effect=ProtocolError("Response ended prematurely")
     ):
         pool.urlopen.side_effect = [
-            _process(stdout={"data": "AA==", "size": 2, "more": True}),
+            _process(stdout=_continued(1)),
             response,
         ]
         assert _run(tmp_path) == 2
@@ -726,30 +764,32 @@ def test_output_representation(
     response = _raw(b"B", 1)
     response.headers[header] = value
     pool.urlopen.side_effect = [
-        _process(stdout={"data": "QQ==", "size": 2, "more": True}),
+        _process(stdout=_continued(1)),
         response,
     ]
     assert _run(tmp_path) == status
-    assert (tmp_path / "results/stdout").read_bytes() == (b"A" if status else b"AB")
+    assert (tmp_path / "results/stdout").read_bytes() == (
+        _PREFIX if status else _PREFIX + b"B"
+    )
 
 
 def test_short_declaration_disconnect(pool: MagicMock, tmp_path: Path) -> None:
     """A broken body cannot make an already short declaration recoverable."""
     pool.urlopen.side_effect = [
-        _process(stdout={"data": "QQ==", "size": 4, "more": True}),
+        _process(stdout=_continued(3)),
         _raw(b"B", 2),
         _raw(b"CD", 2),
     ]
     assert _run(tmp_path) == 2
     assert pool.urlopen.call_count == 2
-    assert (tmp_path / "results/stdout").read_bytes() == b"AB"
+    assert (tmp_path / "results/stdout").read_bytes() == _PREFIX + b"B"
 
 
 def test_growth_before_disconnect(
     pool: MagicMock, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A resumed response must cover growth seen before the disconnect."""
-    stream = {"data": "QQ==", "size": 2, "more": True}
+    stream = _continued(1)
     pool.urlopen.side_effect = [
         _process(stdout=stream, stderr=stream),
         _raw(b"BC", 5),
@@ -759,8 +799,8 @@ def test_growth_before_disconnect(
     assert _run(tmp_path) == 2
     summary = json.loads(capsys.readouterr().out)
     assert not summary["stdout_complete"] and summary["stderr_complete"]
-    assert (tmp_path / "results/stdout").read_bytes() == b"ABC"
-    assert (tmp_path / "results/stderr").read_bytes() == b"AZ"
+    assert (tmp_path / "results/stdout").read_bytes() == _PREFIX + b"BC"
+    assert (tmp_path / "results/stderr").read_bytes() == _PREFIX + b"Z"
 
 
 def test_interrupt_collection(
@@ -768,7 +808,7 @@ def test_interrupt_collection(
 ) -> None:
     """Cancellation preserves the known result and already collected stderr."""
     pool.urlopen.side_effect = [
-        _process(stdout={"data": "QQ==", "size": 2, "more": True}),
+        _process(stdout=_continued(1)),
         KeyboardInterrupt(),
     ]
     assert _run(tmp_path) == 130
@@ -819,11 +859,7 @@ def test_final_prefix_retry(pool: MagicMock, tmp_path: Path) -> None:
         _process(stdout={"size": 65536}, stderr={"size": 0}),
         ProtocolError("Response ended prematurely"),
         _process(
-            stdout={
-                "data": base64.b64encode(bytes(65536)).decode("ascii"),
-                "size": 65537,
-                "more": True,
-            },
+            stdout=_continued(1),
             stderr={"data": "", "size": 0, "more": False},
         ),
         _raw(b"x", 1),
@@ -920,9 +956,9 @@ def test_fallback_size(
     """Both sizes bind the raw read. Preserve short evidence and collect stderr."""
     pool.urlopen.side_effect = [
         _process(state="running"),
-        _process(stdout={"size": before}),
+        _metadata(stdout={"size": before}),
         _internal(),
-        _process(stdout={"size": after}),
+        _metadata(stdout={"size": after}),
         _raw(b"A", 1),
         _raw(b"B", 1),
     ]
@@ -987,7 +1023,14 @@ def test_instance_refusal(
 
 @pytest.mark.parametrize("live", [False, True])
 @pytest.mark.parametrize(
-    "invalid", [{"request_id": "other"}, {"id": ""}, {"state": "unknown"}]
+    "invalid",
+    [
+        {"request_id": "other"},
+        {"id": ""},
+        {"id": "."},
+        {"id": ".."},
+        {"state": "unknown"},
+    ],
 )
 def test_invalid_submission_recovery(
     pool: MagicMock,
@@ -997,7 +1040,8 @@ def test_invalid_submission_recovery(
     invalid: dict[str, str],
 ) -> None:
     """Receiving a success status alone cannot establish a process identity."""
-    pool.urlopen.side_effect = [ConnectionResetError("lost"), _process(**invalid)]
+    reply = _metadata if live else _process
+    pool.urlopen.side_effect = [ConnectionResetError("lost"), reply(**invalid)]
     assert _run(tmp_path, *(["--live"] if live else [])) == 2
     assert pool.urlopen.call_count == 2
     _assert_unresolved(*capsys.readouterr())
@@ -1019,13 +1063,21 @@ def _error(status: int, code: object) -> HTTPResponse:
 @pytest.mark.parametrize(
     ("failure", "reason", "lost"),
     [
+        (lambda: _error(409, "future_refusal"), "HTTP 409", False),
         (lambda: _error(500, "internal"), "HTTP 500", False),
         (lambda: _error(404, "process_not_found"), "HTTP 404", False),
         (lambda: _error(409, ["agent_instance_changed"]), "HTTP 409", False),
         (lambda: _error(409, "request_index_incomplete"), "HTTP 409", False),
         (lambda: _error(503, "request_index_incomplete"), "HTTP 503", True),
         (lambda: _response(b"{", 409), "HTTP 409", False),
-        (lambda: _process(id=""), "invalid process ID", False),
+        (lambda: _process(id=""), "missing or invalid id", False),
+        (
+            lambda: ProtocolError(
+                "Connection aborted.", BadStatusLine("not HTTP" + "x" * 1024 + "tail")
+            ),
+            "not HTTP",
+            False,
+        ),
         (lambda: SSLError("bad certificate"), "bad certificate", False),
         (lambda: SSLError("bad certificate"), "bad certificate", True),
         (KeyboardInterrupt, "cancel", False),
@@ -1055,6 +1107,10 @@ def test_submission_failure(
         assert call.kwargs["body"] == calls[0].kwargs["body"]
     out, err = capsys.readouterr()
     assert reason.lower() in err.lower()
+    if isinstance(reply, SSLError):
+        assert "TLS failure" in err
+    if isinstance(reply, ProtocolError):
+        assert "tail" not in err
     _assert_unresolved(out, err)
 
 
@@ -1104,3 +1160,66 @@ def test_submission_interrupt_before_delivery(
         assert _run(tmp_path, "--live") == 130
     assert [call.args[0] for call in pool.urlopen.call_args_list] == ["POST", "POST"]
     _assert_unresolved(*capsys.readouterr())
+
+
+@pytest.mark.parametrize("flags", [[], ["--live"], ["--log", "/log"]])
+def test_invalid_command(
+    pool: MagicMock,
+    tmp_path: Path,
+    flags: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Reject an invalid request before submission or the first log worker."""
+    assert (
+        controller.main(
+            [
+                *_CONNECTION,
+                "--results",
+                str(tmp_path / "results"),
+                "--expected-instance-id=instance",
+                *flags,
+                "--",
+                "invalid\x00argument",
+            ]
+        )
+        == 2
+    )
+    pool.urlopen.assert_not_called()
+    out, err = capsys.readouterr()
+    assert not out and "invalid argv" in err
+    assert "submission outcome unknown" not in err.lower()
+
+
+def test_opaque_process_id(pool: MagicMock, tmp_path: Path) -> None:
+    """The client quotes the original identifier once for every typed GET."""
+    pid = "a/b%?"
+    pool.urlopen.side_effect = [
+        _process(state="running", id=pid),
+        _metadata(id=pid),
+        _process(id=pid, stdout=_continued(1)),
+        _raw(b"x", 1),
+    ]
+    assert _run(tmp_path) == 0
+    assert [call.args[1] for call in pool.urlopen.call_args_list[1:]] == [
+        "/v1/processes/a%2Fb%25%3F?wait=finished&timeout=60",
+        "/v1/processes/a%2Fb%25%3F?include_output=true",
+        "/v1/processes/a%2Fb%25%3F/stdout?offset=65536",
+    ]
+
+
+def test_invalid_final_prefix(
+    pool: MagicMock, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A valid size does not make a truncated inline prefix usable."""
+    pool.urlopen.side_effect = [
+        _process(state="running"),
+        _metadata(),
+        _process(stdout={"data": "AA==", "size": 65537, "more": True}),
+    ]
+    assert _run(tmp_path) == 2
+    assert pool.urlopen.call_count == 3
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["outcome"] == "exited"
+    assert not summary["stdout_complete"] and summary["stderr_complete"]
+    assert not (tmp_path / "results/stdout").exists()
+    assert (tmp_path / "results/stderr").read_bytes() == b"\xff"

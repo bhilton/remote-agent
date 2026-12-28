@@ -16,6 +16,7 @@ from urllib3.response import BaseHTTPResponse
 import frames
 import processes
 from recovery import Backoff, storage_failed, transient
+from remote_agent import Client, Process, StartRequest, TransientTransportError
 
 
 def _check_stream(response: BaseHTTPResponse, media: str) -> None:
@@ -47,13 +48,7 @@ class _Job(Backoff):
 
 
 type Message = (
-    processes.Submission
-    | dict[str, object]
-    | bytes
-    | frames.Batch
-    | BaseException
-    | str
-    | None
+    processes.Submission | Process | bytes | frames.Batch | BaseException | str | None
 )
 
 
@@ -82,10 +77,9 @@ class _Attempt:
 
     def run(
         self,
-        pool: HTTPSConnectionPool,
-        args: argparse.Namespace,
-        request_id: str,
+        collection: _Collection,
         path: str,
+        probe: bool,
         offset: int,
         once: bool,
     ) -> None:
@@ -95,19 +89,24 @@ class _Attempt:
             if self.name == "start":
                 self.send(
                     processes.start(
-                        pool,
-                        request_id,
-                        args.command,
-                        expected_instance_id=args.expected_instance_id,
+                        collection.client,
+                        collection.request,
                         live=True,
-                        timeout=args.submission_recovery_timeout,
+                        timeout=collection.args.submission_recovery_timeout,
                         cancelled=self.stopped,
                     )
                 )
             elif self.name == "process":
-                self.send(processes.process(pool, path))
+                self.send(
+                    processes.lookup(
+                        collection.client,
+                        collection.request.request_id,
+                        collection.pid,
+                        probe=probe,
+                    )
+                )
             else:
-                self._stream(pool, args, path, offset, once)
+                self._stream(collection.pool, collection.args, path, offset, once)
                 self.send(None)
         except BaseException as exc:
             self.send(exc)
@@ -156,14 +155,16 @@ class _StorageFailure(Exception):
 class _Collection:
     def __init__(
         self,
+        client: Client,
         pool: HTTPSConnectionPool,
         args: argparse.Namespace,
-        request_id: str,
+        request: StartRequest,
         summary: dict[str, object],
     ):
+        self.client = client
         self.pool = pool
         self.args = args
-        self.request_id = request_id
+        self.request = request
         self.pid = ""
         self.jobs: dict[str, _Job] = {}
         self.messages: Queue[tuple[_Attempt, Message]] = Queue(8)
@@ -175,7 +176,7 @@ class _Collection:
             self.summary["logs_complete"] = False
 
     def _report(self, name: str, message: object) -> None:
-        ids = f"request_id={self.request_id}"
+        ids = f"request_id={self.request.request_id}"
         if self.pid:
             ids += f" id={self.pid}"
         print(f"{ids} {name}: {message}", file=sys.stderr)
@@ -185,7 +186,7 @@ class _Collection:
         job.retry = inf
         attempt = _Attempt(name, self.messages)
         job.attempt = attempt
-        path = "/" + quote(self.pid, safe="")
+        path = ""
         once = self.drain != inf
         offset = self.offsets.get(name, 0)
         if name == "logs":
@@ -199,17 +200,16 @@ class _Collection:
             )
             path = "/v1/follow?" + urlencode(params)
         elif name in self.offsets:
+            pid = quote(self.pid, safe="")
             path = (
-                f"/v1/processes{path}/{name}?follow=true&offset={offset}"
+                f"/v1/processes/{pid}/{name}?follow=true&offset={offset}"
                 f"&heartbeat_seconds={self.args.heartbeat_seconds}"
             )
-        elif name == "process" and not job.ceiling:
-            path += processes.WAIT
         # DNS and waiting for headers cannot be interrupted by shutting
         # down a response. Only the coordinator can write evidence.
         Thread(
             target=attempt.run,
-            args=(self.pool, self.args, self.request_id, path, offset, once),
+            args=(self, path, bool(job.ceiling), offset, once),
             daemon=True,
         ).start()
 
@@ -228,8 +228,8 @@ class _Collection:
         if job and job.attempt:
             job.attempt.cancel()
 
-    def _process(self, record: dict[str, object], *, first: bool) -> None:
-        if record["state"] == "finished":
+    def _process(self, record: Process, *, first: bool) -> None:
+        if record.state == "finished":
             self.summary.update(processes.summary(record))
             if "logs" in self.jobs:
                 self.drain = monotonic() + self.args.log_drain_timeout
@@ -255,7 +255,12 @@ class _Collection:
                 if isinstance(message, processes.SubmissionRefused):
                     del self.jobs[name]
                 raise message
-            if transient(message):
+            retry = (
+                isinstance(message, TransientTransportError)
+                if name == "process"
+                else transient(message)
+            )
+            if retry:
                 if not job.ceiling:
                     self._report(name, f"connection lost: {message}")
                 job.lost(self.args.recovery_timeout, monotonic())
@@ -274,20 +279,15 @@ class _Collection:
             del self.jobs[name]
             self.summary[name + "_complete"] = name != "logs" or self.logs.complete
             return
-        if isinstance(message, (processes.Submission, dict)):
-            try:
-                if isinstance(message, processes.Submission):
-                    self.pid = message.pid
-                    message.report_recovery()
-                    record = message.record
-                else:
-                    processes.identity(message, self.request_id, self.pid)
-                    record = message
-                del self.jobs[name]
-                self._process(record, first=name == "start")
-            except ValueError as exc:
-                self._report(name, exc)
-                raise
+        if isinstance(message, (processes.Submission, Process)):
+            if isinstance(message, processes.Submission):
+                record = message.record
+                self.pid = record.id
+                message.report_recovery()
+            else:
+                record = message
+            del self.jobs[name]
+            self._process(record, first=name == "start")
         elif isinstance(message, frames.Batch):
             before = self.logs.complete
             try:
@@ -364,10 +364,11 @@ class _Collection:
 
 
 def collect(
+    client: Client,
     pool: HTTPSConnectionPool,
     args: argparse.Namespace,
-    request_id: str,
+    request: StartRequest,
     summary: dict[str, object],
 ) -> None:
     """Record the outcome and confirmed completions as they become known."""
-    _Collection(pool, args, request_id, summary).run()
+    _Collection(client, pool, args, request, summary).run()

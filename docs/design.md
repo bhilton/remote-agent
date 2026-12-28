@@ -506,6 +506,8 @@ instance within a finite budget. Report recovery only after validating
 the returned request ID, process ID and state. If a retry is refused,
 warn that an earlier attempt may have executed (Q99.3, ADR 0045).
 Once identified, recover the process by ID and captured output by offset.
+Keep previously saved output on invalid framing. A well-framed but shorter
+snapshot can supply partial evidence and cannot establish completeness.
 In default mode, omit output on subsequent waits and retrieve
 both prefixes after recording completion. If the combined lookup returns
 HTTP 500 with code `internal`, verify the finished process again before
@@ -560,7 +562,8 @@ The framework checks the exact agent pin before preparing a workspace.
 Inspection, operational diagnostics and the M8 release switch must work
 across supported pin pairs. The controller deployment includes the
 matching wheel and separate binaries for all target platforms. The
-example uses the client's inspection and HTTPS setup. Its CLI requires
+example uses the client's inspection, command operations, finite output
+and HTTPS setup. Its CLI requires
 a serving instance ID and reports the complete inspection document from
 the same request. The example owns its recovery budgets, verification
 policy and evidence storage.

@@ -1,14 +1,11 @@
 """Inspect the agent, run a command or transfer one file through the agent HTTP API."""
 
 import argparse
-import base64
 import json
 import math
 import ssl
 import sys
-import uuid
 from pathlib import Path
-from urllib.parse import quote
 
 from urllib3 import HTTPSConnectionPool
 from urllib3.exceptions import HTTPError, SSLError
@@ -16,13 +13,25 @@ from urllib3.exceptions import HTTPError, SSLError
 import live
 import processes
 import transfers
-from recovery import Recovery, storage_failed
-from remote_agent import Client, RemoteAgentError, TLSError, _transport
+from recovery import CommandRecovery, storage_failed
+from remote_agent import (
+    Capture,
+    CapturedOutput,
+    Client,
+    InvalidOutput,
+    Process,
+    RemoteAgentError,
+    StartRequest,
+    TLSError,
+    TransientTransportError,
+    _transport,
+    new_request_id,
+)
 
 
 def _connect(args: argparse.Namespace) -> Client | HTTPSConnectionPool:
     # Share the client's pool setup until the remaining workflows migrate.
-    factory = Client if args.inspect else _transport._pool
+    factory = _transport._pool if args.upload or args.download else Client
     return factory(
         args.agent,
         ca=args.ca,
@@ -41,85 +50,54 @@ def _inspect(client: Client) -> dict[str, object]:
     return document
 
 
-def _size(stream: object) -> int:
-    size = stream.get("size") if isinstance(stream, dict) else None
-    if type(size) is not int or size < 0:
-        raise ValueError("invalid output size")
-    return size
-
-
-def _prefix(stream: object, file: Path, size: int) -> int:
-    if not isinstance(stream, dict) or not isinstance(stream.get("data"), str):
-        raise ValueError("missing data")
-    prefix = base64.b64decode(stream["data"], validate=True)
-    if size < len(prefix) or stream.get("more") is not (size > len(prefix)):
-        raise ValueError("inconsistent size")
-    if file.write_bytes(prefix) != len(prefix):
-        raise OSError("short prefix write")
-    return len(prefix)
+def _capture(stream: CapturedOutput | InvalidOutput | None) -> CapturedOutput:
+    if isinstance(stream, InvalidOutput):
+        raise ValueError(stream.reason)
+    if stream is None:
+        raise ValueError("missing separate capture")
+    return stream
 
 
 def _continue_output(
-    pool: HTTPSConnectionPool,
-    path: str,
+    client: Client,
+    pid: str,
     file: Path,
     offset: int,
     size: int,
     limit: float,
     diagnostic: str,
 ) -> None:
-    job = Recovery(diagnostic)
+    job = CommandRecovery(diagnostic)
+    read = client.processes.stdout if file.name == "stdout" else client.processes.stderr
 
     def fetch() -> None:
         nonlocal offset, size
-        start = offset
-        with (
-            processes.request(pool, f"{path}/{file.name}?offset={start}") as response,
-            file.open("ab") as destination,
-        ):
-            # A compressed body has different offsets from the captured file.
-            media = response.headers.get("Content-Type", "").partition(";")[0]
-            encoding = response.headers.get("Content-Encoding", "identity")
-            if (
-                media.strip().lower() != "application/octet-stream"
-                or encoding.strip().lower() != "identity"
-            ):
-                raise ValueError("expected raw output")
-            length = response.headers.get("Content-Length", "")
-            valid_length = (
-                length.isascii()
-                and length.isdecimal()
-                and "Transfer-Encoding" not in response.headers
-                and start + int(length) >= size
-            )
-            if valid_length:
-                # A surviving child can append after the snapshot. Even if this
-                # response breaks, the next one must cover that growth.
-                size = start + int(length)
-            # Preserve delivered bytes even when framing is invalid, but a later
-            # disconnect cannot turn malformed headers into a retryable failure.
+        with read(pid, offset=offset) as stream, file.open("ab") as destination:
+            # A surviving child can append after the snapshot. Even if this
+            # response breaks, the next one must cover that growth.
+            size = max(size, stream.end_offset)
             try:
-                # read1 exposes a partial buffer before the next socket read can fail.
-                while chunk := response.read1(65536, decode_content=False):
+                for chunk in stream:
                     job.check()
                     if destination.write(chunk) != len(chunk):
                         raise OSError("short local write")
                     offset += len(chunk)
                     job.progress()
-            except HTTPError as exc:
-                if not valid_length:
-                    raise ValueError("invalid content length") from exc
+            except TransientTransportError as exc:
+                # Keep valid partial bytes, but a disconnect cannot make a
+                # known short snapshot eligible for another retry.
+                if stream.end_offset < size:
+                    raise ValueError("output shorter than reported") from exc
                 raise
-            if not valid_length or offset != size:
-                raise ValueError("invalid content length")
+            if offset < size:
+                raise ValueError("output shorter than reported")
 
     job.run(limit, fetch)
 
 
 def _output(
-    pool: HTTPSConnectionPool,
-    process: dict[str, object],
-    path: str,
+    client: Client,
+    process: Process,
     results: Path,
     limit: float,
     diagnostic: str,
@@ -127,33 +105,40 @@ def _output(
     *,
     waited: bool,
 ) -> None:
-    record, inline = process, True
+    record = process
     if waited:
         try:
-            record, inline = processes.final_output(pool, path, process, limit)
-        except (ValueError, OSError, HTTPError) as exc:
+            record = processes.final_output(client, process, limit)
+        except (ValueError, OSError, RemoteAgentError) as exc:
             print(f"{diagnostic}: {exc}", file=sys.stderr)
             return
         # Cleanup can resolve after the outcome. Only trust a verified lookup.
-        if "cleanup" in record:
-            summary["cleanup"] = record["cleanup"]
+        if record.cleanup is not None:
+            summary["cleanup"] = record.cleanup
 
     # Preserve both prefixes before a potentially unlimited first continuation.
     continuations: dict[str, tuple[int, int]] = {}
-    for name in ("stdout", "stderr"):
+    for name, initial, final in (
+        ("stdout", process.stdout, record.stdout),
+        ("stderr", process.stderr, record.stderr),
+    ):
         try:
-            stream = record.get(name)
-            size = _size(stream)
-            minimum = _size(process.get(name))
+            stream = _capture(final)
+            size = max(stream.size, _capture(initial).size)
             # Zero in metadata can also mean a failed stat. Without a prefix
             # only a raw response can confirm an empty stream.
-            offset = _prefix(stream, results / name, size) if inline else 0
-            if inline and offset == size:
-                if offset < minimum:
-                    raise ValueError("output shorter than reported at completion")
-                summary[name + "_complete"] = True
+            if stream.data is None:
+                continuations[name] = 0, size
+                continue
+            offset = (results / name).write_bytes(stream.data)
+            if offset != len(stream.data):
+                raise OSError("short prefix write")
+            if stream.more:
+                continuations[name] = offset, size
+            elif offset < size:
+                raise ValueError("output shorter than reported at completion")
             else:
-                continuations[name] = offset, max(size, minimum)
+                summary[name + "_complete"] = True
         except (ValueError, OSError) as exc:
             print(f"{diagnostic} {name}: {exc}", file=sys.stderr)
             if storage_failed(results, exc):
@@ -161,10 +146,16 @@ def _output(
     for name, (offset, size) in continuations.items():
         try:
             _continue_output(
-                pool, path, results / name, offset, size, limit, f"{diagnostic} {name}"
+                client,
+                process.id,
+                results / name,
+                offset,
+                size,
+                limit,
+                f"{diagnostic} {name}",
             )
             summary[name + "_complete"] = True
-        except (ValueError, OSError, HTTPError) as exc:
+        except (ValueError, OSError, RemoteAgentError) as exc:
             print(f"{diagnostic} {name}: {exc}", file=sys.stderr)
             if storage_failed(results, exc):
                 break
@@ -262,7 +253,7 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     """Return a local status and print the result as JSON."""
     args = _parse(argv)
-    request_id = str(uuid.uuid4())
+    request_id = new_request_id()
     ids = f"request_id={request_id} expected_instance_id={args.expected_instance_id}"
     diagnostic = ids
     # Keep progress visible to the cancellation handler during collection.
@@ -274,41 +265,43 @@ def main(argv: list[str]) -> int:
     elif args.download:
         diagnostic = f"download (partial path {args.download[1]}.part)"
     try:
-        with _connect(args) as pool:
-            if isinstance(pool, Client):
-                print(json.dumps(_inspect(pool)))
+        with _connect(args) as client:
+            if not isinstance(client, Client):
+                print(json.dumps(transfers.transfer(client, args)))
                 return 0
-            if not args.results:
-                print(json.dumps(transfers.transfer(pool, args)))
+            if args.inspect:
+                print(json.dumps(_inspect(client)))
                 return 0
+            request = StartRequest(
+                request_id=request_id,
+                expected_instance_id=args.expected_instance_id,
+                argv=args.command,
+                capture=Capture(),
+            )
             args.results.mkdir()
             if args.live or args.log:
-                live.collect(pool, args, request_id, summary)
+                # Live frames still need direct access to the same connection pool.
+                live.collect(client, client._transport._pool, args, request, summary)
             else:
                 diagnostic = f"{processes.SUBMISSION_UNKNOWN}\n{ids}"
                 submission = processes.start(
-                    pool,
-                    request_id,
-                    args.command,
-                    expected_instance_id=args.expected_instance_id,
+                    client,
+                    request,
                     timeout=args.submission_recovery_timeout,
                 )
-                pid = submission.pid
-                diagnostic = f"{ids} id={pid}"
-                submission.report_recovery()
                 process = submission.record
-                path = "/" + quote(pid, safe="")
-                waited = process["state"] != "finished"
+                diagnostic = f"{ids} id={process.id}"
+                submission.report_recovery()
+                waited = process.state != "finished"
                 if waited:
                     process = processes.wait(
-                        pool, path, request_id, pid, args.recovery_timeout
+                        client, request_id, process.id, args.recovery_timeout
                     )
                 summary.update(processes.summary(process))
                 diagnostic += " incomplete output"
                 _output(
-                    pool,
+                    client,
                     process,
-                    path,
                     args.results,
                     args.recovery_timeout,
                     diagnostic,

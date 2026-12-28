@@ -203,8 +203,9 @@ Q87.3a submits immutable commands, looks up processes and waits for
 outcomes with optional inline output. Q87.3b.1 lists, stops and removes
 processes. Q87.3b.2 reads finite stdout and stderr snapshots by offset.
 Q87.3c.1 classifies transient communication failures. Q87.3c.2 isolates
-invalid captured output by stream. Next, migrate the example command
-workflow and exercise recovery in Q87.3c.3.
+invalid captured output by stream. Q87.3c.3 runs both example command
+modes through the installed client and exercises recovery across agent
+restarts. Next, implement file management in Q87.4.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -470,7 +471,7 @@ policies and exercise each migrated workflow against real agents.
   interruptions from malformed replies and HTTP errors (PROC-2, REL-4).
 - [x] **Q87.3c.2 — Isolate captured output failures.** Preserve a verified
   outcome and healthy stream when its sibling is malformed (PROC-3).
-- [ ] **Q87.3c.3 — Recover commands.** Migrate the example command workflow.
+- [x] **Q87.3c.3 — Recover commands.** Migrate the example command workflow.
   Check uncertain submissions and recovery after restart (PROC-2, REL-4).
   Try the framework's command workflow through the installed wheel.
 - [ ] **Q87.4 — Manage files.** Prepare directories, inspect files and

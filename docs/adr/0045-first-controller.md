@@ -32,7 +32,16 @@ known observations and a nonempty string `instance_id`
 Leave the decision about assignment, environment and readiness to the
 orchestrator so it can inspect an agent that refuses new work.
 
-For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, submit an argument list
+For PROC-1, PROC-2, PROC-3, PROC-9 and PROC-12, both modes use the
+installed client's process operations. Build one immutable `StartRequest`
+before submission. Use `TransientTransportError` for communication outages
+on typed calls. A local write failure never authorizes a network retry.
+The example owns recovery budgets, cancellation, evidence and reporting.
+Use the same client throughout the command. Keep direct HTTP access for
+live frames and standalone file transfers in the connection adapter
+and their respective consumers.
+
+Submit an argument list
 with a fresh request ID and separate capture. Require the orchestrator's
 `--expected-instance-id` for commands and keep that value on every attempt.
 A replacement cannot authorize a retry by supplying its own identity.
@@ -94,15 +103,19 @@ Default process waits use the same recovery policy as live lookups,
 including an immediate lookup without waiting after failure. Keep
 the known outcome even if subsequent collection fails. Resume each raw
 output continuation at the number of bytes kept, including its inline
-prefix. Require unencoded octets and a length covering all bytes known
-from the inline snapshot and subsequent valid response headers. A child
+prefix. Reject malformed framing before retaining any bytes from that
+response. Keep earlier evidence. A well-framed response ending short of
+the greatest observed end can still supply partial evidence. Mark it
+incomplete and do not retry it, even if it also disconnects. A child
 may have appended output before a lost connection. Only additional
 bytes written reset the outage timer. Keep
 separate outage budgets for the wait and each stream. Retain both
 prefixes before reading continuations sequentially to limit connections.
 A permanent failure or exhausted recovery budget on one stream leaves
 the other eligible for collection while results storage remains usable.
-This also applies to a failed inline prefix. An unlimited outage on
+This also applies to a failed inline prefix. In default mode treat an
+`InvalidOutput` as incomplete for that stream. Never assume a malformed observation
+means an empty file. An unlimited outage on
 the first stream can delay the second. Only network failures qualify for
 retry, even if a local write raises a timeout.
 
@@ -144,7 +157,9 @@ controller failures from remote outcomes and retains full Windows exit codes.
 ### Live following and timing
 
 Use `--live` to start without waiting and follow stdout and stderr in
-parallel with the process wait. Each `--log` adds a remote path pattern
+parallel with the process wait. Determine live completeness from the
+follow frames. Live collection uses neither prefixes nor file sizes
+from the process observation. Each `--log` adds a remote path pattern
 and implies live mode. Use worker threads with synchronous urllib3 so a
 quiet stream cannot block the other streams or the process wait.
 

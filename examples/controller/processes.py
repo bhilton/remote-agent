@@ -1,20 +1,23 @@
 """Submit a tracked process and validate its identity and result."""
 
-import json
 import sys
 from dataclasses import dataclass
 from threading import Event
 from time import monotonic
 
-from urllib3 import HTTPSConnectionPool
-from urllib3.exceptions import HTTPError
-from urllib3.response import BaseHTTPResponse
-
-from recovery import Backoff, Recovery, transient
+from recovery import Backoff, CommandRecovery
+from remote_agent import (
+    AgentError,
+    Client,
+    Process,
+    StartRequest,
+    TLSError,
+    TransientTransportError,
+    TransportError,
+)
 
 DEFAULT_SUBMISSION_TIMEOUT = 300
-WAIT = "?wait=finished&timeout=60"
-WAIT_WITH_OUTPUT = WAIT + "&include_output=true"
+WAIT_SECONDS = 60
 SUBMISSION_UNKNOWN = (
     "Submission outcome unknown. The command may have started. "
     "Reconcile this request before authorizing new work."
@@ -39,193 +42,138 @@ class SubmissionRefused(ValueError):
     """The agent refused this attempt to submit the command."""
 
 
-class _InternalError(ValueError):
-    """An HTTP 500 with the agent's structured internal error code."""
-
-
-def request(
-    pool: HTTPSConnectionPool, path: str, body: bytes | None = None
-) -> BaseHTTPResponse:
-    """Open one process request without implicit retries or redirects."""
-    is_start = body is not None
-    response = pool.urlopen(
-        "POST" if is_start else "GET",
-        "/v1/processes" + path,
-        body=body,
-        headers={"Content-Type": "application/json"} if is_start else {},
-        retries=False,
-        redirect=False,
-        preload_content=False,
-    )
-    if response.status == 200 or (is_start and response.status == 201):
-        return response
-    # Once the status is known, even a broken error body must not retry a start.
-    with response:
-        try:
-            error = response.json()["error"]
-            code, message = error["code"], error["message"]
-            reason = f"{code}: {message}"
-        except (HTTPError, OSError, ValueError, TypeError, KeyError) as exc:
-            reason = f"invalid error response: {exc}"
-        else:
-            if isinstance(code, str) and isinstance(message, str):
-                if is_start and (response.status, code) in _REFUSALS:
-                    raise SubmissionRefused(f"HTTP {response.status}: {reason}")
-                if response.status == 500 and code == "internal":
-                    raise _InternalError(f"HTTP 500: {reason}")
-        raise ValueError(f"HTTP {response.status}: {reason}")
-
-
-def process(
-    pool: HTTPSConnectionPool, path: str, body: bytes | None = None
-) -> dict[str, object]:
-    """Read a complete process response."""
-    with request(pool, path, body) as response:
-        # Reading through http.client directly collapses invalid chunk lengths
-        # and truncated chunks into the same IncompleteRead exception.
-        process = json.loads(b"".join(response.stream()).decode("utf-8"))
-    if not isinstance(process, dict):
-        raise ValueError("expected a process object")
-    return process
-
-
 @dataclass(frozen=True)
 class Submission:
     """A verified submission reply awaiting adoption by the controller."""
 
-    record: dict[str, object]
-    pid: str
+    record: Process
     recovery_label: str | None
 
     def report_recovery(self) -> None:
         """Report recovery only once cancellation can also report the process ID."""
         if self.recovery_label:
-            print(f"{self.recovery_label} recovered id={self.pid}", file=sys.stderr)
+            print(
+                f"{self.recovery_label} recovered id={self.record.id}", file=sys.stderr
+            )
 
 
 def start(
-    pool: HTTPSConnectionPool,
-    request_id: str,
-    argv: list[str],
+    client: Client,
+    request: StartRequest,
     *,
-    expected_instance_id: str,
     live: bool = False,
     timeout: float = DEFAULT_SUBMISSION_TIMEOUT,
     cancelled: Event | None = None,
 ) -> Submission:
     """Replay only an uncertain submission with the identical body."""
-    path = "" if live else WAIT_WITH_OUTPUT
-    body = json.dumps(
-        {
-            "request_id": request_id,
-            "expected_instance_id": expected_instance_id,
-            "argv": argv,
-            "capture": {"stdout": "file", "stderr": "file"},
-        }
-    ).encode()
     stopped = cancelled or Event()
-    ids = f"request_id={request_id} expected_instance_id={expected_instance_id}"
+    ids = (
+        f"request_id={request.request_id} "
+        f"expected_instance_id={request.expected_instance_id}"
+    )
     job = Backoff(f"{ids} submission")
     while True:
         try:
             # A late submission reply still resolves the outstanding request.
-            record = process(pool, path, body)
-        except SubmissionRefused as exc:
+            record = client.processes.start(
+                request,
+                wait_seconds=None if live or job.ceiling else WAIT_SECONDS,
+                include_output=not live,
+            )
+        except AgentError as exc:
+            reason = f"HTTP {exc.status}: {exc.code}: {exc.message}"
             # A refusal cannot rule out execution of an earlier attempt.
-            if job.ceiling:
-                raise ValueError(str(exc)) from exc
-            raise
-        except (HTTPError, OSError) as exc:
-            if stopped.is_set() or not transient(exc):
+            if not job.ceiling and (exc.status, exc.code) in _REFUSALS:
+                raise SubmissionRefused(reason) from exc
+            raise ValueError(reason) from exc
+        except (TransportError, TLSError) as exc:
+            # A reset can precede a TLS alert. Keep the cause visible, but
+            # bound it because a malformed status line can contain peer data.
+            reason = str(exc)
+            if exc.__cause__ is not None:
+                reason += f": {exc.__cause__!r:.512}"
+            if not isinstance(exc, TransientTransportError):
+                raise type(exc)(reason) from exc
+            if stopped.is_set():
                 raise
             now = monotonic()
             if not job.ceiling:
-                print(f"{job.name} connection lost: {exc}", file=sys.stderr)
+                print(f"{job.name} connection lost: {reason}", file=sys.stderr)
             elif job.ceiling == 1 and now < job.deadline:
-                print(f"{job.name} backoff: {exc}", file=sys.stderr)
+                print(f"{job.name} backoff: {reason}", file=sys.stderr)
             job.lost(timeout, now)
-            path = "" if live else "?include_output=true"
             delay = min(job.retry, job.deadline) - monotonic()
             if stopped.wait(max(0, delay)):
                 raise
             if monotonic() >= job.deadline:
-                raise ValueError(f"submission recovery timeout: {exc}") from exc
+                raise ValueError(f"submission recovery timeout: {reason}") from exc
         else:
-            pid = identity(record, request_id, "")
-            return Submission(record, pid, job.name if job.ceiling else None)
+            # Dot segments can change the path of a follow request.
+            if record.id in (".", ".."):
+                raise ValueError("invalid process ID")
+            return Submission(record, job.name if job.ceiling else None)
 
 
-def wait(
-    pool: HTTPSConnectionPool, path: str, request_id: str, pid: str, limit: float
-) -> dict[str, object]:
+def lookup(client: Client, request_id: str, pid: str, *, probe: bool) -> Process:
+    """Confirm the request ID as well as the process ID checked by the client."""
+    record = (
+        client.processes.get(pid)
+        if probe
+        else client.processes.wait(pid, timeout_seconds=WAIT_SECONDS)
+    )
+    if record.request_id != request_id:
+        raise ValueError("inconsistent process identity")
+    return record
+
+
+def wait(client: Client, request_id: str, pid: str, limit: float) -> Process:
     """Probe without a long wait during an outage so recovery can be confirmed."""
-    job = Recovery(f"request_id={request_id} id={pid} process")
-
-    def lookup() -> dict[str, object]:
-        query = "" if job.ceiling else WAIT
-        record = process(pool, path + query)
-        identity(record, request_id, pid)
-        return record
+    job = CommandRecovery(f"request_id={request_id} id={pid} process")
 
     while True:
-        record = job.run(limit, lookup)
+        record = job.run(
+            limit, lambda: lookup(client, request_id, pid, probe=bool(job.ceiling))
+        )
         job.progress()
-        if record["state"] == "finished":
+        if record.state == "finished":
             return record
 
 
-def final_output(
-    pool: HTTPSConnectionPool, path: str, finished: dict[str, object], limit: float
-) -> tuple[dict[str, object], bool]:
-    """Return a matching final record and whether it includes inline output."""
-    job = Recovery(f"request_id={finished['request_id']} id={finished['id']} output")
-    inline = True
+def final_output(client: Client, finished: Process, limit: float) -> Process:
+    """Return matching final metadata, with prefixes when available."""
+    job = CommandRecovery(f"request_id={finished.request_id} id={finished.id} output")
     try:
-        record = job.run(limit, lambda: process(pool, path + "?include_output=true"))
-    except _InternalError as exc:
+        record = job.run(
+            limit, lambda: client.processes.get(finished.id, include_output=True)
+        )
+    except AgentError as exc:
+        if (exc.status, exc.code) != (500, "internal"):
+            raise
         # Either file can fail the combined read. Raw reads carry no identity,
         # so verify the record first, under the same outage deadline.
         job.check()
         print(f"{job.name}: {exc}, verifying before separate reads", file=sys.stderr)
-        inline = False
-        record = job.run(limit, lambda: process(pool, path))
-    result = summary(record)
-    if record.get("state") != "finished" or any(
-        result.get(key) != finished.get(key)
-        for key in ("id", "request_id", "outcome", "exit_code")
+        record = job.run(limit, lambda: client.processes.get(finished.id))
+    if (
+        record.request_id != finished.request_id
+        or record.state != "finished"
+        or record.outcome != finished.outcome
+        or record.exit_code != finished.exit_code
     ):
         raise ValueError("inconsistent finished process")
     job.progress()
-    return record, inline
+    return record
 
 
-def summary(process: dict[str, object]) -> dict[str, object]:
+def summary(process: Process) -> dict[str, object]:
     """Keep the remote outcome separate from local retrieval failures."""
-    if not isinstance(process.get("outcome"), str) or not process["outcome"]:
-        raise ValueError("missing outcome")
-    if (process["outcome"] == "exited" or "exit_code" in process) and type(
-        process.get("exit_code")
-    ) is not int:
-        raise ValueError("invalid exit code")
-    fields = (
-        "request_id",
-        "id",
-        "outcome",
-        "exit_code",
-        "detail",
-        "interrupt_reason",
-        "cleanup",
-    )
-    return {name: process[name] for name in fields if name in process}
-
-
-def identity(record: dict[str, object], request_id: str, pid: str) -> str:
-    """Reject an invalid or changed identity before following the process."""
-    value = record.get("id")
-    if not isinstance(value, str) or not value or value in (".", ".."):
-        raise ValueError("invalid process ID")
-    if record.get("request_id") != request_id or (pid and value != pid):
-        raise ValueError("inconsistent process identity")
-    if record.get("state") not in ("accepted", "running", "finished"):
-        raise ValueError("invalid process state")
-    return value
+    fields = {
+        "request_id": process.request_id,
+        "id": process.id,
+        "outcome": process.outcome,
+        "exit_code": process.exit_code,
+        "detail": process.detail,
+        "interrupt_reason": process.interrupt_reason,
+        "cleanup": process.cleanup,
+    }
+    return {key: value for key, value in fields.items() if value is not None}
