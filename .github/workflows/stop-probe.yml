@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -41,8 +41,8 @@ jobs:
             Write-Host "TOTAL $binary workers=$workers mode=$mode passed=$passed failed=$failed"
             if ($passed+$failed -ne $workers*$repeat) { throw 'missing tests' }
           }
-          Measure-Stop baseline 32 12 normal
-          Measure-Stop probe 32 12 skip
-          Measure-Stop probe 32 12 normal
-          Measure-Stop probe 32 12 skip
-          Measure-Stop baseline 32 12 normal
+          Measure-Stop baseline 48 8 normal
+          Measure-Stop probe 48 8 skip
+          Measure-Stop probe 48 8 normal
+          Measure-Stop probe 48 8 skip
+          Measure-Stop baseline 48 8 normal
