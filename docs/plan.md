@@ -200,8 +200,8 @@ design. Q87.2a delivers [inspection and explicit version checks](../python/READM
 through an installed wheel. Q87.2b shares inspection and HTTPS setup
 with the example and exercises both consumers against the same wheel.
 Q87.3a submits immutable commands, looks up processes and waits for
-outcomes with optional inline output. Next, add process management and
-captured output reads in Q87.3b.
+outcomes with optional inline output. Q87.3b.1 lists, stops and removes
+processes. Next, read captured output by offset in Q87.3b.2.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -458,8 +458,11 @@ policies and exercise each migrated workflow against real agents.
   processes and wait with optional inline output. Exercise deadlines,
   retained repeats and refusal of stale starts (PROC-2, PROC-6, PROC-9,
   PROC-12, SEC-5).
-- [ ] **Q87.3b — Manage processes.** List and filter processes in pages,
-  stop and remove them and read captured output by offset (PROC-3, PROC-5).
+- [x] **Q87.3b.1 — Manage processes.** List and filter processes in pages,
+  request stops and remove finished records (PROC-2, PROC-5, OPS-6, CONN-4).
+- [ ] **Q87.3b.2 — Read captured output.** Read stdout and stderr by byte
+  offset with bounded memory. Preserve the observed end offset across
+  interrupted reads so a shorter retry cannot hide missing data (PROC-3).
 - [ ] **Q87.3c — Recover commands.** Migrate the example command workflow.
   Check uncertain submissions and recovery after restart (PROC-2, REL-4).
   Try the framework's command workflow through the installed wheel.

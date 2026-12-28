@@ -106,6 +106,25 @@ and the `more` flag together on each separately captured stream
 differs from an empty prefix. Completion and containment cleanup are
 separate observations.
 
+### Process management (Q87.3b.1)
+
+`client.processes.list(*, state=None, labels=None, limit=100, after=None)`
+returns one frozen `ProcessPage` containing a tuple of `processes` and an
+optional `next` position. Each call bounds work and lets the caller
+decide whether to continue. Apply every label in the mapping. Keep
+filters unchanged and pass `next` as `after` even on an empty page.
+The scan can advance past filtered records. Reject a continuation that
+does not advance ([ADR 0039](0039-process-list-in-pages.md)).
+
+`stop(process_id)` requests a stop once and returns the current
+`Process`. The command may finish before the reply or remain active
+afterwards. Its original grace period stands. Leave waiting and any
+external escalation to the caller. `remove(process_id)` returns `None`
+only on successful deletion. Preserve refusals and missing records as
+`AgentError`. Removing a record also deletes its output and releases
+the request ID, so collect evidence and finish recovery first
+([ADR 0030](0030-removing-processes.md)).
+
 ### Asynchronous supervision
 
 An application can manage its own subprocesses and continue after

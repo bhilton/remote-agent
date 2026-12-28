@@ -2,7 +2,8 @@
 
 Use `remote_agent` to inspect an assigned agent over HTTPS and check its
 release before preparing a workspace. Submit tracked commands and observe
-their outcomes. [Process management, streaming output, file access and
+their outcomes, list processes, request stops and remove finished records.
+[Streaming output, file access and
 log following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
@@ -129,6 +130,42 @@ again. A later refusal cannot disprove earlier execution.
 Once you know the process ID, use `agent.processes.get(process_id)`.
 To preserve an outcome independently of output retrieval, wait without
 output, record the outcome, then call `get(process_id, include_output=True)`.
+
+## Manage tracked processes
+
+Use the process ID saved at submission whenever possible. Another worker
+can open its own client for the same assigned target and use that ID.
+To find records by label, request one page at a time. The default limit
+is 100 and the allowed range is 1–1,000. Every label must match.
+
+```python
+job_id = "job-42"
+after: str | None = None
+while True:
+    page = agent.processes.list(state="running", labels={"job": job_id}, after=after)
+    for item in page.processes:
+        print(item.id, item.request_id)
+    after = page.next
+    if after is None:
+        break
+```
+
+Keep the same filters across pages. A filtered page can be empty and
+still have a continuation. Records can change during the scan. Labels
+do not establish ownership, and a missing match cannot disprove execution.
+
+Call `agent.processes.stop(process_id)` to request termination. This
+returns a snapshot without waiting for termination. Repeating a stop
+leaves the first request and original grace period in effect. A natural
+exit can race the stop. Use `wait()` within the controller's deadline
+to learn the outcome.
+
+After collecting evidence and resolving outstanding retries, call
+`agent.processes.remove(process_id)`. Success returns `None`, deletes
+captured output and frees the request ID for reuse. Removal never stops
+a running command. Missing records raise `AgentError` (404), including
+on a second removal. A 409 can indicate unfinished work, an unresolved
+record or unconfirmed cleanup. Check the error's `code`.
 
 ## Errors
 

@@ -7,6 +7,7 @@ from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 from threading import Barrier
+from time import monotonic, sleep
 from typing import assert_type
 
 import remote_agent
@@ -16,6 +17,7 @@ from remote_agent import (
     Capture,
     Client,
     Process,
+    ProcessPage,
     StartRequest,
     TLSError,
     TransportError,
@@ -103,6 +105,79 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
             raise AssertionError(f"expected {code}")
 
 
+def _manage(
+    agent: Client, observer: Client, instance: str, steps: list[str], root: Path
+) -> None:
+    """Coordinate a stop from a second client and retain evidence before deletion."""
+    commands = observer.processes
+    labels = {"job": "a=b & +%", "task": "Δ"}
+    assert not commands.list(labels=labels).processes
+    for forced in (False, True):
+        ready = root / f"ready-{forced}"
+        release = root / f"release-{forced}"
+        request = StartRequest(
+            request_id=new_request_id(),
+            expected_instance_id=instance,
+            argv=[
+                *steps,
+                "out:evidence",
+                f"handle:{root / 'asked'}",
+                f"mark:{ready}",
+                f"await:{release}",
+            ],
+            labels=labels,
+            grace_seconds=0 if forced else 15,
+            timeout_seconds=60,
+        )
+        process = agent.processes.start(request)
+        try:
+            # A stop before the helper installs its handler can prevent launch.
+            deadline = monotonic() + 15
+            while not ready.exists():
+                assert monotonic() < deadline, "helper did not become ready"
+                sleep(0.02)
+            try:
+                commands.remove(process.id)
+            except AgentError as exc:
+                assert (exc.status, exc.code) == (409, "process_not_finished")
+            else:
+                raise AssertionError("removed a running process")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(agent.processes.wait, process.id)
+                stopped = assert_type(commands.stop(process.id), Process)
+                assert stopped.id == process.id and stopped.stop
+                assert stopped.stop.reason == "client"
+                final = pending.result()
+        finally:
+            release.touch()
+        assert final.outcome == "stopped" and final.stop
+        assert final.stop.reason == "client" and final.stop.forced == forced
+        if not forced:
+            assert final.exit_code == 21
+        assert commands.stop(process.id).stop == final.stop
+
+    assert not commands.list(state="running", labels=labels).processes
+    for key in labels:
+        assert not commands.list(labels={**labels, key: "different"}).processes
+    page = assert_type(
+        commands.list(state="finished", labels=labels, limit=1), ProcessPage
+    )
+    assert len(page.processes) == 1 and page.next
+    last = commands.list(state="finished", labels=labels, limit=1, after=page.next)
+    assert len(last.processes) == 1 and last.next is None
+    assert page.processes[0].id < last.processes[0].id == final.id
+    for item in (*page.processes, *last.processes):
+        evidence = commands.get(item.id, include_output=True)
+        assert evidence.stdout and evidence.stdout.data == b"evidence"
+        commands.remove(item.id)
+        try:
+            commands.get(item.id)
+        except AgentError as exc:
+            assert (exc.status, exc.code) == (404, "process_not_found")
+        else:
+            raise AssertionError("removed command still visible")
+
+
 def main() -> None:
     """Exercise inspection and command execution through public types."""
     url, directory, mode, *steps = sys.argv[1:]
@@ -131,6 +206,10 @@ def main() -> None:
         if mode == "commands":
             assert info.instance_id
             _commands(agent, info.instance_id, steps, root)
+            with Client(
+                url, ca=root / ca, cert=root / "client.crt", key=root / "client.key"
+            ) as observer:
+                _manage(agent, observer, info.instance_id, steps, root)
             return
         assert mode == "inspect"
         assert_type(info.version, str)
