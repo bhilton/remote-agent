@@ -14,6 +14,7 @@ from .errors import (
     ProtocolError,
     RemoteAgentError,
     TLSError,
+    TransientTransportError,
     TransportError,
     VersionMismatchError,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "StartRequest",
     "Stop",
     "TLSError",
+    "TransientTransportError",
     "TransportError",
     "VersionMismatchError",
     "__version__",

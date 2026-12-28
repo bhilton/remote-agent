@@ -21,7 +21,7 @@ from remote_agent import (
     ProcessPage,
     StartRequest,
     TLSError,
-    TransportError,
+    TransientTransportError,
     VersionMismatchError,
     new_request_id,
 )
@@ -244,7 +244,7 @@ def main() -> None:
             if mode == "untrusted":
                 return
             raise
-        except TransportError:
+        except TransientTransportError:
             if mode == "offline":
                 return
             raise

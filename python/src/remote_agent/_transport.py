@@ -1,11 +1,15 @@
 """Single-attempt HTTPS requests to one assigned agent."""
 
+import errno
 import json
+import socket
 import ssl
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from threading import TIMEOUT_MAX, Lock
+from typing import Never
 from urllib.parse import urlsplit
 
 from urllib3 import HTTPSConnectionPool, Timeout, exceptions
@@ -18,10 +22,12 @@ from .errors import (
     AgentTimeoutError,
     ConfigurationError,
     ProtocolError,
+    RemoteAgentError,
     TLSError,
     TransportError,
 )
 
+_NETWORK_ERRORS = (exceptions.HTTPError, HTTPException, OSError)
 _MAX_JSON = 16 << 20
 # One accepted process can exceed the ordinary page budget (ADR 0039).
 _MAX_PROCESS = 50 << 20
@@ -147,7 +153,8 @@ class Transport:
         success: tuple[int, ...] = (200,),
         body: bytes | None = None,
     ) -> tuple[int, bytes]:
-        with transport_errors(), self._open(method, path, body) as response:
+        with transport_errors():
+            response = self._open(method, path, body)
             return _reply(response, limit, success)
 
     def output(self, path: str) -> BaseHTTPResponse:
@@ -155,12 +162,7 @@ class Transport:
         with transport_errors():
             response = self._open("GET", path, None)
             if response.status != 200:
-                with response:
-                    if not 400 <= response.status < 600:
-                        raise ProtocolError(
-                            f"unexpected HTTP {response.status} response"
-                        )
-                    _reply(response, _MAX_JSON, ())
+                _reply(response, _MAX_JSON, ())
             return response
 
     def _open(self, method: str, path: str, body: bytes | None) -> BaseHTTPResponse:
@@ -186,32 +188,109 @@ def transport_errors() -> Iterator[None]:
         raise ConfigurationError("invalid HTTPS origin") from exc
     except exceptions.ClosedPoolError as exc:
         raise ConfigurationError("client is closed") from exc
-    except (exceptions.SSLError, ssl.SSLError) as exc:
-        raise TLSError("agent TLS verification or handshake failed") from exc
-    # urllib3 derives NewConnectionError from ConnectTimeoutError.
-    except exceptions.NewConnectionError as exc:
-        raise AgentConnectionError("cannot connect to agent") from exc
-    except (exceptions.TimeoutError, TimeoutError) as exc:
-        raise AgentTimeoutError("agent request timed out") from exc
-    except (exceptions.HTTPError, OSError) as exc:
-        raise TransportError("agent request failed") from exc
+    except _NETWORK_ERRORS as exc:
+        raise _failure(exc) from exc
+
+
+def _failure(error: BaseException) -> RemoteAgentError:
+    if isinstance(error, exceptions.ProtocolError):
+        # Between chunks urllib3 signals EOF only with this diagnostic.
+        if error.args == ("Response ended prematurely",):
+            return AgentConnectionError("agent response ended prematurely")
+        if error.args and isinstance(error.args[-1], BaseException):
+            error = error.args[-1]
+    # NewConnectionError inherits ConnectTimeoutError even for permanent DNS errors.
+    if isinstance(error, exceptions.NewConnectionError):
+        if error.__cause__ is None:
+            return TransportError("cannot connect to agent")
+        error = error.__cause__
+    if isinstance(error, (exceptions.SSLError, ssl.SSLError)):
+        if isinstance(error, ssl.SSLEOFError) or (
+            isinstance(error, exceptions.SSLError)
+            and error.args
+            and isinstance(error.args[0], ssl.SSLEOFError)
+        ):
+            return AgentConnectionError("unexpected TLS EOF")
+        return TLSError("agent TLS verification or handshake failed")
+    if isinstance(error, (exceptions.TimeoutError, TimeoutError)):
+        return AgentTimeoutError("agent request timed out")
+    # InvalidChunkLength is also an IncompleteRead.
+    if isinstance(error, exceptions.InvalidChunkLength):
+        return ProtocolError("invalid HTTP chunk length")
+    if isinstance(error, socket.gaierror):
+        if error.errno != socket.EAI_AGAIN:
+            return TransportError("cannot resolve agent host")
+        return AgentConnectionError("temporary agent name resolution failure")
+    if isinstance(error, (ConnectionError, IncompleteRead)) or (
+        isinstance(error, OSError)
+        and error.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN)
+    ):
+        return AgentConnectionError("agent connection failed")
+    return TransportError("agent request failed")
 
 
 def _reply(
     response: BaseHTTPResponse, limit: int, success: tuple[int, ...]
 ) -> tuple[int, bytes]:
     status = response.status
-    # One byte suffices to disprove an empty removal response.
-    reply = response.read(1 if status == 204 else limit + 1)
-    if len(reply) > limit:
-        raise ProtocolError(f"response exceeds {limit} bytes")
-    if status in success:
-        return status, reply
+    try:
+        if status not in success:
+            _unexpected_status(response, limit)
+        reply = _read(response, limit)
+    except BaseException:
+        with suppress(*_NETWORK_ERRORS):
+            response.close()
+        raise
+    response.close()
+    return status, reply
+
+
+def _unexpected_status(response: BaseHTTPResponse, limit: int) -> Never:
+    status = response.status
+    diagnostic = f"unexpected HTTP {status} response"
     if 400 <= status < 600:
-        match _object(reply):
+        try:
+            data = _object(_read(response, limit))
+        except (ProtocolError, *_NETWORK_ERRORS) as exc:
+            # A broken error body cannot turn a refusal into an outage.
+            raise ProtocolError(diagnostic) from exc
+        match data:
             case {"error": {"code": str(code), "message": str(message)}}:
                 raise AgentError(status, code, message)
-    raise ProtocolError(f"unexpected HTTP {status} response")
+    raise ProtocolError(diagnostic)
+
+
+def _read(response: BaseHTTPResponse, limit: int) -> bytes:
+    if response.status == 204:
+        return response.read(1)
+    if response.chunked:
+        # read() collapses malformed chunk lengths and disconnects into IncompleteRead.
+        body = bytearray()
+        try:
+            for chunk in response.read_chunked(
+                min(65536, limit + 1), decode_content=True
+            ):
+                if len(body) + len(chunk) > limit:
+                    raise ProtocolError(f"response exceeds {limit} bytes")
+                body.extend(chunk)
+        except exceptions.ProtocolError as exc:
+            # An interrupted chunk can already prove oversize, but its partial
+            # bytes are still encoded and the limit applies to decoded JSON.
+            cause = exc.args[-1] if exc.args else None
+            if (
+                isinstance(cause, IncompleteRead)
+                and isinstance(cause.partial, bytes)
+                and len(body) + len(cause.partial) > limit
+                and response.headers.get("Content-Encoding", "identity").strip().lower()
+                == "identity"
+            ):
+                raise ProtocolError(f"response exceeds {limit} bytes") from exc
+            raise
+        return bytes(body)
+    reply = response.read(limit + 1)
+    if len(reply) > limit:
+        raise ProtocolError(f"response exceeds {limit} bytes")
+    return reply
 
 
 def _object(reply: bytes) -> dict[str, object]:

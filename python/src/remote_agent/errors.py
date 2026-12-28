@@ -24,11 +24,15 @@ class TransportError(RemoteAgentError):
     """The client could not complete an HTTP exchange."""
 
 
-class AgentConnectionError(TransportError):
+class TransientTransportError(TransportError):
+    """Communication may recover. The caller decides whether replay is safe."""
+
+
+class AgentConnectionError(TransientTransportError):
     """A connection to the agent could not be established or was lost."""
 
 
-class AgentTimeoutError(TransportError):
+class AgentTimeoutError(TransientTransportError):
     """A connect or read timeout expired."""
 
 
