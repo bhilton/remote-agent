@@ -7,7 +7,7 @@ reported a missing exit code in `TestStopReachesWhatTheCommandStarted`
 under the Windows race detector. The same commit passed on retry. The
 original log contains no parent exit timestamp or Windows exit status.
 
-## What the test assumes
+## What the test assumed at `c71b355`
 
 The parent installs a console interrupt handler and starts a child.
 The child installs its handler before signalling readiness. On interrupt
@@ -17,7 +17,7 @@ child's marker, the forced stop, the child's disappearance and the
 parent's exit code. It never reads the parent's marker.
 
 The child keeps the job alive for the entire one-second grace period.
-The [runner](../../internal/runner/supervise.go) retains the parent code
+The [runner](https://github.com/bhilton/remote-agent/blob/c71b355789d085456ff1ede474e4319c2f22f874/internal/runner/supervise.go#L118-L139) retains the parent code
 only if it receives the wait result before the timer wins. It then
 terminates the remaining job members. A later wait result alone cannot
 establish whether the parent was killed.
@@ -85,8 +85,8 @@ returned at 1,316 ms and the runner called termination at 1,584 ms.
 
 The test assumes the parent can complete its file operation and exit
 within a second. Heavy load can invalidate that assumption. Separately,
-the runner decides whether to retain the code before appending the
+the runner at `c71b355` decides whether to retain the code before appending the
 kill event to the journal. It discards results that arrive during the
 append, even when only the child is subsequently killed. This conflicts
-with the [API description of exit_code](../../api/openapi.yaml#L1527).
+with the [API description of exit_code](https://github.com/bhilton/remote-agent/blob/c71b355789d085456ff1ede474e4319c2f22f874/api/openapi.yaml#L1527).
 The original CI log cannot distinguish these paths.

@@ -37,3 +37,6 @@ func platformStep(name, value string) (code int, handled bool) {
 	}
 	return 0, true
 }
+
+const matchingSteps = "die"
+const matchingCode = 128 + int64(syscall.SIGKILL)

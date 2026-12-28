@@ -71,3 +71,7 @@ func prepareConsole() error {
 func exitCode(state *os.ProcessState) int64 {
 	return int64(uint32(state.ExitCode()))
 }
+
+func matchesForce(state *os.ProcessState) bool {
+	return exitCode(state) == killExitCode
+}
