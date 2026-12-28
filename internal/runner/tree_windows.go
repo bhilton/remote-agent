@@ -17,7 +17,8 @@ import (
 // are members too. Processes that are started for the command by something
 // else, such as a service or the task scheduler, are not (ADR 0018).
 type tree struct {
-	job windows.Handle
+	job     windows.Handle
+	command windows.Handle
 }
 
 // prepareTree makes the command start suspended, so that newTree can put it
@@ -43,17 +44,19 @@ func newTree(cmd *exec.Cmd) (*tree, error) {
 		return nil, fmt.Errorf("creating a job object: %w", err)
 	}
 	pid := uint32(cmd.Process.Pid)
-	if err := assignToJob(job, pid); err != nil {
+	command, err := assignToJob(job, pid)
+	if err != nil {
 		abandon(cmd)
 		_ = windows.CloseHandle(job)
 		return nil, fmt.Errorf("putting the command into its job object: %w", err)
 	}
+	t := &tree{job: job, command: command}
 	if err := resume(pid); err != nil {
 		abandon(cmd)
-		_ = windows.CloseHandle(job)
+		t.close()
 		return nil, fmt.Errorf("letting the command run: %w", err)
 	}
-	return &tree{job: job}, nil
+	return t, nil
 }
 
 // abandon ends a command that never got to run.
@@ -62,13 +65,22 @@ func abandon(cmd *exec.Cmd) {
 	_ = cmd.Wait()
 }
 
-func assignToJob(job windows.Handle, pid uint32) error {
-	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, pid)
+// Keep the original handle to observe exit even after Wait releases
+// its own handle. Looking up the PID later could find a different process.
+func assignToJob(job windows.Handle, pid uint32) (windows.Handle, error) {
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	defer windows.CloseHandle(process)
-	return windows.AssignProcessToJobObject(job, process)
+	if err := windows.AssignProcessToJobObject(job, process); err != nil {
+		_ = windows.CloseHandle(process)
+		return 0, err
+	}
+	return process, nil
+}
+
+func (t *tree) commandExited() bool {
+	return processExited(t.command)
 }
 
 // resume lets a process run that was created suspended. Such a process has
@@ -297,10 +309,14 @@ func hasNotExited(pid uint32) bool {
 		return !errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 	}
 	defer windows.CloseHandle(process)
+	return !processExited(process)
+}
+
+func processExited(process windows.Handle) bool {
 	// A process handle is signalled from the moment the process has exited,
 	// so a wait of no time at all tells whether it has.
 	event, err := windows.WaitForSingleObject(process, 0)
-	return err != nil || event != windows.WAIT_OBJECT_0
+	return err == nil && event == windows.WAIT_OBJECT_0
 }
 
 // alive reports whether the tree still has a process, by the job's own
@@ -315,7 +331,8 @@ func (t *tree) alive() bool {
 	return accounting.ActiveProcesses > 0
 }
 
-// close gives the job object back. Its processes are not affected.
+// close releases both handles. Its processes are not affected.
 func (t *tree) close() {
+	_ = windows.CloseHandle(t.command)
 	_ = windows.CloseHandle(t.job)
 }

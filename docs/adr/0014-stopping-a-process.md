@@ -56,6 +56,23 @@ recorded only when the command ended before the kill.
 [ADR 0031](0031-stop-deadline-and-leftover-contract.md) says how a client
 sees this.
 
+**Attributing an exit.** Grace expiry authorizes force. It does not
+establish how the command ended. The command can exit while the runner
+[records the kill](../experiments/2026-12-windows-stop-exit.md). Check
+again for a wait result after writing that event and before forcing the
+tree. On Windows, keep the handle opened to assign the suspended command
+to the job. A signalled handle also proves exit before force, even if
+the waiter has yet to deliver the status. Looking up the PID again could
+identify a different process.
+
+Keep any code known to precede force. For a result collected later,
+keep it if the status rules out the runner's force. On Unix only death
+by SIGKILL matches, so an ordinary exit with code 137 is distinguishable.
+On Windows the job termination code is 1. A different choice would still
+overlap a valid command exit. If an exit races the force operation and
+its status matches without independent evidence of earlier exit, omit
+the code. This avoids reporting a runner-supplied code as the command's.
+
 ## Measurements
 Measured by the tests of `internal/runner` on a hosted Windows Server
 machine, where every process is in a job object that nothing may leave:

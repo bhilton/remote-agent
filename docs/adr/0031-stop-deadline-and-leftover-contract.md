@@ -50,7 +50,8 @@ body is left out or is an empty JSON object.
 
 **Outcomes.** `stopped` for a stop request and `timed_out` for a passed
 deadline. `exit_code` is present when the command ended before it had to be
-ended by force; after that the code would only say how the runner ended it.
+ended by force. Omit a status indistinguishable from the runner's
+forced termination ([ADR 0014](0014-stopping-a-process.md)).
 A command that ends by itself while it is being stopped still has the outcome
 `stopped` or `timed_out`.
 

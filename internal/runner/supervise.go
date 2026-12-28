@@ -107,6 +107,7 @@ func (r *run) stopLeftovers(tree processTree) int {
 			return leftover
 		}
 	}
+	r.record(process.Killed(now()))
 	r.kill(tree)
 	return leftover
 }
@@ -116,37 +117,52 @@ func (r *run) stopLeftovers(tree processTree) int {
 // is left (ADR 0014). A grace period of zero skips the request.
 func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree processTree) process.Event {
 	r.record(process.Stopping(requestedAt, reason))
-	ended, gone := false, false
+	waitReceived, gone := false, false
 	if grace := r.request.Grace(); grace > 0 {
 		r.requestStop(tree)
-		ended, gone = waitEnded(exited, tree, grace)
+		waitReceived, gone = waitEnded(exited, tree, grace)
 	}
-	// The exit code is the command's own only when it ended before the
-	// kill. After the kill it would say how the runner ended the command,
-	// which the outcome already tells.
-	var code *int64
-	if ended && cmd.ProcessState != nil {
-		ownCode := exitCode(cmd.ProcessState)
-		code = &ownCode
-	}
+	beforeForce := waitReceived
 	if !gone {
+		r.record(process.Killed(now()))
+		// The command can exit during the journal write. Check again
+		// immediately before force, even when grace was zero (ADR 0014).
+		if !waitReceived {
+			select {
+			case <-exited:
+				waitReceived, beforeForce = true, true
+			default:
+				if observer, ok := tree.(interface{ commandExited() bool }); ok {
+					beforeForce = observer.commandExited()
+				}
+			}
+		}
 		r.kill(tree)
 	}
-	if !ended {
-		r.collect(exited)
+	// Only delivery from Wait makes ProcessState safe to read. A
+	// signalled Windows handle proves exit but does not synchronize Wait.
+	if !waitReceived {
+		waitReceived = r.collect(exited)
+	}
+	var code *int64
+	if waitReceived && cmd.ProcessState != nil && (beforeForce || !matchesForce(cmd.ProcessState)) {
+		ownCode := exitCode(cmd.ProcessState)
+		code = &ownCode
 	}
 	return process.Stopped(now(), reason, code)
 }
 
 // collect waits for a killed command to be reported as ended, which is also
 // what takes it out of the process table on Unix.
-func (r *run) collect(exited <-chan exit) {
+func (r *run) collect(exited <-chan exit) bool {
 	timeout := time.NewTimer(killWait)
 	defer timeout.Stop()
 	select {
 	case <-exited:
+		return true
 	case <-timeout.C:
 		fmt.Fprintf(r.log, "runner: the command was still there %s after it was killed\n", killWait)
+		return false
 	}
 }
 
@@ -169,7 +185,6 @@ func (r *run) requestStop(tree processTree) {
 
 // kill ends what is left of the tree by force and waits until it is gone.
 func (r *run) kill(tree processTree) {
-	r.record(process.Killed(now()))
 	if err := tree.kill(); err != nil {
 		fmt.Fprintf(r.log, "runner: killing the process tree: %v\n", err)
 	}

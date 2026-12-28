@@ -39,7 +39,10 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   covers only members of the original group ([ADR 0051](adr/0051-linux-command-containment.md)).
 - **PROC-6** Processes must support deadlines and timeouts. A process that
   passes its deadline is stopped with the same scope and grace period
-  as an interrupt (PROC-5).
+  as an interrupt (PROC-5). For both stops and deadlines, retain the
+  command's own exit code even if children require force. Omit the code
+  when the runner forced the command to end or cannot distinguish its
+  status from that forced exit ([ADR 0014](adr/0014-stopping-a-process.md)).
 - **PROC-7** On Windows, the agent must be able to run elevated in a logged-in
   user's interactive desktop session so that the processes it starts can show
   a GUI. An optional launcher provides this

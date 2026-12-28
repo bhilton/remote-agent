@@ -77,7 +77,7 @@ func TestMain(m *testing.M) {
 //	touch:PATH          create the file at PATH
 //	pid:PATH            write the process ID to the file at PATH
 //	await:PATH          wait until the file at PATH exists
-//	handle:PATH         write the signal to PATH and end
+//	handle:PATH         write the signal if PATH is set and end
 //	                    the process with handledExit
 //	ignore:PATH         write the signal to PATH but continue
 //	spawn:STEPS         start another stand-in and go on without waiting for
@@ -143,7 +143,9 @@ func onStopRequest(path string, exit bool) {
 	signal.Notify(requests, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		for sig := range requests {
-			writeFile(path, sig.String())
+			if path != "" {
+				writeFile(path, sig.String())
+			}
 			if exit {
 				os.Exit(handledExit)
 			}

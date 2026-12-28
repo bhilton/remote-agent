@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -175,19 +176,28 @@ func TestDeadlineAfterTheCommandHasEnded(t *testing.T) {
 func TestStopReachesWhatTheCommandStarted(t *testing.T) {
 	scratch := t.TempDir()
 	child := "ignore:" + scratch + "/child-asked|pid:" + scratch + "/child-pid|touch:" + scratch + "/child-ready|await:" + scratch + "/never"
-	request := standIn("handle:" + scratch + "/asked;spawn:" + child + ";await:" + scratch + "/never")
-	request.GraceSeconds = seconds(1)
+	// Publishing an unused parent marker can consume the entire grace
+	// period under Windows load. Its exit code already proves receipt.
+	request := standIn("handle:;spawn:" + child + ";await:" + scratch + "/never")
+	request.GraceSeconds = seconds(3)
 	r := startRunner(t, recorded(t, request))
 	r.pidFiles = append(r.pidFiles, scratch+"/child-pid")
 	r.await(scratch + "/child-ready")
 	r.stopNow()
 	p := r.finish()
 
+	childAsked := r.exists(scratch + "/child-asked")
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("child marker present: %t, runner events:\n%s", childAsked, content(t, filepath.Join(string(r.dir), "runner.ndjson")))
+		}
+	})
 	requireStopped(t, p, process.OutcomeStopped, process.StopClient, true)
 	if p.ExitCode == nil || *p.ExitCode != handledExit {
-		t.Errorf("exit code %s, want the command's own, %d", describe(p.ExitCode), handledExit)
+		t.Errorf("parent exit code %s, want %d (stop took %s, stderr: %q)",
+			describe(p.ExitCode), handledExit, p.FinishedAt.Sub(p.Stop.RequestedAt), content(t, r.dir.StderrFile()))
 	}
-	if !r.exists(scratch + "/child-asked") {
+	if !childAsked {
 		t.Error("the process that the command started was not asked to stop")
 	}
 	requireGone(t, "the process that the command started", r.pidIn(scratch+"/child-pid"))

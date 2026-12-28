@@ -28,3 +28,9 @@ func exitCode(state *os.ProcessState) int64 {
 	}
 	return int64(state.ExitCode())
 }
+
+// An ordinary exit with code 137 is distinct from death by SIGKILL.
+func matchesForce(state *os.ProcessState) bool {
+	status, ok := state.Sys().(syscall.WaitStatus)
+	return !ok || (status.Signaled() && status.Signal() == syscall.SIGKILL)
+}

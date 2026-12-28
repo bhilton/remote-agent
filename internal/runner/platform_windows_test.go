@@ -184,3 +184,43 @@ func TestStopOfAScript(t *testing.T) {
 		t.Error("the program that the script was running did not receive the request to stop")
 	}
 }
+
+const matchingSteps = "exit:1"
+const matchingCode = 1
+
+type delayedWaitTree struct {
+	*tree
+	publish func()
+}
+
+func (t delayedWaitTree) kill() error {
+	err := t.tree.kill()
+	t.publish()
+	return err
+}
+
+// Even a voluntary exit with the job's termination code is conclusive
+// when the command handle was signalled before force.
+func TestStopWithDelayedWindowsWait(t *testing.T) {
+	r := zeroGraceRun(t)
+	cmd := standInCommand(matchingSteps)
+	prepareTree(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	job, err := newTree(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer job.close()
+	waited := cmd.Wait()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != matchingCode {
+		t.Fatalf("stand-in exit: %v", waited)
+	}
+	exited := make(chan exit, 1)
+	tree := delayedWaitTree{job, func() { exited <- exit{err: waited} }}
+	event := r.stop(process.StopClient, now(), cmd, exited, tree)
+	if event.ExitCode == nil || *event.ExitCode != matchingCode {
+		t.Fatalf("exit code %s, want %d", describe(event.ExitCode), matchingCode)
+	}
+}

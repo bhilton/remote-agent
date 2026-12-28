@@ -160,7 +160,9 @@ type Process struct {
 	Cleanup string `json:"cleanup,omitempty"`
 	// ExitCode is the exit code of the command. It is set when the outcome
 	// is OutcomeExited, and for OutcomeStopped and OutcomeTimedOut when the
-	// command ended before it had to be ended by force. Otherwise it is nil.
+	// command ended before force, even if children required force. It is nil
+	// if the command's status cannot be distinguished from a forced exit
+	// or no command exit code is available.
 	ExitCode *int64 `json:"exit_code"`
 	// Detail explains, for people, an outcome other than OutcomeExited.
 	// The agent returns up to 64 KiB of UTF-8 text, marking any omitted
