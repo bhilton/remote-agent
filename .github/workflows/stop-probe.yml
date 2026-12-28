@@ -1,0 +1,50 @@
+name: Windows stop probe
+on:
+  push:
+    branches: [codex/windows-stop-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Compare stop observations
+        shell: pwsh
+        run: |
+          go test -race -c -o probe.exe ./internal/runner
+          if ($LASTEXITCODE) { exit 1 }
+          git restore --source=c71b355789d085456ff1ede474e4319c2f22f874 -- internal/runner
+          if ($LASTEXITCODE) { exit 1 }
+          go test -race -c -o baseline.exe ./internal/runner
+          if ($LASTEXITCODE) { exit 1 }
+          function Measure-Stop($binary, $workers, $repeat, $mode) {
+            $env:STOP_PROBE = $mode
+            Write-Host "GROUP $binary workers=$workers repeat=$repeat mode=$mode"
+            $jobs = foreach ($i in 1..$workers) {
+              Start-Process ".\$binary.exe" -ArgumentList @('-test.v','-test.run=^TestStopReachesWhatTheCommandStarted$',"-test.count=$repeat") -PassThru -RedirectStandardOutput "$i.log" -RedirectStandardError "$i.err"
+            }
+            foreach ($job in $jobs) { $job.WaitForExit() }
+            $lines = foreach ($i in 1..$workers) { Get-Content "$i.log","$i.err" }
+            $lines | Where-Object { $_ -notmatch '^=== RUN' }
+            $passed = @($lines | Where-Object { $_ -match '^--- PASS' }).Count
+            $failed = @($lines | Where-Object { $_ -match '^--- FAIL' }).Count
+            Write-Host "TOTAL $binary workers=$workers mode=$mode passed=$passed failed=$failed"
+            if ($passed+$failed -ne $workers*$repeat) { throw 'missing tests' }
+          }
+          Measure-Stop baseline 1 4 normal
+          Measure-Stop baseline 12 8 normal
+          Measure-Stop probe 1 4 normal
+          Measure-Stop probe 12 10 normal
+          Measure-Stop probe 20 8 normal
+          Measure-Stop probe 1 1 parent
+          Measure-Stop probe 1 1 wait

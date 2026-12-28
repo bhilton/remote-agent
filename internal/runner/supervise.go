@@ -41,7 +41,7 @@ type processTree interface {
 // supervise stays with a started command until it is over.
 func (r *run) supervise(cmd *exec.Cmd, tree processTree) process.Event {
 	exited := make(chan exit, 1)
-	go func() { exited <- exit{err: cmd.Wait()} }()
+	go func() { exited <- exit{err: probeWait(cmd)} }()
 
 	// A nil channel never fires, which is what a process without a deadline
 	// needs. The deadline is measured by the runner's own clock from the
@@ -116,14 +116,18 @@ func (r *run) stopLeftovers(tree processTree) int {
 // is left (ADR 0014). A grace period of zero skips the request.
 func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree processTree) process.Event {
 	r.record(process.Stopping(requestedAt, reason))
+	release, sample := probeHandle(cmd.Process.Pid)
+	defer release()
 	ended, gone := false, false
 	if grace := r.request.Grace(); grace > 0 {
+		dispatched = time.Now()
 		r.requestStop(tree)
 		ended, gone = waitEnded(exited, tree, grace)
 	}
 	// The exit code is the command's own only when it ended before the
 	// kill. After the kill it would say how the runner ended the command,
 	// which the outcome already tells.
+	state, err := sample()
 	var code *int64
 	if ended && cmd.ProcessState != nil {
 		ownCode := exitCode(cmd.ProcessState)
@@ -132,21 +136,23 @@ func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <
 	if !gone {
 		r.kill(tree)
 	}
-	if !ended {
-		r.collect(exited)
+	if ended || r.collect(exited) {
+		r.reportProbe(cmd, ended, state, err)
 	}
 	return process.Stopped(now(), reason, code)
 }
 
 // collect waits for a killed command to be reported as ended, which is also
 // what takes it out of the process table on Unix.
-func (r *run) collect(exited <-chan exit) {
+func (r *run) collect(exited <-chan exit) bool {
 	timeout := time.NewTimer(killWait)
 	defer timeout.Stop()
 	select {
 	case <-exited:
+		return true
 	case <-timeout.C:
 		fmt.Fprintf(r.log, "runner: the command was still there %s after it was killed\n", killWait)
+		return false
 	}
 }
 
@@ -186,11 +192,14 @@ func (r *run) kill(tree processTree) {
 // process state is written by the goroutine that waits for it and must not
 // be read before that.
 func waitEnded(exited <-chan exit, tree processTree, limit time.Duration) (ended, gone bool) {
+	startedGrace = time.Now()
 	timeout := time.NewTimer(limit)
 	defer timeout.Stop()
 	select {
 	case <-exited:
-	case <-timeout.C:
+		observed = time.Now()
+	case expired = <-timeout.C:
+		observed = time.Now()
 		return false, false
 	}
 	return true, waitGoneUntil(tree, timeout.C)

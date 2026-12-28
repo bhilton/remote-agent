@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -235,6 +236,7 @@ func (t *tree) processIDs() (ids []uint32, unlisted int, err error) {
 
 // kill ends every process of the tree at once.
 func (t *tree) kill() error {
+	forced = time.Now()
 	return windows.TerminateJobObject(t.job, killExitCode)
 }
 

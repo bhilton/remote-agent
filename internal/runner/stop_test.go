@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -182,6 +183,9 @@ func TestStopReachesWhatTheCommandStarted(t *testing.T) {
 	r.await(scratch + "/child-ready")
 	r.stopNow()
 	p := r.finish()
+	parent, pe := os.ReadFile(scratch + "/asked")
+	childMarker, ce := os.ReadFile(scratch + "/child-asked")
+	t.Logf("probe parent=%q parentOK=%t child=%q childOK=%t stderr=%q runner=%s", parent, pe == nil, childMarker, ce == nil, content(t, r.dir.StderrFile()), content(t, r.dir.RunnerLogFile()))
 
 	requireStopped(t, p, process.OutcomeStopped, process.StopClient, true)
 	if p.ExitCode == nil || *p.ExitCode != handledExit {
