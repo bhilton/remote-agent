@@ -511,7 +511,8 @@ policies and exercise each migrated workflow against real agents.
   [hosted live output measurements](experiments/2026-12-python-live-output.md).
 - [x] **Q87.5.2.1 — Collect application logs.** Record baselines and
   exercise interrupted streams, rotation and complete cursor groups
-  (LOG-2 to LOG-4).
+  (LOG-2 to LOG-4). See the
+  [hosted collection measurements](experiments/2026-12-python-log-collection.md).
 - [ ] **Q87.5.2.2 — Follow application logs continuously** (LOG-2 to LOG-4).
   Observe an append-only event file while a command runs, resume after
   a disconnect and verify independent process control during observation.
