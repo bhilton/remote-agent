@@ -502,9 +502,12 @@ remain valid. To resume, call `follow` again with the same paths and the
 last saved cursor. File numbers start fresh in each response.
 
 Command completion leaves the stream open. Have the controlling thread
-call `logs.cancel()`, let the reader finish saving any delivered batch
-and join the reader. Then call `collect` from the last saved cursor to
-drain remaining bytes under a separate overall deadline.
+call `logs.cancel()`. If the reader saves evidence, let it finish saving
+the current batch and join it. Then call `collect` from the last saved
+cursor under a separate overall deadline. The [example controller](../examples/controller/README.md#live-output-and-logs)
+uses a single writer that ignores late messages, so it can start the
+drain even if the reader is blocked opening a request. A short-lived
+file seen only in a discarded batch may be gone by the next read.
 
 ## Manage tracked processes
 

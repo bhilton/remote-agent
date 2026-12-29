@@ -6,8 +6,7 @@ import math
 import ssl
 import sys
 from pathlib import Path
-
-from urllib3.exceptions import HTTPError, SSLError
+from threading import TIMEOUT_MAX
 
 import live
 import processes
@@ -239,6 +238,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     args.log_drain_timeout = getattr(args, "log_drain_timeout", 30)
     if not 1 <= args.heartbeat_seconds <= 300:
         parser.error("--heartbeat-seconds must be between 1 and 300")
+    # Without --log the first stream opens only after command submission.
+    if (args.live or args.log) and args.stream_timeout > TIMEOUT_MAX:
+        parser.error(f"--stream-timeout cannot exceed {TIMEOUT_MAX} seconds")
     if args.stream_timeout <= args.heartbeat_seconds:
         parser.error("--stream-timeout must exceed --heartbeat-seconds")
     if args.read_timeout <= 60:
@@ -276,8 +278,7 @@ def main(argv: list[str]) -> int:
             )
             args.results.mkdir()
             if args.live or args.log:
-                # Live frames still need direct access to the same connection pool.
-                live.collect(client, client._transport._pool, args, request, summary)
+                live.collect(client, args, request, summary)
             else:
                 diagnostic = f"{processes.SUBMISSION_UNKNOWN}\n{ids}"
                 submission = processes.start(
@@ -312,10 +313,10 @@ def main(argv: list[str]) -> int:
             print(json.dumps(summary))
         print(f"{diagnostic}: cancelled", file=sys.stderr)
         return 130
-    except (TLSError, SSLError, ssl.SSLError) as exc:
+    except (TLSError, ssl.SSLError) as exc:
         print(f"{diagnostic}: TLS failure: {exc}", file=sys.stderr)
         return 2
-    except (RemoteAgentError, ValueError, OSError, HTTPError) as exc:
+    except (RemoteAgentError, ValueError, OSError) as exc:
         print(f"{diagnostic}: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(summary))

@@ -2,9 +2,9 @@
 
 Run the example from this directory in the repository's uv workspace
 with Python 3.14 or later. It uses the matching [Python client](../../python/README.md)
-for inspection, command submission and observation, finite output reads,
-file transfers and HTTPS setup. The example handles live frames
-directly and owns transfer recovery and publication.
+for inspection, command submission and observation, captured output,
+application logs, file transfers and HTTPS setup. The example owns
+recovery, evidence storage and publication.
 
 Supply the HTTPS origin, the issuing agent CA bundle, and a client
 certificate and matching unencrypted private key. For a command, use an argument list after `--`. The executable
@@ -191,6 +191,17 @@ the segment. A resume or truncation starts another, created when the
 first bytes are committed. Quiet discoveries leave only journal entries.
 Do not concatenate segments based solely on matching names and offsets.
 
+Only the controller's main thread writes evidence. It advances the
+in-memory cursor after writing the entire batch and closing its files.
+A local write failure leaves partial evidence in place and ends that
+collection to avoid duplicating bytes on replay.
+
+When the command finishes, the controller cancels live log following and
+drains remaining logs from the last saved cursor, or from the beginning
+if none was saved. It ignores late messages from the old reader, even if
+that reader is still connecting. A short-lived file or warning in a
+discarded batch may no longer be visible during the drain.
+
 When logs were requested the summary also includes `logs_complete`.
 False means status 2 unless cancelled, even if the command succeeded. Read the remote outcome from the summary when available.
 A log truncation, loss or read error
@@ -207,7 +218,7 @@ to tolerate a slower agent.
 | Option | Default | Purpose |
 |---|---:|---|
 | `--heartbeat-seconds` | 5 | Request a heartbeat after 1 to 300 whole seconds of silence. |
-| `--stream-timeout` | 15 | Reconnect after this much inactivity. Must exceed the heartbeat interval. |
+| `--stream-timeout` | 15 | Reconnect after this much inactivity. Must exceed the heartbeat interval and stay within Python's platform limit (`threading.TIMEOUT_MAX`). |
 | `--connect-timeout` | 15 | Limit connection establishment. |
 | `--read-timeout` | 90 | Limit ordinary read inactivity. Must exceed the 60-second process wait. |
 | `--submission-recovery-timeout` | 300 | Bound the time to start submission retries in either command mode. |
@@ -217,10 +228,13 @@ to tolerate a slower agent.
 Commands retry transient network failures immediately, then with
 randomized delays up to 30 seconds. Live output resumes after the last
 complete frame kept. Logs resume from the last committed cursor.
-Progress resets that operation's recovery timer. A rejected HTTP request, TLS alert or malformed response ends
-the affected operation. For unattended runs consider a finite recovery
-timeout long enough to receive a heartbeat. A peer can reset the connection
-without sending a TLS alert, which looks like a transient outage.
+A complete output frame, heartbeat or committed batch, even an empty one,
+resets that stream's recovery timer. Opening a stream or switching to the
+final drain leaves an existing outage deadline in force. A rejected HTTP
+request, TLS alert or malformed response ends the affected operation.
+For unattended runs consider a finite recovery timeout long enough to
+receive a heartbeat. A peer can reset the connection without sending a
+TLS alert, which looks like a transient outage.
 
 ## Standalone file transfers
 

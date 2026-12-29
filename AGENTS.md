@@ -286,10 +286,9 @@ The design is in `docs/design.md`, and decisions are recorded in
   installed wheel because workspace imports can hide packaging failures.
   Go's test cache does not track the Python sources.
 - `examples/controller/`: Python 3.14+ consumer of the client and HTTPS
-  contract (ADR 0045). Run `make all` there or use its README. Keep
-  private package access confined to inspection and connection setup
-  (ADR 0054). Use public file calls for transfers. Only live frames
-  still need direct pool access.
+  contract (ADR 0045). Run `make all` there or use its README. Use
+  public client operations except for the single-response inspection
+  helper, which preserves unknown fields (ADR 0054).
 - Keep Linux REL-4 tests opt-in on disposable hosts. Install the shipped
   unit with only an `ExecStart` override for root. Only the ordinary service
   also overrides `User` and `Group`. Never supply delegation or restart

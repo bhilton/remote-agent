@@ -214,8 +214,9 @@ uses the installed wheel for standalone transfers and a combined
 file and command workflow. Q87.5.1 follows captured
 output with heartbeats and explicit cancellation. Q87.5.2.1 records baselines
 and collects complete application log batches. Q87.5.2.2 follows logs
-continuously with explicit recovery and cancellation. Next, migrate
-live collection in Q87.5.3.
+continuously with explicit recovery and cancellation. Q87.5.3 uses the
+installed wheel for live collection in the example. Client qualification
+remains open in Q87.6.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -518,11 +519,11 @@ policies and exercise each migrated workflow against real agents.
   Observe an append-only event file while a command runs, resume after
   a disconnect and verify independent process control during observation.
   See the [hosted live log measurements](experiments/2026-12-python-live-logs.md).
-- [ ] **Q87.5.3 — Migrate live collection.** Use the installed wheel in
+- [x] **Q87.5.3 — Migrate live collection.** Use the installed wheel in
   the example controller. Preserve independent recovery and final log
   collection deadlines (PROC-4, LOG-1 to LOG-4).
-- [ ] **Q87.6 — Qualify the client.** Complete the example migration and
-  document usage. Verify wheel coverage of all 18 current
+- [ ] **Q87.6 — Qualify the client.** Document usage. Verify wheel
+  coverage of all 18 current
   [HTTP operations](../api/openapi.yaml), including those outside the
   example (QA-1). Check that waits and open streams leave inspection and
   stop available on the same client. Terminate one worker abruptly and
