@@ -73,27 +73,28 @@ def test_overflow() -> None:
 def test_marker() -> None:
     """Only a matching live event can consume the one pending marker."""
     window = LiveWindow(LIVE.attempt_id)
-    assert not window.claim(LIVE)
+    assert window.claim_until(LIVE, 1) is None
     window.open(monotonic() + 60)
-    assert not window.claim(replace(LIVE, attempt_id="other"))
-    assert not window.claim(replace(LIVE, phase="final"))
-    assert window.claim(LIVE)
-    assert not window.claim(LIVE)
-    assert not window.claim(replace(LIVE, sequence=3))
+    assert window.claim_until(replace(LIVE, attempt_id="other"), 1) is None
+    assert window.claim_until(replace(LIVE, phase="final"), 1) is None
+    assert window.claim_until(LIVE, 0) is None
+    assert window.claim_until(LIVE, 1) is not None
+    assert window.claim_until(LIVE, 1) is None
+    assert window.claim_until(replace(LIVE, sequence=3), 1) is None
 
 
 def test_stale_marker() -> None:
     """A delayed callback cannot authorize a write after expiry or closure."""
     expired = LiveWindow(LIVE.attempt_id)
     expired.open(monotonic())
-    assert not expired.claim(LIVE)
+    assert expired.claim_until(LIVE, 1) is None
     closed = LiveWindow(LIVE.attempt_id)
     closed.open(monotonic() + 60)
     closed.close()
     assert closed.closed.is_set()
-    assert not closed.claim(LIVE)
+    assert closed.claim_until(LIVE, 1) is None
     closed.open(monotonic() + 60)
-    assert not closed.claim(LIVE)
+    assert closed.claim_until(LIVE, 1) is None
 
 
 def test_worker_exit() -> None:

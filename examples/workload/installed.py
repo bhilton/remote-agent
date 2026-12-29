@@ -1,15 +1,23 @@
 """Exercise the remote example with the wheel installed by TestPythonClient."""
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 from time import monotonic
 
 import remote_agent
 from callbacks import LiveWindow
+from disconnect import Device, Transition
 from framework import Progress, Workload, WorkloadEvent, decode
 from observer import Observer
 from remote import RemoteResult, _run_prepared, run_remote
-from remote_agent import Client, StartRequest, VersionMismatchError, new_request_id
+from remote_agent import (
+    Client,
+    Process,
+    StartRequest,
+    VersionMismatchError,
+    new_request_id,
+)
 
 
 def _handoff(client: Client, target: Path, local: Path) -> None:
@@ -56,7 +64,12 @@ def _gate(client: Client, root: Path, steps: list[str]) -> None:
     (output / "artifacts/data.bin").write_bytes(bytes(range(3)))
     raw = Path("testdata/success.jsonl").read_bytes()
     lines = raw.splitlines(keepends=True)
-    prefix, suffix, marker = root / "prefix", root / "suffix", root / "release"
+    prefix, suffix = root / "prefix", root / "suffix"
+    device = Device(work.attempt_id)
+    transition = Transition(work.attempt_id, "transition-003", "hibernate", 15)
+    control = root / work.attempt_id / "control"
+    control.mkdir(parents=True)
+    marker = control / f"{transition.transition_id}.ack"
     prefix.write_bytes(b"".join(lines[:2]))
     suffix.write_bytes(b"".join(lines[2:]))
     request = StartRequest(
@@ -74,10 +87,20 @@ def _gate(client: Client, root: Path, steps: list[str]) -> None:
     )
     seen: list[WorkloadEvent] = []
 
+    def publish(name: str) -> None:
+        assert device.reserved and device.outage_allowed
+        admitted = device.admit("sibling")
+        assert not admitted
+        client.files.write(str(control / name), b"")
+
     def deliver(event: WorkloadEvent) -> None:
         seen.append(event)
-        if isinstance(event.payload, Progress) and window.claim(event):
-            client.files.write(str(marker), b"")
+        # Only the fixture requests a transition. Progress supplies the timing.
+        if isinstance(event.payload, Progress):
+            granted = device.grant(transition, event, window, publish)
+            assert granted
+            # Simulate one missed health observation after publication.
+            assert device.outage_allowed
 
     result = _run_prepared(
         client,
@@ -93,6 +116,30 @@ def _gate(client: Client, root: Path, steps: list[str]) -> None:
     )
     assert result.success and not result.deadline_expired, result
     assert result.process and result.process.exit_code == 0 and marker.is_file()
+    assert device.reserved
+    current = client.inspect()
+    original = client.processes.get(result.process.id)
+    observed = result.process
+
+    def recover(record: Process) -> bool:
+        return device.recover(
+            transition,
+            info,
+            current,
+            assignment_verified=True,
+            transition_verified=True,
+            process_verified=record.id == observed.id
+            and record.request_id == request.request_id
+            and record.state == "finished"
+            and record.outcome == observed.outcome
+            and record.exit_code == observed.exit_code,
+        )
+
+    # Two exits can contradict each other even with the same outcome label.
+    conflicting = recover(replace(original, exit_code=1))
+    assert not conflicting and device.reserved
+    recovered = recover(original)
+    assert recovered and not device.reserved and not device.outage_allowed
     assert result.callbacks and result.callbacks.last_delivered_sequence == 8
     assert [e.sequence for e in seen] == list(range(1, 9))
     assert seen[1].phase == "live"

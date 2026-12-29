@@ -203,8 +203,16 @@ integration without introducing a workflow language or a new agent API.
 Consider a display test that hibernates the device halfway through a run.
 The framework needs to know when to allow a gap in health observations.
 [ADR 0056](adr/0056-expected-disconnects.md) describes the coordination
-policy. This is a planned integration example. The write and verify
-executor above needs no grant.
+policy. The write and verify executor above needs no grant.
+
+The [installed-wheel test](../examples/workload/installed.py) uses a
+separate request fixture to simulate hibernation at a known point in
+a running helper. The live callback checks that the device is reserved
+and the allowance has started before writing a real marker. The helper
+waits for the marker before producing the remaining events. The test
+injects a missed health observation and return evidence, then checks
+the actual agent and process record. The device stays online throughout.
+Ordinary progress events never request a transition.
 
 ```mermaid
 sequenceDiagram

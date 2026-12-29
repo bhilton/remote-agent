@@ -89,8 +89,8 @@ class LiveWindow:
         with self._lock:
             self.closed.set()
 
-    def claim(self, event: WorkloadEvent) -> bool:
-        """Reserve the marker before writing it outside the lock."""
+    def claim_until(self, event: WorkloadEvent, seconds: int) -> float | None:
+        """Return an absolute expiry only if the entire allowance fits."""
         with self._lock:
             if (
                 event.phase != "live"
@@ -98,8 +98,10 @@ class LiveWindow:
                 or self._claimed
                 or self.closed.is_set()
                 or self._deadline is None
-                or monotonic() >= self._deadline
             ):
-                return False
+                return None
+            now = monotonic()
+            if not 0 < seconds <= self._deadline - now:
+                return None
             self._claimed = True
-            return True
+            return now + seconds

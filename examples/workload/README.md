@@ -109,6 +109,13 @@ collects events and the artifact with a separate `evidence_seconds` budget
 The caller manages retained files and process records. See the
 [remote workflow](../../docs/workload-events.md#remote-execution).
 
+The [installed example](installed.py) simulates a
+[planned disconnect](../../docs/workload-events.md#planned-disconnects).
+The [parent](disconnect.py) reserves one device before a live callback
+publishes the acknowledgment. The allowance expires even if the write
+blocks or the worker disappears. Only verified recovery releases the
+device. The helper stays online and no power operation runs.
+
 ## Checks
 
 Run these from `examples/workload` with Go on PATH. The Python suite builds

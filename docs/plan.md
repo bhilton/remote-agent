@@ -219,8 +219,9 @@ installed wheel for live collection in the example. Q87.5a.1 runs the
 standalone workload locally and evaluates its evidence. Q87.5a.2a deploys
 and supervises it remotely and collects final evidence. Q87.5a.2b.1
 follows workload evidence through the handoff to final collection.
-Q87.5a.2b.2 delivers ordered callbacks. Next, simulate a planned disconnect
-in Q87.5a.2c before client qualification in Q87.6.
+Q87.5a.2b.2 delivers ordered callbacks. Q87.5a.2c simulates a planned
+disconnect with a real acknowledgment write. Next, qualify the client
+in Q87.6.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -543,7 +544,7 @@ policies and exercise each migrated workflow against real agents.
   a marker through the same installed client before process exit using
   a bounded harness gate. Prevent stale callbacks and the final drain
   from issuing grants (LOG-2 to LOG-4, FILE-1, CONN-4, QA-1).
-- [ ] **Q87.5a.2c — Simulate a planned disconnect.** Demonstrate
+- [x] **Q87.5a.2c — Simulate a planned disconnect.** Demonstrate
   [dynamic authorization](workload-events.md#planned-disconnects)
   and recovery with a simulated outage. Cover denial, late or repeated
   requests, ambiguous acknowledgment and worker loss. Keep scheduling
