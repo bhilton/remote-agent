@@ -48,7 +48,7 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 	}
 	inspect(a)
 	t.Run("files", func(t *testing.T) {
-		covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-5", "OPS-8", "ADR 0054")
+		covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-4", "FILE-5", "OPS-8", "ADR 0054")
 		runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "files")
 	})
 	var saved []byte
