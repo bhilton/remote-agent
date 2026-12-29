@@ -101,10 +101,10 @@ therefore returns both the validated snapshot and the original object
 from one response. Keep the object out of the immutable snapshot.
 
 The example and wheel come from the same revision. Use public calls
-for transfers, submission, observation and finite output. Confine
-private access to inspection and the connection pool for live frames
-until Q87.5. The example checks the original request ID on lookup and
-owns retry decisions, source stability, partial files and publication
+for transfers, submission, observation, output and live collection.
+Confine private access to the inspection helper. The example checks the
+original request ID on lookup and owns retry decisions, source stability,
+partial files and publication
 ([ADR 0045](0045-first-controller.md)). Neither the pool nor the wire
 document is part of the supported framework interface.
 
@@ -356,12 +356,14 @@ or timeout raises a `TransientTransportError` subclass. Neither failure
 invalidates a batch already delivered. The caller decides whether to
 resume from its last saved cursor. A new response has new file numbers.
 
-Command completion does not end observation. To finish, cancel the live
-stream, let the reader finish committing any delivered batch and join
-it before calling `collect` from the committed cursor. Apply a separate
-overall deadline to final collection. Save raw bytes or checkpoint any
-partial record with the cursor because batches can split even a UTF-8
-character. Record interpretation belongs to the caller.
+Command completion does not end observation. Cancel the live stream.
+If the reader writes evidence, let it finish the current commit and
+join it before calling `collect` from the committed cursor. A sole
+coordinator that discards late messages can switch without joining
+the reader (ADR 0045). Apply a separate overall deadline to final
+collection. Save raw bytes or checkpoint partial records with the cursor
+because batches can split even a UTF-8 character. Record interpretation
+belongs to the caller.
 
 ### Finite file reads (Q87.4c)
 

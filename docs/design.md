@@ -582,8 +582,14 @@ exhaustion confirms the drain finished (LOG-2 to LOG-4, ADRs 0033 and 0054).
 Use `Client.logs.follow` for continuous observation, including files that
 appear after the request opens. Receive complete cursor batches even
 when quiet. Observation runs independently of command control. Cancel
-and settle the reader before draining remaining bytes from the last
+and settle pending evidence writes before draining bytes from the last
 saved cursor (LOG-2 to LOG-4, CONN-4, ADRs 0033, 0046 and 0054).
+
+The example controller reads typed output events and log batches through
+the installed client. Only its coordinator writes evidence and advances
+resume positions. Discard messages from replaced readers so a blocked
+request cannot delay the final drain or write late evidence (PROC-4,
+LOG-1 to LOG-4, ADRs 0045 and 0054).
 
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the

@@ -11,10 +11,10 @@ workload that exposes those differences before deciding Q35.
 ## Decision
 Run `examples/controller/controller.py` independently against an HTTPS
 agent. Only the harness knows how to start the agent or provision tests.
-Use Python 3.14 or later and a locked, non-package uv project. Synchronous
-urllib3 provides connection reuse, streaming and separate connect and read
-timeouts. Disable automatic retries and redirects so only the operation
-can decide what is safe.
+Use Python 3.14 or later and a locked, non-package uv project. The
+installed client (ADR 0054) uses synchronous urllib3 for connection
+reuse, streaming and separate connect and read timeouts. Disable automatic
+retries and redirects so only the operation can decide what is safe.
 
 Use cryptography to parse every certificate in the supplied agent CA
 bundle. Require complete PEM blocks separated only by whitespace, each
@@ -37,8 +37,7 @@ installed client's process operations. Build one immutable `StartRequest`
 before submission. Use `TransientTransportError` for communication outages
 on typed calls. A local write failure never authorizes a network retry.
 The example owns recovery budgets, cancellation, evidence and reporting.
-Use the same client throughout the command. Keep direct HTTP access for
-live frames only.
+Use the same client throughout the command, including live collection.
 
 Submit an argument list
 with a fresh request ID and separate capture. Require the orchestrator's
@@ -159,8 +158,11 @@ Use `--live` to start without waiting and follow stdout and stderr in
 parallel with the process wait. Determine live completeness from the
 follow frames. Live collection uses neither prefixes nor file sizes
 from the process observation. Each `--log` adds a remote path pattern
-and implies live mode. Use worker threads with synchronous urllib3 so a
-quiet stream cannot block the other streams or the process wait.
+and implies live mode. Use a worker per synchronous client stream
+so a quiet stream cannot block its siblings or the process wait.
+Pass the stream timeout to `follow_stdout`, `follow_stderr`,
+`logs.follow` and `logs.collect`. Use the client's typed events and
+retry only `TransientTransportError` for stream failures.
 
 When logs are requested, reserve the results directory and open the log
 stream before submitting the command. Require HTTP 200 and the follow
@@ -243,6 +245,11 @@ its local filename, response sequence, file number, current remote path
 and starting byte offset. Reconnecting to quiet logs then leaves a record
 of discovery without creating empty files.
 
+The coordinator alone writes evidence. Advance the cursor only after
+all writes and file closes for that batch succeed. On a storage error
+retain partial evidence and end the affected collection. Replaying a
+partially written batch could duplicate bytes.
+
 ### Final log collection (Q78)
 
 When the controller learns the process has finished, start a configurable
@@ -250,6 +257,14 @@ deadline of 30 seconds by default. Stop continuous log following, discard
 any uncommitted group and request `once=true` from the last committed
 cursor. Without a cursor, start from the beginning. Keep committing
 complete groups until the response ends or the deadline expires.
+
+At handoff, invalidate the live attempt and cancel its stream. Each
+worker uses the resume position captured at launch. Ignore all messages
+from superseded attempts, including accepted headers, errors and
+completion. A worker blocked opening a request cannot commit evidence,
+so final collection can start without joining it. Preserve the existing
+outage deadline until progress. An uncommitted observation of a transient
+file or warning may be unavailable on replay (ADR 0033).
 
 Other writers can keep the request busy indefinitely, so incoming data
 and retries do not extend the deadline. On expiry retain committed evidence
@@ -394,6 +409,6 @@ or 130 on cancellation.
 ## Consequences
 Run the exercise in hosted CI alongside the Go suite (ADR 0022). Record
 API gaps as open questions in the design before building on the affected
-operation. The supported Python client will provide protocol operations
+operation. The supported Python client provides protocol operations
 for the example (Q35, ADR 0021). Keep the workflow tests and application
 policy in the example.

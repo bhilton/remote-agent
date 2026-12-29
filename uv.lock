@@ -441,7 +441,6 @@ version = "0.1.0"
 source = { virtual = "examples/controller" }
 dependencies = [
     { name = "remote-agent-client" },
-    { name = "urllib3" },
 ]
 
 [package.dev-dependencies]
@@ -449,19 +448,18 @@ dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "urllib3" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "remote-agent-client", editable = "python" },
-    { name = "urllib3", specifier = ">=2.8.0" },
-]
+requires-dist = [{ name = "remote-agent-client", editable = "python" }]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "urllib3", specifier = ">=2.8.0" },
 ]
 
 [[package]]

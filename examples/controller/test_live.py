@@ -1,14 +1,15 @@
 """Script independent live HTTP exchanges, including interrupted bodies."""
 
+import argparse
 import errno
 import io
 import json
 import ssl
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from pathlib import Path
-from threading import Event
+from threading import TIMEOUT_MAX, Event
 from time import monotonic
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -16,9 +17,10 @@ from urllib3 import HTTPResponse
 from urllib3.exceptions import ProtocolError, ReadTimeoutError, SSLError
 
 import controller
-import frames
 import live
 from process_fixture import record
+from remote_agent import AgentConnectionError, LogBatch, LogData, LogFound, OutputData
+from remote_agent.logs import Logs
 
 
 def _frame(event: str, **fields: object) -> bytes:
@@ -66,6 +68,7 @@ class _Peer:
             "stdout": [_stream()],
         }
         self.paths: dict[str, list[str]] = {}
+        self.timeouts: dict[str, object] = {}
 
     def request(self, method: str, url: str, **opts: object) -> object:
         assert opts["redirect"] is opts["retries"] is opts["preload_content"] is False
@@ -75,6 +78,8 @@ class _Peer:
             return self.start
         key = urlsplit(url).path.split("/")[-1]
         self.paths.setdefault(key, []).append(url)
+        if key in ("stdout", "stderr"):
+            self.timeouts[key] = getattr(opts["timeout"], "read_timeout", None)
         reply = self.replies[key].pop(0)
         if isinstance(reply, BaseException):
             raise reply
@@ -121,6 +126,7 @@ def peer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Peer:
         ("heartbeat-seconds", "0"),
         ("heartbeat-seconds", "301"),
         ("stream-timeout", "5"),
+        ("stream-timeout", str(TIMEOUT_MAX + 1)),
         ("read-timeout", "60"),
         ("connect-timeout", "nan"),
         ("recovery-timeout", "-1"),
@@ -152,39 +158,6 @@ def test_preflight(
     assert len(peer.paths["follow"]) == 1
     out, err = capsys.readouterr()
     assert not out and "submission outcome unknown" not in err.lower()
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        b"null\n",
-        b"{",
-        b"{}\n",
-        _frame("heartbeat", offset=0),
-        _frame("data", len=1, offset=False) + b"x",
-        _frame("data", offset=0, len=0),
-        _frame("data", offset=0, len=65537),
-        _data(1, b"x"),
-        _data(0, b"aa")[:-1],
-        _frame("data", offset=0, len=True) + b"x",
-        b"x" * (4 * 1024 * 1024 + 1),
-    ],
-)
-def test_invalid_output(bad: bytes) -> None:
-    """Clean HTTP completion never excuses a partial or invalid frame."""
-    with pytest.raises(ValueError):
-        list(frames.output([bad], 0))
-
-
-def test_fragmented() -> None:
-    """Unknown payloads do not advance the offset, even across chunk boundaries."""
-    body = (
-        _frame("future", len=2)
-        + b"\n\xff"
-        + _frame("heartbeat", extra=1)
-        + _data(0, b"\x00\xff\n")
-    )
-    assert list(frames.output((bytes([n]) for n in body), 0)) == [b"", b"\x00\xff\n"]
 
 
 @pytest.mark.parametrize(
@@ -225,7 +198,7 @@ def _broken(data: bytes, error: BaseException, media: str = "output") -> HTTPRes
         yield data
         raise error
 
-    response.stream = chunks  # type: ignore[method-assign]
+    response.read_chunked = chunks  # type: ignore[method-assign]
     return response
 
 
@@ -275,22 +248,44 @@ _CURSOR = _frame("cursor", cursor="c+")
 _FOUND = _frame("found", file=1, path="/x", offset=0)
 
 
-def _quiet(started: Event, stop: Event) -> HTTPResponse:
-    response = _stream(media="follow", chunked=True)
+def _stream_mock(batches: Iterable[LogBatch], stop: Event) -> MagicMock:
+    stream = MagicMock()
+    stream.__enter__.return_value = stream
+    stream.__iter__.return_value = batches
+    stream.cancel.side_effect = stop.set
+    return stream
 
-    def chunks(*args: object, **kwargs: object) -> Generator[bytes]:
-        started.set()
-        stop.wait(3)
-        yield _FOUND + _data(0, b"late", file=1) + _CURSOR
 
-    response.stream = chunks  # type: ignore[method-assign]
-    response.shutdown = stop.set  # type: ignore[method-assign]
-    return response
+@pytest.fixture
+def quiet(monkeypatch: pytest.MonkeyPatch) -> Event:
+    """Keep live collection open until cancellation on every platform."""
+    stop = Event()
+
+    def batches() -> Generator[LogBatch]:
+        assert stop.wait(3)
+        yield LogBatch((), "late")
+
+    monkeypatch.setattr(
+        Logs, "follow", MagicMock(return_value=_stream_mock(batches(), stop))
+    )
+    return stop
 
 
 def test_logs(peer: _Peer, capsys: pytest.CaptureFixture[str]) -> None:
     """Discard uncommitted data and create new segments on every resume."""
-    started, stop = Event(), Event()
+    started, release, closed = Event(), Event(), Event()
+
+    read = MagicMock(return_value=_CURSOR)
+
+    def blocked_open() -> HTTPResponse:
+        # A reconnect may still be waiting for headers when the process finishes.
+        response = _stream(_CURSOR, "follow")
+        response.close = closed.set  # type: ignore[method-assign]
+        response.read1 = read  # type: ignore[method-assign]
+        started.set()
+        assert release.wait(3)
+        return response
+
     peer.start = _record("running")
 
     def finish() -> HTTPResponse:
@@ -309,7 +304,8 @@ def test_logs(peer: _Peer, capsys: pytest.CaptureFixture[str]) -> None:
             ConnectionResetError(),
             "follow",
         ),
-        _quiet(started, stop),
+        _broken(_CURSOR, ConnectionResetError(), "follow"),
+        blocked_open,
         _stream(
             _frame("found", file=1, path="/x", offset=3)
             + _frame("renamed", file=1, path="/x.1")
@@ -320,12 +316,18 @@ def test_logs(peer: _Peer, capsys: pytest.CaptureFixture[str]) -> None:
             "follow",
         ),
     ]
-    assert peer.run("--log", "/x*", "--log", "/y", "--recovery-timeout", "0.45") == 1
-    assert stop.is_set()
+    try:
+        assert (
+            peer.run("--log", "/x*", "--log", "/y", "--recovery-timeout", "0.45") == 1
+        )
+    finally:
+        release.set()
+    assert closed.wait(3)
+    read.assert_not_called()
     paths = [parse_qs(urlsplit(path).query) for path in peer.paths["follow"]]
     assert paths[0] == paths[1] == {"path": ["/x*", "/y"], "heartbeat_seconds": ["5"]}
-    assert paths[2] == paths[1] | {"cursor": ["c+"]}
-    assert paths[3] == {"path": ["/x*", "/y"], "once": ["true"], "cursor": ["c+"]}
+    assert paths[2] == paths[3] == paths[1] | {"cursor": ["c+"]}
+    assert paths[4] == {"path": ["/x*", "/y"], "once": ["true"], "cursor": ["c+"]}
     logs = peer.root / "logs"
     assert (logs / "000001").read_bytes() == b"abc"
     assert (logs / "000002").read_bytes() == b"def"
@@ -358,41 +360,33 @@ def test_logs(peer: _Peer, capsys: pytest.CaptureFixture[str]) -> None:
     [
         _frame("lost", path="/z", offset=1),
         _frame("error", message="missing"),
+        _frame("error", file=1, path="/x.old", message="busy"),
         _frame("truncated", file=1),
     ],
 )
-def test_loss(peer: _Peer, loss: bytes, capsys: pytest.CaptureFixture[str]) -> None:
+def test_loss(
+    peer: _Peer, quiet: Event, loss: bytes, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Possible loss is sticky and still allows later evidence to arrive."""
     trunc = b"truncated" in loss
     body = (
         _FOUND
         + _data(0, b"a", file=1)
+        + _frame("renamed", file=1, path="/x.old")
         + loss
+        + _CURSOR
         + _data(0 if trunc else 1, b"b", file=1)
         + _CURSOR
     )
-    peer.replies["follow"] = [_quiet(Event(), Event()), _stream(body, "follow")]
+    peer.replies["follow"] = [_stream(body, "follow")]
     assert peer.run("--log", "/x") == 2
     assert not json.loads(capsys.readouterr().out)["logs_complete"]
     logs = peer.root / "logs"
     assert (logs / "000001").read_bytes() == (b"a" if trunc else b"ab")
     if trunc:
         assert (logs / "000002").read_bytes() == b"b"
-
-
-@pytest.mark.parametrize(
-    ("data", "once"),
-    [
-        (_CURSOR, False),
-        (b"", True),
-        (_CURSOR + _FOUND, True),
-        (_frame("cursor", cursor=""), True),
-    ],
-)
-def test_incomplete_follow(data: bytes, once: bool) -> None:
-    """Only one-shot collection can end normally with a final cursor."""
-    with pytest.raises(ValueError):
-        list(frames.batches([data], once))
+    journal = (logs / "events.jsonl").read_text().splitlines()
+    assert json.loads(journal[3]) == {"response": 2, **json.loads(loss)}
 
 
 def test_recovery_deadline(peer: _Peer) -> None:
@@ -416,20 +410,25 @@ def test_recovery_deadline(peer: _Peer) -> None:
 
 @pytest.mark.parametrize("busy", [True, False])
 def test_drain_deadline(
-    peer: _Peer, busy: bool, capsys: pytest.CaptureFixture[str]
+    peer: _Peer,
+    quiet: Event,
+    busy: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Traffic and stalled reads must both respect the final deadline."""
     stop = Event()
-    final = _quiet(Event(), stop)
-    if busy:
 
-        def chunks(*args: object, **kwargs: object) -> Generator[bytes]:
-            deadline = monotonic() + 3
-            while not stop.is_set() and monotonic() < deadline:
-                yield _CURSOR
+    def batches() -> Generator[LogBatch]:
+        if not busy:
+            assert stop.wait(3)
+        deadline = monotonic() + 3
+        while not stop.is_set() and monotonic() < deadline:
+            yield LogBatch((), "busy")
 
-        final.stream = chunks  # type: ignore[method-assign]
-    peer.replies["follow"] = [_quiet(Event(), Event()), final]
+    monkeypatch.setattr(
+        Logs, "collect", MagicMock(return_value=_stream_mock(batches(), stop))
+    )
     assert peer.run("--log", "/x", "--log-drain-timeout", "0.1") == 2
     assert stop.is_set()
     result = capsys.readouterr()
@@ -446,16 +445,14 @@ def test_drain_deadline(
         _record("unknown"),
     ],
 )
-def test_stop_monitoring(peer: _Peer, failure: object) -> None:
+def test_stop_monitoring(peer: _Peer, quiet: Event, failure: object) -> None:
     """Cancellation or invalid process lookup ends all streams locally."""
-    stop = Event()
     peer.start = _record("running")
-    peer.replies["follow"] = [_quiet(Event(), stop)]
     peer.replies["p"] = [ConnectionResetError(), failure]
     assert peer.run("--log", "/x") == (
         130 if isinstance(failure, KeyboardInterrupt) else 2
     )
-    assert stop.is_set()
+    assert quiet.is_set()
     assert peer.posts == 1
     assert len(peer.paths["p"]) == 2
 
@@ -473,11 +470,10 @@ def test_stop_monitoring(peer: _Peer, failure: object) -> None:
     ],
 )
 def test_bad_log_event(
-    peer: _Peer, bad: bytes, capsys: pytest.CaptureFixture[str]
+    peer: _Peer, quiet: Event, bad: bytes, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Malformed log metadata marks only the logs incomplete."""
     peer.replies["follow"] = [
-        _quiet(Event(), Event()),
         _stream(bad + _CURSOR, "follow"),
     ]
     assert peer.run("--log", "/x") == 2
@@ -520,15 +516,14 @@ def test_bad_length(peer: _Peer) -> None:
     assert len(peer.paths["stdout"]) == 1
 
 
-def test_unknown_log_payload() -> None:
-    """Consume unknown payloads without retaining them or hiding a missing cursor."""
-    unknown = _frame("future", len=3) + b"\xff\n\x00"
-    batches = list(
-        frames.batches([unknown[:-1], unknown[-1:] + _FOUND + _CURSOR], True)
-    )
-    assert batches == [frames.Batch([(json.loads(_FOUND), b"")], "c+")]
-    with pytest.raises(ValueError, match="unexpected end"):
-        list(frames.batches([_CURSOR + unknown], True))
+@pytest.mark.parametrize(
+    "tail", [b"", _CURSOR + _frame("future", len=3) + b"\xff\n\x00"]
+)
+def test_missing_cursor(peer: _Peer, quiet: Event, tail: bytes) -> None:
+    """A missing final cursor leaves log collection incomplete without replay."""
+    peer.replies["follow"] = [_stream(tail, "follow")]
+    assert peer.run("--log", "/x") == 2
+    assert len(peer.paths["follow"]) == 1
 
 
 @pytest.mark.parametrize("error", [ssl.SSLEOFError(), SSLError(ssl.SSLEOFError())])
@@ -564,7 +559,6 @@ def test_ambiguous_stream(peer: _Peer, headers: list[tuple[str, str]]) -> None:
     """Refuse ambiguous framing or media type before consuming any evidence."""
     response = _stream(_data(0, b"bad"))
     del response.headers["Content-Length"]
-    response.headers["Content-Type"] += "; charset=binary"
     for key, value in headers:
         response.headers.add(key, value)
     peer.replies["stdout"] = [response]
@@ -574,7 +568,7 @@ def test_ambiguous_stream(peer: _Peer, headers: list[tuple[str, str]]) -> None:
 
 
 @pytest.mark.parametrize("prefix", [b"", _CURSOR])
-def test_nonzero_discovery(peer: _Peer, prefix: bytes) -> None:
+def test_nonzero_discovery(peer: _Peer, quiet: Event, prefix: bytes) -> None:
     """A cursor from this response cannot account for a missing log prefix."""
     body = (
         prefix
@@ -582,7 +576,7 @@ def test_nonzero_discovery(peer: _Peer, prefix: bytes) -> None:
         + _data(3, b"bad", file=1)
         + _CURSOR
     )
-    peer.replies["follow"] = [_quiet(Event(), Event()), _stream(body, "follow")]
+    peer.replies["follow"] = [_stream(body, "follow")]
     assert peer.run("--log", "/x") == 2
     assert not (peer.root / "logs/000001").exists()
 
@@ -646,9 +640,182 @@ def test_follow_invalid_size(peer: _Peer, capsys: pytest.CaptureFixture[str]) ->
     peer.start = _record("running", pid="a/b%?")
     peer.replies["a%2Fb%25%3F"] = [_record(pid="a/b%?", stdout={"size": -1})]
     peer.replies["stdout"] = [_stream(_data(0, b"ok"))]
-    assert peer.run() == 1
+    assert peer.run("--stream-timeout", "23") == 1
+    assert peer.timeouts == {"stdout": 23, "stderr": 23}
     assert peer.paths["stdout"] == [
         "/v1/processes/a%2Fb%25%3F/stdout?follow=true&offset=0&heartbeat_seconds=5"
     ]
     assert (peer.root / "stdout").read_bytes() == b"ok"
     assert json.loads(capsys.readouterr().out)["stdout_complete"]
+
+
+def test_final_resume(
+    peer: _Peer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Resume the final drain from its committed cursor and ignore stale data."""
+    reading, stopped = Event(), Event()
+    peer.start = _record("running")
+
+    def finish() -> HTTPResponse:
+        assert reading.wait(3)
+        return _record()
+
+    peer.replies["p"] = [finish]
+
+    def quiet() -> Generator[LogBatch]:
+        reading.set()
+        assert stopped.wait(3)
+        yield LogBatch((LogFound(1, "/x", 0), LogData(1, 0, b"stale", "/x")), "late")
+
+    def interrupted() -> Generator[LogBatch]:
+        yield LogBatch((LogFound(1, "/x", 0), LogData(1, 0, b"a", "/x")), "saved")
+        raise AgentConnectionError("disconnected during drain")
+
+    tail = LogBatch((LogFound(1, "/x", 1), LogData(1, 1, b"b", "/x")), "end")
+    follow = MagicMock(return_value=_stream_mock(quiet(), stopped))
+    collect = MagicMock(
+        side_effect=[
+            _stream_mock(interrupted(), stopped),
+            _stream_mock([tail], stopped),
+        ]
+    )
+    monkeypatch.setattr(Logs, "follow", follow)
+    monkeypatch.setattr(Logs, "collect", collect)
+
+    assert peer.run("--log", "/x", "--stream-timeout", "23") == 1
+    assert stopped.is_set()
+    follow.assert_called_once()
+    assert follow.call_args.kwargs["read_timeout"] == 23
+    assert [c.kwargs.get("cursor") for c in collect.call_args_list] == [None, "saved"]
+    assert all(c.kwargs["read_timeout"] == 23 for c in collect.call_args_list)
+    assert json.loads(capsys.readouterr().out)["logs_complete"]
+    logs = peer.root / "logs"
+    assert (logs / "000001").read_bytes() == b"a"
+    assert (logs / "000002").read_bytes() == b"b"
+    assert not (logs / "000003").exists()
+
+
+def test_superseded_messages(
+    peer: _Peer,
+    quiet: Event,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Even messages queued before cancellation belong to the old reader."""
+    cancel = live._Attempt.cancel
+
+    def enqueue(attempt: live._Attempt) -> None:
+        if attempt.name == "logs" and not quiet.is_set():
+            attempt.send("accepted")
+            attempt.send(LogBatch((LogFound(1, "/late", 0),), "stale"))
+            attempt.send(ValueError("stale failure"))
+            attempt.send(None)
+        cancel(attempt)
+
+    monkeypatch.setattr(live._Attempt, "cancel", enqueue)
+    peer.replies["follow"] = [_stream(_FOUND + _CURSOR, "follow")]
+    assert peer.run("--log", "/x") == 1
+    assert quiet.is_set()
+    assert "stale failure" not in capsys.readouterr().err
+    assert "cursor=" not in peer.paths["follow"][0]
+    assert json.loads((peer.root / "logs/events.jsonl").read_text()) == {
+        "response": 2,
+        **json.loads(_FOUND),
+    }
+
+
+@pytest.fixture
+def collection(tmp_path: Path) -> live._Collection:
+    """Drive the coordinator directly so tests control delivery and time."""
+    args = argparse.Namespace(
+        results=tmp_path, recovery_timeout=10, log_drain_timeout=20, log=["/x"]
+    )
+    result = live._Collection(MagicMock(), args, MagicMock(), {})
+    result.pid = "p"
+    result.logs.directory.mkdir()
+    return result
+
+
+def test_drain_budgets(
+    collection: live._Collection,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Handoff retains an outage, and progress and retries retain the drain limit."""
+    now = 1
+    monkeypatch.setattr(live, "monotonic", lambda: now)
+    monkeypatch.setattr(live, "Thread", MagicMock())
+    collection._launch("logs")
+    job = collection.jobs["logs"]
+    collection._receive(job, AgentConnectionError("down"))
+    now = 5
+    collection._process(MagicMock(state="finished"), first=False)
+    collection._receive(job, "accepted")
+    assert collection._schedule() == 11
+    collection._receive(job, LogBatch((), "quiet"))
+    assert collection._schedule() == 25
+    now = 19
+    collection._receive(job, AgentConnectionError("again"))
+    assert collection._schedule() == 25
+    assert job.attempt is not None
+    collection._receive(job, "accepted")
+    now = 25
+    collection._schedule()
+    assert not collection.jobs
+    assert "log drain deadline expired" in capsys.readouterr().err
+    assert not collection.summary["logs_complete"]
+
+
+@pytest.mark.parametrize("target", ["stdout", "000001", "events.jsonl"])
+@pytest.mark.parametrize("failure", ["short", "close", "denied"])
+def test_local_failure(
+    collection: live._Collection,
+    target: str,
+    failure: str,
+) -> None:
+    """Do not replay a partially stored frame or advance its resume position."""
+    name = "stdout" if target == "stdout" else "logs"
+    job = live._Job(name)
+    collection.jobs[name] = job
+    sibling = live._Job("stderr")
+    collection.jobs["stderr"] = sibling
+    collection.logs.begin()
+    collection.logs.commit(LogBatch((LogFound(1, "/x", 0),), "saved"))
+    message = (
+        OutputData(0, b"abc")
+        if name == "stdout"
+        else LogBatch((LogData(1, 0, b"abc", "/x"),), "new")
+    )
+    original = Path.open
+
+    def opening(path: Path, mode: str) -> object:
+        if path.name != target:
+            return original(path, mode)
+        if failure == "denied":
+            raise PermissionError(errno.EACCES, "access denied")
+        file = MagicMock()
+        file.__enter__.return_value = file
+
+        def write(data: bytes) -> int:
+            with original(path, mode) as destination:
+                return destination.write(data[:-1] if failure == "short" else data)
+
+        file.write.side_effect = write
+        if failure == "close":
+            file.__exit__.side_effect = TimeoutError("local close failed")
+        return file
+
+    with patch.object(Path, "open", opening):
+        collection._receive(job, message)
+    assert collection.jobs == {"stderr": sibling}
+    collection._receive(sibling, OutputData(0, b"ok"))
+    assert (collection.args.results / "stderr").read_bytes() == b"ok"
+    assert collection.logs.cursor == "saved"
+    assert collection.offsets["stdout"] == 0
+    root = collection.args.results if name == "stdout" else collection.logs.directory
+    if target == "events.jsonl":
+        assert not (root / "000001").exists()
+    elif failure == "denied":
+        assert not (root / target).exists()
+    else:
+        assert (root / target).read_bytes() == (b"ab" if failure == "short" else b"abc")

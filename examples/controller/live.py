@@ -2,44 +2,27 @@
 
 import argparse
 import sys
-from contextlib import suppress
 from dataclasses import dataclass, field
 from math import inf
 from queue import Empty, Full, Queue
 from threading import Event, Thread
 from time import monotonic
-from urllib.parse import quote, urlencode
+from typing import Literal
 
-from urllib3 import HTTPSConnectionPool, Timeout
-from urllib3.response import BaseHTTPResponse
-
-import frames
+import evidence
 import processes
-from recovery import Backoff, storage_failed, transient
-from remote_agent import Client, Process, StartRequest, TransientTransportError
-
-
-def _check_stream(response: BaseHTTPResponse, media: str) -> None:
-    if response.status != 200:
-        raise ValueError(f"HTTP {response.status}")
-    headers = response.headers
-    types = headers.getlist("Content-Type")
-    if len(types) != 1 or types[0].split(";")[0].strip().lower() != media:
-        raise ValueError(f"expected {media}")
-    # With no unambiguous end marker, a broken connection at a frame
-    # boundary could be mistaken for a complete collection.
-    length = headers.get("Content-Length")
-    transfer = headers.get("Transfer-Encoding")
-    if transfer is not None:
-        if transfer.lower() != "chunked" or length is not None:
-            raise ValueError("invalid stream transfer encoding")
-    elif (
-        length is None
-        or not length.isascii()
-        or not length.isdecimal()
-        or response.length_remaining is None
-    ):
-        raise ValueError("invalid stream content length")
+from recovery import Backoff, storage_failed
+from remote_agent import (
+    Client,
+    LogBatch,
+    LogStream,
+    OutputData,
+    OutputHeartbeat,
+    OutputStream,
+    Process,
+    StartRequest,
+    TransientTransportError,
+)
 
 
 @dataclass
@@ -48,7 +31,14 @@ class _Job(Backoff):
 
 
 type Message = (
-    processes.Submission | Process | bytes | frames.Batch | BaseException | str | None
+    processes.Submission
+    | Process
+    | OutputData
+    | OutputHeartbeat
+    | LogBatch
+    | BaseException
+    | Literal["accepted"]
+    | None
 )
 
 
@@ -57,15 +47,12 @@ class _Attempt:
     name: str
     queue: Queue[tuple[_Attempt, Message]]
     stopped: Event = field(default_factory=Event)
-    response: BaseHTTPResponse | None = None
+    stream: OutputStream | LogStream | None = None
 
     def cancel(self) -> None:
         self.stopped.set()
-        if self.response is not None:
-            # Never close a buffered reader in another thread while it holds
-            # its read lock. shutdown wakes it so the reader can close itself.
-            with suppress(OSError, ValueError, RuntimeError):
-                self.response.shutdown()
+        if self.stream is not None:
+            self.stream.cancel()
 
     def send(self, message: Message) -> None:
         while not self.stopped.is_set():
@@ -78,7 +65,8 @@ class _Attempt:
     def run(
         self,
         collection: _Collection,
-        path: str,
+        *,
+        cursor: str | None,
         probe: bool,
         offset: int,
         once: bool,
@@ -106,46 +94,51 @@ class _Attempt:
                     )
                 )
             else:
-                self._stream(collection.pool, collection.args, path, offset, once)
+                with self._open(collection, cursor, offset, once) as stream:
+                    self.stream = stream
+                    # Cancellation can race an open that has no stream to cancel yet.
+                    if self.stopped.is_set():
+                        return
+                    if self.name == "logs":
+                        self.send("accepted")
+                    for event in stream:
+                        self.send(event)
+                        if self.stopped.is_set():
+                            return
                 self.send(None)
         except BaseException as exc:
             self.send(exc)
 
-    def _stream(
+    def _open(
         self,
-        pool: HTTPSConnectionPool,
-        args: argparse.Namespace,
-        path: str,
+        collection: _Collection,
+        cursor: str | None,
         offset: int,
         once: bool,
-    ) -> None:
-        logs = self.name == "logs"
-        media = "application/vnd.remote-agent." + ("follow" if logs else "output")
-        with pool.urlopen(
-            "GET",
-            path,
-            retries=False,
-            redirect=False,
-            preload_content=False,
-            # A socket interrupted during final collection must never be
-            # reused for another operation.
-            headers={"Connection": "close", "Accept": media},
-            timeout=Timeout(connect=args.connect_timeout, read=args.stream_timeout),
-        ) as response:
-            self.response = response
-            if self.stopped.is_set():
-                return
-            _check_stream(response, media)
-            chunks = response.stream(65536, decode_content=False)
-            if logs:
-                self.send("accepted")
-            messages = (
-                frames.batches(chunks, once) if logs else frames.output(chunks, offset)
+    ) -> LogStream | OutputStream:
+        client, args = collection.client, collection.args
+        if self.name == "logs":
+            if once:
+                return client.logs.collect(
+                    args.log, cursor=cursor, read_timeout=args.stream_timeout
+                )
+            return client.logs.follow(
+                args.log,
+                cursor=cursor,
+                heartbeat_seconds=args.heartbeat_seconds,
+                read_timeout=args.stream_timeout,
             )
-            for message in messages:
-                self.send(message)
-                if self.stopped.is_set():
-                    return
+        follow = (
+            client.processes.follow_stdout
+            if self.name == "stdout"
+            else client.processes.follow_stderr
+        )
+        return follow(
+            collection.pid,
+            offset=offset,
+            heartbeat_seconds=args.heartbeat_seconds,
+            read_timeout=args.stream_timeout,
+        )
 
 
 class _StorageFailure(Exception):
@@ -156,19 +149,17 @@ class _Collection:
     def __init__(
         self,
         client: Client,
-        pool: HTTPSConnectionPool,
         args: argparse.Namespace,
         request: StartRequest,
         summary: dict[str, object],
     ):
         self.client = client
-        self.pool = pool
         self.args = args
         self.request = request
         self.pid = ""
         self.jobs: dict[str, _Job] = {}
         self.messages: Queue[tuple[_Attempt, Message]] = Queue(8)
-        self.logs = frames.Logs(args.results / "logs")
+        self.logs = evidence.Logs(args.results / "logs")
         self.offsets = {"stdout": 0, "stderr": 0}
         self.drain = inf
         self.summary = summary
@@ -186,30 +177,17 @@ class _Collection:
         job.retry = inf
         attempt = _Attempt(name, self.messages)
         job.attempt = attempt
-        path = ""
-        once = self.drain != inf
-        offset = self.offsets.get(name, 0)
-        if name == "logs":
-            params = [("path", pattern) for pattern in self.args.log]
-            if self.logs.cursor:
-                params.append(("cursor", self.logs.cursor))
-            params.append(
-                ("once", "true")
-                if once
-                else ("heartbeat_seconds", str(self.args.heartbeat_seconds))
-            )
-            path = "/v1/follow?" + urlencode(params)
-        elif name in self.offsets:
-            pid = quote(self.pid, safe="")
-            path = (
-                f"/v1/processes/{pid}/{name}?follow=true&offset={offset}"
-                f"&heartbeat_seconds={self.args.heartbeat_seconds}"
-            )
-        # DNS and waiting for headers cannot be interrupted by shutting
-        # down a response. Only the coordinator can write evidence.
+        # Capture resume positions and mode now. A blocked open can outlive
+        # the switch to final collection, so the coordinator never joins it.
         Thread(
             target=attempt.run,
-            args=(self, path, bool(job.ceiling), offset, once),
+            args=(self,),
+            kwargs={
+                "cursor": self.logs.cursor,
+                "probe": bool(job.ceiling),
+                "offset": self.offsets.get(name, 0),
+                "once": self.drain != inf,
+            },
             daemon=True,
         ).start()
 
@@ -255,12 +233,7 @@ class _Collection:
                 if isinstance(message, processes.SubmissionRefused):
                     del self.jobs[name]
                 raise message
-            retry = (
-                isinstance(message, TransientTransportError)
-                if name == "process"
-                else transient(message)
-            )
-            if retry:
+            if isinstance(message, TransientTransportError):
                 if not job.ceiling:
                     self._report(name, f"connection lost: {message}")
                 job.lost(self.args.recovery_timeout, monotonic())
@@ -288,22 +261,22 @@ class _Collection:
                 record = message
             del self.jobs[name]
             self._process(record, first=name == "start")
-        elif isinstance(message, frames.Batch):
+        elif isinstance(message, LogBatch):
             before = self.logs.complete
             try:
                 self.logs.commit(message)
-            except (ValueError, OSError) as exc:
+            except OSError as exc:
                 self._fail(name, exc)
                 return
             if before and not self.logs.complete:
                 self._report(name, "possible loss, see events.jsonl")
-        elif isinstance(message, bytes) and message:
+        elif isinstance(message, OutputData):
             try:
-                with (self.args.results / name).open("ab") as file:
-                    self.offsets[name] += file.write(message)
+                evidence.append(self.args.results / name, message.data)
             except OSError as exc:
                 self._fail(name, exc)
                 return
+            self.offsets[name] += len(message.data)
         if job.ceiling:
             self._report(name, "connection recovered")
             job.reset()
@@ -365,10 +338,9 @@ class _Collection:
 
 def collect(
     client: Client,
-    pool: HTTPSConnectionPool,
     args: argparse.Namespace,
     request: StartRequest,
     summary: dict[str, object],
 ) -> None:
     """Record the outcome and confirmed completions as they become known."""
-    _Collection(client, pool, args, request, summary).run()
+    _Collection(client, args, request, summary).run()
