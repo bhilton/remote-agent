@@ -500,7 +500,8 @@ policies and exercise each migrated workflow against real agents.
   [hosted archive measurements](experiments/2026-12-python-archives.md).
 - [x] **Q87.4f — Migrate transfers.** Exercise the example and framework
   file workflow through the installed wheel and measure the CI cost
-  (FILE-1 to FILE-5).
+  (FILE-1 to FILE-5). See the
+  [hosted workflow measurements](experiments/2026-12-python-file-workflow.md).
 - [ ] **Q87.5 — Follow output and logs.** Exercise interrupted streams,
   byte offsets, rotation and complete cursor groups (PROC-4, LOG-1 to LOG-4).
   Observe an append-only event file while a command runs, resume after
