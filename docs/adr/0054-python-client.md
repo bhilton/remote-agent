@@ -335,6 +335,34 @@ cannot grow memory indefinitely. Apply the group limits across the whole
 baseline response because it returns one result. Report malformed streams and exceeded
 decoder limits as `ProtocolError`.
 
+### Follow application logs continuously (Q87.5.2.2)
+
+Use `client.logs.follow(paths, *, cursor=None, heartbeat_seconds=5,
+read_timeout=None)` for LOG-2 to LOG-4 (ADRs 0033 and 0046). Return
+the same single-reader `LogStream` as `collect` with the same batch
+validation, limits, cancellation and explicit recovery. A distinct
+method makes completion unambiguous. Keep scheduling and backpressure
+in the controller because only it knows when evidence is safely stored.
+
+Request an explicit heartbeat with the same validation as live captured
+output. Omit `once` and `start`. Opening confirms request acceptance.
+The first filesystem pass can still be pending. Return every cursor
+as a batch. An empty one can signal a quiet interval or a position
+change. Preserve file positions across batches within a response.
+
+A continuous response has no normal end. Even clean HTTP completion
+immediately after a cursor raises `ProtocolError`. A broken connection
+or timeout raises a `TransientTransportError` subclass. Neither failure
+invalidates a batch already delivered. The caller decides whether to
+resume from its last saved cursor. A new response has new file numbers.
+
+Command completion does not end observation. To finish, cancel the live
+stream, let the reader finish committing any delivered batch and join
+it before calling `collect` from the committed cursor. Apply a separate
+overall deadline to final collection. Save raw bytes or checkpoint any
+partial record with the cursor because batches can split even a UTF-8
+character. Record interpretation belongs to the caller.
+
 ### Finite file reads (Q87.4c)
 
 `client.files.read(path, *, offset=0)` opens one finite GET using the

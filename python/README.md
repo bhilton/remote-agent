@@ -5,8 +5,8 @@ release before preparing a workspace. Submit tracked commands and observe
 their outcomes, retrieve captured output, list processes, request stops
 and remove finished records. Inspect files, check disk space and compute
 checksums. Create directories, list entries, remove paths, upload files
-and resume downloads. Stream archives, follow captured output and collect
-application logs in batches.
+and resume downloads. Stream archives and follow captured output and
+application logs while commands run.
 
 ## Install
 
@@ -473,6 +473,39 @@ and 16 MiB of retained UTF-8 paths including unresolved read failures.
 The agent follows at most 256 files simultaneously. Exceeding a decoder
 limit raises `ProtocolError`.
 
+### Follow application logs continuously
+
+Use one reader for the stream. Opening confirms that the agent accepted
+the request. Its first scan may still be pending. Files that appear later
+can join the stream.
+
+```python
+from remote_agent import StreamCancelledError
+
+with agent.logs.follow(paths, cursor=before.cursor, heartbeat_seconds=5) as logs:
+    try:
+        for batch in logs:
+            save_batch(batch.events, batch.cursor)
+    except StreamCancelledError:
+        pass
+```
+
+The default heartbeat interval is 5 seconds. Choose 1 to 300 whole
+seconds and allow more time in the client or per-call `read_timeout`.
+An empty batch can repeat a quiet cursor or carry a changed position.
+Save raw bytes or checkpoint partial records with each cursor. A batch
+can split a UTF-8 character.
+
+Even a clean HTTP end raises `ProtocolError`. A broken connection or
+timeout raises a `TransientTransportError` subclass. Completed batches
+remain valid. To resume, call `follow` again with the same paths and the
+last saved cursor. File numbers start fresh in each response.
+
+Command completion leaves the stream open. Have the controlling thread
+call `logs.cancel()`, let the reader finish saving any delivered batch
+and join the reader. Then call `collect` from the last saved cursor to
+drain remaining bytes under a separate overall deadline.
+
 ## Manage tracked processes
 
 Use the process ID saved at submission whenever possible. Another worker
@@ -560,7 +593,7 @@ and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks file metadata, space,
 checksums, verified uploads, resumed reads, archive collection, log baselines,
-rotation and resume, directory operations, command
+continuous following through disconnect and rotation, directory operations, command
 execution, replay, waiting, output, deadlines, an untrusted CA and an unavailable agent. The
 [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.
