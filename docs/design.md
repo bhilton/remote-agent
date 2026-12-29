@@ -556,7 +556,9 @@ For planned loss of connectivity, the framework coordinates active tasks
 and reserves the device against new work. The task controller registers
 a bounded allowance before acknowledging the transition through a file.
 Keep the task deadline active and verify recovery according to the
-requested transition (Q100, FILE-1, LOG-2, REL-4, ADR 0056).
+requested transition. Restoring ordinary monitoring does not by itself
+permit new work. Verify recovery for the reserved attempt and transition
+independently of the task verdict (Q100, FILE-1, LOG-2, REL-4, ADR 0056).
 
 List one page per call, continuing from the returned position even
 when filters leave a page empty. A stop request returns a snapshot.

@@ -15,7 +15,7 @@ import supervision
 from callbacks import CallbackResult, Delivery, LiveWindow
 from framework import Result, Workload, WorkloadEvent
 from observer import Observer
-from remote_agent import Client, Process, StartRequest, new_request_id
+from remote_agent import AgentInfo, Client, Process, StartRequest, new_request_id
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,24 @@ def _attempt(root: str, name: str, windows: bool) -> PurePath:
     return path
 
 
+def ready_instance(
+    info: AgentInfo, expected_boot_mode: str | None, expected_containment: str | None
+) -> str | None:
+    """Return the serving instance only in the expected, ready environment."""
+    if (
+        not info.instance_id
+        or not expected_boot_mode
+        or info.boot_mode != expected_boot_mode
+        or not expected_containment
+        or info.process_containment != expected_containment
+        or not info.request_index_complete
+        or not info.process_containment_available
+        or not info.process_cleanup_ready
+    ):
+        return None
+    return info.instance_id
+
+
 def run_remote(
     *,
     client: Client,
@@ -74,16 +92,8 @@ def run_remote(
     work, raw = Workload.load_with_bytes(workload)
     info = client.inspect()
     client.require_version(info, expected_version)
-    if (
-        not info.instance_id
-        or not expected_boot_mode
-        or info.boot_mode != expected_boot_mode
-        or not expected_containment
-        or info.process_containment != expected_containment
-        or not info.request_index_complete
-        or not info.process_containment_available
-        or not info.process_cleanup_ready
-    ):
+    instance = ready_instance(info, expected_boot_mode, expected_containment)
+    if instance is None:
         raise ValueError("unexpected target environment or agent not ready")
     windows = info.os == "windows"
     parent = _attempt(remote_root, work.attempt_id, windows)
@@ -96,7 +106,7 @@ def run_remote(
     output = parent / "output"
     request = StartRequest(
         request_id=new_request_id(),
-        expected_instance_id=info.instance_id,
+        expected_instance_id=instance,
         argv=(program, "--workload", description, "--output-dir", str(output)),
         timeout_seconds=timeout_seconds,
     )

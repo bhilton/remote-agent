@@ -157,14 +157,14 @@ def test_blocked_callback(
     client.processes.start.side_effect = start
     client.processes.stop.side_effect = stop
     client.processes.wait.return_value = EXITED
-    claims: list[bool] = []
+    claims: list[float | None] = []
 
     def deliver(event: WorkloadEvent) -> None:
         if event.sequence == 2:
             assert event.phase == "live"
             blocked.set()
             assert release.wait(10)
-            claims.append(window.claim(event))
+            claims.append(window.claim_until(event, 1))
 
     finish = Delivery.finish
 
@@ -183,7 +183,7 @@ def test_blocked_callback(
         finally:
             release.set()
         result = future.result(timeout=5)
-    assert claims == [False]
+    assert claims == [None]
     assert result.deadline_expired and not result.success and result.process is EXITED
     assert result.callbacks == CallbackResult(True, 8, None)
     assert result.live_error is None and result.evidence_complete

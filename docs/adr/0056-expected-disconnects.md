@@ -62,6 +62,25 @@ A reconnected socket or agent instance ID cannot identify a power transition.
 Missing or contradictory evidence leaves recovery unverified. Apply the
 framework's recovery policy if the expected return cannot be established.
 
+### Demonstration (Q87.5a.2c)
+
+Make one decision per attempt in this example. Replaying a denied
+request after a conflict clears cannot turn it into a grant. Use a
+separate transition fixture at the live callback in the
+[installed example](../../examples/workload/installed.py). Ordinary
+progress carries no authority to disconnect. Reserve the device and
+arm monitoring before publishing the marker through the installed
+client. Keep network I/O outside the scheduling decision. A marker
+already in flight cannot be revoked. The workload bounds its own wait
+without comparing clocks across machines.
+
+Simulate health observations and transition evidence. Check the real
+agent inspection and process lookup on the return path. Match recovery
+to the reserved attempt and transition so a stale report cannot release
+a newer reservation. A recovered device can still have a failed task.
+Actual power changes and the behavior of clocks during suspension
+remain outside this example.
+
 ## Alternatives considered
 
 - A one-way notification races the device going offline.
