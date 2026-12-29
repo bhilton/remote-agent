@@ -4,12 +4,15 @@ package acceptance
 
 import (
 	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // TestPythonClient exercises one installed wheel directly and through the example.
@@ -54,10 +57,19 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 	var saved []byte
 	t.Run("commands", func(t *testing.T) {
 		covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-4", "FILE-5", "PROC-1", "PROC-2", "PROC-3",
-			"PROC-4", "LOG-1", "LOG-3", "ADR 0046", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",
+			"PROC-4", "LOG-1", "LOG-2", "LOG-3", "LOG-4", "ADR 0046", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",
 			"OPS-6", "CONN-4", "ADR 0028", "ADR 0030", "ADR 0039", "ADR 0053", "ADR 0054")
-		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "commands"}, steps()...)
+		relay, cut := interruptedLogConnection(t, a.Listen.Address)
+		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "commands", relay}, steps()...)
 		saved = runPythonCommand(t, dir, python, args...)
+		select {
+		case err := <-cut:
+			if err != nil {
+				t.Fatalf("log relay stopped before cutoff: %v", err)
+			}
+		default:
+			t.Fatal("consumer did not exercise the log relay")
+		}
 		if len(saved) == 0 {
 			t.Fatal("missing retained command identity")
 		}
@@ -74,6 +86,37 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 		covers(t, "REL-4", "PROC-2", "PROC-3", "ADR 0054")
 		runPythonCommand(t, dir, python, "-I", consumer, b.BaseURL, s.dir, "recover", string(saved))
 	}
+}
+
+// Relay the first follow request through a real TCP peer. Closing it after
+// 128 KiB cuts the 512 KiB append mid-group, well past the TLS handshake
+// and initial checkpoint. Local socket shutdown behaves differently on Windows.
+func interruptedLogConnection(t *testing.T, address string) (string, <-chan error) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	cut := make(chan error, 1)
+	go func() {
+		downstream, err := listener.Accept()
+		if err != nil {
+			cut <- err
+			return
+		}
+		defer downstream.Close()
+		upstream, err := net.DialTimeout("tcp", address, 5*time.Second)
+		if err != nil {
+			cut <- err
+			return
+		}
+		defer upstream.Close()
+		go io.Copy(upstream, downstream)
+		_, err = io.CopyN(downstream, upstream, 128<<10)
+		cut <- err
+	}()
+	return "https://" + listener.Addr().String(), cut
 }
 
 func installPythonClient(t *testing.T) (string, string) {

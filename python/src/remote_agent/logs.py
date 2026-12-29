@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from ._fields import _integer, _text
 from ._frames import FrameReader, payload_length
-from ._live import _FrameStream
+from ._live import _FrameStream, _validate_heartbeat
 from ._read import _MAX_OFFSET
 from ._transport import Transport
 from .errors import ConfigurationError, ProtocolError, RemoteAgentError
@@ -156,25 +156,28 @@ def _string(header: dict[str, object], name: str) -> str:
 
 
 class LogStream(_FrameStream[LogBatch]):
-    """Read complete batches until normal exhaustion or caller cancellation."""
+    """Read complete batches. Only finite requests can end normally."""
 
     def __init__(
         self,
         transport: Transport,
-        path: str,
+        paths: Sequence[str],
         read_timeout: float | None,
         *,
         baseline: bool = False,
-        resumed: bool = False,
+        cursor: str | None = None,
+        heartbeat: int | None = None,
     ) -> None:
+        path = _request(paths, baseline, cursor, heartbeat)
+        self._continuous = heartbeat is not None
         self._baseline = baseline
-        self._from_start = not (baseline or resumed)
+        self._from_start = not baseline and cursor is None
         self._complete = False
         self._frames = self._bytes = self._header_bytes = self._path_bytes = 0
         self._seen: set[int] = set()
         self._files: dict[int, _Position] = {}
         self._failed: set[int] = set()
-        super().__init__(transport, path, _MEDIA, None, read_timeout)
+        super().__init__(transport, path, _MEDIA, heartbeat, read_timeout)
 
     def _next_event(self, reader: FrameReader) -> LogBatch:
         events: list[LogEvent] = []
@@ -185,6 +188,8 @@ class LogStream(_FrameStream[LogBatch]):
             try:
                 header = reader.header()
             except StopIteration:
+                if self._continuous:
+                    raise ProtocolError("continuous log response ended") from None
                 if not self._complete:
                     raise ProtocolError("missing final log cursor") from None
                 raise
@@ -273,7 +278,9 @@ class LogStream(_FrameStream[LogBatch]):
         return LogRotated(number, offset)
 
 
-def _request(paths: Sequence[str]) -> str:
+def _request(
+    paths: Sequence[str], baseline: bool, cursor: str | None, heartbeat: int | None
+) -> str:
     if (
         not isinstance(paths, Sequence)
         or isinstance(paths, (str, Buffer))
@@ -285,7 +292,17 @@ def _request(paths: Sequence[str]) -> str:
         if not _valid_path(path):
             raise ConfigurationError("invalid log path")
         query.append("path=" + quote(path, safe=""))
-    return "/v1/follow?" + "&".join(query) + "&once=true"
+    query.append("once=true" if heartbeat is None else f"heartbeat_seconds={heartbeat}")
+    if baseline:
+        query.append("start=end")
+    if cursor is not None:
+        if not isinstance(cursor, str) or not cursor:
+            raise ConfigurationError("expected a nonempty log cursor")
+        try:
+            query.append("cursor=" + quote(cursor, safe=""))
+        except UnicodeEncodeError as exc:
+            raise ConfigurationError("invalid log cursor") from exc
+    return "/v1/follow?" + "&".join(query)
 
 
 class Logs:
@@ -302,16 +319,24 @@ class Logs:
         read_timeout: float | None = None,
     ) -> LogStream:
         """Drain matches from the start or resume after a retained batch."""
-        path = _request(paths)
-        if cursor is not None:
-            if not isinstance(cursor, str) or not cursor:
-                raise ConfigurationError("expected a nonempty log cursor")
-            try:
-                path += "&cursor=" + quote(cursor, safe="")
-            except UnicodeEncodeError as exc:
-                raise ConfigurationError("invalid log cursor") from exc
+        return LogStream(self._transport, paths, read_timeout, cursor=cursor)
+
+    def follow(
+        self,
+        paths: Sequence[str],
+        *,
+        cursor: str | None = None,
+        heartbeat_seconds: int = 5,
+        read_timeout: float | None = None,
+    ) -> LogStream:
+        """Observe matches continuously, yielding a batch even for quiet cursors."""
+        _validate_heartbeat(heartbeat_seconds)
         return LogStream(
-            self._transport, path, read_timeout, resumed=cursor is not None
+            self._transport,
+            paths,
+            read_timeout,
+            cursor=cursor,
+            heartbeat=heartbeat_seconds,
         )
 
     def baseline(
@@ -320,9 +345,7 @@ class Logs:
         """Record current ends or raise IncompleteBaselineError on reported errors."""
         files: list[LogFound] = []
         errors: list[LogError] = []
-        with LogStream(
-            self._transport, _request(paths) + "&start=end", read_timeout, baseline=True
-        ) as stream:
+        with LogStream(self._transport, paths, read_timeout, baseline=True) as stream:
             for batch in stream:
                 for event in batch.events:
                     if isinstance(event, LogFound):

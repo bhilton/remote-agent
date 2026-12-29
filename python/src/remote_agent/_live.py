@@ -158,6 +158,13 @@ class _FrameStream[T](Iterator[T]):
     def _next_event(self, reader: FrameReader) -> T: ...
 
 
+def _validate_heartbeat(heartbeat: int) -> None:
+    if type(heartbeat) is not int or not 1 <= heartbeat <= 300:
+        raise ConfigurationError(
+            "heartbeat_seconds must be 1 through 300 whole seconds"
+        )
+
+
 class OutputStream(_FrameStream[OutputData | OutputHeartbeat]):
     """One reader follows complete events. Another thread can call cancel()."""
 
@@ -171,10 +178,7 @@ class OutputStream(_FrameStream[OutputData | OutputHeartbeat]):
     ) -> None:
         if type(offset) is not int or not 0 <= offset <= _MAX_OFFSET:
             raise ConfigurationError("offset must be a nonnegative int64")
-        if type(heartbeat) is not int or not 1 <= heartbeat <= 300:
-            raise ConfigurationError(
-                "heartbeat_seconds must be 1 through 300 whole seconds"
-            )
+        _validate_heartbeat(heartbeat)
         self._offset = offset
         query = f"?follow=true&offset={offset}&heartbeat_seconds={heartbeat}"
         super().__init__(transport, path + query, _MEDIA, heartbeat, read_timeout)

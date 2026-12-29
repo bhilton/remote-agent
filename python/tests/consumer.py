@@ -299,6 +299,125 @@ def _file_workflow(agent: Client, instance: str, steps: list[str], root: Path) -
         files.stat(str(workspace))
 
 
+def _live_logs(
+    agent: Client, instance: str, steps: list[str], root: Path, relay: str
+) -> None:
+    log = root / "commands.ndjson"
+    paths = [str(log)]
+    block = root / "payload"
+    record = b'{"value":"' + b"z" * (512 << 10) + b'"}\n'
+    block.write_bytes(record)
+    append, rotate = root / "append", root / "rotate"
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=instance,
+        argv=[
+            *steps,
+            f"hold:{log}",
+            r"put:1\n",
+            f"await:{append}",
+            f"repeat:1:{block}",
+            "release:",
+            f"await:{rotate}",
+            f"move:{log}>{log}.1",
+            f"hold:{log}",
+            r"put:2\n",
+            "release:",
+            f"await:{root / 'done-logs'}",
+        ],
+        timeout_seconds=60,
+        grace_seconds=0,
+    )
+    saved = bytearray()
+    cursor = ""
+    rotated = False
+    deadline = monotonic() + 40
+
+    def retain(batch: LogBatch) -> None:
+        nonlocal cursor, rotated
+        assert monotonic() < deadline
+        for event in batch.events:
+            if isinstance(event, LogData):
+                saved.extend(event.data)
+            elif isinstance(event, LogRotated):
+                rotated = True
+            else:
+                assert isinstance(event, LogFound), event
+        cursor = batch.cursor
+
+    commands = agent.processes
+    pid = ""
+    try:
+        with (
+            Client(
+                relay,
+                ca=root / "agent-ca.crt",
+                cert=root / "client.crt",
+                key=root / "client.key",
+                read_timeout=10,
+            ) as observer,
+            assert_type(
+                observer.logs.follow(paths, heartbeat_seconds=1), LogStream
+            ) as logs,
+        ):
+            quiet = next(logs)
+            assert quiet.cursor and not quiet.events
+            pid = commands.start(request).id
+            while not saved:
+                retain(next(logs))
+            assert saved == b"1\n"
+            append.touch()
+            try:
+                while True:
+                    batch = next(logs)
+                    assert not batch.events
+                    retain(batch)
+            except remote_agent.AgentConnectionError:
+                pass
+
+        with agent.logs.follow(paths, cursor=cursor, heartbeat_seconds=20) as resumed:
+            expected = b"1\n" + record
+            while len(saved) < len(expected):
+                retain(next(resumed))
+            assert saved == expected
+            assert not rotated
+            rotate.touch()
+            expected += b"2\n"
+            while not rotated or len(saved) < len(expected):
+                retain(next(resumed))
+            assert saved == expected
+
+            def stop() -> None:
+                try:
+                    assert agent.inspect().instance_id == instance
+                    assert commands.get(pid).state != "finished"
+                    commands.stop(pid)
+                    assert commands.wait(pid, timeout_seconds=15).outcome == "stopped"
+                finally:
+                    resumed.cancel()
+
+            with ThreadPoolExecutor(1) as pool:
+                started = monotonic()
+                pending = pool.submit(stop)
+                try:
+                    while True:
+                        retain(next(resumed))
+                except StreamCancelledError:
+                    pass
+                pending.result()
+                assert monotonic() - started < 18, "cancel waited for heartbeat"
+        # A separate producer can write after the tracked command exits.
+        with log.open("ab") as writer:
+            writer.write(b"3\n")
+        with agent.logs.collect(paths, cursor=cursor) as drain:
+            for batch in drain:
+                retain(batch)
+        assert saved == expected + b"3\n"
+    finally:
+        if pid and commands.get(pid).state != "finished":
+            commands.stop(pid)
+
+
 def _live_output(agent: Client, instance: str, steps: list[str], root: Path) -> None:
     commands = agent.processes
     request = StartRequest(
@@ -659,6 +778,8 @@ def main() -> None:
             return
         if mode == "commands":
             assert info.instance_id
+            relay, *steps = steps
+            _live_logs(agent, info.instance_id, steps, root, relay)
             _live_output(agent, info.instance_id, steps, root)
             _file_workflow(agent, info.instance_id, steps, root)
             _commands(agent, info.instance_id, steps, root)

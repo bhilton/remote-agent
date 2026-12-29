@@ -11,6 +11,8 @@ from conftest import http_response
 from urllib3 import HTTPResponse
 
 from remote_agent import (
+    AgentConnectionError,
+    AgentTimeoutError,
     Client,
     ConfigurationError,
     IncompleteBaselineError,
@@ -171,9 +173,110 @@ def test_interrupt(client: Client, send: MagicMock, tail: bytes) -> None:
     send.assert_called_once()
 
 
-def test_cancel(client: Client, send: MagicMock) -> None:
+def test_follow(client: Client, send: MagicMock) -> None:
+    """Keep positions across quiet groups and reject even a clean HTTP end."""
+    send.return_value = _response(
+        _FOUND
+        + _DATA
+        + _END
+        + _END
+        + _frame("cursor", cursor="changed")
+        + _frame("data", file=1, offset=2, len=1)
+        + b"x"
+        + _END
+    )
+    with client.logs.follow(["/a", "/b*"]) as stream:
+        send.assert_called_once()
+        assert send.call_args.args == (
+            "GET",
+            "/v1/follow?path=%2Fa&path=%2Fb%2A&heartbeat_seconds=5",
+        )
+        assert next(stream) == LogBatch(
+            (LogFound(1, "/a", 0), LogData(1, 0, b"\xff\n", "/a")), "next"
+        )
+        assert next(stream) == LogBatch((), "next")
+        assert next(stream) == LogBatch((), "changed")
+        assert next(stream) == LogBatch((LogData(1, 2, b"x", "/a"),), "next")
+        with pytest.raises(ProtocolError):
+            next(stream)
+        assert list(stream) == []
+    assert send.return_value.closed
+
+
+def test_follow_resume(client: Client, send: MagicMock) -> None:
+    """Only the caller reopens after an interrupted batch."""
+    tail = _frame("data", file=1, offset=2, len=1) + b"x"
+    send.return_value = _response(
+        _FOUND + _DATA + _frame("cursor", cursor="+#%") + tail, abort=True
+    )
+    with client.logs.follow(["/a"]) as stream:
+        saved = next(stream)
+        with pytest.raises(AgentConnectionError):
+            next(stream)
+    send.assert_called_once()
+    send.return_value = _response(
+        _frame("found", file=1, path="/a", offset=2) + tail + _END
+    )
+    with client.logs.follow(
+        ["/a"], cursor=saved.cursor, heartbeat_seconds=300, read_timeout=310
+    ) as resumed:
+        assert send.call_args.args == (
+            "GET",
+            "/v1/follow?path=%2Fa&heartbeat_seconds=300&cursor=%2B%23%25",
+        )
+        assert send.call_args.kwargs["timeout"].read_timeout == 310
+        assert next(resumed).events == (
+            LogFound(1, "/a", 2),
+            LogData(1, 2, b"x", "/a"),
+        )
+
+
+def test_follow_open(client: Client, send: MagicMock) -> None:
+    """Validate headers immediately but defer the first read until iteration."""
+    send.return_value = http_response(200, b"", method="GET")
+    with pytest.raises(ProtocolError):
+        client.logs.follow(["/a"])
+    assert send.return_value.closed
+
+    opened = False
+
+    def chunks() -> Iterator[bytes]:
+        assert opened
+        yield _END
+        raise TimeoutError
+
+    response = send.return_value = _response(_END)
+    with (
+        patch.object(response, "read_chunked", return_value=chunks()),
+        client.logs.follow(["/a"], heartbeat_seconds=1) as stream,
+    ):
+        opened = True
+        assert next(stream) == LogBatch((), "next")
+        with pytest.raises(AgentTimeoutError):
+            next(stream)
+    assert send.call_count == 2
+
+
+def test_follow_arguments(client: Client, send: MagicMock) -> None:
+    """Require an explicit valid interval below the effective read timeout."""
+    for bad in (None, True, 0, 1.5, 301):
+        with pytest.raises(ConfigurationError):
+            client.logs.follow(
+                ["/a"], heartbeat_seconds=cast(int, bad), read_timeout=310
+            )
+    with pytest.raises(ConfigurationError):
+        client.logs.follow(["/a"], heartbeat_seconds=30)
+    with pytest.raises(ConfigurationError):
+        client.logs.follow(["/a"], read_timeout=4)
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize("continuous", [False, True])
+def test_cancel(client: Client, send: MagicMock, continuous: bool) -> None:
     """A cancellation during a group discards even a buffered final cursor."""
     response = send.return_value = _response(_END)
+
+    open_logs = client.logs.follow if continuous else client.logs.collect
 
     def chunks() -> Iterator[bytes]:
         yield _END + _FOUND + _DATA
@@ -182,7 +285,7 @@ def test_cancel(client: Client, send: MagicMock) -> None:
 
     with (
         patch.object(response, "read_chunked", return_value=chunks()),
-        client.logs.collect(["/a"]) as stream,
+        open_logs(["/a"]) as stream,
     ):
         assert next(stream) == LogBatch((), "next")
         with pytest.raises(StreamCancelledError):
