@@ -1,0 +1,3 @@
+{"version":1,"attempt_id":"fixture","sequence":1,"type":"operation_started","payload":{"operation":"write"}}
+{"version":1,"attempt_id":"fixture","sequence":2,"type":"operation_finished","payload":{"operation":"write","status":"timed_out"}}
+{"version":1,"attempt_id":"fixture","sequence":3,"type":"workload_finished","payload":{"status":"timed_out"}}

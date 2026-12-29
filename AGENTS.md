@@ -280,11 +280,14 @@ The design is in `docs/design.md`, and decisions are recorded in
   For guest non-return, finalize the host verdict before any separate
   restoration so the case can finish without the guest (ADR 0022).
 - `python/`: the typed Python client (ADR 0054). Use the root uv workspace
-  lock for both Python projects. Run the [client checks](python/README.md#development)
+  lock for all Python projects. Run the [client checks](python/README.md#development)
   including `PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$' ./acceptance`
   from the repository root. The consumer and example must use the same
   installed wheel because workspace imports can hide packaging failures.
   Go's test cache does not track the Python sources.
+- `examples/workload/`: the standalone executor and Python framework
+  share event fixtures (ADR 0055). Run the [example checks](examples/workload/README.md)
+  with Go available so the Python tests can build the real executor.
 - `examples/controller/`: Python 3.14+ consumer of the client and HTTPS
   contract (ADR 0045). Run `make all` there or use its README. Use
   public client operations except for the single-response inspection

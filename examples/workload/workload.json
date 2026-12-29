@@ -1,0 +1,5 @@
+{
+  "attempt_id": "example-001",
+  "bytes_to_write": 8388608,
+  "operation_timeout_seconds": 30
+}

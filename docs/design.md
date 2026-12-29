@@ -591,6 +591,11 @@ resume positions. Discard messages from replaced readers so a blocked
 request cannot delay the final drain or write late evidence (PROC-4,
 LOG-1 to LOG-4, ADRs 0045 and 0054).
 
+The [workload example](workload-events.md) checks that an independent
+executor and framework agree on event order, outcomes and artifacts.
+Keep workload semantics in the example. Verify local evidence before
+testing remote delivery (QA-1, PROC-2, LOG-2 to LOG-4, ADR 0055).
+
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the
 controller. Allow a request-specific read timeout for `files.checksum`

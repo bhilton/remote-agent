@@ -12,6 +12,7 @@ resolution-markers = [
 members = [
     "remote-agent-client",
     "remote-agent-controller",
+    "remote-agent-workload",
 ]
 
 [[package]]
@@ -460,6 +461,27 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "urllib3", specifier = ">=2.8.0" },
+]
+
+[[package]]
+name = "remote-agent-workload"
+version = "0.1.0"
+source = { virtual = "examples/workload" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "ruff" },
 ]
 
 [[package]]

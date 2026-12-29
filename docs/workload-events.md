@@ -1,0 +1,164 @@
+# Returning workload events to a test framework
+
+This is integration guidance for [asynchronous supervision](adr/0054-python-client.md#asynchronous-supervision)
+and LOG-1 through LOG-4. The framework owns the event format and recovery
+policy. The agent transports bytes.
+
+## Local workload example
+
+[Run the example](../examples/workload/README.md) locally with the
+standalone Go executor and Python framework (Q87.5a.1, [ADR 0055](adr/0055-workload-example.md)).
+The [controller example](../examples/controller/README.md) exercises the
+agent contract. Here the framework evaluates one attempt's evidence.
+
+### Example format
+
+The UTF-8 JSON description is at most 1 MiB and has exactly three
+unique fields. Supply an ASCII `attempt_id` of 1–64 letters, digits,
+underscores or hyphens, `bytes_to_write` from 1 through 8 MiB and
+`operation_timeout_seconds` from 1 through 300. Both numbers are integers.
+The executor takes `--workload` and `--output-dir` and creates a new
+output directory. Use a trusted parent. Never reuse a previous attempt.
+
+Each line in `events.jsonl` is a UTF-8 object terminated by LF. Require
+`version` 1, the expected `attempt_id`, integer `sequence` starting at 1
+and increasing by one, `type` and an object `payload`. Limit each line
+including LF to 16 KiB and all events to 1 MiB. Buffer bytes through LF
+before decoding. The example uses this fixed order.
+
+| Event | Payload |
+|---|---|
+| `operation_started` | `operation` is `write` |
+| `progress` | `operation` is `write`, increasing `completed_bytes` up to `total_bytes`, which equals the requested size |
+| `operation_finished` | `operation` is `write`, `status` is `passed` |
+| `operation_started` | `operation` is `verify` |
+| `measurement` | `bytes` and lowercase hexadecimal `sha256` of the file read back |
+| `artifact` | `name` is `data.bin` |
+| `operation_finished` | `operation` is `verify`, `status` is `passed` |
+| `workload_finished` | `status` is `passed` |
+
+Generate byte `i % 256` at zero-based offset `i`. Report progress after
+each 1 MiB chunk including any final partial chunk. Pause 200 ms between
+chunks so observers have opportunities to see progress. A successful
+write reaches the requested size. Either operation can instead finish
+with `failed` or `timed_out`, followed immediately by a matching terminal
+status. Failure can follow any completed chunk, even the last. Only a
+successful verification reports the measurement and artifact. A failed
+attempt need not produce an artifact. Check deadlines
+between chunks and after final I/O including close. Filesystem calls can
+block. A crash or event write failure may prevent terminal reporting.
+
+The executor exits 0 on success, 1 on reported failure or timeout and
+2 on usage or infrastructure failure. The framework reports the actual
+exit code, `workload_verdict` and `evidence_complete`. Require exactly
+one terminal record at the end, consistent outcomes and independent
+verification of the size and deterministic contents of the fixed path
+`artifacts/data.bin` against the description and measurement. Never use
+an event as a path. A fully observed explicit failure can have complete
+evidence. A known failure remains `failed` if later evidence is missing.
+An incorrect artifact fails verification. Missing or inconsistent evidence
+without a conclusive failure gives `indeterminate`. Only a complete,
+verified success with exit code 0 gives `passed`.
+
+Refuse existing output before launch. Never evaluate files after exit 2
+because creation of the directory may have failed. Treat an operation
+failure or timeout as conclusive even if the terminal line is lost. A
+matching terminal and exit 1 make that failure complete. Missing data,
+a measurement mismatch alone or an abnormal exit after a reported pass
+give incomplete, indeterminate results. Observed incorrect file contents
+give a failed verdict with incomplete evidence.
+
+## Planned remote example
+
+Q87.5a.2 uses the installed wheel to deploy the appropriate executor
+and observe the same events live. Build the executor separately from
+the wheel. Only the controller needs Python and client credentials.
+
+### One run
+
+1. The Python framework reads a sample workload description and registers
+   a typed event callback. For example, it displays progress as the executor
+   writes test data, then checks a reported byte count against the expected
+   count and the collected artifact.
+2. The Python controller uses only public APIs from the same installed
+   wheel as the existing example. It inspects the agent, checks the pinned
+   version, selects a Go binary for the reported OS and architecture and
+   creates a fresh attempt directory. It uploads the binary with execute
+   permission on Unix and the JSON workload description.
+3. A dedicated reader follows the expected `events.jsonl` path before it
+   exists. The controller starts the executor with an argument list bound
+   to the inspected agent instance. The synchronous client leaves the
+   controller free to wait, inspect or request a stop on another thread.
+4. The Go executor accepts `--workload` and `--output-dir`. It uses only
+   the standard library, runs a few fixed operations, checks local
+   operation deadlines and writes artifacts. As the sole event writer it
+   reports operation starts, progress, measurements and outcomes, then
+   writes a terminal workload record and exits with a corresponding status.
+   It needs no connection to the controller to make progress.
+5. The controller applies the [file workflow](#suggested-file-workflow)
+   below and delivers typed events to the framework. It enforces the
+   overall deadline on its own clock. After process completion it stops
+   the live reader before the final drain, then collects the artifacts.
+   The framework reports process outcome, workload verdict and evidence
+   completeness separately. A zero exit with missing evidence cannot
+   establish a pass.
+
+The event format belongs to the example. Test the Go writer and Python
+decoder against the same JSON Lines fixtures and feed actual Go output
+through the decoder. Keep the operations small enough to illustrate the
+integration without introducing a workflow language or a new agent API.
+
+### Qualification against a real agent
+
+| Scenario | What Q87.6 should verify |
+| --- | --- |
+| Normal completion | The framework observes progress before exit and receives the final measurement and artifact. |
+| Stream interruption | Disconnect partway through a record. Resume from the committed cursor and verify the assembled result has no gaps or duplicate measurements. |
+| Agent restart | Restart only the agent. Look up the original process ID and resume following. Verify a single execution and ordered results. |
+| Local timeout | The executor reports a timed-out operation even if the controller is disconnected. |
+| Overall deadline | The controller can request a stop while following and observe the final process outcome independently. |
+| Executor crash | Preserve the abnormal process outcome and identify the missing terminal record. |
+| Incomplete evidence | Detect a sequence gap or partial final line even when the process exits successfully. |
+
+## Choosing a stream
+
+For progress and per-operation results, give each execution attempt a fresh
+absolute path to an append-only file. Have one executor write it and keep it
+until the controller confirms collection. This isolates events from child
+output and ordinary diagnostics. If only the final result matters, collect
+a result file after exit and skip live observation.
+
+If the executor can dedicate captured stdout to events, keep stderr separate
+and redirect child output. [Captured output](adr/0028-output-by-offset.md)
+already has storage, byte-offset resume and a stream that ends after process
+completion and final delivery. Collect it before process history expires.
+
+For a separate file, the controller opens one [follow request](adr/0033-following-files.md)
+for the exact path, even before creation. The agent checks locally every
+250 ms while subscribed and sends the bytes over the open response.
+This interval is not a delivery deadline. Measure write-to-callback latency
+before adding a wake-up signal. A lost signal still requires catch-up from
+storage. A separate live event channel also needs a way to reconcile live
+and replayed events after a disconnect.
+
+## Suggested file workflow
+
+1. Write one UTF-8 JSON object per line with an attempt ID, increasing
+   sequence number, event type and payload. Flush for timely visibility.
+   If recovery after power loss matters, specify when writes must be
+   synced to storage. Flushing a language buffer alone cannot guarantee it.
+2. Save each complete follow group with its closing cursor. Resume from
+   the last saved cursor after a disconnect. A line can span groups, so
+   retain partial bytes with the checkpoint or rebuild them from saved data.
+3. Deliver complete records to the framework through a callback or iterator.
+   Use the attempt ID and sequence number to detect gaps and make replay
+   safe. A cursor cannot establish whether a callback took effect.
+4. Observe process completion independently. Once the writer has exited,
+   finish collection with `once=true` from the last committed cursor.
+   Check for a terminal record, sequence gaps, incomplete lines and file
+   loss. Report process outcome and event completeness separately. A quiet
+   stream cannot establish that an operation timed out.
+
+The [example controller](../examples/controller/README.md#live-output-and-logs)
+demonstrates live collection and independent recovery. The
+[Python client plan](plan.md#supported-python-client) tracks qualification.
