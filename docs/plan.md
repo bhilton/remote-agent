@@ -506,7 +506,8 @@ policies and exercise each migrated workflow against real agents.
   [hosted workflow measurements](experiments/2026-12-python-file-workflow.md).
 - [x] **Q87.5.1 — Follow captured output.** Stream stdout and stderr
   with heartbeats, resume by offset and interrupt a blocked reader
-  (PROC-4, LOG-1, LOG-3, CONN-4).
+  (PROC-4, LOG-1, LOG-3, CONN-4). See the
+  [hosted live output measurements](experiments/2026-12-python-live-output.md).
 - [ ] **Q87.5.2 — Follow application logs.** Exercise interrupted streams,
   rotation and complete cursor groups (LOG-2 to LOG-4).
   Observe an append-only event file while a command runs, resume after
