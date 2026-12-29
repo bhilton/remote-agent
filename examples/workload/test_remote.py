@@ -158,6 +158,7 @@ def test_windows(client: Mock, tmp_path: Path) -> None:
     )
     assert request.expected_instance_id == "original" and request.timeout_seconds == 10
     assert result.request_id == request.request_id and result.success
+    assert result.callbacks is None and result.live_error is None
 
 
 @pytest.mark.parametrize(

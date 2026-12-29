@@ -53,8 +53,15 @@ a native executable keyed by `("windows", "amd64")` and `job_object`.
 ```python
 from pathlib import Path
 
-from remote_agent import Client
+from framework import Progress, WorkloadEvent
 from remote import run_remote
+from remote_agent import Client
+
+
+def report(event: WorkloadEvent) -> None:
+    if isinstance(event.payload, Progress):
+        print(event.phase, event.payload.completed)
+
 
 with Client(
     "https://192.0.2.10:8443",
@@ -72,8 +79,10 @@ with Client(
         expected_boot_mode="normal",
         expected_containment="cgroup",
         timeout_seconds=60,
+        on_event=report,
     )
     print(result.request_id, result.process, result.deadline_expired, result.error)
+    print(result.live_error, result.callbacks)
     print(result.workload_verdict, result.evidence_complete, result.success)
 ```
 
@@ -81,6 +90,14 @@ Choose a fresh attempt ID and local directory for every run. Preparation
 errors propagate and can leave directories behind. Never adopt a directory
 after a lost creation reply. Only the executor creates the remote
 `output` child under the attempt ID.
+
+Omit `on_event` to collect only after exit. With a callback the controller
+allows up to `evidence_seconds` to open the follow before submission.
+One worker delivers validated events in order, including records completed
+during final collection. A live event can be stale when delivered.
+Bound callback work because the controller waits for it after collecting
+evidence. A live observation error or callback failure prevents success
+even if the workload passes. See [framework callbacks](../../docs/workload-events.md#framework-callbacks).
 
 The controller starts its clock before submission and requests a stop
 on expiry if it learns the process ID. It allows `reconciliation_seconds`

@@ -25,14 +25,15 @@ func TestPythonClient(t *testing.T) {
 	t.Run("consumer", func(t *testing.T) { pythonConsumer(t, python, consumer) })
 	t.Run("controller", func(t *testing.T) { pythonController(t, python) })
 	t.Run("workload", func(t *testing.T) {
-		covers(t, "QA-1", "SEC-5", "PROC-2", "FILE-1", "FILE-5", "LOG-2", "ADR 0055")
+		covers(t, "QA-1", "SEC-5", "PROC-2", "FILE-1", "FILE-5", "LOG-2", "LOG-3", "LOG-4", "CONN-4", "ADR 0055")
 		s := provision(t)
 		a := startWithCredentials(t, s.config(t), append(s.settings(), portableContainment)...)
 		binary := filepath.Join(t.TempDir(), "native executor.exe")
 		if err := build(binary, "../examples/workload/executor"); err != nil {
 			t.Fatal(err)
 		}
-		runPythonCommand(t, "../examples/workload", python, "-E", "-s", "installed.py", a.BaseURL, s.dir, binary, t.TempDir())
+		args := append([]string{"-E", "-s", "installed.py", a.BaseURL, s.dir, binary, t.TempDir()}, steps()...)
+		runPythonCommand(t, "../examples/workload", python, args...)
 	})
 }
 

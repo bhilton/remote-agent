@@ -1,5 +1,6 @@
 """Collect a finished executor's evidence within one independent time budget."""
 
+from contextlib import nullcontext
 from pathlib import Path, PurePath
 from queue import Empty, SimpleQueue
 from threading import Thread
@@ -45,17 +46,20 @@ def collect(
     exit_code: int | None,
     *,
     timeout_seconds: float,
+    observer: Observer | None = None,
 ) -> Result:
-    """Save evidence in a fresh local directory. Only this caller writes files."""
+    """Drain evidence, leaving a supplied live observer open for its owner."""
     unknown = Result(exit_code, "indeterminate", False)
     if exit_code == 2:
         return unknown
     deadline = monotonic() + timeout_seconds
     try:
-        with Observer(
-            client, work, remote / "events.jsonl", local / "events.jsonl"
-        ) as observer:
-            complete = observer.drain(deadline)
+        with (
+            nullcontext(observer)
+            if observer is not None
+            else Observer(client, work, remote / "events.jsonl", local / "events.jsonl")
+        ) as writer:
+            complete = writer.drain(deadline)
     except OSError:
         return unknown
 

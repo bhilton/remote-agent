@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 import supervision
+from callbacks import LiveWindow
 from remote_agent import Client, Process, StartRequest, TransportError
 from supervision import Observation, supervise
 
@@ -45,7 +46,9 @@ def test_wait_until_finished(client: Mock) -> None:
 def test_lost_start(client: Mock) -> None:
     """A lost submission cannot establish whether execution began."""
     client.processes.start.side_effect = TransportError("start lost")
-    result = supervise(client, REQUEST, reconciliation_seconds=1)
+    window = LiveWindow("fixture")
+    result = supervise(client, REQUEST, reconciliation_seconds=1, window=window)
+    assert window.closed.is_set()
     assert result.process is None and result.error and not result.deadline_expired
     client.processes.start.assert_called_once_with(REQUEST)
     client.processes.list.assert_not_called()
