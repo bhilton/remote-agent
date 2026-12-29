@@ -35,9 +35,9 @@ jobs:
           go test -count=1 -v ./... *> trace.log
           Show-Trace
           $env:PROBE_PAR = "yes"
-          foreach ($par in @(16,24)) {
+          foreach ($par in @(16,32)) {
             Write-Host "PHASE=parallel$par"
-            $env:PROBE_N = "$($par*20)"
+            $env:PROBE_N = "$($par*30)"
             go test "-parallel=$par" -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$/^trial.*/^tls$' ./acceptance *> trace.log
             Show-Trace
           }

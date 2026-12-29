@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,14 +62,38 @@ func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 	var got answer
 	var readStart, readEnd int64
 	var seen bool
+	var inspect, opening, opened, read, closed int64
+	var workers sync.WaitGroup
 	select {
 	case got = <-answered:
 	case <-time.After(200 * time.Millisecond):
 		readStart = time.Now().UnixMicro()
+		workers.Go(func() {
+			_, err := agent.Client.Agent(context.Background())
+			if err == nil {
+				inspect = time.Now().UnixMicro()
+			}
+		})
+		workers.Go(func() {
+			opening = time.Now().UnixMicro()
+			f, err := os.Open(filepath.Join(agent.StateDir, "processes", started.ID, "runner.ndjson"))
+			if err != nil {
+				return
+			}
+			opened = time.Now().UnixMicro()
+			var buf [4096]byte
+			_, err = f.Read(buf[:])
+			if err == nil {
+				read = time.Now().UnixMicro()
+			}
+			f.Close()
+			closed = time.Now().UnixMicro()
+		})
 		p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{})
 		readEnd = time.Now().UnixMicro()
 		seen = err == nil && p.FinishedAt != nil
 		got = <-answered
+		workers.Wait()
 	}
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -76,7 +101,7 @@ func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 	requireExited(t, got.process, 5)
 	delay := got.at.Sub(*got.process.FinishedAt)
 	runner, _ := os.ReadFile(filepath.Join(agent.StateDir, "processes", started.ID, "runner.log"))
-	t.Logf("PROBE %s delay=%d gate=%d finish=%d %s %sfirst=%d got=%d elapsed=%d readStart=%d readEnd=%d seen=%t", t.Name(), delay.Microseconds(), gate.UnixMicro(), got.process.FinishedAt.UnixMicro(), runner, traceStderr(agent.Stderr()), first.UnixMicro(), got.at.UnixMicro(), got.at.Sub(gate).Microseconds(), readStart, readEnd, seen)
+	t.Logf("PROBE %s delay=%d gate=%d finish=%d %s %sfirst=%d got=%d elapsed=%d readStart=%d readEnd=%d seen=%t inspect=%d opening=%d opened=%d read=%d fileClose=%d", t.Name(), delay.Microseconds(), gate.UnixMicro(), got.process.FinishedAt.UnixMicro(), runner, traceStderr(agent.Stderr()), first.UnixMicro(), got.at.UnixMicro(), got.at.Sub(gate).Microseconds(), readStart, readEnd, seen, inspect, opening, opened, read, closed)
 	t.Logf("the answer arrived %s after the process finished, %s after the wait began", delay, got.at.Sub(asked))
 	if delay > time.Second {
 		t.Errorf("the answer arrived %s after the process finished, want within one second", delay)
