@@ -517,6 +517,7 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.5.2.2 — Follow application logs continuously** (LOG-2 to LOG-4).
   Observe an append-only event file while a command runs, resume after
   a disconnect and verify independent process control during observation.
+  See the [hosted live log measurements](experiments/2026-12-python-live-logs.md).
 - [ ] **Q87.5.3 — Migrate live collection.** Use the installed wheel in
   the example controller. Preserve independent recovery and final log
   collection deadlines (PROC-4, LOG-1 to LOG-4).
