@@ -211,7 +211,9 @@ Q87.4c streams finite file reads and resumes from retained byte offsets.
 Q87.4d verifies file uploads against the size and SHA-256 in the reply.
 Q87.4e streams selected directory contents as a tar archive. Q87.4f
 uses the installed wheel for standalone transfers and a combined
-file and command workflow. Next, follow output and logs in Q87.5.
+file and command workflow. Q87.5.1 follows captured
+output with heartbeats and explicit cancellation. Next, implement log
+following in Q87.5.2 and migrate live collection in Q87.5.3.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -502,10 +504,16 @@ policies and exercise each migrated workflow against real agents.
   file workflow through the installed wheel and measure the CI cost
   (FILE-1 to FILE-5). See the
   [hosted workflow measurements](experiments/2026-12-python-file-workflow.md).
-- [ ] **Q87.5 — Follow output and logs.** Exercise interrupted streams,
-  byte offsets, rotation and complete cursor groups (PROC-4, LOG-1 to LOG-4).
+- [x] **Q87.5.1 — Follow captured output.** Stream stdout and stderr
+  with heartbeats, resume by offset and interrupt a blocked reader
+  (PROC-4, LOG-1, LOG-3, CONN-4).
+- [ ] **Q87.5.2 — Follow application logs.** Exercise interrupted streams,
+  rotation and complete cursor groups (LOG-2 to LOG-4).
   Observe an append-only event file while a command runs, resume after
   a disconnect and verify independent process control during observation.
+- [ ] **Q87.5.3 — Migrate live collection.** Use the installed wheel in
+  the example controller. Preserve independent recovery and final log
+  collection deadlines (PROC-4, LOG-1 to LOG-4).
 - [ ] **Q87.6 — Qualify the client.** Complete the example migration and
   document usage. Verify wheel coverage of all 18 current
   [HTTP operations](../api/openapi.yaml), including those outside the

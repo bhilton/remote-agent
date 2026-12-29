@@ -2,6 +2,7 @@
 
 from importlib.metadata import version
 
+from ._live import OutputData, OutputHeartbeat, OutputStream
 from ._process import CapturedOutput, InvalidOutput, Process, ProcessPage, Stop
 from ._read import ArchiveStream, ReadStream
 from ._start import Capture, StartRequest, new_request_id
@@ -13,6 +14,7 @@ from .errors import (
     ConfigurationError,
     ProtocolError,
     RemoteAgentError,
+    StreamCancelledError,
     TLSError,
     TransientTransportError,
     TransportError,
@@ -47,6 +49,9 @@ __all__ = [
     "FileListing",
     "FilesystemSpace",
     "InvalidOutput",
+    "OutputData",
+    "OutputHeartbeat",
+    "OutputStream",
     "Process",
     "ProcessPage",
     "ProtocolError",
@@ -54,6 +59,7 @@ __all__ = [
     "RemoteAgentError",
     "StartRequest",
     "Stop",
+    "StreamCancelledError",
     "TLSError",
     "TransientTransportError",
     "TransportError",

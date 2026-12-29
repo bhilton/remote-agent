@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from urllib.parse import quote, urlencode
 
+from ._live import OutputStream
 from ._process import (
     _STATES,
     Process,
@@ -150,3 +151,37 @@ class Processes:
     def stderr(self, process_id: str, *, offset: int = 0) -> ReadStream:
         """Open a snapshot of separately captured stderr at the given byte offset."""
         return ReadStream(self._transport, _path(process_id) + "/stderr", offset)
+
+    def follow_stdout(
+        self,
+        process_id: str,
+        *,
+        offset: int = 0,
+        heartbeat_seconds: int = 5,
+        read_timeout: float | None = None,
+    ) -> OutputStream:
+        """Follow captured stdout and heartbeats from a byte offset in one request."""
+        return OutputStream(
+            self._transport,
+            _path(process_id) + "/stdout",
+            offset,
+            heartbeat_seconds,
+            read_timeout,
+        )
+
+    def follow_stderr(
+        self,
+        process_id: str,
+        *,
+        offset: int = 0,
+        heartbeat_seconds: int = 5,
+        read_timeout: float | None = None,
+    ) -> OutputStream:
+        """Follow captured stderr and heartbeats from a byte offset in one request."""
+        return OutputStream(
+            self._transport,
+            _path(process_id) + "/stderr",
+            offset,
+            heartbeat_seconds,
+            read_timeout,
+        )

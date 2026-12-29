@@ -63,3 +63,7 @@ class VersionMismatchError(RemoteAgentError):
 
     def __str__(self) -> str:
         return f"expected agent version {self.expected!r}, received {self.actual!r}"
+
+
+class StreamCancelledError(RemoteAgentError):
+    """The caller interrupted a live stream."""

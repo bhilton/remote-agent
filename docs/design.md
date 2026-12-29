@@ -568,6 +568,11 @@ delivering bytes and expose the absolute end offset. The controller
 can then distinguish how much output it observed from how much it
 saved before a disconnect. Recovery is explicit.
 
+Follow captured stdout and stderr as separate streams of complete binary
+data and heartbeat events (PROC-4, LOG-1, LOG-3, ADRs 0046 and 0054).
+Resume from the bytes retained. A controller may interrupt a blocked
+reader independently of the remote command and other client operations.
+
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the
 controller. Allow a request-specific read timeout for `files.checksum`

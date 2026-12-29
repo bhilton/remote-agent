@@ -32,10 +32,14 @@ from remote_agent import (
     FileListing,
     FilesystemSpace,
     InvalidOutput,
+    OutputData,
+    OutputHeartbeat,
+    OutputStream,
     Process,
     ProcessPage,
     ReadStream,
     StartRequest,
+    StreamCancelledError,
     TLSError,
     TransientTransportError,
     UploadSourceError,
@@ -238,6 +242,71 @@ def _file_workflow(agent: Client, instance: str, steps: list[str], root: Path) -
         files.stat(str(workspace))
 
 
+def _live_output(agent: Client, instance: str, steps: list[str], root: Path) -> None:
+    commands = agent.processes
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=instance,
+        argv=[*steps, "bytes:", "err:ready", f"await:{root / 'live-release'}"],
+        timeout_seconds=60,
+        grace_seconds=0,
+    )
+    pid = commands.start(request).id
+    try:
+        with assert_type(
+            commands.follow_stdout(pid, heartbeat_seconds=1), OutputStream
+        ) as output:
+            saved = bytearray()
+            for event in output:
+                if isinstance(event, OutputData):
+                    assert event.offset == len(saved)
+                    saved.extend(event.data)
+                elif saved:
+                    assert isinstance(event, OutputHeartbeat)
+                    break
+            assert saved == bytes(range(256))
+
+        with (
+            commands.follow_stderr(pid, heartbeat_seconds=20) as errors,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            prefix = bytearray()
+            for item in errors:
+                if isinstance(item, OutputData):
+                    prefix.extend(item.data)
+                    if len(prefix) >= 5:
+                        break
+            assert prefix == b"ready"
+
+            def interrupt() -> None:
+                try:
+                    assert agent.inspect().instance_id == instance
+                finally:
+                    errors.cancel()
+
+            started = monotonic()
+            pending = pool.submit(interrupt)
+            try:
+                next(errors)
+            except StreamCancelledError:
+                pass
+            else:
+                raise AssertionError("quiet stream did not wake on cancellation")
+            pending.result()
+            assert monotonic() - started < 15, "cancel waited for heartbeat"
+            assert list(errors) == []
+
+        assert commands.get(pid).state != "finished"
+        with commands.follow_stdout(pid, offset=128) as resumed:
+            commands.stop(pid)
+            tail = b"".join(e.data for e in resumed if isinstance(e, OutputData))
+            assert tail == saved[128:]
+        assert commands.wait(pid, timeout_seconds=15).outcome == "stopped"
+    finally:
+        if commands.get(pid).state != "finished":
+            commands.stop(pid)
+
+
 def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> None:
     commands = agent.processes
 
@@ -252,6 +321,10 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
         request("bytes:", "err:problem", "exit:7"), wait_seconds=15, include_output=True
     )
     assert short.outcome == "exited" and short.exit_code == 7
+    with commands.follow_stderr(short.id, offset=3) as live:
+        assert b"".join(e.data for e in live if isinstance(e, OutputData)) == b"blem"
+    with _expect_agent_error(416, "offset_out_of_range"):
+        commands.follow_stdout(short.id, offset=257)
     expected_stdout = CapturedOutput(size=256, data=bytes(range(256)), more=False)
     expected_stderr = CapturedOutput(size=7, data=b"problem", more=False)
     assert short.stdout == expected_stdout and short.stderr == expected_stderr
@@ -282,6 +355,8 @@ def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> Non
     )
     done = commands.start(script, wait_seconds=15, include_output=True)
     assert done.exit_code == 0 and done.stdout is None and done.stderr is None
+    with _expect_agent_error(404, "output_not_captured"):
+        commands.follow_stderr(done.id)
     missing = StartRequest(
         request_id=new_request_id(),
         expected_instance_id=instance,
@@ -526,6 +601,7 @@ def main() -> None:
             return
         if mode == "commands":
             assert info.instance_id
+            _live_output(agent, info.instance_id, steps, root)
             _file_workflow(agent, info.instance_id, steps, root)
             _commands(agent, info.instance_id, steps, root)
             _output(agent, info.instance_id, steps)
