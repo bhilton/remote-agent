@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/buildinfo"
@@ -44,6 +45,14 @@ func Command(executable string, dir process.Dir, containment string) *exec.Cmd {
 // Problems that do not stop it are written to log, which the agent has
 // pointed at runner.log.
 func Run(dir process.Dir, log io.Writer) error {
+	if strings.Contains(string(dir), "TestWaitingClient") {
+		defer func() {
+			if pj == nil {
+				return
+			}
+			fmt.Fprintf(log, "append=%d write=%d sync=%d closed=%d sync_us=%d", pj.Begin.UnixMicro(), pj.Write.UnixMicro(), pj.Sync.UnixMicro(), time.Now().UnixMicro(), pj.Sync.Sub(pj.Write).Microseconds())
+		}()
+	}
 	lock, err := takeLock(dir)
 	if err != nil {
 		// Without filesystem locks the agent also leaves this process alone.
@@ -54,6 +63,8 @@ func Run(dir process.Dir, log io.Writer) error {
 	}
 	return runProcess(dir, log, launchDefault, lock, dir.HasVerdict())
 }
+
+var pj *process.Journal
 
 func runProcess(dir process.Dir, log io.Writer, launch launcher, lock *os.File, settled bool) error {
 	// An agent that found no runner for the process has given it an outcome
@@ -71,6 +82,9 @@ func runProcess(dir process.Dir, log io.Writer, launch launcher, lock *os.File, 
 	journal, err := process.OpenJournal(dir)
 	if err != nil {
 		return fmt.Errorf("runner: opening the journal: %w", err)
+	}
+	if strings.Contains(string(dir), "TestWaitingClient") {
+		pj = journal
 	}
 	defer journal.Close()
 	if err := prepareConsole(); err != nil {

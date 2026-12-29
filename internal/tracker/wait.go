@@ -2,6 +2,9 @@ package tracker
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +25,10 @@ func (t *Tracker) Wait(ctx context.Context, id string, timeout time.Duration) (*
 	// An unknown ID is refused, and a finished process is answered, before
 	// anything is remembered about the ID: a subscription is only given up
 	// when a runner ends, which for these never happens.
+	if strings.Contains(string(t.store.Dir(id)), "TestWaitingClient") {
+		enter := time.Now()
+		defer func() { fmt.Fprintf(os.Stderr, "enter=%d return=%d ", enter.UnixMicro(), time.Now().UnixMicro()) }()
+	}
 	if p, err := t.current(id); err != nil || p.Finished() {
 		return p, err
 	}

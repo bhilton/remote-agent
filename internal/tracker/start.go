@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/detach"
@@ -155,14 +156,21 @@ func (t *Tracker) startRunner(dir process.Dir) (*exec.Cmd, error) {
 // Unix.
 func (t *Tracker) reap(id string, dir process.Dir, runner *exec.Cmd) {
 	waitErr := runner.Wait()
+	reaped := time.Now()
+	var loaded time.Time
 	// Wake waiters first. Collection can block behind unrelated groups,
 	// and withdrawal checks ownership independently before removing history.
 	var err error
 	defer func() {
+		signal := time.Now()
 		t.changes.disown(id)
+		if strings.Contains(string(dir), "TestWaitingClient") {
+			fmt.Fprintf(os.Stderr, "reap=%d load=%d signal=%d ", reaped.UnixMicro(), loaded.UnixMicro(), signal.UnixMicro())
+		}
 		t.recovery.add(id, err != nil)
 	}()
 	p, err := dir.Load()
+	loaded = time.Now()
 	if err != nil {
 		t.log.Error("the records of a process cannot be read", "process_id", id, "error", err.Error())
 		return

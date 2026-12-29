@@ -2,6 +2,12 @@ package acceptance
 
 import (
 	"context"
+	"fmt"
+	"net/http/httptrace"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +19,15 @@ import (
 func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 	covers(t, "PROC-9", "ADR 0016")
 	t.Parallel()
-	bothModes(t, waitingClientLearnsOfTheEndWithinOneSecond)
+	n, _ := strconv.Atoi(os.Getenv("PROBE_N"))
+	for i := 0; i < max(n, 1); i++ {
+		t.Run(fmt.Sprintf("trial%d", i), func(t *testing.T) {
+			if os.Getenv("PROBE_PAR") != "" {
+				t.Parallel()
+			}
+			bothModes(t, waitingClientLearnsOfTheEndWithinOneSecond)
+		})
+	}
 }
 
 func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
@@ -28,9 +42,11 @@ func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 		at      time.Time
 	}
 	answered := make(chan answer, 1)
+	var first time.Time
+	ctx := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{GotFirstResponseByte: func() { first = time.Now() }})
 	asked := time.Now()
 	go func() {
-		p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
+		p, err := agent.Client.Process(ctx, started.ID, client.ProcessOptions{Wait: true, WaitTimeout: 30 * time.Second})
 		answered <- answer{p, err, time.Now()}
 	}()
 	// The request must be waiting at the agent when the process ends.
@@ -39,6 +55,7 @@ func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 		t.Fatalf("the wait answered while the process was still running: %+v, %v", early.process, early.err)
 	case <-time.After(500 * time.Millisecond):
 	}
+	gate := time.Now()
 	hold.open()
 
 	got := <-answered
@@ -47,6 +64,8 @@ func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 	}
 	requireExited(t, got.process, 5)
 	delay := got.at.Sub(*got.process.FinishedAt)
+	runner, _ := os.ReadFile(filepath.Join(agent.StateDir, "processes", started.ID, "runner.log"))
+	t.Logf("PROBE %s delay=%d gate=%d finish=%d %s %sfirst=%d got=%d elapsed=%d", t.Name(), delay.Microseconds(), gate.UnixMicro(), got.process.FinishedAt.UnixMicro(), runner, traceStderr(agent.Stderr()), first.UnixMicro(), got.at.UnixMicro(), got.at.Sub(gate).Microseconds())
 	t.Logf("the answer arrived %s after the process finished, %s after the wait began", delay, got.at.Sub(asked))
 	if delay > time.Second {
 		t.Errorf("the answer arrived %s after the process finished, want within one second", delay)
@@ -87,4 +106,16 @@ func waitAnswersAtItsTimeout(t *testing.T, mode agentMode) {
 	if took := time.Since(asked); p.State != client.StateFinished || took > 5*time.Second {
 		t.Errorf("the wait for a finished process answered after %s with state %q, want an answer at once", took, p.State)
 	}
+}
+
+func traceStderr(text string) string {
+	var out string
+	for _, f := range strings.Fields(text) {
+		for _, k := range []string{"reap=", "enter=", "return=", "load=", "signal="} {
+			if strings.HasPrefix(f, k) {
+				out += f + " "
+			}
+		}
+	}
+	return out
 }

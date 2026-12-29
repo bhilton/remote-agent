@@ -1,0 +1,43 @@
+name: Trace PROC-9
+on:
+  push:
+    branches: [codex/proc9-probe]
+permissions:
+  contents: read
+jobs:
+  trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [1, 2, 3]
+    runs-on: windows-2022
+    timeout-minutes: 14
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Trace
+        shell: bash
+        run: |
+          set -u
+          show() {
+            grep -E 'PROBE TestWaiting|--- FAIL:|^FAIL|panic:|^# ' trace.log || true
+          }
+          echo PHASE=suite
+          PROBE_N=24 go test -count=1 -v ./... >trace.log 2>&1 || echo suite-failure
+          show
+          echo PHASE=isolated
+          PROBE_N=10 go test -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$' ./acceptance >trace.log 2>&1 || echo isolated-failure
+          show
+          for par in 4 16; do
+            echo PHASE=parallel$par
+            PROBE_N=$((par*14)) PROBE_PAR=yes go test -parallel=$par -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$' ./acceptance >trace.log 2>&1 || echo parallel-failure
+            show
+          done
