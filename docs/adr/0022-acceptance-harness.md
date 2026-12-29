@@ -54,6 +54,13 @@ suite together with the unit tests.
   third-party library to do so. That library is used by the suite only.
 - Each case names the requirement IDs it covers.
 
+**Completion latency (PROC-9).** Keep the functional wait case in the
+parallel suite. Run the [portable timing case](../../acceptance/bundle/README.md#qualify-completion-latency)
+by itself on each hosted test runner. Require all five samples in each
+mode to meet [ADR 0016](0016-waiting-for-completion.md). Running it in
+the parallel suite would mix notification latency with unrelated disk
+activity.
+
 **External controller exercise (ADR 0045).** A separate invocation of
 the Go harness starts an agent with temporary credentials and runs the
 Python controller as a subprocess. Go checks its results and retains

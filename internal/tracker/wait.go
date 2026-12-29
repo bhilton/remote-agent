@@ -10,14 +10,13 @@ import (
 
 // adoptedPollInterval is how often a waiting request looks at the records of
 // a process whose runner this agent did not start, and so is not told about.
-// It keeps the promise that a waiting client learns of the end within one
-// second (PROC-9, ADR 0016).
+// This leaves time for publication and delivery within the normal
+// one-second target (PROC-9, ADR 0016).
 const adoptedPollInterval = 250 * time.Millisecond
 
 // Wait returns the process once it has finished, or as it is when the
-// timeout passes or ctx is done, whichever comes first. The answer is always
-// read from the records, so a caller that asks again after any failure
-// cannot miss the end (ADR 0016).
+// timeout passes or ctx is done, whichever comes first. Each retry reads
+// the current retained records (ADR 0016).
 func (t *Tracker) Wait(ctx context.Context, id string, timeout time.Duration) (*process.Process, error) {
 	// An unknown ID is refused, and a finished process is answered, before
 	// anything is remembered about the ID: a subscription is only given up

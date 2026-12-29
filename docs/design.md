@@ -50,8 +50,11 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **PROC-8** On Linux, processes must be able to run attached to the logged-in
   desktop session. The agent is started inside that session, so Linux needs no
   launcher.
-- **PROC-9** A client must be able to wait for a process to finish and learn
-  of it within one second, without polling at short intervals
+- **PROC-9** A client can wait for completion without polling at short
+  intervals. Under normal conditions a waiting client learns the outcome
+  within one second of `finished_at`, including time spent recording it.
+  Storage stalls, scheduling delays and slow communication can extend
+  that interval
   ([ADR 0016](adr/0016-waiting-for-completion.md)).
 - **PROC-10** A command may be given as shell text of any length, including
   redirection and pipes. The agent must pass it to the operating system's
@@ -348,8 +351,12 @@ Settled so far:
   process records, stored requests and follow cursors. Keep fixtures from
   every deployed revision (PROC-2, REL-2, REL-4, LOG-2 to LOG-4, OPS-2,
   [ADR 0021](adr/0021-repository-layout-and-client.md)).
-- Captured output is read and followed by byte offset, and a waiting client
-  is answered when the runner ends
+- Flush process events synchronously, including the final outcome, to
+  reduce the risk of losing a result on reboot (REL-1, REL-2,
+  [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)). A readable
+  outcome alone does not prove the flush succeeded.
+- Captured output is read and followed by byte offset. The agent wakes
+  waiting requests when a runner it started ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
 - Clients choose a quiet interval per request for live output and log
   following (LOG-1 to LOG-3, PROC-4). The agent sends framed output when

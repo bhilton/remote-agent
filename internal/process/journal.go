@@ -22,9 +22,8 @@ func OpenJournal(dir Dir) (*Journal, error) {
 	return &Journal{file: file}, nil
 }
 
-// Append adds one event and flushes it to disk, so that the event survives a
-// crash of the machine right after. A process has two or three events, so
-// the flushes cost little (ADR 0004 leaves only captured output unflushed).
+// Append flushes each event synchronously to reduce the risk of losing
+// evidence on reboot, even when slow storage delays notification (ADR 0004).
 func (j *Journal) Append(event Event) error {
 	line, err := json.Marshal(event)
 	if err != nil {

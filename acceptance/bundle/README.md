@@ -61,6 +61,25 @@ Keep temporary files on another volume. Run `TestFullDiskUpload`
 separately because it needs an already full destination. See the
 [guest instructions](../../docs/experiments/2026-12-ubuntu-full-state.md#repeat).
 
+## Qualify completion latency
+
+On an otherwise idle target with responsive storage and a stable clock,
+run this case alone. Use the extracted binary with the same flags on
+Windows, adding `.exe` to its name.
+
+```sh
+./suite/acceptance.test -test.v -test.count=5 -test.timeout=2m \
+    -test.run='^TestProcessCompletionLatency$' -qualify-proc9
+```
+
+Check for five passes each of `dev` and `tls`. Keep every sample from
+the verbose log, including misses. The interval starts at the recorded
+`finished_at` and includes journal publication, runner cleanup and
+delivery over loopback. Each sample must be within one second (PROC-9).
+The ordinary suite exercises the same waiting request under concurrent
+load with a watchdog for missed notification. A storage stall can
+delay completion even while the agent answers other requests.
+
 ## Running on a slow target
 
 Choose a suite timeout large enough for all selected cases. To allow

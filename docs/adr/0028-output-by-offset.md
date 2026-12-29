@@ -8,7 +8,7 @@ Captured stdout and stderr are files that the process writes itself
 ([ADR 0005](0005-processes-write-output-directly-to-files.md)). A client reads
 them as plain bytes, resumes after an interruption from the last byte it
 received, and can follow them while the process runs
-([ADR 0012](0012-http-api.md)). A waiting client must learn of the end of a
+([ADR 0012](0012-http-api.md)). A waiting client normally learns of the end of a
 process within one second ([ADR 0016](0016-waiting-for-completion.md)), and
 the agent must do next to nothing while nothing happens (PERF-1). Operating
 system file notifications are planned with log following in M3.

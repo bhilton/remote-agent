@@ -188,14 +188,15 @@ with the same body and `request_id` can change either option.
   `data`, the first 64 KiB at most as base64, and `more`. If `more` is
   true, read the rest at the offset given by the decoded byte count.
   Later writes can add bytes even when `more` is false.
-- `GET /v1/processes/{id}?wait=finished&timeout=60` answers as soon as the
-  process finishes, and within one second of it.
+- `GET /v1/processes/{id}?wait=finished&timeout=60` normally delivers
+  completion within one second of `finished_at`, including the time to
+  record the outcome ([ADR 0016](adr/0016-waiting-for-completion.md)).
 - `timeout` is in whole seconds, 60 when it is left out and at most 3600.
 - If the timeout passes first, the process can still be `accepted` or
   `running`. The client asks again.
-- The answer is always the current state read from disk, so a client that
-  reconnects after any failure cannot miss the completion.
-- A wait that does not answer by its timeout means the agent is unreachable.
+- Storage, scheduling or communication can delay a reply past the wait
+  timeout. If the reply is lost, look up the same process ID. The delay
+  alone cannot establish the outcome or whether the agent is reachable.
 
 Start request:
 ```json

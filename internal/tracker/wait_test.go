@@ -4,25 +4,23 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
 )
 
-// promptness is the promise of PROC-9: a waiting client learns of the end
-// within one second of it.
-const promptness = time.Second
-
-// requirePrompt fails the test when the wait was answered later than
-// promised after the time the records give for the end.
-func requirePrompt(t *testing.T, p *process.Process, answered time.Time) {
+// Wait can return a record without an error on either timeout or
+// cancellation. Neither is evidence that completion woke the waiter.
+func requireWaitExit(t *testing.T, f *fixture, id string, code int64) {
 	t.Helper()
-	if !p.Finished() {
-		t.Fatalf("the wait was answered with a process that is %s", p.State)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	finished, err := f.Wait(ctx, id, 30*time.Second)
+	if err != nil || ctx.Err() != nil || !finished.Finished() {
+		t.Fatalf("Wait = %+v, %v, watchdog: %v", finished, err, ctx.Err())
 	}
-	if late := answered.Sub(p.FinishedAt); late > promptness {
-		t.Errorf("the wait was answered %s after the process finished, want within %s", late, promptness)
-	}
+	requireExited(t, finished, code)
 }
 
 // A wait that is already open when the process ends is answered by the end
@@ -34,17 +32,11 @@ func TestWaitIsAnsweredWhenTheProcessEnds(t *testing.T) {
 	f.waitRunning(p.ID)
 
 	time.AfterFunc(50*time.Millisecond, gate.open)
-	finished, err := f.Wait(context.Background(), p.ID, 10*time.Minute)
-	answered := time.Now()
-	if err != nil {
-		t.Fatal(err)
-	}
-	requirePrompt(t, finished, answered)
-	requireExited(t, finished, 5)
+	requireWaitExit(t, f, p.ID, 5)
 }
 
 // After an agent restart the runner is not this agent's child, so nothing
-// announces its end. The wait must still be answered within the promise.
+// announces its end. The new tracker must discover the outcome by polling.
 func TestWaitIsAnsweredForAProcessOfAnEarlierAgent(t *testing.T) {
 	earlier := newFixture(t)
 	gate := earlier.gate()
@@ -53,13 +45,7 @@ func TestWaitIsAnsweredForAProcessOfAnEarlierAgent(t *testing.T) {
 
 	restarted := fixtureAt(t, earlier.root, "")
 	time.AfterFunc(50*time.Millisecond, gate.open)
-	finished, err := restarted.Wait(context.Background(), p.ID, 10*time.Minute)
-	answered := time.Now()
-	if err != nil {
-		t.Fatal(err)
-	}
-	requirePrompt(t, finished, answered)
-	requireExited(t, finished, 6)
+	requireWaitExit(t, restarted, p.ID, 6)
 }
 
 func TestWaitForAFinishedProcessAnswersAtOnce(t *testing.T) {
@@ -67,14 +53,80 @@ func TestWaitForAFinishedProcessAnswersAtOnce(t *testing.T) {
 	p := f.start(standIn("exit:0"))
 	f.waitFinished(p.ID)
 
-	began := time.Now()
-	finished, err := f.Wait(context.Background(), p.ID, 10*time.Minute)
-	if err != nil || !finished.Finished() {
-		t.Fatalf("Wait = %+v, %v", finished, err)
+	requireWaitExit(t, f, p.ID, 0)
+}
+
+// A runner can finish after subscription but before Wait selects on
+// the channel. The signal must still be observable at that point.
+func TestCompletionBeforeSelect(t *testing.T) {
+	c := newChanges()
+	c.own(leftID)
+	changed, owned := c.next(leftID)
+	if !owned {
+		t.Fatal("subscription missed runner ownership")
 	}
-	if took := time.Since(began); took > promptness {
-		t.Errorf("the wait for a finished process took %s", took)
+	c.disown(leftID)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("subscription missed the runner's exit")
 	}
+}
+
+func TestWaitForRunnerNotification(t *testing.T) {
+	t.Run("owned", func(t *testing.T) { testRunnerNotification(t, true) })
+	t.Run("adopted", func(t *testing.T) { testRunnerNotification(t, false) })
+}
+
+func testRunnerNotification(t *testing.T, owned bool) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		dir := left(t, f.root, "", true)
+		unlock, err := dir.LockRunner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		if owned {
+			f.changes.own(leftID)
+		}
+
+		var result *process.Process
+		var waitErr error
+		go func() {
+			result, waitErr = f.Wait(t.Context(), leftID, 30*time.Second)
+		}()
+		synctest.Wait()
+		if result != nil || waitErr != nil {
+			t.Fatalf("wait returned before completion: %+v, %v", result, waitErr)
+		}
+		journal, err := process.OpenJournal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer journal.Close()
+		if err := journal.Append(process.Exited(time.Now().UTC(), 5)); err != nil {
+			t.Fatal(err)
+		}
+
+		if owned {
+			// Publication alone must not wake a wait for our own runner.
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if result != nil || waitErr != nil {
+				t.Fatalf("owned wait returned before notification: %+v, %v", result, waitErr)
+			}
+			f.changes.disown(leftID)
+		} else {
+			// A slower poll must not silently extend the PROC-9 budget.
+			time.Sleep(min(adoptedPollInterval, time.Second))
+		}
+		synctest.Wait()
+		if waitErr != nil || result == nil || !result.Finished() {
+			t.Fatalf("wait after notification or first adopted poll: %+v, %v", result, waitErr)
+		}
+		requireExited(t, result, 5)
+	})
 }
 
 // At its timeout a wait answers with the process as it is. The client then
