@@ -216,8 +216,9 @@ output with heartbeats and explicit cancellation. Q87.5.2.1 records baselines
 and collects complete application log batches. Q87.5.2.2 follows logs
 continuously with explicit recovery and cancellation. Q87.5.3 uses the
 installed wheel for live collection in the example. Q87.5a.1 runs the
-standalone workload locally and evaluates its evidence. Next, deploy
-and follow it remotely in Q87.5a.2 before qualifying the client in Q87.6.
+standalone workload locally and evaluates its evidence. Q87.5a.2a deploys
+and supervises it remotely and collects final evidence. Live workload
+observation remains in Q87.5a.2b before client qualification in Q87.6.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -527,10 +528,12 @@ policies and exercise each migrated workflow against real agents.
   [standalone example](workload-events.md#local-workload-example), check
   shared fixtures in Go and Python and verify the generated artifact
   independently (QA-1, ADR 0055).
-- [ ] **Q87.5a.2 — Demonstrate a workload remotely.** Use the installed
-  wheel to deploy the Go executor, deliver typed events to the framework
-  and collect artifacts. Document remote execution and reconnecting
-  (PROC-2, FILE-1, FILE-5, LOG-2 to LOG-4).
+- [x] **Q87.5a.2a — Run a workload remotely.** Deploy the executor
+  with the installed wheel, enforce a controller deadline and collect
+  final events and artifacts (PROC-2, PROC-5, PROC-6, FILE-1, FILE-5, QA-1).
+- [ ] **Q87.5a.2b — Observe the workload live.** Deliver typed events
+  with attempt and sequence identity. Demonstrate reconnect and final
+  drain without blocking supervision (LOG-2 to LOG-4, QA-1).
 - [ ] **Q87.6 — Qualify the client.** Document usage. Verify wheel
   coverage of all 18 current
   [HTTP operations](../api/openapi.yaml), including those outside the

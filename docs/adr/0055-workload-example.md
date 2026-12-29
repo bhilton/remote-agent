@@ -27,7 +27,28 @@ on the controller. Report the process result, workload verdict and evidence
 completeness separately. Independently check the expected artifact before
 declaring a pass.
 
+### Remote execution (Q87.5a.2a)
+
+Keep a synchronous remote entry point in the workload example. Accept a
+caller-owned client and use only public wheel operations. Keep the local
+path independent of that package. The controller owns deployment, its
+execution deadline and reconciliation. These policies belong to the
+framework because a lost submission can leave work running, and only
+the controller knows the assignment and recovery policy (ADR 0054).
+
+Preserve the request ID, process snapshot if known, deadline decision,
+workload verdict and evidence completeness. A stop can produce exit zero
+(ADR 0031). Never infer overall success from a workload verdict alone.
+Use the [remote workflow](../workload-events.md#remote-execution) for
+readiness, submission and bounded evidence collection. Reuse final
+collection when adding live observation in Q87.5a.2b.
+
 ## Alternatives considered
+
+- Extending the generic controller example would mix workload-specific
+  event and artifact rules into a demonstration of transport recovery.
+- Relying on the agent timer alone would let a stalled target clock
+  delay the controller's recovery decision.
 
 - A scripted transport test would miss disagreements between the writer
   and the consumer about event boundaries, outcomes or artifact content.

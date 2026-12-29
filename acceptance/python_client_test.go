@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// TestPythonClient exercises one installed wheel directly and through the example.
+// TestPythonClient exercises one installed wheel directly and through both examples.
 func TestPythonClient(t *testing.T) {
 	covers(t, "CONN-4", "SEC-5", "OPS-8", "QA-1", "ADR 0054")
 	if os.Getenv("PYTHON_CLIENT_INTEGRATION") != "1" {
@@ -24,6 +24,16 @@ func TestPythonClient(t *testing.T) {
 	python, consumer := installPythonClient(t)
 	t.Run("consumer", func(t *testing.T) { pythonConsumer(t, python, consumer) })
 	t.Run("controller", func(t *testing.T) { pythonController(t, python) })
+	t.Run("workload", func(t *testing.T) {
+		covers(t, "QA-1", "SEC-5", "PROC-2", "FILE-1", "FILE-5", "LOG-2", "ADR 0055")
+		s := provision(t)
+		a := startWithCredentials(t, s.config(t), append(s.settings(), portableContainment)...)
+		binary := filepath.Join(t.TempDir(), "native executor.exe")
+		if err := build(binary, "../examples/workload/executor"); err != nil {
+			t.Fatal(err)
+		}
+		runPythonCommand(t, "../examples/workload", python, "-E", "-s", "installed.py", a.BaseURL, s.dir, binary, t.TempDir())
+	})
 }
 
 // Compare every observation available on this platform with the Go client's.
