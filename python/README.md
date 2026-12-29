@@ -4,8 +4,8 @@ Use `remote_agent` to inspect an assigned agent over HTTPS and check its
 release before preparing a workspace. Submit tracked commands and observe
 their outcomes, retrieve captured output, list processes, request stops
 and remove finished records. Inspect files, check disk space and compute
-checksums. Create directories, list entries, remove paths and resume
-file reads. [Uploads, archives and live output and log
+checksums. Create directories, list entries, remove paths, upload files
+and resume downloads. [Archives and live output and log
 following](../docs/plan.md#supported-python-client) are planned.
 
 ## Install
@@ -98,6 +98,42 @@ The agent reads the entire file for `checksum()` without sending progress.
 Allow enough read timeout for that operation. Use `FileChecksum.size`
 with its SHA-256 digest because the file can change after `stat()`.
 A missing path raises `AgentError` with code `file_not_found`.
+
+## Upload a file
+
+Pass bytes for small inputs. The target creates missing directories only
+when you request it.
+
+```python
+result = agent.files.write("/work/config.json", b'{"runs": 3}', create_parents=True)
+print(result.info.path, result.created, result.sha256)
+```
+
+For larger files, open the local source in binary mode. Supply the number
+of bytes to read from its current position. The client leaves it open.
+
+```python
+import os
+from pathlib import Path
+
+with Path("test-program").open("rb") as source:
+    result = agent.files.write(
+        "/work/test-program", source, size=os.fstat(source.fileno()).st_size, mode=0o755
+    )
+```
+
+On Unix, omitting `mode` preserves existing permissions and gives a
+new file mode `0o644`. Windows ignores this option. Each call sends one full file
+and checks the returned size and SHA-256 against the bytes sent. Keep
+the source stable. When deploying a pinned release, also check the
+digest against your trusted release manifest before using the binary.
+
+`UploadSourceError` indicates a local read failure or an invalid or
+short source. An inconsistent success response raises `ProtocolError`.
+A lost reply can follow a successful replacement. Only retry if you
+control the destination and can supply identical content and options
+from the beginning. A retry may report replacement even if the first
+request created the file.
 
 ## Resume a file download
 
@@ -353,6 +389,7 @@ subclasses. Keep inspection failures separate from a version mismatch.
 | `TLSError` | TLS handshake or certificate verification failed |
 | `TransportError` | Communication failed |
 | `TransientTransportError` | A communication failure that may clear, including `AgentConnectionError` and `AgentTimeoutError` |
+| `UploadSourceError` | The local reader failed to provide the requested bytes |
 | `ProtocolError` | The reply could not be interpreted safely |
 | `AgentError` | The agent returned an HTTP error with `status`, `code` and `message` |
 | `VersionMismatchError` | The supplied snapshot differs from the expected release |
@@ -389,7 +426,7 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks file metadata, space,
-checksums, resumed reads, directory operations, command execution, replay, waiting,
-output, deadlines, an untrusted CA and an unavailable agent. The
+checksums, verified uploads, resumed reads, directory operations, command
+execution, replay, waiting, output, deadlines, an untrusted CA and an unavailable agent. The
 [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.

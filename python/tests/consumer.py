@@ -36,7 +36,9 @@ from remote_agent import (
     StartRequest,
     TLSError,
     TransientTransportError,
+    UploadSourceError,
     VersionMismatchError,
+    WriteResult,
     new_request_id,
 )
 
@@ -68,6 +70,41 @@ def _files(agent: Client, root: Path) -> None:
     path.unlink()
     with _expect_agent_error(404, "file_not_found"):
         agent.files.stat(target)
+
+
+def _write_file(agent: Client, root: Path) -> None:
+    path = root / "uploads" / "input +#%& 雪.bin"
+    target = f"{root}/./uploads/{path.name}"
+    created = assert_type(
+        agent.files.write(target, b"", create_parents=True, mode=0o750), WriteResult
+    )
+    assert created.created and created.info.path == str(path)
+    assert created.info.mode == (None if sys.platform == "win32" else "0750")
+    assert created.info.size == 0 and created.sha256 == hashlib.sha256(b"").hexdigest()
+
+    payload = bytes(range(256)) * 1025
+    with BytesIO(b"!" + payload + b"suffix") as source:
+        source.seek(1)
+        result = assert_type(
+            agent.files.write(target, source, size=len(payload)), WriteResult
+        )
+        assert source.read() == b"suffix"
+    assert not result.created and result.info.size == len(payload)
+    assert result.sha256 == hashlib.sha256(payload).hexdigest()
+    assert result.info.mode == created.info.mode
+
+    # A short local source must not publish the prefix over a good file.
+    try:
+        agent.files.write(target, BytesIO(b"short"), size=10)
+    except UploadSourceError:
+        pass
+    else:
+        raise AssertionError("expected premature EOF")
+    with agent.files.read(target) as stream:
+        assert b"".join(stream) == payload
+    # The aborted PUT may still be removing its temporary sibling.
+    # Leave the directory for harness teardown.
+    path.unlink()
 
 
 def _read_file(agent: Client, root: Path) -> None:
@@ -419,6 +456,7 @@ def main() -> None:
             _files(agent, root)
             _directories(agent, root)
             _read_file(agent, root)
+            _write_file(agent, root)
             return
         if mode == "commands":
             assert info.instance_id

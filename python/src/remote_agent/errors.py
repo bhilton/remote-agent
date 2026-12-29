@@ -12,6 +12,10 @@ class ConfigurationError(RemoteAgentError):
     """The client configuration, credentials or current state prevent a call."""
 
 
+class UploadSourceError(RemoteAgentError):
+    """The local reader could not supply the requested upload bytes."""
+
+
 class TLSError(RemoteAgentError):
     """The TLS session failed or the peer could not be authenticated."""
 

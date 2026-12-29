@@ -256,6 +256,33 @@ source stability, verification, persistence and retry policy. A separate
 stat or checksum cannot make a read atomic and would add work to every
 transfer. Leave following and archive delivery to their own protocols.
 
+### Verified uploads (Q87.4d)
+
+Use `client.files.write(path, source, *, create_parents=False, mode=None)`
+for bytes. A binary reader requires the additional keyword `size`
+(FILE-1, FILE-2, ADR 0032). This lets a controller write small inputs
+directly and stream a larger artifact without passing local paths to
+the client. Read exactly that many bytes from the current position,
+without seeking or closing the reader. The caller owns source stability
+and can check a recovery deadline in its reader.
+
+Send one PUT with a known Content-Length, including zero. Limit chunks
+to 64 KiB and hash them as they pass. A short read may yield more data
+on the next call. Premature EOF, invalid chunks and local I/O failures
+raise non-transient `UploadSourceError`. Preserve cancellation. Treat
+mode as an integer from 0 through 0o777. Omission leaves permissions
+to the target. Windows ignores mode.
+
+For creation (201) and replacement (200), check the consumed byte count
+and SHA-256 against the declared size and returned metadata. Reject an
+inconsistent success with `ProtocolError`. Return a frozen `WriteResult`
+with `info` (FileInfo), `created` and `sha256`. A second checksum request
+would read the entire file again and might see a later replacement.
+
+A failure can follow publication. Leave recovery to the caller, who
+must control the destination and supply identical bytes and options
+from the beginning on any retry. Never remove a destination on failure.
+
 ### Asynchronous supervision
 
 An application can manage its own subprocesses and continue after
