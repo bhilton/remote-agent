@@ -33,6 +33,65 @@ second. Expect executor exit 1, verdict `failed` and complete evidence.
 A missing terminal event would leave that observed timeout conclusive
 but its evidence incomplete.
 
+## Run through an agent
+
+Use the [installed client wheel](../../python/README.md#install) on the
+controller. Assign a stable target independently because the agent CA can
+authenticate more than one machine. Choose trusted directories on both
+ends. Build for the assigned OS and architecture, for example from the
+repository root in a Unix shell.
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o executor-linux-amd64 ./examples/workload/executor
+```
+
+Run this Python in `examples/workload` with the wheel installed. Supply
+your endpoint, certificate paths, exact deployed version and expected
+environment. On Windows use an absolute drive path such as `r"C:\jobs"`,
+a native executable keyed by `("windows", "amd64")` and `job_object`.
+
+```python
+from pathlib import Path
+
+from remote_agent import Client
+from remote import run_remote
+
+with Client(
+    "https://192.0.2.10:8443",
+    ca=Path("agent-ca.pem"),
+    cert=Path("client.pem"),
+    key=Path("client-key.pem"),
+) as client:
+    result = run_remote(
+        client=client,
+        workload=Path("workload.json"),
+        executors={("linux", "amd64"): Path("../../executor-linux-amd64")},
+        remote_root="/var/tmp/jobs",
+        output_dir=Path("evidence-001"),
+        expected_version="1.2.3",
+        expected_boot_mode="normal",
+        expected_containment="cgroup",
+        timeout_seconds=60,
+    )
+    print(result.request_id, result.process, result.deadline_expired, result.error)
+    print(result.workload_verdict, result.evidence_complete, result.success)
+```
+
+Choose a fresh attempt ID and local directory for every run. Preparation
+errors propagate and can leave directories behind. Never adopt a directory
+after a lost creation reply. Only the executor creates the remote
+`output` child under the attempt ID.
+
+The controller starts its clock before submission and requests a stop
+on expiry if it learns the process ID. It allows `reconciliation_seconds`
+(default 10) to resolve outstanding work after expiry. A lost reply can
+leave a command running. Keep the request ID and last snapshot for
+recovery and avoid resubmission. After confirmed completion the framework
+collects events and the artifact with a separate `evidence_seconds` budget
+(default 30). Check `success` because even a stopped process can exit zero.
+The caller manages retained files and process records. See the
+[remote workflow](../../docs/workload-events.md#remote-execution).
+
 ## Checks
 
 Run these from `examples/workload` with Go on PATH. The Python suite builds

@@ -68,9 +68,49 @@ a measurement mismatch alone or an abnormal exit after a reported pass
 give incomplete, indeterminate results. Observed incorrect file contents
 give a failed verdict with incomplete evidence.
 
-## Planned remote example
+## Remote execution
 
-Q87.5a.2 uses the installed wheel to deploy the appropriate executor
+Use a stable, independently assigned target and trusted directories.
+Before remote writes, require an exact agent version, expected boot mode
+and containment, a serving instance ID and affirmative request index,
+containment availability and cleanup readiness. Select a binary from
+an explicit OS and architecture inventory. Use absolute target paths
+without glob syntax. Reserve a new local evidence directory and an
+exclusive remote attempt parent. Never adopt an existing directory or
+one whose creation was uncertain. Only the executor creates its output
+child. Upload the validated description and native executable.
+
+Start the monotonic execution budget before submission. Submit once
+with a fresh request ID bound to the inspected instance. Preserve that
+identity when a response is lost. Without a process ID, report
+uncertainty to the caller. Never submit again on expiry. Keep
+blocking network calls off the deadline path. At expiry request a stop
+if the process ID is known or becomes known during bounded reconciliation.
+Acceptance of a stop request does not prove termination. Require a
+finished process snapshot, including when the stop call itself returns
+one. Report unresolved work for external recovery. An agent timeout
+is an additional safeguard when
+the controller disappears.
+
+After confirmed completion, give evidence its own collection budget.
+Collect the exact event path from the beginning with `logs.collect`.
+Require one file at contiguous offsets and normal stream exhaustion.
+Preserve complete records even if a later batch is lost. Only the
+caller publishes evidence so late results cannot change it. Read the fixed
+artifact only within the size bound and publish it locally only after
+clean transfer completion. An interrupted download leaves incomplete
+evidence. A confirmed incorrect file is a failure.
+
+Preserve the process outcome, optional exit code, cleanup status and
+controller deadline separately from the workload verdict. Overall success
+requires an ordinary zero exit, no controller expiry, a passed verdict
+and complete evidence. Unconfirmed cleanup prevents success. Require
+confirmed cleanup for a cgroup command with the default child policy. Retain
+attempt files and the process record for the caller to manage.
+
+### Planned live observation
+
+Q87.5a.2b uses the installed wheel to deploy the appropriate executor
 and observe the same events live. Build the executor separately from
 the wheel. Only the controller needs Python and client credentials.
 

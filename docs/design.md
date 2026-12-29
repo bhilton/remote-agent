@@ -594,7 +594,10 @@ LOG-1 to LOG-4, ADRs 0045 and 0054).
 The [workload example](workload-events.md) checks that an independent
 executor and framework agree on event order, outcomes and artifacts.
 Keep workload semantics in the example. Verify local evidence before
-testing remote delivery (QA-1, PROC-2, LOG-2 to LOG-4, ADR 0055).
+testing remote delivery. Use the installed wheel to deploy the executor
+after checking the agent version, supervise execution on the controller clock and
+reconcile process outcome independently of collected evidence (QA-1,
+SEC-5, PROC-2, PROC-5, PROC-6, FILE-1, FILE-5, LOG-2 to LOG-4, ADR 0055).
 
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the
@@ -859,6 +862,14 @@ evidence for each.
   during shutdown (Q88). Still open are operator control
   after unit stop, a user unit, a desktop session
   (PROC-8, Q62) and real hardware. Needed by M7.
+- **Q100** How should a workload coordinate an expected disconnect
+  with the controller before sleep, hibernation or reboot? The controller
+  decides whether an unresponsive device is allowed. A flushed event
+  can still be undelivered when the device goes offline. When should
+  the controller preauthorize a bounded outage or acknowledge a
+  request during execution? How should it verify the return of the same
+  assigned target? Account for concurrent tests and distinguish a
+  resumed process from a new boot (ADRs 0023 and 0054).
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system

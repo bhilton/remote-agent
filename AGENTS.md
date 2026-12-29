@@ -282,7 +282,7 @@ The design is in `docs/design.md`, and decisions are recorded in
 - `python/`: the typed Python client (ADR 0054). Use the root uv workspace
   lock for all Python projects. Run the [client checks](python/README.md#development)
   including `PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$' ./acceptance`
-  from the repository root. The consumer and example must use the same
+  from the repository root. The consumer and both examples must use the same
   installed wheel because workspace imports can hide packaging failures.
   Go's test cache does not track the Python sources.
 - `examples/workload/`: the standalone executor and Python framework

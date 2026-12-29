@@ -472,6 +472,7 @@ source = { virtual = "examples/workload" }
 dev = [
     { name = "mypy" },
     { name = "pytest" },
+    { name = "remote-agent-client" },
     { name = "ruff" },
 ]
 
@@ -481,6 +482,7 @@ dev = [
 dev = [
     { name = "mypy" },
     { name = "pytest" },
+    { name = "remote-agent-client", editable = "python" },
     { name = "ruff" },
 ]
 

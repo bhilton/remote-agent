@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Never
@@ -40,6 +40,11 @@ class Workload:
     @classmethod
     def load(cls, path: Path) -> Workload:
         """Validate the description independently of the executor."""
+        return cls.load_with_bytes(path)[0]
+
+    @classmethod
+    def load_with_bytes(cls, path: Path) -> tuple[Workload, bytes]:
+        """Return the workload and the exact validated bytes for upload."""
         with path.open("rb") as source:
             raw = source.read(CHUNK + 1)
         if len(raw) <= CHUNK:
@@ -57,7 +62,7 @@ class Workload:
                     and type(timeout) is int
                     and 1 <= timeout <= 300
                 ):
-                    return cls(name, size, timeout)
+                    return cls(name, size, timeout), raw
         raise ValueError("invalid workload description")
 
 
@@ -170,7 +175,7 @@ def decode(chunks: Iterable[bytes], attempt_id: str) -> Iterator[Event]:
 class Result:
     """Keep an observed failure even when evidence is incomplete."""
 
-    exit_code: int
+    exit_code: int | None
     workload_verdict: Literal["passed", "failed", "indeterminate"]
     evidence_complete: bool
 
@@ -205,8 +210,19 @@ def _operations(events: Iterator[Event], size: int) -> Finished | Measurement:
     return event
 
 
-def evaluate(work: Workload, output: Path, exit_code: int) -> Result:
-    """Only a consistent terminal event, exit and verified file can prove success."""
+def evaluate(
+    work: Workload,
+    output: Path,
+    exit_code: int | None,
+    *,
+    events_complete: bool = True,
+    download: Callable[[], bool] | None = None,
+) -> Result:
+    """Require consistent events, exit and verified file for success.
+
+    If supplied, download saves the artifact, returns False on confirmed
+    size mismatch and raises OSError when transfer is incomplete.
+    """
     incomplete = Result(exit_code, "indeterminate", False)
     # Exit 2 includes failure to create the directory. It may belong to another run.
     if exit_code == 2:
@@ -218,18 +234,26 @@ def evaluate(work: Workload, output: Path, exit_code: int) -> Result:
             if isinstance(outcome, Finished):
                 incomplete = Result(exit_code, "failed", False)
                 terminal = next(events) == Terminal(outcome.status)
-                complete = terminal and next(events, None) is None and exit_code == 1
+                complete = (
+                    events_complete
+                    and terminal
+                    and next(events, None) is None
+                    and exit_code == 1
+                )
                 return Result(exit_code, "failed", complete)
 
             # A damaged terminal record cannot erase conclusive artifact corruption.
             size = work.bytes_to_write
+            if download is not None and not download():
+                return Result(exit_code, "failed", False)
             with (output / "artifacts/data.bin").open("rb") as source:
                 data = source.read(size + 1)
             expected = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
             if data != expected:
                 return Result(exit_code, "failed", False)
             if (
-                next(events) == Terminal("passed")
+                events_complete
+                and next(events) == Terminal("passed")
                 and next(events, None) is None
                 and exit_code == 0
                 and outcome == Measurement(size, hashlib.sha256(data).hexdigest())

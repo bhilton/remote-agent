@@ -7,4 +7,7 @@ requires-python = ">=3.14"
 package = false
 
 [dependency-groups]
-dev = ["mypy", "pytest", "ruff"]
+dev = ["mypy", "pytest", "ruff", "remote-agent-client"]
+
+[tool.uv.sources]
+remote-agent-client = { workspace = true }

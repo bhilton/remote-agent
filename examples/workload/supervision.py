@@ -1,0 +1,95 @@
+"""Supervise one remote attempt on the controller's clock."""
+
+from dataclasses import dataclass
+from queue import Empty, Queue
+from threading import Event, Thread
+from time import monotonic
+
+from remote_agent import Client, Process, RemoteAgentError, StartRequest
+
+
+@dataclass(frozen=True)
+class Observation:
+    """Last process snapshot and any unresolved uncertainty about completion."""
+
+    process: Process | None
+    deadline_expired: bool
+    error: str | None
+
+
+def supervise(
+    client: Client, request: StartRequest, *, reconciliation_seconds: float
+) -> Observation:
+    """Submit once and allow a fixed interval after expiry to confirm completion."""
+    if request.timeout_seconds is None:
+        raise ValueError("execution timeout required")
+    deadline = monotonic() + request.timeout_seconds
+    cutoff = deadline + reconciliation_seconds
+    replies: Queue[Process | RemoteAgentError] = Queue()
+    done = Event()
+
+    def submit() -> None:
+        if monotonic() >= deadline:
+            replies.put(RemoteAgentError("deadline expired before submission"))
+            return
+        try:
+            replies.put(client.processes.start(request))
+        except RemoteAgentError as exc:
+            replies.put(exc)
+
+    def stop(process_id: str) -> None:
+        try:
+            replies.put(client.processes.stop(process_id))
+        except RemoteAgentError as exc:
+            replies.put(exc)
+
+    def observe(process_id: str, until: float) -> None:
+        while not done.is_set() and monotonic() < until:
+            try:
+                snapshot = client.processes.wait(process_id)
+            except RemoteAgentError as exc:
+                replies.put(exc)
+                # Only lookups by known ID are safe to repeat.
+                done.wait(0.25)
+                continue
+            replies.put(snapshot)
+            if snapshot.state == "finished":
+                return
+
+    # Inactivity timeouts cannot bound a whole call. Only the caller decides
+    # what to retain, so blocked workers can safely outlive this attempt.
+    Thread(target=submit, daemon=True).start()
+    process = None
+    error = None
+    try:
+        for expired, until in ((False, deadline), (True, cutoff)):
+            observing = False
+            while True:
+                # A delayed wakeup can exhaust both budgets. Still request
+                # a stop once, even when no time remains to observe it.
+                if expired and process is not None and not observing:
+                    Thread(target=stop, args=(process.id,), daemon=True).start()
+                remaining = until - monotonic()
+                if remaining <= 0:
+                    break
+                if process is not None and not observing:
+                    Thread(
+                        target=observe, args=(process.id, until), daemon=True
+                    ).start()
+                    observing = True
+                    continue
+                try:
+                    reply = replies.get(timeout=remaining)
+                except Empty:
+                    break
+                if isinstance(reply, RemoteAgentError):
+                    error = str(reply)
+                    if process is None:
+                        return Observation(None, monotonic() >= deadline, error)
+                else:
+                    process = reply
+                    if process.state == "finished":
+                        return Observation(process, monotonic() >= deadline, None)
+        return Observation(process, True, error or "completion unknown")
+    finally:
+        done.set()
