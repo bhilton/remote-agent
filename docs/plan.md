@@ -486,7 +486,8 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.4c — Read files.** Stream a bounded snapshot and resume from
   a byte offset (FILE-1, FILE-2). See the [hosted read measurements](experiments/2026-12-python-file-reads.md).
 - [x] **Q87.4d — Upload files.** Verify size and digest and leave retry
-  decisions to the caller (FILE-1, FILE-2).
+  decisions to the caller (FILE-1, FILE-2). See the
+  [hosted upload measurements](experiments/2026-12-python-file-writes.md).
 - [ ] **Q87.4e — Collect archives.** Stream a directory archive from the
   beginning (FILE-4).
 - [ ] **Q87.4f — Migrate transfers.** Exercise the example and framework
