@@ -2,11 +2,45 @@
 
 import sys
 from pathlib import Path
+from time import monotonic
 
 import remote_agent
 from framework import Progress, Workload, decode
+from observer import Observer
 from remote import RemoteResult, run_remote
 from remote_agent import Client, VersionMismatchError
+
+
+def _handoff(client: Client, target: Path, local: Path) -> None:
+    """Finish a split record after retiring the live reader."""
+    work = Workload("fixture", 3, 10)
+    raw = Path("testdata/success.jsonl").read_bytes()
+    lines = raw.splitlines(keepends=True)
+    prefix = lines[0] + lines[1] + lines[2][:12]
+    path = target / "events.jsonl"
+    saved = local / "events.jsonl"
+    local.mkdir()
+    with Observer(client, work, path, saved) as observer:
+        deadline = monotonic() + 15
+        observer.follow(deadline)
+        # This harness owns both sides. Append in place to retain file identity.
+        path.write_bytes(prefix)
+        while observer.offset < len(prefix):
+            if not observer.receive(deadline):
+                raise AssertionError("live prefix unavailable") from observer.live_error
+        assert saved.read_bytes() == prefix
+        assert [e.sequence for e in observer.events] == [1, 2]
+        assert observer.events[1].payload == Progress(3, 3)
+        observer.stop()
+        with path.open("ab") as stream:
+            stream.write(raw[len(prefix) :])
+        complete = observer.drain(monotonic() + 15)
+        assert complete
+        assert observer.live_error is None
+        assert [e.sequence for e in observer.events] == list(range(1, 9))
+        assert all(e.attempt_id == work.attempt_id for e in observer.events)
+        assert [e.phase for e in observer.events] == ["live"] * 2 + ["final"] * 6
+    assert saved.read_bytes() == raw
 
 
 def main() -> None:
@@ -64,6 +98,7 @@ def main() -> None:
         assert sum(isinstance(e, Progress) for e in events) == 8
         data = (local / "artifacts/data.bin").read_bytes()
         assert data == bytes(range(256)) * 32768
+        _handoff(client, target, Path(scratch) / "handoff")
 
 
 if __name__ == "__main__":

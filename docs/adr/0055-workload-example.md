@@ -41,9 +41,40 @@ workload verdict and evidence completeness. A stop can produce exit zero
 (ADR 0031). Never infer overall success from a workload verdict alone.
 Use the [remote workflow](../workload-events.md#remote-execution) for
 readiness, submission and bounded evidence collection. Reuse final
-collection when adding live observation in Q87.5a.2b.
+collection for both modes.
+
+### Live evidence (Q87.5a.2b.1)
+
+Use a single writer for the live stream and final drain (LOG-2 to LOG-4,
+QA-1, ADRs 0033 and 0054). Follow the exact path before it exists.
+Opening must succeed within the setup budget. It confirms acceptance
+of the request. File access can still fail. A reader hands complete
+batches to the writer. Only the writer can advance the cursor, after
+saving the corresponding bytes. Keep the offset, partial line and
+validation state across responses within one controller lifetime.
+Process even empty cursor updates. Match the path and committed offset
+again when a new response assigns its own file numbers. Require the
+file to be found during the final drain even when no new bytes arrive.
+
+Retry transient observation failures with bounded backoff. Never
+resubmit a command or silently discard a checkpoint. Retire a reader
+before cancellation and ignore its late results. A blocked open must
+not prevent final collection under a separate deadline. Report a live
+failure independently of whether the drain recovers the evidence.
+Require a clean end to the drain. Detected loss, replacement, truncation
+or conflicting offsets leave evidence incomplete.
+
+Share event order checks with local evaluation. Keep the attempt ID and
+sequence number on each validated record. The phase records where its
+terminating newline arrived. Even a live record can be stale (ADR 0056).
+Keep previously observed failures when later evidence is incomplete.
+The collector is internal to the example. Callback delivery follows in
+Q87.5a.2b.2.
 
 ## Alternatives considered
+
+- Independent live and final downloads would require reconciling two
+  histories and could repeat events at the handoff.
 
 - Extending the generic controller example would mix workload-specific
   event and artifact rules into a demonstration of transport recovery.
