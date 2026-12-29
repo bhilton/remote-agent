@@ -3,13 +3,14 @@
 import hashlib
 import json
 from dataclasses import FrozenInstanceError
+from http.client import IncompleteRead
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from urllib3 import HTTPResponse
+from urllib3 import HTTPResponse, exceptions
 
 import remote_agent
 from remote_agent import (
@@ -121,7 +122,19 @@ def test_options(client: Client, send: MagicMock, options: dict[str, Any]) -> No
 
 @pytest.mark.parametrize(
     "bad",
-    [b"", None, "x", bytearray(b"x"), b"xx", OSError(), TimeoutError(), ValueError()],
+    [
+        b"",
+        None,
+        "x",
+        bytearray(b"x"),
+        b"xx",
+        OSError(),
+        TimeoutError(),
+        ValueError(),
+        EOFError(),
+        IncompleteRead(b"x"),
+        exceptions.ProtocolError(),
+    ],
 )
 def test_source_error(client: Client, send: MagicMock, bad: object) -> None:
     """A failed second read is a local failure even for a timeout."""

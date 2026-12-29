@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from ._fields import _integer, _text, _timestamp
 from ._read import ReadStream
-from ._transport import Transport
+from ._transport import _NETWORK_ERRORS, Transport
 from .errors import AgentError, ConfigurationError, ProtocolError, UploadSourceError
 
 
@@ -210,10 +210,11 @@ class Files:
             nonlocal remaining
             while remaining:
                 limit = min(remaining, 65536)
-                # urllib3 would classify a local OSError as a transport failure.
+                # A reader can itself use HTTP. Its failure says nothing about
+                # the agent connection and must not trigger a transport retry.
                 try:
                     chunk = source.read(limit)
-                except (OSError, ValueError) as exc:
+                except (EOFError, ValueError, *_NETWORK_ERRORS) as exc:
                     raise UploadSourceError("upload read failed") from exc
                 if not isinstance(chunk, bytes) or len(chunk) > limit:
                     raise UploadSourceError("invalid upload chunk")
