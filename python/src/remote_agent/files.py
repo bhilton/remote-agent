@@ -1,14 +1,17 @@
 """Manage files and filesystem capacity on the target."""
 
+import hashlib
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TypeGuard
+from io import BytesIO, Reader
+from typing import TypeGuard, overload
 from urllib.parse import quote
 
 from ._fields import _integer, _text, _timestamp
 from ._read import ReadStream
 from ._transport import Transport
-from .errors import AgentError, ConfigurationError, ProtocolError
+from .errors import AgentError, ConfigurationError, ProtocolError, UploadSourceError
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -21,6 +24,15 @@ class FileInfo:
     modified_at: str
     mode: str | None = None
     error: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WriteResult:
+    """Metadata, creation status and verified digest from one upload."""
+
+    info: FileInfo
+    created: bool
+    sha256: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -119,6 +131,19 @@ def _info(data: object, *, listing: bool = False, recursive: bool = False) -> Fi
     )
 
 
+def _upload_query(path: str, create_parents: bool, mode: int | None) -> str:
+    query = _query(path)
+    if not isinstance(create_parents, bool):
+        raise ConfigurationError("create_parents must be a boolean")
+    if create_parents:
+        query += "&create_parents=true"
+    if mode is not None:
+        if type(mode) is not int or not 0 <= mode <= 0o777:
+            raise ConfigurationError("mode must be an integer from 0 to 0o777")
+        query += f"&mode={mode:04o}"
+    return query
+
+
 class Files:
     """Manage target paths through the owning client's HTTPS connection pool."""
 
@@ -131,6 +156,84 @@ class Files:
         Keep the source stable across requests and resume from bytes saved.
         """
         return ReadStream(self._transport, "/v1/files/content" + _query(path), offset)
+
+    @overload
+    def write(
+        self,
+        path: str,
+        source: bytes,
+        *,
+        create_parents: bool = False,
+        mode: int | None = None,
+    ) -> WriteResult: ...
+
+    @overload
+    def write(
+        self,
+        path: str,
+        source: Reader[bytes],
+        *,
+        size: int,
+        create_parents: bool = False,
+        mode: int | None = None,
+    ) -> WriteResult: ...
+
+    def write(
+        self,
+        path: str,
+        source: bytes | Reader[bytes],
+        *,
+        size: int | None = None,
+        create_parents: bool = False,
+        mode: int | None = None,
+    ) -> WriteResult:
+        """Create or replace a file and verify the bytes sent in one request.
+
+        Supply size for a reader, which stays open at the position reached.
+        A failed exchange can follow publication on the target.
+        """
+        query = _upload_query(path, create_parents, mode)
+        if isinstance(source, bytes):
+            if size is not None:
+                raise ConfigurationError("omit size for bytes")
+            size = len(source)
+            source = BytesIO(source)
+        elif not callable(getattr(source, "read", None)):
+            raise ConfigurationError("expected bytes or a binary reader")
+        if type(size) is not int or not 0 <= size < 2**63:
+            raise ConfigurationError("size must be a nonnegative int64")
+
+        remaining = size
+        digest = hashlib.sha256()
+
+        def body() -> Iterator[bytes]:
+            nonlocal remaining
+            while remaining:
+                limit = min(remaining, 65536)
+                # urllib3 would classify a local OSError as a transport failure.
+                try:
+                    chunk = source.read(limit)
+                except (OSError, ValueError) as exc:
+                    raise UploadSourceError("upload read failed") from exc
+                if not isinstance(chunk, bytes) or len(chunk) > limit:
+                    raise UploadSourceError("invalid upload chunk")
+                if not chunk:
+                    raise UploadSourceError("premature end of upload source")
+                remaining -= len(chunk)
+                digest.update(chunk)
+                yield chunk
+
+        status, data = self._transport.upload("/v1/files/content" + query, body(), size)
+        info = _info(data)
+        sha256 = _text(data, "sha256")
+        if (
+            info.type != "file"
+            or remaining
+            or info.size != size
+            or sha256 != digest.hexdigest()
+        ):
+            raise ProtocolError("upload verification failed")
+        return WriteResult(info=info, created=status == 201, sha256=sha256)
 
     def stat(self, path: str) -> FileInfo:
         """Describe the target of an absolute path, following symbolic links."""

@@ -16,9 +16,17 @@ from .errors import (
     TLSError,
     TransientTransportError,
     TransportError,
+    UploadSourceError,
     VersionMismatchError,
 )
-from .files import DirectoryResult, FileChecksum, FileInfo, FileListing, FilesystemSpace
+from .files import (
+    DirectoryResult,
+    FileChecksum,
+    FileInfo,
+    FileListing,
+    FilesystemSpace,
+    WriteResult,
+)
 from .inspection import AgentInfo
 
 __version__ = version("remote-agent-client")
@@ -48,7 +56,9 @@ __all__ = [
     "TLSError",
     "TransientTransportError",
     "TransportError",
+    "UploadSourceError",
     "VersionMismatchError",
+    "WriteResult",
     "__version__",
     "new_request_id",
 ]

@@ -150,6 +150,19 @@ class Transport:
         status, reply = self._request("POST", path, _MAX_JSON, success, body)
         return status, _object(reply)
 
+    def upload(
+        self, path: str, body: Iterator[bytes], size: int
+    ) -> tuple[int, dict[str, object]]:
+        """Send one fixed-length binary body and keep the creation status."""
+        headers = {
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(size),
+        }
+        status, reply = self._request(
+            "PUT", path, _MAX_JSON, (200, 201), body, headers=headers
+        )
+        return status, _object(reply)
+
     def remove(self, path: str) -> None:
         """Require an empty HTTP 204 response for removal."""
         _, reply = self._request("DELETE", path, _MAX_JSON, (204,))
@@ -162,10 +175,14 @@ class Transport:
         path: str,
         limit: int,
         success: tuple[int, ...] = (200,),
-        body: bytes | None = None,
+        body: bytes | Iterator[bytes] | None = None,
+        *,
+        headers: dict[str, str] | None = None,
     ) -> tuple[int, bytes]:
+        if headers is None and isinstance(body, bytes):
+            headers = {"Content-Type": "application/json"}
         with transport_errors():
-            response = self._open(method, path, body)
+            response = self._open(method, path, body, headers)
             return _reply(response, limit, success)
 
     def open_binary(self, path: str) -> BaseHTTPResponse:
@@ -176,12 +193,18 @@ class Transport:
                 _reply(response, _MAX_JSON, ())
             return response
 
-    def _open(self, method: str, path: str, body: bytes | None) -> BaseHTTPResponse:
+    def _open(
+        self,
+        method: str,
+        path: str,
+        body: bytes | Iterator[bytes] | None,
+        headers: dict[str, str] | None = None,
+    ) -> BaseHTTPResponse:
         return self._pool.urlopen(
             method,
             path,
             body=body,
-            headers={"Content-Type": "application/json"} if body is not None else None,
+            headers=headers,
             retries=False,
             redirect=False,
             preload_content=False,
