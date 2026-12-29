@@ -72,6 +72,46 @@ def _files(agent: Client, root: Path) -> None:
         agent.files.stat(target)
 
 
+def _measure(agent: Client, root: Path) -> None:
+    import statistics
+    import tracemalloc
+
+    elapsed = []
+    for _ in range(10):
+        begin = monotonic()
+        _write_file(agent, root)
+        elapsed.append((monotonic() - begin) * 1000)
+    print(f"EXERCISE median_ms={statistics.median(elapsed):.3f}", file=sys.stderr)
+
+    path = root / "bench.bin"
+    source = root / "source.bin"
+    block = bytes(range(256)) * 4096
+    for mib in (8, 128):
+        expected = hashlib.sha256()
+        with source.open("wb") as target:
+            for _ in range(mib):
+                target.write(block)
+                expected.update(block)
+        rates = []
+        size = mib * len(block)
+        for trial in range(5):
+            with source.open("rb") as reader:
+                if trial == 4:
+                    tracemalloc.start()
+                start = monotonic()
+                result = agent.files.write(str(path), reader, size=size)
+                seconds = monotonic() - start
+                if trial == 4:
+                    peak = tracemalloc.get_traced_memory()[1]
+                    tracemalloc.stop()
+                elif trial:
+                    rates.append(round(mib / seconds, 2))
+                assert reader.tell() == result.info.size == size
+                assert result.sha256 == expected.hexdigest()
+        assert agent.files.checksum(str(path)).sha256 == expected.hexdigest()
+        print(f"MEASURE mib={mib} rates={rates} peak_bytes={peak}", file=sys.stderr)
+
+
 def _write_file(agent: Client, root: Path) -> None:
     path = root / "uploads" / "input +#%& 雪.bin"
     target = f"{root}/./uploads/{path.name}"
@@ -456,7 +496,7 @@ def main() -> None:
             _files(agent, root)
             _directories(agent, root)
             _read_file(agent, root)
-            _write_file(agent, root)
+            _measure(agent, root)
             return
         if mode == "commands":
             assert info.instance_id
