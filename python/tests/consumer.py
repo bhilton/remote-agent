@@ -32,6 +32,13 @@ from remote_agent import (
     FileListing,
     FilesystemSpace,
     InvalidOutput,
+    LogBaseline,
+    LogBatch,
+    LogData,
+    LogFound,
+    LogRotated,
+    LogStream,
+    LogTruncated,
     OutputData,
     OutputHeartbeat,
     OutputStream,
@@ -57,6 +64,56 @@ def _expect_agent_error(status: int, code: str) -> Iterator[None]:
         assert (exc.status, exc.code) == (status, code)
     else:
         raise AssertionError(f"expected HTTP {status} with {code}")
+
+
+def _logs(agent: Client, root: Path) -> None:
+    log = root / "app +%.log"
+    paths = [str(root / "*.absent"), str(log)]
+    empty = assert_type(agent.logs.baseline([str(root / "*.absent")]), LogBaseline)
+    assert empty.cursor and not empty.files
+    with agent.logs.collect([str(root / "*.absent")], cursor=empty.cursor) as stream:
+        assert [batch.events for batch in stream] == [()]
+
+    log.write_bytes(b"history")
+    baseline = agent.logs.baseline(paths)
+    (original,) = baseline.files
+    assert isinstance(original, LogFound) and original.offset == 7
+    with log.open("ab") as writer:
+        writer.write(b"tail")
+    log.rename(root / "app.old")
+    payload = bytes(range(256)) * 8192
+    log.write_bytes(payload)
+    # Both files can be announced under the same path while the old one drains.
+    with assert_type(
+        agent.logs.collect(paths, cursor=baseline.cursor), LogStream
+    ) as logs:
+        first = assert_type(next(logs), LogBatch)
+    old, new = (e for e in first.events if isinstance(e, LogFound))
+    assert old.path == new.path == str(log) and old.file != new.file
+    assert LogRotated(old.file, 11) in first.events
+    data = [e for e in first.events if isinstance(e, LogData)]
+    assert all(e.path == str(log) for e in data)
+    assert b"".join(e.data for e in data if e.file == old.file) == b"tail"
+    prefix = b"".join(e.data for e in data if e.file == new.file)
+    assert 0 < len(prefix) < len(payload)
+    with agent.logs.collect(paths, cursor=first.cursor) as resumed:
+        batches = list(resumed)
+    assert (
+        prefix
+        + b"".join(
+            e.data for batch in batches for e in batch.events if isinstance(e, LogData)
+        )
+        == payload
+    )
+
+    log.write_bytes(b"x")
+    with agent.logs.collect(paths, cursor=batches[-1].cursor) as truncated:
+        found, reset, chunk = (e for batch in truncated for e in batch.events)
+    assert isinstance(found, LogFound) and found.offset == len(payload)
+    assert reset == LogTruncated(found.file)
+    assert isinstance(chunk, LogData) and chunk.offset == 0 and chunk.data == b"x"
+    with _expect_agent_error(400, "invalid_cursor"):
+        agent.logs.collect(paths, cursor="!")
 
 
 def _files(agent: Client, root: Path) -> None:
@@ -593,6 +650,7 @@ def main() -> None:
             _recover(agent, steps[0])
             return
         if mode == "files":
+            _logs(agent, root)
             _files(agent, root)
             _directories(agent, root)
             _read_file(agent, root)

@@ -27,10 +27,21 @@ def _header(line: bytearray) -> dict[str, object]:
     return fields
 
 
+def payload_length(header: dict[str, object]) -> int:
+    """Validate lengths even on frames the caller will skip."""
+    if "len" not in header and header["event"] != "data":
+        return 0
+    length = _integer(header, "len", 1)
+    if length > 65536:
+        raise ProtocolError("invalid frame payload length")
+    return length
+
+
 class FrameReader:
     """Read headers separately so invalid events fail before awaiting more bytes."""
 
     def __init__(self, chunks: Iterator[bytes]) -> None:
+        self.header_bytes = 0
         self._chunks = chunks
         self._chunk = b""
         self._pos = 0
@@ -52,6 +63,7 @@ class FrameReader:
             line.extend(self._chunk[self._pos : stop])
             self._pos = stop
             if end >= 0:
+                self.header_bytes = len(line)
                 return _header(line)
         if line:
             raise ProtocolError("incomplete frame header")

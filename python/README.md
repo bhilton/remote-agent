@@ -5,8 +5,8 @@ release before preparing a workspace. Submit tracked commands and observe
 their outcomes, retrieve captured output, list processes, request stops
 and remove finished records. Inspect files, check disk space and compute
 checksums. Create directories, list entries, remove paths, upload files
-and resume downloads. [Archives and live output and log
-following](../docs/plan.md#supported-python-client) are planned.
+and resume downloads. Stream archives, follow captured output and collect
+application logs in batches.
 
 ## Install
 
@@ -424,6 +424,55 @@ this way. If cancellation was requested during open, check the worker's
 stop flag immediately after opening. Neither cancelling nor closing a
 stream stops the command. Observe its outcome separately with `wait()`.
 
+## Collect application logs
+
+Pass a sequence of 1 to 64 absolute target paths or wildcard patterns.
+Include rotated names in a pattern when they matter. A file that appears
+and disappears between observations can go unseen. Resume checks up to
+the last 256 delivered bytes, so earlier edits alone can go undetected.
+
+```python
+paths = ["/var/log/app.log*"]
+before = agent.logs.baseline(paths)
+if not any(file.path == "/var/log/app.log" for file in before.files):
+    raise RuntimeError("required log missing")
+
+# Run the workload, then save each batch and cursor together.
+with agent.logs.collect(paths, cursor=before.cursor) as logs:
+    for batch in logs:
+        save_batch(batch.events, batch.cursor)
+```
+
+Here `save_batch` is your controller's durable write. A baseline records
+each file's end individually and skips history. Check required files
+before starting work because an unreadable wildcard directory can look
+empty. A reported problem raises `IncompleteBaselineError` with all
+`LogError` observations in `errors` and no usable cursor.
+
+Omit `cursor` to collect from the beginning. Keep even empty batches,
+which can advance the cursor. Resume explicitly with the last saved
+opaque cursor on the same target and paths. A refused cursor raises
+`AgentError`. Only normal exhaustion confirms completion. Interruption
+discards the unfinished batch. A busy writer can prevent exhaustion.
+Both calls accept `read_timeout` in seconds for inactivity and default
+to the client's timeout. Set your own overall deadline and use
+`logs.cancel()` from another thread after opening, as for live output.
+
+Within a response, track `LogFound` and `LogRenamed` by file number.
+`LogData` carries raw bytes, offset and the last announced path. Two
+files may share a name during rotation. `LogRotated` and `LogRemoved`
+give final offsets. Review `LogLost`, `LogTruncated` and `LogError` for
+gaps. After a numbered error, reading may resume or the file may be
+retired silently.
+
+The decoder limits each group to 65,536 frames, 16 MiB of JSON headers
+(4 MiB per line) and strictly less than 1 MiB plus 64 KiB of payload
+(64 KiB per frame). These limits include skipped frames and apply across
+the entire baseline. Each response allows 65,536 distinct file numbers
+and 16 MiB of retained UTF-8 paths including unresolved read failures.
+The agent follows at most 256 files simultaneously. Exceeding a decoder
+limit raises `ProtocolError`.
+
 ## Manage tracked processes
 
 Use the process ID saved at submission whenever possible. Another worker
@@ -471,6 +520,8 @@ subclasses. Keep inspection failures separate from a version mismatch.
 | `TLSError` | TLS handshake or certificate verification failed |
 | `TransportError` | Communication failed |
 | `TransientTransportError` | A communication failure that may clear, including `AgentConnectionError` and `AgentTimeoutError` |
+| `IncompleteBaselineError` | The agent reported problems recording log positions |
+| `StreamCancelledError` | A caller cancelled the stream |
 | `UploadSourceError` | The local reader failed to provide the requested bytes |
 | `ProtocolError` | The reply could not be interpreted safely |
 | `AgentError` | The agent returned an HTTP error with `status`, `code` and `message` |
@@ -508,7 +559,8 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks file metadata, space,
-checksums, verified uploads, resumed reads, archive collection, directory operations, command
+checksums, verified uploads, resumed reads, archive collection, log baselines,
+rotation and resume, directory operations, command
 execution, replay, waiting, output, deadlines, an untrusted CA and an unavailable agent. The
 [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.
