@@ -1,7 +1,7 @@
 """Follow a single captured process stream with application heartbeats."""
 
 from collections.abc import Iterator
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from threading import Lock
 from types import TracebackType
@@ -9,6 +9,7 @@ from typing import Self
 
 from urllib3.response import BaseHTTPResponse
 
+from . import _tls
 from ._frames import FrameReader
 from ._read import _CHUNK_SIZE, _MAX_OFFSET, _length
 from ._transport import Transport, transport_errors
@@ -118,6 +119,8 @@ class OutputStream(Iterator[OutputData | OutputHeartbeat]):
             if self._reader is None or self._cancelled:
                 return
             self._cancelled = True
+            if _tls.WINDOWS:
+                return
             # Closing a buffered reader from here can deadlock on its read lock.
             # Even if the socket has already gone, discard buffered events.
             with suppress(OSError, ValueError, RuntimeError):
@@ -142,7 +145,12 @@ class OutputStream(Iterator[OutputData | OutputHeartbeat]):
             raise StopIteration
         try:
             self._check_cancelled()
-            with transport_errors():
+            with (
+                _tls.live_check.set(self._check_cancelled)
+                if _tls.WINDOWS
+                else nullcontext(),
+                transport_errors(),
+            ):
                 event = self._next_event(self._reader)
             self._check_cancelled()
             return event

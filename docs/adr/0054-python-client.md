@@ -272,7 +272,12 @@ JSON on an error status because a proxy can send an endless stream.
 
 Use `cancel()` from another thread to interrupt observation after open.
 Keep the connection out of reuse so shutdown cannot affect a later
-request. Reader-side `close()` and context exit release resources.
+request. On Windows, socket shutdown can leave a TLS read waiting for
+the peer until the next heartbeat or timeout. During live iteration,
+check cancellation locally at short intervals below the buffered reader.
+Preserve the original inactivity deadline across those checks. Other
+platforms wake the reader by shutting down the response socket.
+Reader-side `close()` and context exit release resources.
 Neither operation stops the command. Cancellation cannot interrupt
 application code or opening the request.
 

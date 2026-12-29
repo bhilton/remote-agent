@@ -2,7 +2,11 @@
 
 import re
 import ssl
+import sys
+from collections.abc import Buffer, Callable
+from contextvars import ContextVar
 from pathlib import Path
+from time import monotonic
 
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -14,6 +18,38 @@ _CERTIFICATE = re.compile(
 )
 
 
+WINDOWS = sys.platform == "win32"
+live_check: ContextVar[Callable[[], None] | None] = ContextVar(
+    "live_check", default=None
+)
+
+
+class _LiveSocket(ssl.SSLSocket):
+    # Windows shutdown can leave TLS waiting for the peer. Catch short
+    # timeouts here because SocketIO permanently rejects reads after one.
+    def recv_into(
+        self, buffer: Buffer, nbytes: int | None = None, flags: int = 0
+    ) -> int:
+        check = live_check.get()
+        timeout = self.gettimeout()
+        if check is None or not timeout:
+            return super().recv_into(buffer, nbytes, flags)
+        deadline = monotonic() + timeout
+        try:
+            while True:
+                check()
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("TLS read timed out")
+                self.settimeout(min(remaining, 0.1))
+                try:
+                    return super().recv_into(buffer, nbytes, flags)
+                except TimeoutError:
+                    continue
+        finally:
+            self.settimeout(timeout)
+
+
 def _reject_password() -> str:
     # Without a callback OpenSSL may prompt the worker's controlling terminal.
     raise ConfigurationError("client key must be unencrypted")
@@ -22,6 +58,8 @@ def _reject_password() -> str:
 def tls_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
     """Trust only the supplied CA bundle, including trusted intermediates."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if WINDOWS:
+        context.sslsocket_class = _LiveSocket
     context.check_hostname = False  # The controller owns target assignment (ADR 0008).
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     try:

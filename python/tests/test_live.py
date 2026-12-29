@@ -278,6 +278,7 @@ def test_pending_cancel(
     waiting = Event()
     with (
         patch.object(response, "read1", side_effect=read),
+        patch("remote_agent._tls.WINDOWS", False),
         patch.object(response, "shutdown", side_effect=wake.set) as shutdown,
         patch.object(response, "close", wraps=response.close) as close,
         ThreadPoolExecutor(1) as pool,
@@ -328,6 +329,7 @@ def test_cancel_at_eof(client: Client, send: MagicMock) -> None:
 
     with (
         patch.object(response, "read_chunked", return_value=finish()),
+        patch("remote_agent._tls.WINDOWS", False),
         patch.object(response, "shutdown", side_effect=wake.set),
         ThreadPoolExecutor(1) as pool,
         client.processes.follow_stdout("p") as stream,
