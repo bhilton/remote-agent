@@ -24,20 +24,21 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Trace
-        shell: bash
+        shell: pwsh
         run: |
-          set -u
-          show() {
-            grep -E 'PROBE TestWaiting|--- FAIL:|^FAIL|panic:|^# ' trace.log || true
+          function Show-Trace {
+            Write-Host "go result $LASTEXITCODE"
+            Get-Content trace.log | Select-String 'PROBE TestWaiting|--- FAIL:|^FAIL|panic:|^# |process_script_test.go:|process_wait_test.go:.*want within' | ForEach-Object { Write-Host $_.Line }
           }
-          echo PHASE=suite
-          PROBE_N=24 go test -count=1 -v ./... >trace.log 2>&1 || echo suite-failure
-          show
-          echo PHASE=isolated
-          PROBE_N=10 go test -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$' ./acceptance >trace.log 2>&1 || echo isolated-failure
-          show
-          for par in 4 16; do
-            echo PHASE=parallel$par
-            PROBE_N=$((par*14)) PROBE_PAR=yes go test -parallel=$par -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$' ./acceptance >trace.log 2>&1 || echo parallel-failure
-            show
-          done
+          Write-Host PHASE=suite
+          $env:PROBE_N = "32"
+          go test -count=1 -v ./... *> trace.log
+          Show-Trace
+          $env:PROBE_PAR = "yes"
+          foreach ($par in @(16,24)) {
+            Write-Host "PHASE=parallel$par"
+            $env:PROBE_N = "$($par*20)"
+            go test "-parallel=$par" -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$/^trial.*/^tls$' ./acceptance *> trace.log
+            Show-Trace
+          }
+          exit 0

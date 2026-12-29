@@ -58,14 +58,25 @@ func waitingClientLearnsOfTheEndWithinOneSecond(t *testing.T, mode agentMode) {
 	gate := time.Now()
 	hold.open()
 
-	got := <-answered
+	var got answer
+	var readStart, readEnd int64
+	var seen bool
+	select {
+	case got = <-answered:
+	case <-time.After(200 * time.Millisecond):
+		readStart = time.Now().UnixMicro()
+		p, err := agent.Client.Process(context.Background(), started.ID, client.ProcessOptions{})
+		readEnd = time.Now().UnixMicro()
+		seen = err == nil && p.FinishedAt != nil
+		got = <-answered
+	}
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
 	requireExited(t, got.process, 5)
 	delay := got.at.Sub(*got.process.FinishedAt)
 	runner, _ := os.ReadFile(filepath.Join(agent.StateDir, "processes", started.ID, "runner.log"))
-	t.Logf("PROBE %s delay=%d gate=%d finish=%d %s %sfirst=%d got=%d elapsed=%d", t.Name(), delay.Microseconds(), gate.UnixMicro(), got.process.FinishedAt.UnixMicro(), runner, traceStderr(agent.Stderr()), first.UnixMicro(), got.at.UnixMicro(), got.at.Sub(gate).Microseconds())
+	t.Logf("PROBE %s delay=%d gate=%d finish=%d %s %sfirst=%d got=%d elapsed=%d readStart=%d readEnd=%d seen=%t", t.Name(), delay.Microseconds(), gate.UnixMicro(), got.process.FinishedAt.UnixMicro(), runner, traceStderr(agent.Stderr()), first.UnixMicro(), got.at.UnixMicro(), got.at.Sub(gate).Microseconds(), readStart, readEnd, seen)
 	t.Logf("the answer arrived %s after the process finished, %s after the wait began", delay, got.at.Sub(asked))
 	if delay > time.Second {
 		t.Errorf("the answer arrived %s after the process finished, want within one second", delay)
