@@ -20,6 +20,49 @@ import (
 func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 	covers(t, "PROC-9", "ADR 0016")
 	t.Parallel()
+	if os.Getenv("PROBE_IO") != "" {
+		dir := t.TempDir()
+		ctx, cancel := context.WithCancel(t.Context())
+		var writers sync.WaitGroup
+		t.Cleanup(writers.Wait)
+		t.Cleanup(cancel)
+		block := make([]byte, 1<<20)
+		for i := range block {
+			block[i] = byte(i)
+		}
+		for i := range 4 {
+			writers.Go(func() {
+				f, err := os.Create(filepath.Join(dir, fmt.Sprint(i)))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer f.Close()
+				for range 12 {
+					if ctx.Err() != nil {
+						return
+					}
+					t0 := time.Now()
+					for range 48 {
+						if _, err := f.Write(block); err != nil {
+							t.Error(err)
+							return
+						}
+					}
+					t1 := time.Now()
+					if err := f.Sync(); err != nil {
+						t.Error(err)
+						return
+					}
+					t.Logf("LOAD start=%d flush=%d done=%d", t0.UnixMicro(), t1.UnixMicro(), time.Now().UnixMicro())
+					if _, err := f.Seek(0, 0); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			})
+		}
+	}
 	n, _ := strconv.Atoi(os.Getenv("PROBE_N"))
 	for i := 0; i < max(n, 1); i++ {
 		t.Run(fmt.Sprintf("trial%d", i), func(t *testing.T) {

@@ -28,17 +28,18 @@ jobs:
         run: |
           function Show-Trace {
             Write-Host "go result $LASTEXITCODE"
-            Get-Content trace.log | Select-String 'PROBE TestWaiting|--- FAIL:|^FAIL|panic:|^# |process_script_test.go:|process_wait_test.go:.*want within' | ForEach-Object { Write-Host $_.Line }
+            Get-Content trace.log | Select-String 'LOAD start=|PROBE TestWaiting|--- FAIL:|^FAIL|panic:|^# |process_script_test.go:|process_wait_test.go:.*want within' | ForEach-Object { Write-Host $_.Line }
           }
+          $env:PROBE_N = "12"
           Write-Host PHASE=suite
-          $env:PROBE_N = "32"
-          go test -count=1 -v ./... *> trace.log
+          go test -count=2 -v ./... *> trace.log
           Show-Trace
           $env:PROBE_PAR = "yes"
-          foreach ($par in @(16,32)) {
-            Write-Host "PHASE=parallel$par"
-            $env:PROBE_N = "$($par*30)"
-            go test "-parallel=$par" -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$/^trial.*/^tls$' ./acceptance *> trace.log
+          $env:PROBE_N = "96"
+          foreach ($phase in @("control","writes","recovery")) {
+            Write-Host "PHASE=$phase"
+            $env:PROBE_IO = if ($phase -eq "writes") {"1"} else {""}
+            go test -parallel=8 -count=1 -v -run '^TestWaitingClientLearnsOfTheEndWithinOneSecond$/^trial.*/^tls$' ./acceptance *> trace.log
             Show-Trace
           }
           exit 0
