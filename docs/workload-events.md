@@ -160,6 +160,45 @@ integration without introducing a workflow language or a new agent API.
 | Executor crash | Preserve the abnormal process outcome and identify the missing terminal record. |
 | Incomplete evidence | Detect a sequence gap or partial final line even when the process exits successfully. |
 
+## Planned disconnects
+
+Consider a display test that hibernates the device halfway through a run.
+The framework needs to know when to allow a gap in health observations.
+[ADR 0056](adr/0056-expected-disconnects.md) describes the coordination
+policy. This is a planned integration example. The write and verify
+executor above needs no grant.
+
+```mermaid
+sequenceDiagram
+    participant W as Workload
+    participant C as Task controller
+    participant P as Parent
+    W->>C: Request hibernation via event file
+    C->>P: Check and reserve device
+    alt Conflict or insufficient budget
+        P-->>C: Deny
+        C-->>W: Reject or let the request expire
+    else Reserved
+        P-->>C: Reservation confirmed
+        C->>C: Register bounded outage
+        C-->>W: Publish matching acknowledgment file
+        W->>W: Hibernate and resume
+        W->>C: Report transition evidence
+        C->>C: Verify assignment, boot and process
+        C->>P: Release on verified recovery
+    end
+```
+
+For example, the controller can call `client.files.write(path, b"")`
+to publish `control/transition-003.ack` under a fresh attempt directory
+with an existing control directory. Use a fixed naming rule. Never use
+an event-supplied path. The marker coordinates cooperating participants
+on a trusted device. It provides no authentication.
+
+Keep the callback off the supervision path. Check that the request is
+still pending before granting it. Historical events recovered during a
+final drain can inform the verdict but cannot authorize an operation.
+
 ## Choosing a stream
 
 For progress and per-operation results, give each execution attempt a fresh

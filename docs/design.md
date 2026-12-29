@@ -552,6 +552,12 @@ append-only files asynchronously (LOG-2, LOG-3). Event delivery can
 lag execution, so operation watchdogs based on it are best effort.
 Applications can proceed without controller approval of each subprocess.
 
+For planned loss of connectivity, the framework coordinates active tasks
+and reserves the device against new work. The task controller registers
+a bounded allowance before acknowledging the transition through a file.
+Keep the task deadline active and verify recovery according to the
+requested transition (Q100, FILE-1, LOG-2, REL-4, ADR 0056).
+
 List one page per call, continuing from the returned position even
 when filters leave a page empty. A stop request returns a snapshot.
 Observe the final outcome separately before explicitly removing a
@@ -862,14 +868,6 @@ evidence for each.
   during shutdown (Q88). Still open are operator control
   after unit stop, a user unit, a desktop session
   (PROC-8, Q62) and real hardware. Needed by M7.
-- **Q100** How should a workload coordinate an expected disconnect
-  with the controller before sleep, hibernation or reboot? The controller
-  decides whether an unresponsive device is allowed. A flushed event
-  can still be undelivered when the device goes offline. When should
-  the controller preauthorize a bounded outage or acknowledge a
-  request during execution? How should it verify the return of the same
-  assigned target? Account for concurrent tests and distinguish a
-  resumed process from a new boot (ADRs 0023 and 0054).
 - **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
   clock that may not advance while the system is suspended or hibernated,
   differently on each operating system
@@ -987,6 +985,10 @@ evidence for each.
 - **Q20** License and distribution model.
 
 ### Resolved
+- **Q100** [ADR 0056](adr/0056-expected-disconnects.md) assigns planned
+  disconnects to the framework. The parent coordinates device access
+  and the task controller authorizes a bounded outage before it starts.
+  Q60 remains open for the agent clock.
 - **Q87** [ADR 0054](adr/0054-python-client.md) settles the Python
   interface, runtime support, mixed-version recovery and release artifacts
   for Q35. The [implementation plan](plan.md#supported-python-client)
