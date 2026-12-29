@@ -289,6 +289,52 @@ stop from normal completion and retryable failure. Repeated cancellation
 and cancellation after completion are harmless. An explicit reader close
 can abandon observation without another read.
 
+### Collect application logs (Q87.5.2.1)
+
+Use separate operations because recording current ends before starting
+work must never consume history (LOG-2 to LOG-4, ADR 0033). Pass a sequence
+of 1 to 64 target paths or patterns. The agent interprets target syntax.
+Use the client inactivity timeout unless overridden.
+
+- `client.logs.baseline(paths, *, read_timeout=None)` requests
+  `once=true&start=end`. Return immutable `LogBaseline(cursor, files)`
+  with a tuple of `LogFound` observations only after normal completion.
+  Files are observed individually. No matches is valid, even when a
+  wildcard directory cannot be listed. Check for required files before
+  starting work. If any errors were reported, raise a picklable
+  `IncompleteBaselineError` with all of them in its `errors` tuple.
+  Returning a partial cursor risks counting history as new evidence.
+- `client.logs.collect(paths, *, cursor=None, read_timeout=None)` requests
+  `once=true`. Return a context-managed `LogStream` with the same eager
+  open, reader ownership and cancellation as captured output. A busy
+  writer can keep it open indefinitely. The caller owns the overall
+  deadline. Only normal exhaustion after a cursor and clean HTTP end
+  establishes completion.
+
+Yield immutable `LogBatch(events, cursor)` at each cursor, even with an
+empty tuple because a failed drain can change the cursor silently.
+Keep completed batches on interruption and discard unfinished groups.
+Save the opaque string with the effects of its batch. Resume explicitly
+on the same target with the same paths. Reject an empty cursor locally
+because it starts over. Never retry or reset a refused cursor.
+
+The `LogEvent` union includes `LogFound(file, path, offset)`,
+`LogData(file, offset, data, path)`, `LogRenamed(file, path)`,
+`LogRotated(file, offset)`, `LogRemoved(file, offset)`,
+`LogTruncated(file)`, `LogLost(path, offset)` and
+`LogError(message, path=None, file=None)`. These immutable observations
+let the caller decide how to handle missing evidence. Use the response's
+file number to validate contiguous offsets and lifecycle changes.
+Data carries the last announced path, which two files can share during
+rotation. A numbered error can precede another read or silent retirement.
+
+Enforce the wire limits on payloads and group data. Skip unknown frames
+with their payloads, counting them toward group limits. Bound header
+bytes, event count and retained file state separately so repeated errors
+cannot grow memory indefinitely. Apply the group limits across the whole
+baseline response because it returns one result. Report malformed streams and exceeded
+decoder limits as `ProtocolError`.
+
 ### Finite file reads (Q87.4c)
 
 `client.files.read(path, *, offset=0)` opens one finite GET using the

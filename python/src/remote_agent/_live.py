@@ -1,5 +1,6 @@
-"""Follow a single captured process stream with application heartbeats."""
+"""Manage cancellable framed streams and decode captured process output."""
 
+from abc import abstractmethod
 from collections.abc import Iterator
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from typing import Self
 from urllib3.response import BaseHTTPResponse
 
 from . import _tls
-from ._frames import FrameReader
+from ._frames import FrameReader, payload_length
 from ._read import _CHUNK_SIZE, _MAX_OFFSET, _length
 from ._transport import Transport, transport_errors
 from .errors import (
@@ -41,58 +42,48 @@ def _fixed(response: BaseHTTPResponse, remaining: int) -> Iterator[bytes]:
     while remaining:
         chunk = response.read1(_CHUNK_SIZE, decode_content=False)
         if not chunk:
-            raise TransientTransportError("incomplete output response")
+            raise TransientTransportError("incomplete stream response")
         if len(chunk) > remaining:
-            raise ProtocolError("output exceeds declared length")
+            raise ProtocolError("stream exceeds declared length")
         remaining -= len(chunk)
         yield chunk
 
 
-def _chunks(response: BaseHTTPResponse) -> Iterator[bytes]:
+def _chunks(response: BaseHTTPResponse, media: str) -> Iterator[bytes]:
     headers = response.headers
     if (
-        headers.get("Content-Type", "").strip().lower() != _MEDIA
+        headers.get("Content-Type", "").strip().lower() != media
         or headers.get("Content-Encoding", "identity").strip().lower() != "identity"
         or "Content-Range" in headers
     ):
-        raise ProtocolError(f"expected raw {_MEDIA} without a range")
+        raise ProtocolError(f"expected raw {media} without a range")
     if "Transfer-Encoding" in headers:
         if (
             headers["Transfer-Encoding"].strip().lower() != "chunked"
             or "Content-Length" in headers
         ):
-            raise ProtocolError("invalid output transfer encoding")
+            raise ProtocolError("invalid stream transfer encoding")
         return response.read_chunked(_CHUNK_SIZE, decode_content=False)
     return _fixed(response, _length(response))
 
 
-class OutputStream(Iterator[OutputData | OutputHeartbeat]):
-    """One reader follows complete events. Another thread can call cancel()."""
+class _FrameStream[T](Iterator[T]):
+    """Own a single reader and coordinate cancellation with its delivery."""
 
     def __init__(
         self,
         transport: Transport,
         path: str,
-        offset: int,
-        heartbeat: int,
+        media: str,
+        heartbeat: int | None,
         read_timeout: float | None,
     ) -> None:
-        if type(offset) is not int or not 0 <= offset <= _MAX_OFFSET:
-            raise ConfigurationError("offset must be a nonnegative int64")
-        if type(heartbeat) is not int or not 1 <= heartbeat <= 300:
-            raise ConfigurationError(
-                "heartbeat_seconds must be 1 through 300 whole seconds"
-            )
-        self._offset = offset
         self._lock = Lock()
         self._cancelled = False
         self._reader: FrameReader | None = None
-        query = f"?follow=true&offset={offset}&heartbeat_seconds={heartbeat}"
-        self._response = transport.open_live(
-            path + query, _MEDIA, heartbeat, read_timeout
-        )
+        self._response = transport.open_live(path, media, heartbeat, read_timeout)
         try:
-            self._reader = FrameReader(_chunks(self._response))
+            self._reader = FrameReader(_chunks(self._response, media))
         except BaseException:
             with suppress(RemoteAgentError), transport_errors():
                 self._response.close()
@@ -138,9 +129,9 @@ class OutputStream(Iterator[OutputData | OutputHeartbeat]):
     def _check_cancelled(self) -> None:
         with self._lock:
             if self._cancelled:
-                raise StreamCancelledError("output stream cancelled")
+                raise StreamCancelledError("stream cancelled")
 
-    def __next__(self) -> OutputData | OutputHeartbeat:
+    def __next__(self) -> T:
         if self._reader is None:
             raise StopIteration
         try:
@@ -160,8 +151,33 @@ class OutputStream(Iterator[OutputData | OutputHeartbeat]):
             # Closing commits the terminal result under the same lock as cancel.
             # Never translate a KeyboardInterrupt into a stream failure.
             if self._cancelled and isinstance(exc, Exception):
-                raise StreamCancelledError("output stream cancelled") from None
+                raise StreamCancelledError("stream cancelled") from None
             raise
+
+    @abstractmethod
+    def _next_event(self, reader: FrameReader) -> T: ...
+
+
+class OutputStream(_FrameStream[OutputData | OutputHeartbeat]):
+    """One reader follows complete events. Another thread can call cancel()."""
+
+    def __init__(
+        self,
+        transport: Transport,
+        path: str,
+        offset: int,
+        heartbeat: int,
+        read_timeout: float | None,
+    ) -> None:
+        if type(offset) is not int or not 0 <= offset <= _MAX_OFFSET:
+            raise ConfigurationError("offset must be a nonnegative int64")
+        if type(heartbeat) is not int or not 1 <= heartbeat <= 300:
+            raise ConfigurationError(
+                "heartbeat_seconds must be 1 through 300 whole seconds"
+            )
+        self._offset = offset
+        query = f"?follow=true&offset={offset}&heartbeat_seconds={heartbeat}"
+        super().__init__(transport, path + query, _MEDIA, heartbeat, read_timeout)
 
     def _next_event(self, reader: FrameReader) -> OutputData | OutputHeartbeat:
         while True:
@@ -171,11 +187,7 @@ class OutputStream(Iterator[OutputData | OutputHeartbeat]):
                 if "len" in header or "offset" in header:
                     raise ProtocolError("unexpected heartbeat length or offset")
                 return OutputHeartbeat()
-            if "len" not in header and event != "data":
-                continue
-            length = header.get("len")
-            if type(length) is not int or not 1 <= length <= 65536:
-                raise ProtocolError("invalid output length")
+            length = payload_length(header)
             if event != "data":
                 reader.payload(length)
                 continue

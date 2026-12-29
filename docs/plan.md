@@ -212,8 +212,9 @@ Q87.4d verifies file uploads against the size and SHA-256 in the reply.
 Q87.4e streams selected directory contents as a tar archive. Q87.4f
 uses the installed wheel for standalone transfers and a combined
 file and command workflow. Q87.5.1 follows captured
-output with heartbeats and explicit cancellation. Next, implement log
-following in Q87.5.2 and migrate live collection in Q87.5.3.
+output with heartbeats and explicit cancellation. Q87.5.2.1 records baselines
+and collects complete application log batches. Next, implement continuous
+following in Q87.5.2.2 and migrate live collection in Q87.5.3.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -508,8 +509,11 @@ policies and exercise each migrated workflow against real agents.
   with heartbeats, resume by offset and interrupt a blocked reader
   (PROC-4, LOG-1, LOG-3, CONN-4). See the
   [hosted live output measurements](experiments/2026-12-python-live-output.md).
-- [ ] **Q87.5.2 — Follow application logs.** Exercise interrupted streams,
-  rotation and complete cursor groups (LOG-2 to LOG-4).
+- [x] **Q87.5.2.1 — Collect application logs.** Record baselines and
+  exercise interrupted streams, rotation and complete cursor groups
+  (LOG-2 to LOG-4). See the
+  [hosted collection measurements](experiments/2026-12-python-log-collection.md).
+- [ ] **Q87.5.2.2 — Follow application logs continuously** (LOG-2 to LOG-4).
   Observe an append-only event file while a command runs, resume after
   a disconnect and verify independent process control during observation.
 - [ ] **Q87.5.3 — Migrate live collection.** Use the installed wheel in

@@ -30,6 +30,21 @@ from .files import (
     WriteResult,
 )
 from .inspection import AgentInfo
+from .logs import (
+    IncompleteBaselineError,
+    LogBaseline,
+    LogBatch,
+    LogData,
+    LogError,
+    LogEvent,
+    LogFound,
+    LogLost,
+    LogRemoved,
+    LogRenamed,
+    LogRotated,
+    LogStream,
+    LogTruncated,
+)
 
 __version__ = version("remote-agent-client")
 
@@ -48,7 +63,20 @@ __all__ = [
     "FileInfo",
     "FileListing",
     "FilesystemSpace",
+    "IncompleteBaselineError",
     "InvalidOutput",
+    "LogBaseline",
+    "LogBatch",
+    "LogData",
+    "LogError",
+    "LogEvent",
+    "LogFound",
+    "LogLost",
+    "LogRemoved",
+    "LogRenamed",
+    "LogRotated",
+    "LogStream",
+    "LogTruncated",
     "OutputData",
     "OutputHeartbeat",
     "OutputStream",

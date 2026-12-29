@@ -215,12 +215,12 @@ class Transport:
             return response
 
     def open_live(
-        self, path: str, media: str, heartbeat: int, read_timeout: float | None
+        self, path: str, media: str, heartbeat: int | None, read_timeout: float | None
     ) -> BaseHTTPResponse:
         """Open one cancellable response without reusing its socket afterwards."""
         timeout = self._read_timeout if read_timeout is None else read_timeout
         _validate_timeout(timeout)
-        if timeout <= heartbeat:
+        if heartbeat is not None and timeout <= heartbeat:
             raise ConfigurationError(
                 f"read_timeout ({timeout}) must exceed heartbeat_seconds ({heartbeat})"
             )

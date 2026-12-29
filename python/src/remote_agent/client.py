@@ -8,6 +8,7 @@ from ._transport import Transport
 from .errors import VersionMismatchError
 from .files import Files
 from .inspection import AgentInfo, _decode
+from .logs import Logs
 from .processes import Processes
 
 
@@ -38,6 +39,7 @@ class Client:
         )
 
         self.files = Files(self._transport)
+        self.logs = Logs(self._transport)
         self.processes = Processes(self._transport)
 
     def __enter__(self) -> Self:
