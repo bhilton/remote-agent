@@ -2,11 +2,12 @@
 
 Run the example from this directory in the repository's uv workspace
 with Python 3.14 or later. It uses the matching [Python client](../../python/README.md)
-for inspection, command submission and observation, finite output reads
-and HTTPS setup. The example handles live frames and file transfers.
-Supply the HTTPS
-origin, the issuing agent CA bundle, and a client certificate and matching
-unencrypted private key. For a command, use an argument list after `--`. The executable
+for inspection, command submission and observation, finite output reads,
+file transfers and HTTPS setup. The example handles live frames
+directly and owns transfer recovery and publication.
+
+Supply the HTTPS origin, the issuing agent CA bundle, and a client
+certificate and matching unencrypted private key. For a command, use an argument list after `--`. The executable
 and arguments refer to the target machine. First [inspect the agent](#inspect-the-agent)
 and verify the target and environment. In the examples, set `INSTANCE_ID`
 to the exact `instance_id` from that inspection.

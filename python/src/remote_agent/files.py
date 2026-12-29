@@ -257,7 +257,7 @@ class Files:
 
     def stat(self, path: str) -> FileInfo:
         """Describe the target of an absolute path, following symbolic links."""
-        return _info(self._transport.get_json("/v1/files/stat" + _query(path)))
+        return _info(self._transport.file_metadata("/v1/files/stat" + _query(path)))
 
     def mkdir(self, path: str, *, exclusive: bool = False) -> DirectoryResult:
         """Create missing parents and optionally require a fresh final directory."""
@@ -309,9 +309,11 @@ class Files:
             available_bytes=_capacity(data, "available_bytes"),
         )
 
-    def checksum(self, path: str) -> FileChecksum:
-        """Ask the target to read the entire file once and compute its SHA-256."""
-        data = self._transport.get_json("/v1/files/checksum" + _query(path))
+    def checksum(self, path: str, *, read_timeout: float | None = None) -> FileChecksum:
+        """Compute SHA-256 with an optional read timeout in seconds for this call."""
+        data = self._transport.file_metadata(
+            "/v1/files/checksum" + _query(path), read_timeout=read_timeout
+        )
         digest = _text(data, "sha256")
         if not re.fullmatch("[0-9a-f]{64}", digest):
             raise ProtocolError("invalid sha256")

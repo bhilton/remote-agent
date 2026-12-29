@@ -207,6 +207,37 @@ def _directories(agent: Client, root: Path) -> None:
     files.remove(str(workspace), missing_ok=True)
 
 
+def _file_workflow(agent: Client, instance: str, steps: list[str], root: Path) -> None:
+    workspace = root / "job"
+    source = workspace / "input.bin"
+    result = workspace / "result.bin"
+    files = agent.files
+    files.mkdir(str(workspace), exclusive=True)
+    data = bytes(range(256)) * 257
+    files.write(str(source), data)
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=instance,
+        argv=[*steps, f"hold:{result}", f"repeat:2:{source}", "release:"],
+    )
+    process = agent.processes.start(request, wait_seconds=15)
+    assert process.outcome == "exited" and process.exit_code == 0
+    digest = files.checksum(str(result), read_timeout=10)
+    with files.read(str(result), offset=len(data)) as suffix:
+        assert b"".join(suffix) == data
+    with files.archive(str(workspace), include=[result.name]) as archive:
+        content = b"".join(archive)
+    with tarfile.open(fileobj=BytesIO(content), mode="r:") as tar:
+        assert tar.getnames() == [result.name]
+        member = tar.extractfile(result.name)
+        assert member is not None
+        saved = member.read()
+        assert saved == data * 2 and hashlib.sha256(saved).hexdigest() == digest.sha256
+    files.remove(str(workspace), recursive=True)
+    with _expect_agent_error(404, "file_not_found"):
+        files.stat(str(workspace))
+
+
 def _commands(agent: Client, instance: str, steps: list[str], root: Path) -> None:
     commands = agent.processes
 
@@ -495,6 +526,7 @@ def main() -> None:
             return
         if mode == "commands":
             assert info.instance_id
+            _file_workflow(agent, info.instance_id, steps, root)
             _commands(agent, info.instance_id, steps, root)
             _output(agent, info.instance_id, steps)
             _invalid_output(agent)

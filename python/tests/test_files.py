@@ -1,10 +1,12 @@
 """Exercise independent file observations through the HTTPS transport."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import MagicMock
+from threading import TIMEOUT_MAX, Barrier
+from unittest.mock import MagicMock, patch
 
 import pytest
 from urllib3 import HTTPResponse
@@ -19,7 +21,10 @@ _SUM = {"path": "/a", "size": 4, "sha256": "ab" * 32}
 
 def _reply(body: object, status: int = 200) -> HTTPResponse:
     return HTTPResponse(
-        body=BytesIO(json.dumps(body).encode()), status=status, preload_content=False
+        body=BytesIO(json.dumps(body).encode()),
+        status=status,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        preload_content=False,
     )
 
 
@@ -168,3 +173,98 @@ def test_unexpected_status(client: Client, send: MagicMock) -> None:
     with pytest.raises(ProtocolError, match="201"):
         client.files.checksum("/a")
     send.assert_called_once()
+
+
+def test_checksum_timeout(send: MagicMock) -> None:
+    """A slow checksum must not change timeouts for other calls on this pool."""
+    both = Barrier(2, timeout=5)
+
+    def reply(*args: object, **kwargs: object) -> HTTPResponse:
+        both.wait()
+        assert agent._transport._pool.timeout.read_timeout == 31
+        return _reply(_SUM)
+
+    with (
+        patch("remote_agent._transport.tls_context"),
+        Client(
+            "https://target",
+            ca=Path("ca"),
+            cert=Path("cert"),
+            key=Path("key"),
+            connect_timeout=7,
+            read_timeout=31,
+        ) as agent,
+        ThreadPoolExecutor(2) as executor,
+    ):
+        send.side_effect = reply
+        slow = executor.submit(agent.files.checksum, "/slow", read_timeout=123)
+        normal = executor.submit(agent.files.checksum, "/normal", read_timeout=None)
+        slow.result()
+        normal.result()
+        send.side_effect = None
+        send.return_value = _reply(_SUM)
+        agent.files.checksum("/after")
+        assert send.call_count == 3
+        for call in send.call_args_list:
+            if call.args[1].endswith("slow"):
+                timeout = call.kwargs["timeout"]
+                assert timeout.connect_timeout == 7
+                assert timeout.read_timeout == 123
+            else:
+                assert "timeout" not in call.kwargs
+
+
+@pytest.mark.parametrize(
+    "timeout", [0, -1, True, float("nan"), float("inf"), TIMEOUT_MAX + 1]
+)
+def test_invalid_checksum_timeout(
+    client: Client, send: MagicMock, timeout: float
+) -> None:
+    """Reject invalid overrides before opening a connection."""
+    with pytest.raises(ConfigurationError, match="timeout"):
+        client.files.checksum("/a", read_timeout=timeout)
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["stat", "checksum"])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Content-Type": "text/plain"},
+        {"Content-Type": "application/json; charset=utf-8, application/json"},
+        {"Content-Type": "application/json", "Content-Encoding": "unknown"},
+    ],
+)
+def test_metadata_headers(
+    client: Client, send: MagicMock, operation: str, headers: dict[str, str]
+) -> None:
+    """Only unencoded JSON can confirm a file observation."""
+    response = _reply({**_STAT, **_SUM})
+    response.headers.clear()
+    response.headers.update(headers)
+    send.return_value = response
+    read = client.files.stat if operation == "stat" else client.files.checksum
+    with pytest.raises(ProtocolError):
+        read("/a")
+    assert response.closed
+
+
+def test_metadata_limit(client: Client, send: MagicMock) -> None:
+    """The byte limit includes trailing JSON whitespace."""
+    body = json.dumps(_STAT).encode().ljust(1 << 20)
+    send.side_effect = [
+        HTTPResponse(
+            body=BytesIO(data),
+            headers={
+                "Content-Type": "Application/JSON",
+                "Content-Encoding": "Identity",
+            },
+            status=200,
+            preload_content=False,
+        )
+        for data in (body, body + b" ")
+    ]
+    assert client.files.stat("/a").size == 3
+    with pytest.raises(ProtocolError):
+        client.files.stat("/a")

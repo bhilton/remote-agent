@@ -6,38 +6,15 @@ import json
 import ntpath
 import os
 import posixpath
-import re
 import stat
-from collections.abc import Iterator
-from datetime import datetime
+from dataclasses import dataclass
+from io import Reader
 from pathlib import Path
-from urllib.parse import urlencode
-
-from urllib3 import HTTPSConnectionPool, Timeout
-from urllib3.exceptions import HTTPError
-from urllib3.response import BaseHTTPResponse
 
 from recovery import Recovery
+from remote_agent import Client, FileInfo, RemoteAgentError, UploadSourceError
 
-_CHUNK = 65536
 _MAX_RECORD = 1024 * 1024
-
-
-def _url(operation: str, path: str, **query: int) -> str:
-    return "/v1/files/" + operation + "?" + urlencode({"path": path, **query})
-
-
-def _headers(
-    response: BaseHTTPResponse, media: str, statuses: tuple[int, ...] = (200,)
-) -> None:
-    if response.status not in statuses:
-        raise ValueError(f"HTTP {response.status}")
-    headers = response.headers
-    if (
-        headers.get("Content-Type", "").partition(";")[0].strip().lower() != media
-        or headers.get("Content-Encoding", "identity").lower() != "identity"
-    ):
-        raise ValueError(f"expected unencoded {media}")
 
 
 def _record(raw: bytes) -> dict[str, object]:
@@ -49,48 +26,31 @@ def _record(raw: bytes) -> dict[str, object]:
     return obj
 
 
-def _matches_path(path: str, reported: object) -> bool:
+def _check_path(path: str, reported: str) -> None:
     # The agent cleans paths using the target OS. A leading // can name
     # either a Windows share or a Unix path with redundant separators.
     if reported == path:
-        return True
+        return
     if path.startswith("/") and reported == posixpath.normpath("/" + path.lstrip("/")):
-        return True
-    return ntpath.isabs(path) and reported == ntpath.normpath(path)
+        return
+    if ntpath.isabs(path) and reported == ntpath.normpath(path):
+        return
+    raise ValueError("unexpected remote path")
 
 
-def _metadata(
-    response: BaseHTTPResponse, path: str, operation: str
-) -> dict[str, object]:
-    _headers(
-        response, "application/json", (200, 201) if operation == "upload" else (200,)
-    )
-    # A single bounded read may return valid JSON before urllib3 discovers
-    # that the response ended short. Read through the framing boundary.
-    raw = bytearray()
-    for chunk in response.stream(_CHUNK, decode_content=False):
-        raw.extend(chunk)
-        if len(raw) > _MAX_RECORD:
-            raise ValueError("oversized file metadata")
-    info = _record(bytes(raw))
-    if not _matches_path(path, info.get("path")):
-        raise ValueError("unexpected remote path")
-    if operation != "checksum":
-        when = info.get("modified_at")
-        if (
-            info.get("type") != "file"
-            or not isinstance(when, str)
-            or datetime.fromisoformat(when).tzinfo is None
-        ):
-            raise ValueError("expected regular file metadata")
-    if operation != "stat":
-        digest = info.get("sha256")
-        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
-            raise ValueError("invalid SHA-256 digest")
-    return info
+@dataclass
+class _UploadSource:
+    file: Reader[bytes]
+    recovery: Recovery
+
+    def read(self, size: int = -1, /) -> bytes:
+        """Check the deadline after a potentially blocking local read."""
+        chunk = self.file.read(size)
+        self.recovery.check()
+        return chunk
 
 
-def _upload(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, object]:
+def _upload(client: Client, args: argparse.Namespace) -> dict[str, object]:
     local, remote = args.upload
     path = Path(local)
     source = path.stat()
@@ -108,44 +68,21 @@ def _upload(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, ob
             raise ValueError("upload source changed")
 
     def attempt() -> str:
-        digest = hashlib.sha256()
         check(path.stat())
         with path.open("rb") as file:
             check(os.fstat(file.fileno()))
 
-            def body() -> Iterator[bytes]:
-                remaining = size
-                while remaining:
-                    # urllib3 wraps OSError from a body iterator as a transport error.
-                    try:
-                        chunk = file.read(min(remaining, _CHUNK))
-                    except OSError as exc:
-                        raise ValueError(f"upload read failed: {exc}") from exc
-                    if not chunk:
-                        raise ValueError("upload source shortened")
-                    recovery.check()
-                    remaining -= len(chunk)
-                    digest.update(chunk)
-                    yield chunk
-
-            with pool.urlopen(
-                "PUT",
-                _url("content", remote),
-                headers={
-                    "Content-Type": "application/octet-stream",
-                    "Content-Length": str(size),
-                },
-                body=body(),
-                retries=False,
-                redirect=False,
-                preload_content=False,
-            ) as response:
-                info = _metadata(response, remote, "upload")
+            try:
+                result = client.files.write(
+                    remote, _UploadSource(file, recovery), size=size
+                )
+            except UploadSourceError:
+                # The client wraps ValueError from read, including an expired deadline.
+                recovery.check()
+                raise
             check(os.fstat(file.fileno()))
-        recovery.check()
-        if size != info["size"] or digest.hexdigest() != info["sha256"]:
-            raise ValueError("upload size or SHA-256 mismatch")
-        return digest.hexdigest()
+        _check_path(remote, result.info.path)
+        return result.sha256
 
     sha = recovery.run(args.recovery_timeout, attempt)
     recovery.progress()
@@ -179,7 +116,7 @@ def _resume_state(
     return saved
 
 
-def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, object]:
+def _download(client: Client, args: argparse.Namespace) -> dict[str, object]:
     remote, local = args.download
     target = Path(local)
     part = Path(local + ".part")
@@ -189,27 +126,23 @@ def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, 
         raise FileExistsError(f"{target} already exists")
     saved = _resume_state(args, part, sidecar)
 
-    def inspect() -> dict[str, object]:
-        with pool.urlopen(
-            "GET",
-            _url("stat", remote),
-            preload_content=False,
-            retries=False,
-            redirect=False,
-        ) as response:
-            return _metadata(response, remote, "stat")
+    def inspect() -> FileInfo:
+        info = client.files.stat(remote)
+        _check_path(remote, info.path)
+        if info.type != "file":
+            raise ValueError("expected regular file metadata")
+        return info
 
     def mismatch(reason: str) -> None:
         sidecar.write_text(json.dumps({**saved, "mismatch": True}), encoding="utf-8")
         raise ValueError(reason + " mismatch")
 
-    def compare(info: dict[str, object]) -> None:
-        if any(info[key] != saved[key] for key in ("size", "modified_at")):
+    def compare(info: FileInfo) -> None:
+        if info.size != saved["size"] or info.modified_at != saved["modified_at"]:
             mismatch("remote metadata")
 
     initial = recovery.run(args.recovery_timeout, inspect)
-    size = initial["size"]
-    assert isinstance(size, int)
+    size = initial.size
     verify = args.verify_sha256 or saved.get("verification") == "sha256"
     verification = "sha256" if verify else "metadata"
     if args.resume:
@@ -226,7 +159,7 @@ def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, 
             path=remote,
             version=1,
             size=size,
-            modified_at=initial["modified_at"],
+            modified_at=initial.modified_at,
             verification=verification,
         )
         with sidecar.open("x", encoding="utf-8") as state:
@@ -249,23 +182,11 @@ def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, 
             compare(info)
             start = part.stat().st_size
         needs_stat = True
-        with pool.urlopen(
-            "GET",
-            _url("content", remote, offset=start),
-            preload_content=False,
-            retries=False,
-            redirect=False,
-        ) as response:
-            _headers(response, "application/octet-stream")
-            if (
-                response.headers.get("Content-Length") != str(size - start)
-                or "Transfer-Encoding" in response.headers
-            ):
+        with client.files.read(remote, offset=start) as stream:
+            if stream.end_offset != size:
                 raise ValueError("invalid download length")
             with part.open("ab") as file:
-                # A buffered read can lose a partial chunk when the next
-                # socket read stalls. Commit available bytes before waiting.
-                while chunk := response.read1(_CHUNK, decode_content=False):
+                for chunk in stream:
                     recovery.check()
                     if file.write(chunk) != len(chunk):
                         raise OSError("short local write")
@@ -289,22 +210,13 @@ def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, 
     )
     if digest:
         try:
-            with pool.urlopen(
-                "GET",
-                _url("checksum", remote),
-                timeout=Timeout(
-                    connect=args.connect_timeout, read=args.checksum_timeout
-                ),
-                retries=False,
-                redirect=False,
-                preload_content=False,
-            ) as response:
-                checksum = _metadata(response, remote, "checksum")
-        except (OSError, HTTPError, ValueError) as exc:
+            checksum = client.files.checksum(remote, read_timeout=args.checksum_timeout)
+            _check_path(remote, checksum.path)
+        except (RemoteAgentError, ValueError) as exc:
             raise ValueError(
                 f"download complete, verification unavailable: {exc}"
             ) from exc
-        if checksum["size"] != size or checksum["sha256"] != digest.hexdigest():
+        if checksum.size != size or checksum.sha256 != digest.hexdigest():
             mismatch("SHA-256")
         result["sha256"] = digest.hexdigest()
     # A rename on Unix could replace evidence created during a long transfer.
@@ -314,8 +226,8 @@ def _download(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, 
     return result
 
 
-def transfer(pool: HTTPSConnectionPool, args: argparse.Namespace) -> dict[str, object]:
+def transfer(client: Client, args: argparse.Namespace) -> dict[str, object]:
     """Run the selected transfer and summarize verified content only."""
     if args.upload:
-        return _upload(pool, args)
-    return _download(pool, args)
+        return _upload(client, args)
+    return _download(client, args)

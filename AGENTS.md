@@ -288,7 +288,8 @@ The design is in `docs/design.md`, and decisions are recorded in
 - `examples/controller/`: Python 3.14+ consumer of the client and HTTPS
   contract (ADR 0045). Run `make all` there or use its README. Keep
   private package access confined to inspection and connection setup
-  (ADR 0054). Remove direct pool use as each workflow migrates.
+  (ADR 0054). Use public file calls for transfers. Only live frames
+  still need direct pool access.
 - Keep Linux REL-4 tests opt-in on disposable hosts. Install the shipped
   unit with only an `ExecStart` override for root. Only the ordinary service
   also overrides `User` and `Group`. Never supply delegation or restart

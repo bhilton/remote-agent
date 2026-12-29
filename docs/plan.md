@@ -209,8 +209,9 @@ restarts. Q87.4a inspects target paths, available space and SHA-256
 checksums. Q87.4b creates directories, lists entries and removes paths.
 Q87.4c streams finite file reads and resumes from retained byte offsets.
 Q87.4d verifies file uploads against the size and SHA-256 in the reply.
-Q87.4e streams selected directory contents as a tar archive. Next,
-migrate the example's transfers to the installed wheel in Q87.4f.
+Q87.4e streams selected directory contents as a tar archive. Q87.4f
+uses the installed wheel for standalone transfers and a combined
+file and command workflow. Next, follow output and logs in Q87.5.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -497,9 +498,10 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.4e — Collect archives.** Stream a directory archive from the
   beginning (FILE-4). See the
   [hosted archive measurements](experiments/2026-12-python-archives.md).
-- [ ] **Q87.4f — Migrate transfers.** Exercise the example and framework
+- [x] **Q87.4f — Migrate transfers.** Exercise the example and framework
   file workflow through the installed wheel and measure the CI cost
-  (FILE-1 to FILE-5).
+  (FILE-1 to FILE-5). See the
+  [hosted workflow measurements](experiments/2026-12-python-file-workflow.md).
 - [ ] **Q87.5 — Follow output and logs.** Exercise interrupted streams,
   byte offsets, rotation and complete cursor groups (PROC-4, LOG-1 to LOG-4).
   Observe an append-only event file while a command runs, resume after

@@ -38,8 +38,7 @@ before submission. Use `TransientTransportError` for communication outages
 on typed calls. A local write failure never authorizes a network retry.
 The example owns recovery budgets, cancellation, evidence and reporting.
 Use the same client throughout the command. Keep direct HTTP access for
-live frames and standalone file transfers in the connection adapter
-and their respective consumers.
+live frames only.
 
 Submit an argument list
 with a fresh request ID and separate capture. Require the orchestrator's
@@ -298,14 +297,19 @@ Files that appear and disappear between polls can go unseen (ADR 0033).
 
 ### Standalone file transfers (FILE-1, FILE-2)
 
+Use one installed `Client` and its public file operations. Override the
+read timeout on the checksum request alone (ADR 0054). Keep local
+recovery policy in the example so framework consumers can choose their
+own evidence and retry rules.
+
 Run one `--upload LOCAL REMOTE` or `--download REMOTE LOCAL` per invocation,
 independently of commands, results directories and live options. Use the
 same mutual TLS connection settings. Send the absolute remote path as a
 query value in the target's syntax (ADR 0032). Stream regular files with
 bounded buffers. A transfer has no overall time limit.
 
-Use the live transient failure classification, diagnostics, backoff and
-continuous outage budget for transfer retries. The connect timeout (15
+Retry only `TransientTransportError` with the same diagnostics, backoff
+and continuous outage budget as commands. The connect timeout (15
 seconds) also bounds individual socket writes in the locked urllib3.
 The read inactivity timeout (90 seconds) has no process wait minimum here.
 Zero recovery timeout means unlimited recovery. Only additional download
