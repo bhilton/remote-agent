@@ -495,7 +495,8 @@ policies and exercise each migrated workflow against real agents.
   decisions to the caller (FILE-1, FILE-2). See the
   [hosted upload measurements](experiments/2026-12-python-file-writes.md).
 - [x] **Q87.4e — Collect archives.** Stream a directory archive from the
-  beginning (FILE-4).
+  beginning (FILE-4). See the
+  [hosted archive measurements](experiments/2026-12-python-archives.md).
 - [ ] **Q87.4f — Migrate transfers.** Exercise the example and framework
   file workflow through the installed wheel and measure the CI cost
   (FILE-1 to FILE-5).
