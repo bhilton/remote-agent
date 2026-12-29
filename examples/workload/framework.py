@@ -135,20 +135,39 @@ def _event(kind: str, payload: object) -> Event:
     raise ValueError("invalid event type or payload")
 
 
-def decode(chunks: Iterable[bytes], attempt_id: str) -> Iterator[Event]:
-    """Deliver complete lines in sequence, retaining partial UTF-8 across reads."""
-    line = bytearray()
-    sequence = 1
-    total = 0
-    for chunk in chunks:
-        for byte in chunk:
-            total += 1
-            if total > CHUNK or len(line) >= LINE_LIMIT:
+type Phase = Literal["live", "final"]
+
+
+@dataclass(frozen=True)
+class WorkloadEvent:
+    """A validated record and the collection phase that supplied its LF."""
+
+    attempt_id: str
+    sequence: int
+    payload: Event
+    phase: Phase
+
+
+class _Records:
+    def __init__(self, attempt_id: str) -> None:
+        self.attempt_id = attempt_id
+        self.line = bytearray()
+        self.sequence = 0
+        self.total = 0
+
+    def feed(self, data: bytes) -> Iterator[Event]:
+        """Frame bytes across reads and check each envelope before delivery."""
+        for byte in data:
+            self.total += 1
+            if self.total > CHUNK or len(self.line) >= LINE_LIMIT:
                 raise ValueError("event size limit exceeded")
-            line.append(byte)
+            self.line.append(byte)
             if byte != 10:
                 continue
-            match _parse(line):
+            self.sequence += 1
+            record = _parse(self.line)
+            self.line.clear()
+            match record:
                 case {
                     "version": version,
                     "attempt_id": name,
@@ -158,17 +177,92 @@ def decode(chunks: Iterable[bytes], attempt_id: str) -> Iterator[Event]:
                 } if (
                     type(version) is int
                     and version == 1
-                    and name == attempt_id
+                    and name == self.attempt_id
                     and type(number) is int
-                    and number == sequence
+                    and number == self.sequence
                 ):
                     yield _event(kind, payload)
                 case _:
                     raise ValueError("invalid event envelope")
-            line.clear()
-            sequence += 1
-    if line:
-        raise ValueError("partial event at end of file")
+
+    def finish(self) -> None:
+        """An EOF mid-record cannot establish complete evidence."""
+        if self.line:
+            raise ValueError("partial event at end of file")
+
+
+def decode(chunks: Iterable[bytes], attempt_id: str) -> Iterator[Event]:
+    """Deliver complete lines in sequence, retaining partial UTF-8 across reads."""
+    records = _Records(attempt_id)
+    for chunk in chunks:
+        yield from records.feed(chunk)
+    records.finish()
+
+
+class EventDecoder:
+    """Check one attempt's lifecycle across live reads and the final drain."""
+
+    def __init__(self, work: Workload) -> None:
+        self._records = _Records(work.attempt_id)
+        self._size = work.bytes_to_write
+        self._previous: Event | None = None
+
+    def feed(self, data: bytes, phase: Phase) -> Iterator[WorkloadEvent]:
+        """Yield each valid record before examining any later bytes."""
+        records = self._records
+        for event in self._ordered(data):
+            if isinstance(event, Measurement) and event.size != self._size:
+                raise ValueError("unexpected measurement size")
+            yield WorkloadEvent(records.attempt_id, records.sequence, event, phase)
+
+    def _ordered(self, data: bytes) -> Iterator[Event]:
+        # Local evaluation compares the reported count with the verified file.
+        # Rejecting it here would hide independently detectable corruption.
+        for event in self._records.feed(data):
+            self._validate(event)
+            self._previous = event
+            yield event
+
+    def _validate(self, event: Event) -> None:
+        previous = self._previous
+        match previous, event:
+            case None, Started("write"):
+                return
+            case ((Started("write") | Progress()), Progress()):
+                done = previous.completed if isinstance(previous, Progress) else 0
+                if done < self._size and event == Progress(
+                    min(done + CHUNK, self._size), self._size
+                ):
+                    return
+            # The final write or close can still fail after the last progress update.
+            case (
+                (Started("write") | Progress()),
+                Finished("write", "failed" | "timed_out"),
+            ):
+                return
+            case Progress(done, _), Finished("write", "passed") if done == self._size:
+                return
+            case Finished("write", "passed"), Started("verify"):
+                return
+            case Started("verify"), Finished("verify", "failed" | "timed_out"):
+                return
+            case Started("verify"), Measurement():
+                return
+            case Measurement(), Artifact():
+                return
+            case Artifact(), Finished("verify", "passed"):
+                return
+            case Finished(op, status), Terminal(reported) if status == reported and (
+                op == "verify" or status != "passed"
+            ):
+                return
+        raise ValueError("invalid workload event order or payload")
+
+    def finish(self) -> None:
+        """Require a complete line and a terminal outcome at EOF."""
+        self._records.finish()
+        if not isinstance(self._previous, Terminal):
+            raise ValueError("missing terminal event")
 
 
 @dataclass(frozen=True)
@@ -180,34 +274,17 @@ class Result:
     evidence_complete: bool
 
 
-def _operations(events: Iterator[Event], size: int) -> Finished | Measurement:
-    if next(events) != Started("write"):
-        raise ValueError("expected write start")
-    done = 0
-    event = next(events)
-    while isinstance(event, Progress):
-        if done == size or event != Progress(min(done + CHUNK, size), size):
-            raise ValueError("invalid progress")
-        done = event.completed
-        event = next(events)
-    # The final write or close can still fail after the last progress update.
-    match event:
-        case Finished("write", "failed" | "timed_out"):
-            return event
-    if done != size or event != Finished("write", "passed"):
-        raise ValueError("incomplete write")
-
-    if next(events) != Started("verify"):
-        raise ValueError("expected verify start")
-    event = next(events)
-    match event:
-        case Finished("verify", "failed" | "timed_out"):
-            return event
-    if not isinstance(event, Measurement) or next(events) != Artifact():
-        raise ValueError("missing verification evidence")
-    if next(events) != Finished("verify", "passed"):
-        raise ValueError("incomplete verification")
-    return event
+def _artifact(
+    output: Path, size: int, download: Callable[[], bool] | None
+) -> Measurement | None:
+    if download is not None and not download():
+        return None
+    with (output / "artifacts/data.bin").open("rb") as source:
+        data = source.read(size + 1)
+    expected = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
+    if data != expected:
+        return None
+    return Measurement(size, hashlib.sha256(data).hexdigest())
 
 
 def evaluate(
@@ -227,40 +304,31 @@ def evaluate(
     # Exit 2 includes failure to create the directory. It may belong to another run.
     if exit_code == 2:
         return incomplete
+    decoder = EventDecoder(work)
+    measurement = None
     try:
         with (output / "events.jsonl").open("rb") as stream:
-            events = decode(iter(lambda: stream.read(LINE_LIMIT), b""), work.attempt_id)
-            outcome = _operations(events, work.bytes_to_write)
-            if isinstance(outcome, Finished):
-                incomplete = Result(exit_code, "failed", False)
-                terminal = next(events) == Terminal(outcome.status)
-                complete = (
-                    events_complete
-                    and terminal
-                    and next(events, None) is None
-                    and exit_code == 1
-                )
-                return Result(exit_code, "failed", complete)
-
-            # A damaged terminal record cannot erase conclusive artifact corruption.
-            size = work.bytes_to_write
-            if download is not None and not download():
-                return Result(exit_code, "failed", False)
-            with (output / "artifacts/data.bin").open("rb") as source:
-                data = source.read(size + 1)
-            expected = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
-            if data != expected:
-                return Result(exit_code, "failed", False)
-            if (
-                events_complete
-                and next(events) == Terminal("passed")
-                and next(events, None) is None
-                and exit_code == 0
-                and outcome == Measurement(size, hashlib.sha256(data).hexdigest())
-            ):
-                return Result(exit_code, "passed", True)
-    except OSError, ValueError, StopIteration, RecursionError:
+            while chunk := stream.read(LINE_LIMIT):
+                for event in decoder._ordered(chunk):
+                    # Check before reading on. A damaged tail cannot erase a failure.
+                    match event:
+                        case Measurement():
+                            measurement = event
+                        case Finished("verify", "passed"):
+                            actual = _artifact(output, work.bytes_to_write, download)
+                            if actual is None:
+                                return Result(exit_code, "failed", False)
+                            if actual != measurement:
+                                return incomplete
+                        case Finished(_, "failed" | "timed_out"):
+                            incomplete = Result(exit_code, "failed", False)
+        decoder.finish()
+    except OSError, ValueError, RecursionError:
         return incomplete
+    if incomplete.workload_verdict == "failed":
+        return Result(exit_code, "failed", events_complete and exit_code == 1)
+    if events_complete and exit_code == 0:
+        return Result(exit_code, "passed", True)
     return incomplete
 
 

@@ -217,8 +217,9 @@ and collects complete application log batches. Q87.5.2.2 follows logs
 continuously with explicit recovery and cancellation. Q87.5.3 uses the
 installed wheel for live collection in the example. Q87.5a.1 runs the
 standalone workload locally and evaluates its evidence. Q87.5a.2a deploys
-and supervises it remotely and collects final evidence. Live workload
-observation follows in Q87.5a.2b, then a simulated planned disconnect
+and supervises it remotely and collects final evidence. Q87.5a.2b.1
+follows workload evidence through the handoff to final collection.
+Next, integrate callbacks in Q87.5a.2b.2, then simulate a planned disconnect
 in Q87.5a.2c before client qualification in Q87.6.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
@@ -532,9 +533,13 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.5a.2a — Run a workload remotely.** Deploy the executor
   with the installed wheel, enforce a controller deadline and collect
   final events and artifacts (PROC-2, PROC-5, PROC-6, FILE-1, FILE-5, QA-1).
-- [ ] **Q87.5a.2b — Observe the workload live.** Deliver typed events
-  with attempt and sequence identity. Demonstrate reconnect and final
-  drain without blocking supervision. Prove a live callback can write
+- [x] **Q87.5a.2b.1 — Collect live workload evidence.** Validate
+  incremental records, resume from saved batches and verify the handoff
+  to final collection with the installed wheel (LOG-2 to LOG-4, QA-1).
+- [ ] **Q87.5a.2b.2 — Deliver workload callbacks.** Integrate the
+  collector into `run_remote()`. Deliver ordered events with identity
+  and phase. Isolate callback failures and slow consumers from supervision
+  and report delivery separately. Prove a live callback can write
   a marker through the same installed client before process exit using
   a bounded harness gate. Prevent stale callbacks and the final drain
   from issuing grants (LOG-2 to LOG-4, FILE-1, CONN-4, QA-1).

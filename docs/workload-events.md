@@ -108,9 +108,25 @@ and complete evidence. Unconfirmed cleanup prevents success. Require
 confirmed cleanup for a cgroup command with the default child policy. Retain
 attempt files and the process record for the caller to manage.
 
-### Planned live observation
+### Live evidence collection
 
-Q87.5a.2b uses the installed wheel to deploy the appropriate executor
+The installed-wheel test exercises the internal collector directly.
+It opens a follow request for a missing file, saves a prefix, stops
+following and then drains the remaining bytes. The same writer handles
+both phases. A record split at the handoff is final if its newline
+arrives in the drain. A recovered cursor preserves byte position within
+this run. It cannot recover a controller that has lost its local state.
+
+The collector checks the attempt, sequence and valid operation order
+as records arrive. An invalid record stops typed delivery. The collector
+can still save contiguous bytes during the drain so a wrong measurement
+cannot hide a corrupt artifact. A refused cursor ends collection without
+a retry or reset. Final evaluation preserves confirmed failures even
+when the evidence is incomplete.
+
+### Planned callback integration
+
+Q87.5a.2b.2 uses the installed wheel to deploy the appropriate executor
 and observe the same events live. Build the executor separately from
 the wheel. Only the controller needs Python and client credentials.
 

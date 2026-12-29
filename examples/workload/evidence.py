@@ -5,45 +5,9 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 from time import monotonic
 
-from framework import CHUNK, Result, Workload, evaluate
-from remote_agent import Client, LogData, LogFound, RemoteAgentError
-
-
-def _events(
-    client: Client, path: str, deadline: float, chunks: SimpleQueue[bytes | None]
-) -> None:
-    end: bytes | None = None
-    number = None
-    offset = 0
-    try:
-        with client.logs.collect([path]) as logs:
-            for batch in logs:
-                if monotonic() >= deadline:
-                    return
-                for event in batch.events:
-                    if isinstance(event, LogFound) and number is None:
-                        if event.path != path or event.offset != 0:
-                            return
-                        number = event.file
-                    elif (
-                        isinstance(event, LogData)
-                        and event.file == number
-                        and event.path == path
-                        and event.offset == offset
-                        and event.data
-                    ):
-                        offset += len(event.data)
-                        if offset > CHUNK:
-                            return
-                        chunks.put(event.data)
-                    else:
-                        return
-        if number is not None:
-            end = b""  # Only normal exhaustion confirms a complete stream.
-    except RemoteAgentError:
-        pass
-    finally:
-        chunks.put(end)
+from framework import Result, Workload, evaluate
+from observer import Observer
+from remote_agent import Client, RemoteAgentError
 
 
 def _artifact(
@@ -87,25 +51,11 @@ def collect(
     if exit_code == 2:
         return unknown
     deadline = monotonic() + timeout_seconds
-    chunks: SimpleQueue[bytes | None] = SimpleQueue()
-    Thread(
-        target=_events,
-        args=(client, str(remote / "events.jsonl"), deadline, chunks),
-        daemon=True,
-    ).start()
-    complete = False
     try:
-        with (local / "events.jsonl").open("xb") as output:
-            while monotonic() < deadline:
-                chunk = chunks.get(timeout=max(0, deadline - monotonic()))
-                if monotonic() >= deadline or chunk is None:
-                    break
-                if not chunk:
-                    complete = True
-                    break
-                output.write(chunk)
-    except Empty:
-        pass
+        with Observer(
+            client, work, remote / "events.jsonl", local / "events.jsonl"
+        ) as observer:
+            complete = observer.drain(deadline)
     except OSError:
         return unknown
 

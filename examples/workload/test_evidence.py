@@ -49,7 +49,7 @@ def test_success(tmp_path: Path) -> None:
     """Start at zero and publish both fixed paths."""
     client = _client()
     assert _collect(client, tmp_path) == Result(0, "passed", True)
-    client.logs.collect.assert_called_once_with([PATH])
+    client.logs.collect.assert_called_once_with([PATH], cursor=None)
     client.files.read.assert_called_once_with(str(REMOTE / "artifacts/data.bin"))
     assert (tmp_path / "events.jsonl").read_bytes() == SUCCESS
     assert (tmp_path / "artifacts/data.bin").read_bytes() == DATA
@@ -177,3 +177,27 @@ def test_event_bound(tmp_path: Path) -> None:
     )
     assert _collect(client, tmp_path, None) == Result(None, "failed", False)
     assert (tmp_path / "events.jsonl").read_bytes() == TIMEOUT
+
+
+def test_existing_events(tmp_path: Path) -> None:
+    """Reserve a fresh event file before starting any remote collection."""
+    saved = tmp_path / "events.jsonl"
+    saved.write_bytes(TIMEOUT)
+    client = _client()
+    assert _collect(client, tmp_path) == Result(0, "indeterminate", False)
+    assert saved.read_bytes() == TIMEOUT
+    client.logs.collect.assert_not_called()
+
+
+def test_corruption_after_wrong_measurement(tmp_path: Path) -> None:
+    """Keep later batches so a wrong byte count cannot mask corrupt data."""
+    raw = SUCCESS.replace(b'"bytes":3', b'"bytes":4')
+    cut = raw.index(b"\n", raw.index(b'"measurement"')) + 1
+    client = _client(raw[:cut], data=b"bad")
+    logs = client.logs.collect.return_value.__enter__.return_value
+    logs.__iter__.return_value.append(
+        LogBatch((LogData(1, cut, raw[cut:], PATH),), "end")
+    )
+    result = _collect(client, tmp_path)
+    assert (tmp_path / "events.jsonl").read_bytes() == raw
+    assert result == Result(0, "failed", False)

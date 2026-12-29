@@ -605,6 +605,12 @@ after checking the agent version, supervise execution on the controller clock an
 reconcile process outcome independently of collected evidence (QA-1,
 SEC-5, PROC-2, PROC-5, PROC-6, FILE-1, FILE-5, LOG-2 to LOG-4, ADR 0055).
 
+The workload collector follows a single append-only event file and
+drains it from the last saved batch. Validate each completed record
+against the workload lifecycle before reporting it. Preserve partial
+records across reconnects and distinguish live delivery from final
+collection (LOG-2 to LOG-4, QA-1, ADRs 0055 and 0056).
+
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the
 controller. Allow a request-specific read timeout for `files.checksum`

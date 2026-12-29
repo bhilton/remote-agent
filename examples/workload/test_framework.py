@@ -6,7 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from framework import Measurement, Result, Workload, decode, evaluate, run
+from framework import (
+    EventDecoder,
+    Finished,
+    Measurement,
+    Phase,
+    Result,
+    Workload,
+    WorkloadEvent,
+    decode,
+    evaluate,
+    run,
+)
 
 FIXTURES = Path(__file__).parent / "testdata"
 SUCCESS = (FIXTURES / "success.jsonl").read_bytes()
@@ -33,6 +44,61 @@ def test_fragmented() -> None:
     events = list(decode((bytes([b]) for b in stream), "fixture"))
     assert len(events) == 8
     assert events[4] == Measurement(3, hashlib.sha256(DATA).hexdigest())
+
+
+def test_handoff() -> None:
+    """Use the phase of the LF, even when UTF-8 spans the handoff."""
+    data = SUCCESS.replace(b'"version"', '"note":"é","version"'.encode())
+    split = data.index("é".encode(), data.index(b"\n")) + 1
+    decoder = EventDecoder(WORK)
+    live = list(decoder.feed(data[:split], "live"))
+    assert len(live) == 1
+    final = list(decoder.feed(data[split:], "final"))
+    decoder.finish()
+    assert live + final == [
+        WorkloadEvent("fixture", i, event, "live" if i == 1 else "final")
+        for i, event in enumerate(decode([SUCCESS], "fixture"), 1)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("data", "accepted"),
+    [
+        (SUCCESS.replace(b'"sequence":2', b'"sequence":3'), 1),
+        (SUCCESS.replace(b'"completed_bytes":3', b'"completed_bytes":1'), 1),
+        (SUCCESS.replace(b'"bytes":3', b'"bytes":4'), 4),
+        (SUCCESS.replace(b'"verify"', b'"write"'), 3),
+        (SUCCESS + SUCCESS.splitlines(keepends=True)[-1].replace(b":8,", b":9,"), 8),
+    ],
+)
+@pytest.mark.parametrize("phase", ["live", "final"])
+def test_invalid_prefix(data: bytes, accepted: int, phase: Phase) -> None:
+    """Reject the first inconsistent record before it reaches the caller."""
+    events = EventDecoder(WORK).feed(data, phase)
+    for sequence in range(1, accepted + 1):
+        assert next(events).sequence == sequence
+    with pytest.raises(ValueError):
+        next(events)
+
+
+@pytest.mark.parametrize("data", [SUCCESS[:-1], SUCCESS.splitlines(keepends=True)[0]])
+def test_incomplete(data: bytes) -> None:
+    """A partial line or missing terminal becomes an error at exhaustion."""
+    decoder = EventDecoder(WORK)
+    list(decoder.feed(data, "final"))
+    with pytest.raises(ValueError):
+        decoder.finish()
+
+
+def test_failure_before_bad_tail(tmp_path: Path) -> None:
+    """A malformed line in the same read must not erase a timeout."""
+    data = TIMEOUT.rsplit(b"\n", 2)[0] + b"\n{\n"
+    events = EventDecoder(WORK).feed(data, "live")
+    assert next(events).sequence == 1
+    assert next(events).payload == Finished("write", "timed_out")
+    with pytest.raises(ValueError):
+        next(events)
+    assert _check(tmp_path, data, 1, None) == Result(1, "failed", False)
 
 
 def test_limits() -> None:
@@ -140,6 +206,12 @@ def test_incorrect(tmp_path: Path, wrong: bytes) -> None:
 @pytest.mark.parametrize("events", [SUCCESS[:-4], SUCCESS + b"garbage\n"])
 def test_corruption_survives_invalid_tail(tmp_path: Path, events: bytes) -> None:
     """A damaged stream tail cannot erase an observed artifact failure."""
+    assert _check(tmp_path, events, data=b"bad") == Result(0, "failed", False)
+
+
+def test_bad_count_and_corrupt_artifact(tmp_path: Path) -> None:
+    """An inconsistent measurement cannot hide confirmed file corruption."""
+    events = SUCCESS.replace(b'"bytes":3', b'"bytes":4')
     assert _check(tmp_path, events, data=b"bad") == Result(0, "failed", False)
 
 
