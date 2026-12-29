@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sys
+import tarfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -21,6 +22,7 @@ import remote_agent
 from remote_agent import (
     AgentError,
     AgentInfo,
+    ArchiveStream,
     Capture,
     CapturedOutput,
     Client,
@@ -105,6 +107,38 @@ def _write_file(agent: Client, root: Path) -> None:
     # The aborted PUT may still be removing its temporary sibling.
     # Leave the directory for harness teardown.
     path.unlink()
+
+
+def _archive(agent: Client, root: Path) -> None:
+    tree = root / "results +#%& 雪"
+    logs = tree / "logs"
+    logs.mkdir(parents=True)
+    payload = bytes(range(256)) * 1025
+    (logs / "data.bin").write_bytes(payload)
+    (logs / "skip").touch()
+    (tree / "top.log").touch()
+    (tree / "other").touch()
+    target = str(tree)
+    with assert_type(agent.files.archive(target), ArchiveStream) as partial:
+        assert 0 < len(next(partial)) <= 65536
+    assert list(partial) == []
+
+    with agent.files.archive(
+        target, include=["logs/**", "**/*.log"], exclude=["logs/skip"]
+    ) as stream:
+        data = b"".join(stream)
+    with tarfile.open(fileobj=BytesIO(data), mode="r:") as tar:
+        assert sorted(tar.getnames()) == ["logs", "logs/data.bin", "top.log"]
+        member = tar.extractfile("logs/data.bin")
+        assert member is not None and member.read() == payload
+
+    with (
+        agent.files.archive(target, include=["missing"]) as empty,
+        tarfile.open(fileobj=BytesIO(b"".join(empty)), mode="r:") as tar,
+    ):
+        assert not tar.getmembers()
+    with _expect_agent_error(400, "invalid_request"):
+        agent.files.archive(target, include=["../*"])
 
 
 def _read_file(agent: Client, root: Path) -> None:
@@ -457,6 +491,7 @@ def main() -> None:
             _directories(agent, root)
             _read_file(agent, root)
             _write_file(agent, root)
+            _archive(agent, root)
             return
         if mode == "commands":
             assert info.instance_id

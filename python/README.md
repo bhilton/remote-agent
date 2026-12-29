@@ -179,6 +179,42 @@ collection. For stronger verification, compare the SHA-256 of the entire
 local file, including the saved prefix, with `agent.files.checksum(source)`
 before publishing it.
 
+## Collect a directory archive
+
+After the workload stops writing, collect a directory in one request.
+The agent streams an uncompressed tar. Save it to a temporary file so
+an interruption leaves any previous collection intact.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+destination = Path("results.tar")
+with TemporaryDirectory(dir=destination.parent) as staging:
+    pending = Path(staging) / destination.name
+    with (
+        pending.open("wb") as tmp,
+        agent.files.archive(
+            "/results", include=["logs/**", "**/*.json"], exclude=["logs/debug/**"]
+        ) as archive,
+    ):
+        for chunk in archive:
+            tmp.write(chunk)
+    pending.replace(destination)
+```
+
+Patterns match case-sensitive relative names with forward slashes on
+every target. `logs/**` includes descendants and `**/*.json` also
+matches top-level files. Exclusions prune matching directories.
+**An empty include sequence selects everything** before exclusions.
+Check dynamically built filters before calling. No matches produce a
+valid empty archive. Verify required members before relying on the result.
+
+`ArchiveStream` yields at most 64 KiB per chunk. Iterate to the end even
+if a tar parser has already stopped, because the HTTP transfer can still
+fail. Closing early discards the rest. After interruption, start over
+with a new call. For a large file that needs resume, use `files.read`.
+
 ## Prepare a workspace and collect evidence
 
 Use `exclusive=True` when a job needs a fresh directory. The agent creates
@@ -426,7 +462,7 @@ Set `PYTHON_CLIENT_INTEGRATION=1` and run
 and install the wheel outside the checkout. The test type-checks a
 consumer and compares its live inspections to the Go client's results
 before and after agent replacement. It also checks file metadata, space,
-checksums, verified uploads, resumed reads, directory operations, command
+checksums, verified uploads, resumed reads, archive collection, directory operations, command
 execution, replay, waiting, output, deadlines, an untrusted CA and an unavailable agent. The
 [example controller](../examples/controller/README.md)
 then runs its HTTPS workflows using the same installed wheel.

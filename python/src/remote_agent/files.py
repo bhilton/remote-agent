@@ -2,14 +2,14 @@
 
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Buffer, Iterator, Sequence
 from dataclasses import dataclass
 from io import BytesIO, Reader
 from typing import TypeGuard, overload
 from urllib.parse import quote
 
 from ._fields import _integer, _text, _timestamp
-from ._read import ReadStream
+from ._read import ArchiveStream, ReadStream
 from ._transport import _NETWORK_ERRORS, Transport
 from .errors import AgentError, ConfigurationError, ProtocolError, UploadSourceError
 
@@ -156,6 +156,25 @@ class Files:
         Keep the source stable across requests and resume from bytes saved.
         """
         return ReadStream(self._transport, "/v1/files/content" + _query(path), offset)
+
+    def archive(
+        self, path: str, *, include: Sequence[str] = (), exclude: Sequence[str] = ()
+    ) -> ArchiveStream:
+        """Stream one tar from a stable tree. Empty includes select all entries."""
+        query = _query(path)
+        for name, patterns in (("include", include), ("exclude", exclude)):
+            if not isinstance(patterns, Sequence) or isinstance(
+                patterns, (str, Buffer)
+            ):
+                raise ConfigurationError(f"expected a sequence of {name} patterns")
+            for pattern in patterns:
+                if not isinstance(pattern, str):
+                    raise ConfigurationError(f"invalid {name} pattern")
+                try:
+                    query += f"&{name}=" + quote(pattern, safe="")
+                except UnicodeEncodeError as exc:
+                    raise ConfigurationError(f"invalid {name} pattern") from exc
+        return ArchiveStream(self._transport, "/v1/files/archive" + query)
 
     @overload
     def write(

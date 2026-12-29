@@ -573,6 +573,11 @@ length from a binary reader (FILE-1, FILE-2, ADR 0054). Check the size
 and SHA-256 in the reply against the bytes sent. The caller controls
 the destination and any retry because publication can precede failure.
 
+Use `Client.files.archive` to stream selected directory contents as raw
+tar bytes (FILE-4, ADRs 0032 and 0054). Keep the source stable, consume
+the response to completion and verify required members. Restart an
+interrupted collection from the beginning.
+
 Use `Client.files.read` to stream a finite range from an explicit byte
 offset through the same `ReadStream` as captured output (FILE-1, FILE-2,
 ADR 0054). Check the absolute end before appending to a partial download.

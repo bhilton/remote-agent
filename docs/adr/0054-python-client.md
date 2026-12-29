@@ -283,6 +283,33 @@ A failure can follow publication. Leave recovery to the caller, who
 must control the destination and supply identical bytes and options
 from the beginning on any retry. Never remove a destination on failure.
 
+### Directory archives (Q87.4e)
+
+Use `client.files.archive(path, *, include=(), exclude=())` for one
+GET of an uncompressed tar (FILE-4, ADR 0032). Accept sequences of
+strings, rejecting bare strings, binary sequences (even empty ones) and
+unencodable values before sending.
+Repeat each selector in order. The target evaluates patterns. An empty
+include sequence selects the whole tree before exclusions.
+
+Return an `ArchiveStream`, a context-managed single-reader iterator of
+raw bytes in chunks of at most 64 KiB. Unlike a finite file read, an
+archive can have no known size and cannot resume. Accept only a 200
+`application/x-tar` response without ranges or transformation, framed
+by a single valid Content-Length or chunked transfer coding. Consume
+until urllib3 reports HTTP completion because a failure can follow the
+tar end markers. An agent abort omits the final zero chunk. Once urllib3
+recognizes a zero size it can accept EOF before the closing line or
+trailers are complete. The agent sends no trailers.
+
+Close on exhaustion, error or context exit. Closing early
+abandons the transfer. Discard an interrupted archive and explicitly
+restart from the beginning.
+
+Buffering an entire tree would tie memory to its size. Returning bytes
+incrementally leaves destination ownership, tar parsing, verification
+of required members and extraction policy with the caller.
+
 ### Asynchronous supervision
 
 An application can manage its own subprocesses and continue after
