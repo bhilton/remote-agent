@@ -93,7 +93,8 @@ is an additional safeguard when
 the controller disappears.
 
 After confirmed completion, give evidence its own collection budget.
-Collect the exact event path from the beginning with `logs.collect`.
+Use `logs.collect` on the exact event path. Resume at the last saved
+cursor if following live, otherwise start at the beginning.
 Require one file at contiguous offsets and normal stream exhaustion.
 Preserve complete records even if a later batch is lost. Only the
 caller publishes evidence so late results cannot change it. Read the fixed
@@ -124,11 +125,32 @@ cannot hide a corrupt artifact. A refused cursor ends collection without
 a retry or reset. Final evaluation preserves confirmed failures even
 when the evidence is incomplete.
 
-### Planned callback integration
+### Framework callbacks
 
-Q87.5a.2b.2 uses the installed wheel to deploy the appropriate executor
-and observe the same events live. Build the executor separately from
-the wheel. Only the controller needs Python and client credentials.
+Pass `on_event` to `run_remote()` to receive each validated
+`WorkloadEvent` in sequence, including records completed during final
+collection. Omit it for final collection alone. The installed-wheel
+example uses the same client for supervision and a live marker write.
+
+The callback runs on one worker thread. Bound its I/O and never wait
+for `run_remote()` to return from inside it. The controller collects
+evidence before waiting for the worker, but a hung callback can prevent
+return indefinitely. Allow time in the outer task watchdog for execution,
+reconciliation, collection and callback completion. Killing the worker
+process can leave callback effects unknown.
+
+When enabled, `callbacks.complete` means the callback returned
+successfully for every offered event. Check `evidence_complete` separately
+for missing records or artifacts. The callback result also reports
+the last successfully delivered sequence and any error. A callback
+exception or a full queue ends delivery without retry. Check
+`live_error` separately. Either failure prevents overall success even
+if final evidence proves the workload passed. A queued live event
+can be stale by delivery time.
+See [planned disconnects](#planned-disconnects) before using events
+to authorize actions.
+
+Build the target executor separately from the wheel. Only the controller needs Python and client credentials.
 
 ### One run
 

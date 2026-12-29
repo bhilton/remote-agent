@@ -5,6 +5,7 @@ from queue import Empty, Queue
 from threading import Event, Thread
 from time import monotonic
 
+from callbacks import LiveWindow
 from remote_agent import Client, Process, RemoteAgentError, StartRequest
 
 
@@ -18,7 +19,11 @@ class Observation:
 
 
 def supervise(
-    client: Client, request: StartRequest, *, reconciliation_seconds: float
+    client: Client,
+    request: StartRequest,
+    *,
+    reconciliation_seconds: float,
+    window: LiveWindow | None = None,
 ) -> Observation:
     """Submit once and allow a fixed interval after expiry to confirm completion."""
     if request.timeout_seconds is None:
@@ -58,11 +63,16 @@ def supervise(
 
     # Inactivity timeouts cannot bound a whole call. Only the caller decides
     # what to retain, so blocked workers can safely outlive this attempt.
-    Thread(target=submit, daemon=True).start()
     process = None
     error = None
     try:
+        if window is not None:
+            window.open(deadline)
+        Thread(target=submit, daemon=True).start()
         for expired, until in ((False, deadline), (True, cutoff)):
+            if expired and window is not None:
+                # Reconciliation can recover a process, never a live grant.
+                window.close()
             observing = False
             while True:
                 # A delayed wakeup can exhaust both budgets. Still request
@@ -92,4 +102,6 @@ def supervise(
                         return Observation(process, monotonic() >= deadline, None)
         return Observation(process, True, error or "completion unknown")
     finally:
+        if window is not None:
+            window.close()
         done.set()

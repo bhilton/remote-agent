@@ -5,10 +5,11 @@ from pathlib import Path
 from time import monotonic
 
 import remote_agent
-from framework import Progress, Workload, decode
+from callbacks import LiveWindow
+from framework import Progress, Workload, WorkloadEvent, decode
 from observer import Observer
-from remote import RemoteResult, run_remote
-from remote_agent import Client, VersionMismatchError
+from remote import RemoteResult, _run_prepared, run_remote
+from remote_agent import Client, StartRequest, VersionMismatchError, new_request_id
 
 
 def _handoff(client: Client, target: Path, local: Path) -> None:
@@ -43,9 +44,64 @@ def _handoff(client: Client, target: Path, local: Path) -> None:
     assert saved.read_bytes() == raw
 
 
+def _gate(client: Client, root: Path, steps: list[str]) -> None:
+    """Only a live callback using this client can release the process."""
+    info = client.inspect()
+    assert info.instance_id and info.process_containment
+    work = Workload("fixture", 3, 10)
+    window = LiveWindow(work.attempt_id)
+    output, local = root / "gate", root / "saved"
+    local.mkdir()
+    (output / "artifacts").mkdir(parents=True)
+    (output / "artifacts/data.bin").write_bytes(bytes(range(3)))
+    raw = Path("testdata/success.jsonl").read_bytes()
+    lines = raw.splitlines(keepends=True)
+    prefix, suffix, marker = root / "prefix", root / "suffix", root / "release"
+    prefix.write_bytes(b"".join(lines[:2]))
+    suffix.write_bytes(b"".join(lines[2:]))
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=info.instance_id,
+        timeout_seconds=30,
+        argv=(
+            *steps,
+            f"hold:{output / 'events.jsonl'}",
+            f"repeat:1:{prefix}",
+            f"await:{marker}",
+            f"repeat:1:{suffix}",
+            "release:",
+        ),
+    )
+    seen: list[WorkloadEvent] = []
+
+    def deliver(event: WorkloadEvent) -> None:
+        seen.append(event)
+        if isinstance(event.payload, Progress) and window.claim(event):
+            client.files.write(str(marker), b"")
+
+    result = _run_prepared(
+        client,
+        work,
+        request,
+        output,
+        local,
+        expected_containment=info.process_containment,
+        reconciliation_seconds=10,
+        evidence_seconds=30,
+        on_event=deliver,
+        window=window,
+    )
+    assert result.success and not result.deadline_expired, result
+    assert result.process and result.process.exit_code == 0 and marker.is_file()
+    assert result.callbacks and result.callbacks.last_delivered_sequence == 8
+    assert [e.sequence for e in seen] == list(range(1, 9))
+    assert seen[1].phase == "live"
+    assert (local / "events.jsonl").read_bytes() == raw
+
+
 def main() -> None:
     """Check one native deployment and its independent local evidence."""
-    url, directory, binary, scratch = sys.argv[1:]
+    url, directory, binary, scratch, *steps = sys.argv[1:]
     assert Path(remote_agent.__file__).is_relative_to(sys.prefix)
     root = Path(directory)
     target = Path(scratch) / "target root"
@@ -63,6 +119,8 @@ def main() -> None:
         boot, containment = info.boot_mode, info.process_containment
         assert boot and containment
 
+        seen: list[WorkloadEvent] = []
+
         def attempt(version: str) -> RemoteResult:
             return run_remote(
                 client=client,
@@ -74,6 +132,7 @@ def main() -> None:
                 expected_boot_mode=boot,
                 expected_containment=containment,
                 timeout_seconds=30,
+                on_event=seen.append,
             )
 
         try:
@@ -95,9 +154,12 @@ def main() -> None:
         raw = (local / "events.jsonl").read_bytes()
         assert raw == (output / "events.jsonl").read_bytes()
         events = list(decode([raw], work.attempt_id))
+        assert result.callbacks and result.callbacks.complete
+        assert [e.payload for e in seen] == events
         assert sum(isinstance(e, Progress) for e in events) == 8
         data = (local / "artifacts/data.bin").read_bytes()
         assert data == bytes(range(256)) * 32768
+        _gate(client, Path(scratch), steps)
         _handoff(client, target, Path(scratch) / "handoff")
 
 

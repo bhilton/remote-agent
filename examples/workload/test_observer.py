@@ -2,13 +2,13 @@
 
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
-from threading import Event
+from threading import Event, Thread
 from time import monotonic
 from unittest.mock import MagicMock, call
 
 import pytest
 
-from framework import Finished, Workload
+from framework import Finished, Workload, WorkloadEvent
 from observer import Observer
 from remote_agent import (
     AgentError,
@@ -61,7 +61,13 @@ def test_handoff(tmp_path: Path) -> None:
     ]
     client.logs.collect.return_value = _stream(_batch(raw[cut:], cut, 3))
     saved = tmp_path / "events"
-    with Observer(client, WORK, REMOTE, saved) as obs:
+    offered: list[WorkloadEvent] = []
+
+    def offer(event: WorkloadEvent) -> None:
+        assert saved.read_bytes() == (raw[:cut] if event.phase == "live" else raw)
+        offered.append(event)
+
+    with Observer(client, WORK, REMOTE, saved, offer=offer) as obs:
         end = monotonic() + 3
         obs.follow(end)
         for _ in range(3):
@@ -73,6 +79,7 @@ def test_handoff(tmp_path: Path) -> None:
         obs.stop()
         assert obs.drain(end)
         client.logs.collect.assert_called_once_with([PATH], cursor="resume")
+        assert offered == obs.events
         assert [e.phase for e in obs.events] == ["live", "final", "final"]
         assert obs.live_error is None
     assert saved.read_bytes() == raw
@@ -247,3 +254,83 @@ def test_rejected_live_cursor(tmp_path: Path) -> None:
         client.logs.follow.assert_called_with([PATH], cursor="saved")
         assert not obs.drain(end)
         client.logs.collect.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["write", "flush", "gap"])
+def test_uncommitted_batch(failure: str) -> None:
+    """No event escapes if a later frame or flush fails."""
+    client, offer = MagicMock(), MagicMock()
+    start = RAW.index(b"\n") + 1
+    tail = LogData(1, start + int(failure == "gap"), RAW[start:], PATH)
+    client.logs.follow.return_value = _stream(
+        LogBatch((*_batch(RAW[:start]).events, tail), "bad")
+    )
+    local = MagicMock()
+    output = local.open.return_value
+    output.write.side_effect = [start, 0 if failure == "write" else len(RAW) - start]
+    if failure == "flush":
+        output.flush.side_effect = OSError("disk full")
+    with Observer(client, WORK, REMOTE, local, offer=offer) as obs:
+        end = monotonic() + 2
+        obs.follow(end)
+        assert not obs.receive(end) and obs.live_error
+        assert not obs.events
+        offer.assert_not_called()
+
+
+@pytest.mark.parametrize("block", ["quiet", "reopen", "backoff", "eof"])
+def test_interrupt(tmp_path: Path, block: str) -> None:
+    """Closing supervision retires even a reconnect without a response."""
+    entered, release = Event(), Event()
+
+    class Closed(Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            if block == "backoff":
+                entered.set()
+                return super().wait(5)
+            return super().wait(timeout)
+
+    closed = Closed()
+    client = MagicMock()
+    first, second = _stream(), _stream()
+
+    def reading() -> Iterator[LogBatch]:
+        yield _batch(RAW)
+        if block == "eof":
+            entered.set()
+            closed.wait(5)
+            return
+        if block == "quiet":
+            entered.set()
+            release.wait(5)
+        raise TransientTransportError("lost")
+
+    def opening() -> MagicMock:
+        entered.set()
+        release.wait(5)
+        return second
+
+    first.__iter__.side_effect = reading
+    second.__enter__.side_effect = opening
+    client.logs.follow.side_effect = [first, second]
+    client.logs.collect.return_value = _stream(
+        LogBatch((LogFound(2, PATH, len(RAW)),), "end")
+    )
+    with Observer(client, WORK, REMOTE, tmp_path / "events") as obs:
+        obs.follow(monotonic() + 2)
+        assert obs.receive(monotonic() + 2)
+        worker = Thread(target=obs.observe_until, args=(closed,))
+        worker.start()
+        try:
+            assert entered.wait(2)
+            closed.set()
+            worker.join(2)
+            assert not worker.is_alive()
+            assert obs.live_error is None
+            first.cancel.assert_called_once()
+            assert obs.drain(monotonic() + 2)
+            client.logs.collect.assert_called_once_with([PATH], cursor="saved")
+        finally:
+            closed.set()
+            release.set()
+            worker.join(2)

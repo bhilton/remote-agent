@@ -1,9 +1,10 @@
 """Retain one contiguous workload event file across live and final responses."""
 
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path, PurePath
 from queue import Empty, Queue, ShutDown
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 from typing import Self
 
@@ -19,6 +20,10 @@ from remote_agent import (
     RemoteAgentError,
     TransientTransportError,
 )
+
+
+class _Closed(Exception):
+    """Supervision ended while waiting for a live response."""
 
 
 class _Reader:
@@ -47,12 +52,26 @@ class _Reader:
             except (RemoteAgentError, OSError) as exc:
                 self._queue.put(exc)
 
-    def take(self, deadline: float) -> LogBatch | None:
+    def take(self, deadline: float, closed: Event | None = None) -> LogBatch | None:
         """Return a batch or a boundary marker for open and normal exhaustion."""
-        try:
-            item = self._queue.get(timeout=max(0, deadline - monotonic()))
-        except Empty as exc:
-            raise TimeoutError("observation deadline expired") from exc
+        # A queue cannot wait on the supervision event as well. Bound only
+        # the interruptible waits, including the first marker on reconnect.
+        while True:
+            if closed is not None and closed.is_set():
+                raise _Closed
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("observation deadline expired")
+            try:
+                item = self._queue.get(
+                    timeout=remaining if closed is None else min(remaining, 0.05)
+                )
+                break
+            except Empty:
+                continue
+        # Closing supervision can itself wake a stream and produce EOF.
+        if closed is not None and closed.is_set():
+            raise _Closed
         if monotonic() >= deadline:
             raise TimeoutError("observation deadline expired")
         if isinstance(item, Exception):
@@ -69,7 +88,16 @@ class _Reader:
 class Observer:
     """Save batches and validate complete records on the calling thread."""
 
-    def __init__(self, client: Client, work: Workload, remote: PurePath, local: Path):
+    def __init__(
+        self,
+        client: Client,
+        work: Workload,
+        remote: PurePath,
+        local: Path,
+        *,
+        offer: Callable[[WorkloadEvent], None] | None = None,
+    ):
+        self._offer = offer
         self._client = client
         self._path = str(remote)
         self._local = local
@@ -102,16 +130,31 @@ class Observer:
         """Save one live batch, including a cursor-only update."""
         return self._reader is not None and self._live(deadline, opening=False)
 
-    def _accepted(self, reader: _Reader, deadline: float) -> None:
+    def observe_until(self, closed: Event) -> None:
+        """Consume an accepted follow until supervision ends or live reading fails."""
         try:
-            reader.take(deadline)
+            while self._reader is not None and not closed.is_set():
+                if not self._live(float("inf"), opening=False, closed=closed):
+                    break
+        except _Closed:
+            pass
+        finally:
+            self.stop()
+
+    def _accepted(
+        self, reader: _Reader, deadline: float, closed: Event | None = None
+    ) -> None:
+        try:
+            reader.take(deadline, closed)
         except AgentError as exc:
             # A refused cursor cannot be retried, even by a different request.
             if exc.code == "invalid_cursor":
                 self._damaged = True
             raise
 
-    def _live(self, deadline: float, *, opening: bool) -> bool:
+    def _live(
+        self, deadline: float, *, opening: bool, closed: Event | None = None
+    ) -> bool:
         delay = 0.05
         while monotonic() < deadline:
             try:
@@ -119,10 +162,10 @@ class Observer:
                     self._reader = _Reader(
                         self._client, self._path, self._cursor, "live"
                     )
-                    self._accepted(self._reader, deadline)
+                    self._accepted(self._reader, deadline, closed)
                     if opening:
                         return True
-                batch = self._reader.take(deadline)
+                batch = self._reader.take(deadline, closed)
                 assert batch is not None
                 self._save(self._reader, batch)
                 if self._decode_error is not None:
@@ -130,7 +173,10 @@ class Observer:
                 return True
             except TransientTransportError:
                 self.stop()
-                sleep(max(0, min(delay, deadline - monotonic())))
+                if closed is None:
+                    sleep(max(0, min(delay, deadline - monotonic())))
+                elif closed.wait(delay):
+                    return False
                 delay = min(delay * 2, 1)
             except (RemoteAgentError, OSError, ValueError, RecursionError) as exc:
                 self.live_error = exc
@@ -168,6 +214,7 @@ class Observer:
     def _save(self, reader: _Reader, batch: LogBatch) -> None:
         # An invalid observation cannot be repaired by replaying an older cursor.
         self._damaged = True
+        pending: list[WorkloadEvent] = []
         for event in batch.events:
             if (
                 not isinstance(event, (LogFound, LogData))
@@ -191,7 +238,7 @@ class Observer:
                 # Never resume typed delivery after a malformed record.
                 if self._decode_error is None:
                     try:
-                        self.events.extend(self._decoder.feed(event.data, reader.phase))
+                        pending.extend(self._decoder.feed(event.data, reader.phase))
                     except (ValueError, RecursionError) as exc:
                         self._decode_error = exc
             else:
@@ -199,3 +246,7 @@ class Observer:
         self._output.flush()
         self._cursor = batch.cursor
         self._damaged = False
+        self.events.extend(pending)
+        if self._offer is not None:
+            for record in pending:
+                self._offer(record)

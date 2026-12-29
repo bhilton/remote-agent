@@ -609,7 +609,11 @@ The workload collector follows a single append-only event file and
 drains it from the last saved batch. Validate each completed record
 against the workload lifecycle before reporting it. Preserve partial
 records across reconnects and distinguish live delivery from final
-collection (LOG-2 to LOG-4, QA-1, ADRs 0055 and 0056).
+collection. Optional framework callbacks run in sequence independently
+of process supervision and evidence collection. Report delivery failures
+separately and finish all callback work before returning. A live event
+alone cannot authorize a control write (LOG-2 to LOG-4, FILE-1, CONN-4,
+QA-1, ADRs 0055 and 0056).
 
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the

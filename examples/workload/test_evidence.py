@@ -3,12 +3,14 @@
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from threading import Event
+from time import monotonic
 from unittest.mock import MagicMock
 
 import pytest
 
 from evidence import collect
 from framework import Result, Workload
+from observer import Observer
 from remote_agent import (
     LogBatch,
     LogData,
@@ -201,3 +203,27 @@ def test_corruption_after_wrong_measurement(tmp_path: Path) -> None:
     result = _collect(client, tmp_path)
     assert (tmp_path / "events.jsonl").read_bytes() == raw
     assert result == Result(0, "failed", False)
+
+
+def test_resume(tmp_path: Path) -> None:
+    """Complete a live file without opening another local writer."""
+    client = _client()
+    cut = SUCCESS.index(b"\n") + 1
+    live = client.logs.follow.return_value.__enter__.return_value
+    live.__iter__.return_value = [
+        LogBatch((LogFound(1, PATH, 0), LogData(1, 0, SUCCESS[:cut], PATH)), "live")
+    ]
+    final = client.logs.collect.return_value.__enter__.return_value
+    final.__iter__.return_value = [
+        LogBatch((LogFound(2, PATH, cut), LogData(2, cut, SUCCESS[cut:], PATH)), "end")
+    ]
+    local = tmp_path / "events.jsonl"
+    with Observer(client, WORK, REMOTE / "events.jsonl", local) as obs:
+        obs.follow(monotonic() + 2)
+        assert obs.receive(monotonic() + 2)
+        result = collect(
+            client, WORK, REMOTE, tmp_path, 0, timeout_seconds=2, observer=obs
+        )
+        assert result == Result(0, "passed", True)
+        client.logs.collect.assert_called_once_with([PATH], cursor="live")
+        assert local.read_bytes() == SUCCESS

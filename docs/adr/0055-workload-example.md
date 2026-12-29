@@ -68,8 +68,27 @@ Share event order checks with local evaluation. Keep the attempt ID and
 sequence number on each validated record. The phase records where its
 terminating newline arrived. Even a live record can be stale (ADR 0056).
 Keep previously observed failures when later evidence is incomplete.
-The collector is internal to the example. Callback delivery follows in
-Q87.5a.2b.2.
+The collector is internal to the example.
+
+### Framework callbacks (Q87.5a.2b.2)
+
+With a callback, open the follow before submission. Offer validated
+events only after saving their batch. One worker delivers them in order
+from a bounded queue. On overflow or callback failure, stop delivery
+and report the last sequence that returned successfully. Never retry
+a callback because its side effects may already have happened. Keep
+supervision and evidence collection independent of that worker.
+
+Finish collecting evidence before joining the worker. The framework
+owns its callbacks and bounds their work. A timeout on the join would
+allow code to use the caller's client after return. Running callbacks
+inline would let a slow consumer delay control or collection. The
+tradeoff is that a stuck callback can prevent return indefinitely.
+
+The harness checks the attempt, live phase and unexpired supervision
+window when claiming its one pending marker. Close that window on
+completion, loss of control or expiry, before reconciliation or final
+collection. A write already claimed may still take effect (ADR 0056).
 
 ## Alternatives considered
 

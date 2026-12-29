@@ -219,7 +219,7 @@ installed wheel for live collection in the example. Q87.5a.1 runs the
 standalone workload locally and evaluates its evidence. Q87.5a.2a deploys
 and supervises it remotely and collects final evidence. Q87.5a.2b.1
 follows workload evidence through the handoff to final collection.
-Next, integrate callbacks in Q87.5a.2b.2, then simulate a planned disconnect
+Q87.5a.2b.2 delivers ordered callbacks. Next, simulate a planned disconnect
 in Q87.5a.2c before client qualification in Q87.6.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
@@ -536,7 +536,7 @@ policies and exercise each migrated workflow against real agents.
 - [x] **Q87.5a.2b.1 — Collect live workload evidence.** Validate
   incremental records, resume from saved batches and verify the handoff
   to final collection with the installed wheel (LOG-2 to LOG-4, QA-1).
-- [ ] **Q87.5a.2b.2 — Deliver workload callbacks.** Integrate the
+- [x] **Q87.5a.2b.2 — Deliver workload callbacks.** Integrate the
   collector into `run_remote()`. Deliver ordered events with identity
   and phase. Isolate callback failures and slow consumers from supervision
   and report delivery separately. Prove a live callback can write

@@ -2,14 +2,19 @@
 
 import ntpath
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from threading import TIMEOUT_MAX
+from time import monotonic
 
 import evidence
 import supervision
-from framework import Result, Workload
+from callbacks import CallbackResult, Delivery, LiveWindow
+from framework import Result, Workload, WorkloadEvent
+from observer import Observer
 from remote_agent import Client, Process, StartRequest, new_request_id
 
 
@@ -22,6 +27,8 @@ class RemoteResult(Result):
     deadline_expired: bool
     error: str | None
     success: bool
+    callbacks: CallbackResult | None
+    live_error: str | None
 
 
 def _attempt(root: str, name: str, windows: bool) -> PurePath:
@@ -54,6 +61,7 @@ def run_remote(
     timeout_seconds: int,
     reconciliation_seconds: float = 10,
     evidence_seconds: float = 30,
+    on_event: Callable[[WorkloadEvent], None] | None = None,
 ) -> RemoteResult:
     """Raise on preparation failure. Return uncertainty after submission."""
     # On Windows even an agent-valid timeout can overflow a queue wait
@@ -97,32 +105,102 @@ def run_remote(
     client.files.write(description, raw)
     client.files.write(program, binary, mode=None if windows else 0o755)
 
-    observed = supervision.supervise(
-        client, request, reconciliation_seconds=reconciliation_seconds
+    return _run_prepared(
+        client,
+        work,
+        request,
+        output,
+        output_dir,
+        expected_containment=expected_containment,
+        reconciliation_seconds=reconciliation_seconds,
+        evidence_seconds=evidence_seconds,
+        on_event=on_event,
     )
-    process = observed.process
+
+
+def _run_prepared(
+    client: Client,
+    work: Workload,
+    request: StartRequest,
+    output: PurePath,
+    output_dir: Path,
+    *,
+    expected_containment: str,
+    reconciliation_seconds: float,
+    evidence_seconds: float,
+    on_event: Callable[[WorkloadEvent], None] | None,
+    window: LiveWindow | None = None,
+) -> RemoteResult:
     result = Result(None, "indeterminate", False)
-    success = False
-    if process and process.state == "finished":
-        result = evidence.collect(
-            client,
-            work,
-            output,
-            output_dir,
-            process.exit_code,
-            timeout_seconds=evidence_seconds,
+    observed = None
+    live_error = None
+    delivery = Delivery(on_event) if on_event is not None else None
+    try:
+        with (
+            Observer(
+                client,
+                work,
+                output / "events.jsonl",
+                output_dir / "events.jsonl",
+                offer=delivery.offer,
+            )
+            if delivery is not None
+            else nullcontext()
+        ) as observer:
+            if observer is None:
+                observed = supervision.supervise(
+                    client, request, reconciliation_seconds=reconciliation_seconds
+                )
+            else:
+                observer.follow(monotonic() + evidence_seconds)
+                observed = _observe_live(
+                    client,
+                    request,
+                    reconciliation_seconds,
+                    observer,
+                    window or LiveWindow(work.attempt_id),
+                )
+                if observer.live_error is not None:
+                    live_error = str(observer.live_error)
+            process = observed.process
+            if process and process.state == "finished":
+                result = evidence.collect(
+                    client,
+                    work,
+                    output,
+                    output_dir,
+                    process.exit_code,
+                    timeout_seconds=evidence_seconds,
+                    observer=observer,
+                )
+    except OSError:
+        if observed is None:
+            raise
+        # Closing the event file can retry a failed flush after evaluation.
+        # Preserve conclusive failures and the execution outcome.
+        result = Result(
+            process.exit_code if process and process.state == "finished" else None,
+            "failed" if result.workload_verdict == "failed" else "indeterminate",
+            False,
         )
-        # A stop can still produce zero and even a complete set of passing events.
-        success = (
-            process.outcome == "exited"
-            and process.exit_code == 0
-            and process.cleanup != "unconfirmed"
-            and (expected_containment != "cgroup" or process.cleanup == "confirmed")
-            and not observed.deadline_expired
-            and observed.error is None
-            and result.workload_verdict == "passed"
-            and result.evidence_complete
-        )
+    finally:
+        callbacks = delivery.finish() if delivery is not None else None
+
+    # A stop can still produce zero and even a complete set of passing events.
+    success = (
+        process is not None
+        and process.state == "finished"
+        and process.outcome == "exited"
+        and process.exit_code == 0
+        and process.cleanup != "unconfirmed"
+        and (expected_containment != "cgroup" or process.cleanup == "confirmed")
+        and not observed.deadline_expired
+        and observed.error is None
+        and result.workload_verdict == "passed"
+        and result.evidence_complete
+        and live_error is None
+        and (callbacks is None or callbacks.complete)
+    )
     return RemoteResult(
         result.exit_code,
         result.workload_verdict,
@@ -132,4 +210,30 @@ def run_remote(
         observed.deadline_expired,
         observed.error,
         success,
+        callbacks,
+        live_error,
     )
+
+
+def _observe_live(
+    client: Client,
+    request: StartRequest,
+    reconciliation_seconds: float,
+    observer: Observer,
+    window: LiveWindow,
+) -> supervision.Observation:
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        live = pool.submit(observer.observe_until, window.closed)
+        try:
+            observed = supervision.supervise(
+                client,
+                request,
+                reconciliation_seconds=reconciliation_seconds,
+                window=window,
+            )
+        finally:
+            # Also retire the reader if supervision fails before submission.
+            window.close()
+        # Transfer exclusive ownership back before draining the same file.
+        live.result()
+        return observed
