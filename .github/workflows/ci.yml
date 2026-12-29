@@ -115,6 +115,14 @@ jobs:
           uv run --locked ruff check .
           uv run --locked mypy .
           uv run --locked pytest
+      - name: Check the local workload example
+        shell: bash
+        working-directory: examples/workload
+        run: |
+          uv run --locked ruff format --check .
+          uv run --locked ruff check .
+          uv run --locked mypy .
+          uv run --locked pytest
       - name: Check the Python client
         shell: bash
         working-directory: python

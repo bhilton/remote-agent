@@ -1,8 +1,8 @@
 [tool.uv.workspace]
-members = ["python", "examples/controller"]
+members = ["python", "examples/controller", "examples/workload"]
 
 [tool.ruff]
-src = ["python/src", "examples/controller"]
+src = ["python/src", "examples/controller", "examples/workload"]
 target-version = "py314"
 
 [tool.ruff.lint]

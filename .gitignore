@@ -7,6 +7,8 @@
 /remote-agent
 /systemd
 /testprog
+/executor
+/examples/workload/executor/executor
 *.exe
 *.test
 
