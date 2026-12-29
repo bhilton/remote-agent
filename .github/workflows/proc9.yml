@@ -30,11 +30,11 @@ jobs:
             Write-Host "go result $LASTEXITCODE"
             Get-Content trace.log | Select-String 'LOAD start=|PROBE TestWaiting|--- FAIL:|^FAIL|panic:|^# |process_script_test.go:|process_wait_test.go:.*want within' | ForEach-Object { Write-Host $_.Line }
           }
-          $env:PROBE_N = "12"
-          Write-Host PHASE=suite
-          go test -count=2 -v ./... *> trace.log
-          Show-Trace
           $env:PROBE_PAR = "yes"
+          $env:PROBE_N = "160"
+          Write-Host PHASE=suite
+          go test -count=1 -v -parallel=8 ./... *> trace.log
+          Show-Trace
           $env:PROBE_N = "96"
           foreach ($phase in @("control","writes","recovery")) {
             Write-Host "PHASE=$phase"

@@ -30,7 +30,7 @@ func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 		for i := range block {
 			block[i] = byte(i)
 		}
-		for i := range 4 {
+		for i := range 32 {
 			writers.Go(func() {
 				f, err := os.Create(filepath.Join(dir, fmt.Sprint(i)))
 				if err != nil {
@@ -38,12 +38,12 @@ func TestWaitingClientLearnsOfTheEndWithinOneSecond(t *testing.T) {
 					return
 				}
 				defer f.Close()
-				for range 12 {
+				for range 6 {
 					if ctx.Err() != nil {
 						return
 					}
 					t0 := time.Now()
-					for range 48 {
+					for range 12 {
 						if _, err := f.Write(block); err != nil {
 							t.Error(err)
 							return
