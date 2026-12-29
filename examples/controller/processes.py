@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from threading import Event
 from time import monotonic
 
-from recovery import Backoff, CommandRecovery
+from recovery import Backoff, Recovery
 from remote_agent import (
     AgentError,
     Client,
@@ -128,7 +128,7 @@ def lookup(client: Client, request_id: str, pid: str, *, probe: bool) -> Process
 
 def wait(client: Client, request_id: str, pid: str, limit: float) -> Process:
     """Probe without a long wait during an outage so recovery can be confirmed."""
-    job = CommandRecovery(f"request_id={request_id} id={pid} process")
+    job = Recovery(f"request_id={request_id} id={pid} process")
 
     while True:
         record = job.run(
@@ -141,7 +141,7 @@ def wait(client: Client, request_id: str, pid: str, limit: float) -> Process:
 
 def final_output(client: Client, finished: Process, limit: float) -> Process:
     """Return matching final metadata, with prefixes when available."""
-    job = CommandRecovery(f"request_id={finished.request_id} id={finished.id} output")
+    job = Recovery(f"request_id={finished.request_id} id={finished.id} output")
     try:
         record = job.run(
             limit, lambda: client.processes.get(finished.id, include_output=True)

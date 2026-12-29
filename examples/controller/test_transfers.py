@@ -50,8 +50,7 @@ def pool(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MagicMock:
     """Intercept connection setup while keeping urllib3 framing and decoding."""
     monkeypatch.chdir(tmp_path)
     p = MagicMock()
-    p.__enter__.return_value = p
-    monkeypatch.setattr(controller, "_connect", lambda *args: p)
+    monkeypatch.setattr("remote_agent._transport._pool", lambda *args, **kwargs: p)
     return p
 
 
@@ -283,7 +282,10 @@ def test_budget_stat(pool: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("phase", ["write", "reply"])
 def test_budget_upload(
-    pool: MagicMock, monkeypatch: pytest.MonkeyPatch, phase: str
+    pool: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Time spent resending the upload counts against the recovery limit."""
     clock = 0
@@ -307,6 +309,8 @@ def test_budget_upload(
 
     pool.urlopen.side_effect = late
     assert _upload("--recovery-timeout", "4") == 2
+    assert pool.urlopen.call_count == 2
+    assert "upload recovery timeout" in capsys.readouterr().err
 
 
 def test_blocked_write() -> None:
@@ -392,6 +396,30 @@ def test_unrelated_path(pool: MagicMock) -> None:
     assert not Path("out.part").exists()
 
 
+def test_unrelated_upload(pool: MagicMock) -> None:
+    """A matching digest cannot prove the agent wrote the intended path."""
+    Path("src").touch()
+    pool.urlopen.side_effect = [
+        _json(path="/other", size=0, sha256=hashlib.sha256(b"").hexdigest())
+    ]
+    assert _upload() == 2
+    pool.urlopen.assert_called_once()
+
+
+def test_unrelated_checksum(pool: MagicMock) -> None:
+    """Keep the partial when verification describes a different file."""
+    pool.urlopen.side_effect = [
+        _json(),
+        _body(),
+        _json(),
+        _json(path="/other", sha256=_SUM),
+    ]
+    assert _download("--verify-sha256") == 2
+    assert pool.urlopen.call_count == 4
+    assert Path("out.part").read_bytes() == b"abc"
+    assert not Path("out").exists()
+
+
 def test_stalled_prefix(pool: MagicMock) -> None:
     """A stalled socket must not discard bytes received before the timeout."""
     sender, receiver = socket.socketpair()
@@ -416,3 +444,30 @@ def test_duplicate_transfer(pool: MagicMock, action: str) -> None:
     with pytest.raises(SystemExit):
         controller.main([*_AUTH, action, "a", "b", action, "c", "d"])
     pool.urlopen.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["upload", "download"])
+def test_wrong_media(
+    pool: MagicMock, capsys: pytest.CaptureFixture[str], operation: str
+) -> None:
+    """A digest in a text reply cannot authorize publication or a success summary."""
+    response = _json(sha256=_SUM)
+    response.headers["Content-Type"] = "text/plain"
+    if operation == "upload":
+        Path("src").write_bytes(b"abc")
+
+        def accept(*args: object, **kwargs: object) -> HTTPResponse:
+            body = kwargs["body"]
+            assert isinstance(body, Iterator)
+            assert b"".join(body) == b"abc"
+            return response
+
+        pool.urlopen.side_effect = accept
+        assert _upload() == 2
+        pool.urlopen.assert_called_once()
+    else:
+        pool.urlopen.side_effect = [_json(), _body(), _json(), response]
+        assert _download("--verify-sha256") == 2
+        assert not Path("out").exists()
+        assert Path("out.part").read_bytes() == b"abc"
+    assert not capsys.readouterr().out

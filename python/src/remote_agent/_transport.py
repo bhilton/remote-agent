@@ -9,7 +9,7 @@ from contextlib import contextmanager, suppress
 from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from threading import TIMEOUT_MAX, Lock
-from typing import Never
+from typing import Never, TypedDict
 from urllib.parse import urlsplit
 
 from urllib3 import HTTPSConnectionPool, Timeout, exceptions
@@ -53,6 +53,22 @@ def _origin(value: str) -> tuple[str, int | None]:
     return origin.hostname, port
 
 
+class _RequestOptions(TypedDict, total=False):
+    timeout: Timeout
+
+
+def _validate_timeout(timeout: float) -> None:
+    # Even finite values can overflow the socket's native time type.
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not 0 < timeout <= TIMEOUT_MAX
+    ):
+        raise ConfigurationError(
+            f"timeouts must be positive and at most {TIMEOUT_MAX} seconds"
+        )
+
+
 def _pool(
     origin: str,
     *,
@@ -63,12 +79,8 @@ def _pool(
     read_timeout: float,
 ) -> HTTPSConnectionPool:
     host, port = _origin(origin)
-    for timeout in (connect_timeout, read_timeout):
-        # Even finite values can overflow the socket's native time type.
-        if isinstance(timeout, bool) or not 0 < timeout <= TIMEOUT_MAX:
-            raise ConfigurationError(
-                f"timeouts must be positive and at most {TIMEOUT_MAX} seconds"
-            )
+    _validate_timeout(connect_timeout)
+    _validate_timeout(read_timeout)
     # urllib3 validates host syntax both here and when opening the socket.
     try:
         return HTTPSConnectionPool(
@@ -98,6 +110,7 @@ class Transport:
     ) -> None:
         # Pool closure checks and detaches its queue in separate steps.
         self._close_lock = Lock()
+        self._connect_timeout = connect_timeout
         self._pool = _pool(
             origin,
             ca=ca,
@@ -119,6 +132,15 @@ class Transport:
     def get_json(self, path: str) -> dict[str, object]:
         """Read one bounded JSON object from a successful HTTP 200 response."""
         _, reply = self._request("GET", path, _MAX_JSON)
+        return _object(reply)
+
+    def file_metadata(
+        self, path: str, *, read_timeout: float | None = None
+    ) -> dict[str, object]:
+        """Read a stat or checksum record used to verify a transfer."""
+        with transport_errors():
+            response = self._open("GET", path, None, read_timeout=read_timeout)
+            _, reply = _reply(response, _MAX_JSON, (200,), file_metadata=True)
         return _object(reply)
 
     def process(self, path: str, body: bytes | None = None) -> dict[str, object]:
@@ -158,9 +180,9 @@ class Transport:
             "Content-Type": "application/octet-stream",
             "Content-Length": str(size),
         }
-        status, reply = self._request(
-            "PUT", path, _MAX_JSON, (200, 201), body, headers=headers
-        )
+        with transport_errors():
+            response = self._open("PUT", path, body, headers)
+            status, reply = _reply(response, _MAX_JSON, (200, 201), file_metadata=True)
         return status, _object(reply)
 
     def remove(self, path: str) -> None:
@@ -175,12 +197,9 @@ class Transport:
         path: str,
         limit: int,
         success: tuple[int, ...] = (200,),
-        body: bytes | Iterator[bytes] | None = None,
-        *,
-        headers: dict[str, str] | None = None,
+        body: bytes | None = None,
     ) -> tuple[int, bytes]:
-        if headers is None and isinstance(body, bytes):
-            headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json"} if body is not None else None
         with transport_errors():
             response = self._open(method, path, body, headers)
             return _reply(response, limit, success)
@@ -199,7 +218,14 @@ class Transport:
         path: str,
         body: bytes | Iterator[bytes] | None,
         headers: dict[str, str] | None = None,
+        read_timeout: float | None = None,
     ) -> BaseHTTPResponse:
+        options: _RequestOptions = {}
+        if read_timeout is not None:
+            _validate_timeout(read_timeout)
+            options["timeout"] = Timeout(
+                connect=self._connect_timeout, read=read_timeout
+            )
         return self._pool.urlopen(
             method,
             path,
@@ -208,6 +234,7 @@ class Transport:
             retries=False,
             redirect=False,
             preload_content=False,
+            **options,
         )
 
 
@@ -263,13 +290,32 @@ def _failure(error: BaseException) -> RemoteAgentError:
     return TransportError("agent request failed")
 
 
+def _check_metadata_headers(response: BaseHTTPResponse) -> None:
+    # urllib3 joins repeated headers with commas, even after media parameters.
+    media = response.headers.get("Content-Type", "")
+    if (
+        "," in media
+        or media.partition(";")[0].strip().lower() != "application/json"
+        or response.headers.get("Content-Encoding", "identity").strip().lower()
+        != "identity"
+    ):
+        raise ProtocolError("expected unencoded application/json file metadata")
+
+
 def _reply(
-    response: BaseHTTPResponse, limit: int, success: tuple[int, ...]
+    response: BaseHTTPResponse,
+    limit: int,
+    success: tuple[int, ...],
+    *,
+    file_metadata: bool = False,
 ) -> tuple[int, bytes]:
     status = response.status
     try:
         if status not in success:
             _unexpected_status(response, limit)
+        if file_metadata:
+            _check_metadata_headers(response)
+            limit = 1 << 20
         reply = _read(response, limit)
     except BaseException:
         with suppress(*_NETWORK_ERRORS):

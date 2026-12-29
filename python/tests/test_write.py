@@ -34,7 +34,10 @@ def _reply(payload: bytes, status: int = 200, **changes: object) -> HTTPResponse
     )
     data.update(changes)
     return HTTPResponse(
-        body=BytesIO(json.dumps(data).encode()), status=status, preload_content=False
+        body=BytesIO(json.dumps(data).encode()),
+        status=status,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        preload_content=False,
     )
 
 
@@ -223,3 +226,14 @@ def test_disconnect(client: Client, send: MagicMock) -> None:
     with pytest.raises(AgentConnectionError):
         client.files.write("/a", b"data")
     send.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [200, 201])
+def test_wrong_media(client: Client, send: MagicMock, status: int) -> None:
+    """A matching digest in a non-JSON representation cannot confirm a write."""
+    response = _reply(b"", status)
+    response.headers["Content-Type"] = "text/plain"
+    send.return_value = response
+    with pytest.raises(ProtocolError):
+        client.files.write("/a", b"")
+    assert response.closed

@@ -568,6 +568,12 @@ delivering bytes and expose the absolute end offset. The controller
 can then distinguish how much output it observed from how much it
 saved before a disconnect. Recovery is explicit.
 
+Use the installed client for standalone transfers (FILE-1, FILE-2,
+ADRs 0045 and 0054). Keep recovery and local publication in the
+controller. Allow a request-specific read timeout for `files.checksum`
+because hashing can take longer than an ordinary read without sending
+any data. Concurrent requests keep their own timeouts.
+
 Use `Client.files.write` for one verified upload of bytes or a known
 length from a binary reader (FILE-1, FILE-2, ADR 0054). Check the size
 and SHA-256 in the reply against the bytes sent. The caller controls

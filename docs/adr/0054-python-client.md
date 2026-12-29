@@ -51,6 +51,17 @@ agent's cleaned path in each result that carries one. Preserve the
 original UTC modification timestamp string because a conversion to
 Python datetime can discard sub-microsecond precision.
 
+`checksum(path, *, read_timeout=None)` uses the client read timeout by
+default. A positive finite override within the platform timeout limit
+applies to this request alone. Keep the connect timeout and shared pool
+unchanged. A large file can take longer to hash than the normal interval
+between reads. A second client would require another TLS connection.
+
+For stat, checksum and upload, require a single unencoded
+`application/json` success reply of at most 1 MiB. These small records
+authorize publication of evidence or confirmation of an upload. Reject
+unexpected representations before trusting even a matching digest.
+
 Each call makes one request. A checksum reads the entire remote file
 and returns its own byte count. A separate stat could describe another
 revision. Capacity is an observation for the agent account and reserves
@@ -89,14 +100,13 @@ A second request could reach a replacement agent. A private helper
 therefore returns both the validated snapshot and the original object
 from one response. Keep the object out of the immutable snapshot.
 
-The example and wheel come from the same revision. Confine the example's
-private imports to its connection and inspection adapter. Share pool
-construction for file transfers and live frames until Q87.4 and Q87.5.
-Use typed operations for submission, observation and finite output in
-the example. The example checks the original request ID on lookup and
-owns retry decisions ([ADR 0045](0045-first-controller.md)).
-Neither the pool nor the wire document
-is part of the supported framework interface.
+The example and wheel come from the same revision. Use public calls
+for transfers, submission, observation and finite output. Confine
+private access to inspection and the connection pool for live frames
+until Q87.5. The example checks the original request ID on lookup and
+owns retry decisions, source stability, partial files and publication
+([ADR 0045](0045-first-controller.md)). Neither the pool nor the wire
+document is part of the supported framework interface.
 
 ### Submission and observation
 

@@ -7,13 +7,12 @@ import ssl
 import sys
 from pathlib import Path
 
-from urllib3 import HTTPSConnectionPool
 from urllib3.exceptions import HTTPError, SSLError
 
 import live
 import processes
 import transfers
-from recovery import CommandRecovery, storage_failed
+from recovery import Recovery, storage_failed
 from remote_agent import (
     Capture,
     CapturedOutput,
@@ -24,15 +23,12 @@ from remote_agent import (
     StartRequest,
     TLSError,
     TransientTransportError,
-    _transport,
     new_request_id,
 )
 
 
-def _connect(args: argparse.Namespace) -> Client | HTTPSConnectionPool:
-    # Share the client's pool setup until the remaining workflows migrate.
-    factory = _transport._pool if args.upload or args.download else Client
-    return factory(
+def _connect(args: argparse.Namespace) -> Client:
+    return Client(
         args.agent,
         ca=args.ca,
         cert=args.cert,
@@ -67,7 +63,7 @@ def _continue_output(
     limit: float,
     diagnostic: str,
 ) -> None:
-    job = CommandRecovery(diagnostic)
+    job = Recovery(diagnostic)
     read = client.processes.stdout if file.name == "stdout" else client.processes.stderr
 
     def fetch() -> None:
@@ -266,7 +262,7 @@ def main(argv: list[str]) -> int:
         diagnostic = f"download (partial path {args.download[1]}.part)"
     try:
         with _connect(args) as client:
-            if not isinstance(client, Client):
+            if args.upload or args.download:
                 print(json.dumps(transfers.transfer(client, args)))
                 return 0
             if args.inspect:

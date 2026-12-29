@@ -14,7 +14,6 @@ from time import monotonic, sleep
 
 from urllib3.exceptions import (
     ConnectTimeoutError,
-    HTTPError,
     InvalidChunkLength,
     NewConnectionError,
     ProtocolError,
@@ -104,8 +103,6 @@ class Backoff:
 class Recovery(Backoff):
     """Recover synchronous requests while keeping local I/O failures terminal."""
 
-    _failure: type[Exception] = HTTPError
-
     def check(self) -> None:
         """Reject late reads before retaining bytes."""
         if self.deadline != inf and monotonic() >= self.deadline:
@@ -126,16 +123,8 @@ class Recovery(Backoff):
                 result = attempt()
                 self.check()
                 return result
-            except self._failure as exc:
-                if isinstance(exc, HTTPError) and not transient(exc):
-                    raise
+            except TransientTransportError as exc:
                 if not self.ceiling:
                     print(f"{self.name} connection lost: {exc}", file=sys.stderr)
                 self.lost(limit, monotonic())
                 sleep(max(0, min(self.retry, self.deadline) - monotonic()))
-
-
-class CommandRecovery(Recovery):
-    """Only the client can identify interruptions on a typed command call."""
-
-    _failure = TransientTransportError

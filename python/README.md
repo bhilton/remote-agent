@@ -84,7 +84,7 @@ print(space.available_bytes, space.total_bytes)
 
 item = agent.files.stat("/var/tmp/work/input.bin")
 if item.type == "file":
-    digest = agent.files.checksum(item.path)
+    digest = agent.files.checksum(item.path, read_timeout=300)
     print(digest.path, digest.size, digest.sha256)
 ```
 
@@ -95,7 +95,9 @@ as text, including fractional seconds. `mode` is a four-digit octal string
 when reported and `None` on Windows.
 
 The agent reads the entire file for `checksum()` without sending progress.
-Allow enough read timeout for that operation. Use `FileChecksum.size`
+Set `read_timeout` in seconds to allow a longer wait for this request
+alone. Omit it or pass `None` to use the client default. The connection
+timeout and concurrent requests are unaffected. Use `FileChecksum.size`
 with its SHA-256 digest because the file can change after `stat()`.
 A missing path raises `AgentError` with code `file_not_found`.
 
