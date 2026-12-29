@@ -290,11 +290,13 @@ paths:
         process repeats the request while the state is not `finished`.
 
 
-        The agent answers within one second of the process finishing. Every
-        answer is read from the records on disk, so a client that asks again
-        after a lost connection or an agent restart cannot miss the end. A
-        wait that has not answered by its timeout means that the agent cannot
-        be reached.
+        Under normal conditions a waiting client learns the outcome within
+        one second of finished_at, including time spent recording the outcome.
+        Storage, scheduling or communication delays can extend this interval.
+        The timeout limits waiting for a change. Reading the current record
+        and delivering the reply can take longer. A missing reply establishes
+        neither the process state nor agent availability. Look up the same
+        process ID after a lost connection or an agent restart.
       parameters:
         - $ref: "#/components/parameters/ProcessID"
         - $ref: "#/components/parameters/Wait"
@@ -1554,7 +1556,10 @@ components:
         finished_at:
           type: string
           format: date-time
-          description: When the process got its outcome.
+          description: >-
+            When the process got its outcome, before the final record is
+            flushed. Observing the outcome does not confirm that a flush
+            succeeded.
         pid:
           type: integer
           description: The process ID of the command, once it was started.

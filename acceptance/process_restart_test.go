@@ -138,7 +138,7 @@ func requireInterrupted(t *testing.T, p *client.Process, reason string) {
 
 // When the runner of a process is lost, nothing can record how the command
 // ended. The agent that started the runner notices and reports the process
-// as interrupted, to a waiting client within a second.
+// as interrupted to a waiting client.
 func TestProcessWhoseRunnerIsLostIsInterrupted(t *testing.T) {
 	covers(t, "PROC-2", "PROC-9", "ADR 0009", "ADR 0029")
 	t.Parallel()

@@ -246,7 +246,8 @@ before an agent is put on a network.
 - Runner role, request and runner records on disk.
 - Start, list, get and wait. Repeat-safe start with `request_id`.
 - Commands as an argument list or as a script file (PROC-10).
-- Completion reaches a waiting client within one second (PROC-9).
+- Check completion notification under load and qualify the normal
+  one-second target separately (PROC-9, [ADR 0016](adr/0016-waiting-for-completion.md)).
 - Output captured straight to files. Read output by offset, and follow it.
 - **Spike first:** detaching the runner from the agent on Windows.
 
@@ -281,6 +282,10 @@ yet.
 - Targets for PERF-1, from measurements on Linux and Windows. One of the
   measurements is a trivial command from the request to its known outcome
   (Q75).
+- Measure the distribution from `finished_at` to client receipt on
+  representative targets, both idle and during file transfers and
+  workload disk activity (PROC-9, PERF-1). Compare with the
+  [hosted Windows investigation](experiments/2026-12-windows-process-wait.md).
 
 ## M5. Mutual TLS
 Without it the agent cannot be put on a network (SEC-8).

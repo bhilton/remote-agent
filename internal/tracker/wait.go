@@ -10,8 +10,8 @@ import (
 
 // adoptedPollInterval is how often a waiting request looks at the records of
 // a process whose runner this agent did not start, and so is not told about.
-// It keeps the promise that a waiting client learns of the end within one
-// second (PROC-9, ADR 0016).
+// This leaves time for publication and delivery within the normal
+// one-second target (PROC-9, ADR 0016).
 const adoptedPollInterval = 250 * time.Millisecond
 
 // Wait returns the process once it has finished, or as it is when the

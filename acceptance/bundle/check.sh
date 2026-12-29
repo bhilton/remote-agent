@@ -38,6 +38,14 @@ grep -Fq "$revision" run.log
 for test in "${tests[@]}"; do
     grep -Fq -- "--- PASS: $test (" run.log
 done
+# Storage contention in other cases can delay the final journal flush.
+# Qualify PROC-9 on its own, keeping every sample and rejecting skipped modes.
+PATH=$guest_path "$suite" -test.v -test.timeout=2m -test.count=5 \
+    -test.run='^TestProcessCompletionLatency$' -qualify-proc9 | tee latency.log
+for mode in dev tls; do
+    test "$(grep -Fc -- "--- PASS: TestProcessCompletionLatency/$mode (" latency.log)" -eq 5
+done
+
 PATH=$guest_path "$suite" -test.list='^Test' > cases.log
 if grep -E '^Test(PythonClient|PerformanceExperiment|TransportMeasurements|SuiteDoesNotImportInternalPackages|ShippedPackagesLinkOnlyAgreedModules)$' cases.log; then
     echo 'Build-only case in portable suite' >&2

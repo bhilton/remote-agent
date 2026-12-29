@@ -8,13 +8,23 @@ REL-1 asks the agent to preserve as much evidence as possible when the SUT
 hangs or reboots. Stronger guarantees cost performance (PERF-1).
 
 ## Decision
-Evidence means process records and captured output written to local disk while
-the process runs. Writes are not forced to disk one by one. Data still in
-operating system buffers at the moment of a hard hang may be lost, and that is
-acceptable.
+The runner synchronously flushes each process journal event, including
+the final outcome. A controller may reboot the machine immediately after
+completion. Reducing the chance of losing that outcome takes priority
+over the one-second target when storage stalls ([ADR 0016](0016-waiting-for-completion.md)).
+
+A reader can see a complete event before the flush returns, and the
+flush itself can fail. Seeing an outcome does not establish that it
+will survive power loss. After reboot preserve a surviving final
+outcome. If the runner is gone without one, report
+interruption ([ADR 0003](0003-single-process-no-resume.md)).
+
+Captured output and diagnostic logs are best effort. Forcing each
+write to disk would interfere with the workload. Buffered data can
+be lost in a hang. The controller owns persistence of its results.
 
 ## Alternatives considered
-- **Flush every write to disk.** Loses less on a hang, but slows the process
+- **Flush every output write to disk.** Loses less on a hang, but slows the process
   under test.
 - **Ship output off the machine in real time as the guarantee.** Needs a remote
   system that is always connected, which conflicts with ADR 0001.
