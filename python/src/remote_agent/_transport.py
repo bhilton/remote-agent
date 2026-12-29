@@ -2,6 +2,7 @@
 
 import errno
 import json
+import re
 import socket
 import ssl
 from collections.abc import Iterator
@@ -111,6 +112,7 @@ class Transport:
         # Pool closure checks and detaches its queue in separate steps.
         self._close_lock = Lock()
         self._connect_timeout = connect_timeout
+        self._read_timeout = read_timeout
         self._pool = _pool(
             origin,
             ca=ca,
@@ -210,6 +212,40 @@ class Transport:
             response = self._open("GET", path, None)
             if response.status != 200:
                 _reply(response, _MAX_JSON, ())
+            return response
+
+    def open_live(
+        self, path: str, media: str, heartbeat: int, read_timeout: float | None
+    ) -> BaseHTTPResponse:
+        """Open one cancellable response without reusing its socket afterwards."""
+        timeout = self._read_timeout if read_timeout is None else read_timeout
+        _validate_timeout(timeout)
+        if timeout <= heartbeat:
+            raise ConfigurationError(
+                f"read_timeout ({timeout}) must exceed heartbeat_seconds ({heartbeat})"
+            )
+        # urllib3 can release a connection during a read, before cancellation
+        # and delivery have settled which one won.
+        headers = {"Connection": "close", "Accept": media}
+        with transport_errors():
+            response = self._open("GET", path, None, headers, read_timeout)
+            if response.status != 200:
+                # A proxy may send a live stream even on an error status.
+                # A comma, including a joined duplicate, makes the type ambiguous.
+                content_type = response.headers.get("Content-Type", "").strip().lower()
+                encoding = response.headers.get("Content-Encoding", "identity")
+                if (
+                    400 <= response.status < 600
+                    and re.fullmatch(
+                        r'application/json(?:[ \t]*;[ \t]*charset=(?:utf-8|"utf-8"))?',
+                        content_type,
+                    )
+                    and encoding.strip().lower() == "identity"
+                ):
+                    _reply(response, _MAX_JSON, ())
+                with suppress(*_NETWORK_ERRORS):
+                    response.close()
+                raise ProtocolError(f"unexpected HTTP {response.status} response")
             return response
 
     def _open(

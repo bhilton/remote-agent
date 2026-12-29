@@ -245,6 +245,50 @@ Remember the greatest observed end separately, even across failed reads.
 A surviving child can append after command completion. A shorter retry
 cannot establish that all previously observed bytes were collected.
 
+### Live captured output (Q87.5.1)
+
+Use `client.processes.follow_stdout(process_id, *, offset=0,
+heartbeat_seconds=5, read_timeout=None)` and `follow_stderr` with the
+same arguments (PROC-4, LOG-1, LOG-3, ADR 0046). Open one request and
+validate the response headers before returning, even when the process
+is silent. Always request framed output. Validate the offset as for
+finite reads and the heartbeat as a whole number from 1 through 300.
+The inactivity timeout defaults to the client setting and must exceed
+the heartbeat interval. Allow a per-request override. Neither interval
+limits command duration.
+
+Return an `OutputStream`, a single-reader context-managed iterator of
+immutable `OutputData(offset, data)` and `OutputHeartbeat()` events.
+Heartbeats show stream health without advancing the offset. Preserve
+binary payloads and validate contiguous offsets. Skip unknown events
+including their bounded payloads. A clean HTTP end inside a frame is
+a protocol error. Require urllib3 to report HTTP completion even at a
+frame boundary. An agent abort omits the final zero chunk. As for
+archives, urllib3 can accept EOF after recognizing a zero size but
+before the closing line or trailers are complete. The agent sends no
+trailers. Discard partial frames. The caller reopens from
+bytes retained and owns any retries. Only read bounded, unambiguous
+JSON on an error status because a proxy can send an endless stream.
+
+Use `cancel()` from another thread to interrupt observation after open.
+Keep the connection out of reuse so shutdown cannot affect a later
+request. On Windows, socket shutdown can leave a TLS read waiting for
+the peer until the next heartbeat or timeout. During live iteration,
+check cancellation locally at short intervals below the buffered reader.
+Preserve the original inactivity deadline across those checks. Other
+platforms wake the reader by shutting down the response socket.
+Reader-side `close()` and context exit release resources.
+Neither operation stops the command. Cancellation cannot interrupt
+application code or opening the request.
+
+Delivery, completion and cancellation race. Keep events already
+handed off. If cancellation wins, discard pending frames and raise
+`StreamCancelledError` once on the pending or next read, then exhaust.
+This direct subclass of `RemoteAgentError` distinguishes a deliberate
+stop from normal completion and retryable failure. Repeated cancellation
+and cancellation after completion are harmless. An explicit reader close
+can abandon observation without another read.
+
 ### Finite file reads (Q87.4c)
 
 `client.files.read(path, *, offset=0)` opens one finite GET using the

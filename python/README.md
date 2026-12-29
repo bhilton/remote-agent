@@ -380,6 +380,50 @@ before iteration. A disconnect during a valid response raises
 `TransportError` and leaves previously delivered chunks available to save.
 Closing the stream leaves the command running.
 
+## Follow live output
+
+Open `follow_stdout()` or `follow_stderr()` with a process ID. Opening
+waits for the agent to accept the request, even if the command is quiet.
+Use one reader and keep the client and stream open for the entire loop.
+
+```python
+from pathlib import Path
+
+from remote_agent import OutputData, OutputHeartbeat
+
+with Path("stdout.bin").open("ab") as destination:
+    saved = destination.tell()
+    with agent.processes.follow_stdout(process.id, offset=saved) as output:
+        for event in output:
+            match event:
+                case OutputData(offset, data):
+                    if destination.write(data) != len(data):
+                        raise OSError("short output write")
+                    saved = offset + len(data)
+                case OutputHeartbeat():
+                    continue
+```
+
+Use a destination reserved for this process and stream. After a
+disconnect, verify the target and process and resume from the bytes
+actually retained. Reconcile the destination after a short write.
+If the checkpoint must survive a crash, make the bytes durable before
+saving their position. Each call makes one attempt.
+
+A heartbeat shows that the stream is responsive. The command itself
+may be stuck. The default quiet interval is 5 seconds. Set
+`heartbeat_seconds` to a whole number from 1 to 300. The client read
+timeout or the call's `read_timeout` override must exceed this interval.
+Allow extra time for scheduling, especially on simulated targets.
+
+Another thread can call `output.cancel()` to interrupt observation.
+The pending or next read raises `StreamCancelledError` once if
+cancellation wins. Let the reader exit the context for cleanup.
+An opening request or a blocked destination write cannot be interrupted
+this way. If cancellation was requested during open, check the worker's
+stop flag immediately after opening. Neither cancelling nor closing a
+stream stops the command. Observe its outcome separately with `wait()`.
+
 ## Manage tracked processes
 
 Use the process ID saved at submission whenever possible. Another worker

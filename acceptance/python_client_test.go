@@ -53,7 +53,8 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 	})
 	var saved []byte
 	t.Run("commands", func(t *testing.T) {
-		covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-4", "FILE-5", "PROC-1", "PROC-2", "PROC-3", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",
+		covers(t, "FILE-1", "FILE-2", "FILE-3", "FILE-4", "FILE-5", "PROC-1", "PROC-2", "PROC-3",
+			"PROC-4", "LOG-1", "LOG-3", "ADR 0046", "PROC-5", "PROC-6", "PROC-9", "PROC-10", "PROC-12",
 			"OPS-6", "CONN-4", "ADR 0028", "ADR 0030", "ADR 0039", "ADR 0053", "ADR 0054")
 		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "commands"}, steps()...)
 		saved = runPythonCommand(t, dir, python, args...)
