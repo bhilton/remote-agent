@@ -692,6 +692,11 @@ natively on each operating system, on a developer machine and in hosted CI:
 on Linux and Windows for every change. On macOS it runs on the developer's
 machine, and hosted CI builds and vets that target.
 
+The CI job `check` requires all development, assembly, qualification
+and shipped-code vulnerability checks to succeed (QA-1, OPS-2,
+[ADR 0022](adr/0022-acceptance-harness.md)). Queue pushes to main so
+a newer commit cannot displace a waiting release candidate.
+
 Run representative cases in both developer mode and mutual TLS when
 the transport can affect the result. Exercise additional variants of
 the same exchange once, and keep cases that require a particular mode

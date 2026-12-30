@@ -19,10 +19,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch makes the older run pointless.
+# Each push to main supplies a release candidate. Only pull request runs
+# can be superseded (ADR 0022).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  queue: ${{ github.event_name == 'push' && 'max' || 'single' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Everything that ships is built without cgo (ADR 0011). Setting it here
@@ -351,3 +353,19 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+
+  govulncheck:
+    uses: ./.github/workflows/govulncheck.yml
+
+  # A skipped job can satisfy branch protection. Inspect every required
+  # job directly, even when a dependency failed (ADR 0022).
+  check:
+    name: check
+    if: always()
+    needs: [test, assemble, qualify, format, files, cross-build, govulncheck]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$RESULTS"
