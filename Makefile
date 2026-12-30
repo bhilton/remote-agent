@@ -5,6 +5,7 @@
 .NOTPARALLEL:
 
 projects := python examples/controller examples/workload
+scripts := scripts examples/installation
 
 help:
 	@echo 'build          Build ./remote-agent for this host without cgo'
@@ -14,7 +15,7 @@ help:
 	@echo 'check-go       Check Go formatting, modules, vet and fix suggestions'
 	@echo 'check-gofmt    Check Go formatting only'
 	@echo 'check-python   Run Ruff and mypy on the client, examples and scripts'
-	@echo 'check-scripts  Run Ruff and mypy on release scripts only'
+	@echo 'check-scripts  Run Ruff and mypy on release and installation scripts'
 	@echo 'test           Run Go and Python tests'
 	@echo 'test-go        Run Go tests including acceptance'
 	@echo 'test-python    Run client and example tests'
@@ -31,8 +32,8 @@ run: build
 
 format:
 	gofmt -w .
-	uv run --locked --project python ruff check --fix $(projects) scripts
-	uv run --locked --project python ruff format $(projects) scripts
+	uv run --locked --project python ruff check --fix $(projects) $(scripts)
+	uv run --locked --project python ruff format $(projects) $(scripts)
 
 check: check-go check-python test
 
@@ -58,9 +59,9 @@ check-python: check-scripts
 	done
 
 check-scripts:
-	uv run --locked --project python ruff format --check scripts
-	uv run --locked --project python ruff check scripts
-	uv run --locked --project python mypy scripts
+	uv run --locked --project python ruff format --check $(scripts)
+	uv run --locked --project python ruff check $(scripts)
+	uv run --locked --project python mypy $(scripts)
 
 test: test-go test-python
 
@@ -82,4 +83,4 @@ integration:
 all: check race integration
 
 check-release: check-scripts
-	uv run --locked --project python pytest scripts
+	uv run --locked --project python pytest $(scripts)

@@ -677,6 +677,12 @@ For each push to main, derive one version from the tested commit.
 After `check` succeeds, publish the six qualified files under an
 immutable tag at that commit (OPS-2, QA-1, ADR 0054). Publication
 alone does not qualify a pin for deployment with retained state.
+Rehearse a [clean installation](installation.md) from published files
+on a disposable host without a checkout. Use temporary evaluation
+credentials, verify the serving instance and readiness, then demonstrate
+command output and recovery of a retained submission after a lost reply
+(OPS-1, OPS-2, OPS-8, PROC-2, SEC-4, SEC-5, SEC-7, SEC-8, QA-1, ADR 0054).
+
 The example uses the client's inspection, command operations, finite output
 and HTTPS setup. Its CLI requires
 a serving instance ID and reports the complete inspection document from
