@@ -228,8 +228,10 @@ evidence through the installed wheel.
 M10.1 assembles and validates a local [release candidate](release.md).
 M10.2a qualifies those exact files on a native host. M10.2b shares one
 assembly across the hosted matrix. M10.3a queues main builds and combines
-required CI results in `check`. M10.3b publishes the same files on main. The clean
-installation rehearsal remains open in M10.4.
+required CI results in `check`. M10.3b publishes the same files on main.
+Next, [standardize developer commands](#developer-commands) before the
+M10.4 installation rehearsal. Use that rehearsal to verify the operator
+guide, then [review the remaining documentation](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -582,6 +584,17 @@ policies and exercise each migrated workflow against real agents.
   have longer observation waits without changing command deadlines and
   that retries end within the recovery budget. Choose delivery and event
   controls when the test environment is known.
+- Repeat the portable workflow and service recovery on Ubuntu x86-64.
+  On ARM64 use an account in two groups to exercise the two upload
+  ownership cases skipped in the [portable run](experiments/2026-12-ubuntu-arm64-bundle.md).
+- Verify output continuity and the final outcome of a command lasting
+  more than a day across reconnect, agent restart and an age sweep
+  (PROC-4). Have one authenticated client wait while another stops
+  a command (CONN-4).
+- Before shared deployment, exercise the controller's assignment policy
+  after a lost start reply. Reassign the address to another trusted
+  target and verify the retry cannot start work there. Check authorized credential
+  renewal separately (SEC-5, Q79).
 - Real reboot, hang, hibernation, fast startup, logoff and a stop by the
   operating system (Q47, Q52, Q54).
 - How the agent is started on each system, and as which account: a systemd
@@ -627,7 +640,9 @@ policies and exercise each migrated workflow against real agents.
 
 ## M9. Startup notification
 Until it exists a controller learns of a restart by asking the agent.
-- Startup command and startup notification with retry (CONN-3, CONN-5).
+- Startup command and startup notification with retry (CONN-2, CONN-3,
+  CONN-5). Decide how the receiver distinguishes a retry after
+  a lost reply from another agent start during the same boot. Test both.
 - **Decide first:** which CA verifies the remote service (Q43).
 - A record of the previous agent start, and of the processes not yet
   reported as interrupted.
@@ -643,6 +658,44 @@ Until it exists a controller learns of a restart by asking the agent.
   Python combinations, with independent integrity checks after transfer.
 - [x] **M10.3a** Queue main builds and require a single CI result.
 - [x] **M10.3b** Publish and retain the qualified files through release CI.
-- [ ] **M10.4** Rehearse a clean installation and document it for operators.
+- [ ] **M10.4** Rehearse a clean installation from a published release.
+  Follow the README without a checkout. Verify the agent and wheel pin,
+  configure mutual TLS, run a command from Python, collect its result
+  and recover after a lost reply. Document the tested path for operators.
 - macOS: what is weaker there, documented (PLAT-2).
-- Installation and operations documentation. License (Q20).
+- License (Q20).
+
+### Developer commands
+
+- [ ] Add a root Makefile with discoverable targets for building,
+  formatting, checking, testing, race detection and installed-wheel
+  integration on Linux and macOS. Keep checks usable without rewriting
+  sources. Explain prerequisites and which checks need a clean checkout.
+- [ ] Use the same targets for equivalent Linux CI steps. Preserve the
+  existing coverage and Python version selection. Keep Windows commands
+  independent of Make. Leave runner setup, privileged tests, release
+  qualification and publication in the workflow.
+
+### Documentation review
+
+- [ ] Start at the root README. Give operators, Python client users and
+  contributors a clear route to their first task. Verify commands against
+  M10.4 and the Makefile. Show account, trust and storage boundaries and
+  illustrate recovery across a disconnect, agent restart or reboot where
+  a diagram makes the distinction clearer.
+- [ ] Check operations guidance against the shipped defaults. Cover
+  service accounts, credential rotation and removal, storage limits,
+  evidence loss and recovery. Link to the [configuration reference](configuration.md)
+  for exact settings.
+- [ ] Review each tracked documentation file, including nested READMEs,
+  examples and contributor instructions. Identify its reader and unique
+  purpose. Merge overlaps, move useful details to their authoritative
+  home and remove obsolete files. Check references before removal.
+- [ ] Compare API and architecture drafts with the shipped behavior,
+  OpenAPI contract and accepted decisions. Keep proposals separate from
+  operating instructions. Consolidate duplicated status summaries,
+  reconcile open questions and retire resolved checklists while preserving
+  unique decisions, measurements and reproduction steps.
+- [ ] Verify links, anchors, diagrams and examples from their documented
+  starting points. Check that every remaining file has a clear use,
+  including historical evidence cited by a decision.
