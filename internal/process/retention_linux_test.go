@@ -207,3 +207,27 @@ func TestRecoveryRejectsReplacedJournal(t *testing.T) {
 		t.Fatal("symlink mistaken for empty journal")
 	}
 }
+
+func TestRecoveryAfterJournalWriteError(t *testing.T) {
+	line := journalLine(t, journalStart())
+	for _, policy := range []string{LeftoverStop, LeftoverKeep} {
+		t.Run(policy, func(t *testing.T) {
+			keep := policy == LeftoverKeep
+			for _, cut := range []int{0, 14, len(line) - 1, len(line)} {
+				_, dir := created(t, Request{Argv: []string{"prog"}, LeftoverChildren: policy})
+				j := startWithShortWrite(t, dir, cut)
+				if err := j.Append(Exited(finishedAt, 6)); err != nil {
+					t.Fatal(err)
+				}
+				if p := load(t, dir); p.Outcome != OutcomeExited {
+					t.Fatalf("cut %d: lost exit: %+v", cut, p)
+				}
+				release, killed, err := dir.Recovery(keep, DefaultGraceSeconds*time.Second)
+				damaged := cut > 0 && cut < len(line)
+				if (err != nil) != damaged || release != (keep && !damaged) || killed {
+					t.Errorf("cut %d: recovery = %v, %v, %v", cut, release, killed, err)
+				}
+			}
+		})
+	}
+}
