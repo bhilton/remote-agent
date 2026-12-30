@@ -42,7 +42,7 @@ def trial(context: ssl.SSLContext, address: str, mode: str) -> tuple:
                 version,
                 phase,
                 type(exc).__name__,
-                getattr(exc, "winerror", None),
+                exc.errno,
                 getattr(exc, "reason", None),
             )
 

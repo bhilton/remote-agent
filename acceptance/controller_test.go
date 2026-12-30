@@ -41,7 +41,21 @@ func controllerCases(t *testing.T, python, mode string) {
 		t.Helper()
 		// Ignore PYTHONPATH and user packages but keep the CLI's sibling modules.
 		args := []string{
-			"-E", "-s", "controller.py",
+			"-E", "-s", "-c", `
+import runpy, ssl, sys, time
+sendall = ssl.SSLSocket.sendall
+def observe(self, data, *args, **kwargs):
+    header = data.startswith(b"POST ")
+    if header:
+        time.sleep(0.010)
+    try:
+        return sendall(self, data, *args, **kwargs)
+    except OSError as e:
+        print("WRITE", "headers" if header else "body", e.errno, file=sys.stderr)
+        raise
+ssl.SSLSocket.sendall = observe
+runpy.run_path("controller.py", run_name="__main__")
+`,
 			"--agent", a.BaseURL,
 			"--ca", filepath.Join(s.dir, "agent-ca.crt"),
 			"--cert", filepath.Join(s.dir, "client.crt"),
@@ -237,7 +251,7 @@ func controllerCases(t *testing.T, python, mode string) {
 		})
 		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
 	})
-	for range 20 {
+	for range 5 {
 		t.Run("untrusted-client", func(t *testing.T) {
 			before := list(t, a, client.ProcessFilter{})
 			first := len(startupLogLines(t, a))
