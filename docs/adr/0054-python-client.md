@@ -570,6 +570,18 @@ a smaller smoke test cannot drift from the supported workflows.
 Require explicit passing results because a test filter can leave the
 test command successful without exercising the candidate.
 
+### Hosted qualification (M10.2b)
+
+Build one candidate alongside development CI. Rebuilding on each host
+would leave distribution of the same bytes untested. Keep development
+tests independent so an assembly failure cannot hide platform failures.
+Use the existing runner and Python pairings and check them at runtime.
+
+Pass the artifact ID, revision, version and checksum file digest from
+the producer. A retried consumer can have a different attempt number.
+It must reuse the producer's files or fail if they have expired.
+A full rerun creates a new candidate.
+
 ## Alternatives considered
 
 - A generated binding still needs custom streaming and recovery semantics.

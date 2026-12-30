@@ -86,6 +86,13 @@ def test_inputs(candidate: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         qualifier.qualify(candidate, VERSION, trusted)
 
 
+def test_wrong_target(candidate: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A supported runner can still leave the intended architecture untested."""
+    monkeypatch.setenv("RELEASE_EXPECTED_TARGET", "linux/amd64")
+    with pytest.raises(ValueError, match="linux/arm64, want linux/amd64"):
+        qualifier.qualify(candidate, VERSION, release.digest(candidate / "SHA256SUMS"))
+
+
 def _event(name: str, action: str = "pass") -> bytes:
     return json.dumps({"Test": name, "Action": action}).encode() + b"\n"
 
@@ -146,6 +153,7 @@ def test_snapshot(candidate: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             trusted,
         ],
     )
+    monkeypatch.setenv("RELEASE_EXPECTED_TARGET", "linux/arm64")
     monkeypatch.setenv("UV_PYTHON", "override")
     qualifier.main()
 

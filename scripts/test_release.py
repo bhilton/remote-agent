@@ -85,11 +85,6 @@ def _qualify(output: Path, version: str) -> None:
         assert result.returncode != 0 and "unsupported" in result.stderr.lower(), result
         return
 
-    # A developer's test filters cannot supply a false pass.
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("GOFLAGS", "-skip=.")
-        subprocess.run(command, check=True)
-
     # A build can carry the right revision and checksums while the linker
     # supplied the wrong application version. Only a live lookup catches it.
     release.build_agents(output, "1.2.4")
@@ -98,6 +93,9 @@ def _qualify(output: Path, version: str) -> None:
     sums = output / "SHA256SUMS"
     sums.write_bytes(release.checksums(output, version))
     command[-1] = release.digest(sums)
-    result = subprocess.run(command, capture_output=True, text=True)
+    # Inherited filters must not prevent the live version check.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GOFLAGS", "-skip=.")
+        result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode != 0
     assert "candidate agent mismatch" in result.stderr + result.stdout, result

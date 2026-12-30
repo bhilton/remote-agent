@@ -265,8 +265,11 @@ func installPythonClient(t *testing.T) (string, string) {
 				t.Fatalf("expected %s: %v, output %s", want, err, out)
 			}
 		}
-		reject(strings.Split(filepath.Base(wheel), "-")[1], other, "candidate wheel origin mismatch")
+		pin := strings.Split(filepath.Base(wheel), "-")[1]
+		reject(pin, other, "candidate wheel origin mismatch")
 		reject("different", wheel, "candidate wheel mismatch")
+		t.Setenv("RELEASE_EXPECTED_PYTHON", "0.0")
+		reject(pin, wheel, "candidate Python mismatch")
 	}
 	t.Setenv("MYPYPATH", "")
 	t.Setenv("PYTHONPATH", "")
