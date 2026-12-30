@@ -113,7 +113,7 @@ Agent description:
 - `started_at` is when this agent process started. The same value appears
   in `state/agent/listen.json`.
 - When `request_index_complete` is false, new starts and ambiguous IDs
-  receive 503 `request_index_incomplete` until [repair and restart](configuration.md#incomplete-request-recovery).
+  receive 503 `request_index_incomplete` until [repair and restart](operations.md#incomplete-request-recovery).
   An earlier submission may have run. Unambiguous repeats still work.
 - Check the [containment selection and availability](configuration.md#command-containment)
   before preparing a workspace. With a complete index and matching instance, an unavailable
@@ -161,7 +161,7 @@ Removing ([ADR 0030](adr/0030-removing-processes.md)):
   Deleting one returns 409 `process_record_unresolved`.
 - A finished process with unresolved cgroup ownership is protected from
   expiry and deletion. On 409 `cleanup_unconfirmed` the request ID stays
-  reserved. Retry after [cleanup or release](configuration.md#command-containment).
+  reserved. Retry after [cleanup or release](operations.md#unconfirmed-cleanup).
 - Other unfinished processes are refused with status 409 and the code
   `process_not_finished`.
 - The agent removes finished processes by itself once they are older than
