@@ -231,12 +231,13 @@ assembly across the hosted matrix. M10.3a queues main builds and combines
 required CI results in `check`. M10.3b publishes the same files on main.
 The [developer commands](#developer-commands) cover local checks and
 shared Linux CI steps. M10.4a verified the [installation guide](installation.md)
-on Ubuntu ARM64. M10.4b adds the manual [hosted verification](installation.md#verify-a-release-in-actions).
-Confirm all three targets on a prior release and the release containing
-the workflow, then [review the remaining documentation](#documentation-review).
+on Ubuntu ARM64. [M10.4b](#m10-release-readiness) verified v0.1.3 and
+v0.1.4 on all three hosted targets. DOC-1 routes readers to installation,
+integration and development tasks from the [README](../README.md).
+Next, review deployment and operations in [DOC-2](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
-remain open. Resolve M7.19 before
-implementing M7.20. The [review tracker](framework-api-review.md) records
+remain open. M7.19 completed the traversal experiment. M7.20 remains
+on hold pending target validation. The [review tracker](framework-api-review.md) records
 the decisions and experiments. M4 representative measurements remain open.
 
 The milestones after M3 are ordered so that each one is tested by the next
@@ -663,10 +664,11 @@ Until it exists a controller learns of a restart by asking the agent.
 - [x] **M10.4a** [Rehearse a clean installation](experiments/2026-12-installation.md)
   on Ubuntu ARM64 without a checkout. Verify the published agent and
   wheel pin, mutual TLS, output and recovery after a lost reply.
-- [ ] **M10.4b** Run the [installation workflow](../.github/workflows/verify-installation.yml)
-  on Linux x86-64, Linux ARM64 and Windows x86-64. Verify all three
-  installations and teardown for `v0.1.3` and the first release containing
-  the workflow after it lands on main.
+- [x] **M10.4b** The [installation workflow](../.github/workflows/verify-installation.yml)
+  at `ef2e883` verified [v0.1.3](https://github.com/bhilton/remote-agent/actions/runs/52787862293)
+  and [v0.1.4](https://github.com/bhilton/remote-agent/actions/runs/52788957576).
+  Both runs passed installation, command recovery and teardown on
+  Ubuntu 24.04 (x86-64 and ARM64) and Windows Server 2022 x86-64.
 - macOS: what is weaker there, documented (PLAT-2).
 - License (Q20).
 
@@ -683,24 +685,33 @@ Until it exists a controller learns of a restart by asking the agent.
 
 ### Documentation review
 
-- [ ] Start at the root README. Give operators, Python client users and
-  contributors a clear route to their first task. Verify commands against
-  M10.4 and the Makefile. Show account, trust and storage boundaries and
-  illustrate recovery across a disconnect, agent restart or reboot where
-  a diagram makes the distinction clearer.
-- [ ] Check operations guidance against the shipped defaults. Cover
-  service accounts, credential rotation and removal, storage limits,
-  evidence loss and recovery. Link to the [configuration reference](configuration.md)
-  for exact settings.
-- [ ] Review each tracked documentation file, including nested READMEs,
-  examples and contributor instructions. Identify its reader and unique
-  purpose. Merge overlaps, move useful details to their authoritative
-  home and remove obsolete files. Check references before removal.
-- [ ] Compare API and architecture drafts with the shipped behavior,
-  OpenAPI contract and accepted decisions. Keep proposals separate from
-  operating instructions. Consolidate duplicated status summaries,
-  reconcile open questions and retire resolved checklists while preserving
+Start from the 131 tracked Markdown paths at `ef2e883`, including hidden
+instructions, nested READMEs and the `CLAUDE.md` symlink. For each file,
+identify the reader and the task or evidence it uniquely supports.
+Check references before moving or removing material.
+
+- [x] **DOC-1 — Entry points.** Route readers from the [README](../README.md)
+  to the published trial, deployment, Python integration and development.
+  Show the controller, target, account privileges and storage boundaries.
+- [ ] **DOC-2 — Deployment and operations.** Verify installation and
+  service instructions against shipped defaults. Cover accounts,
+  credential rotation and removal, storage limits, evidence loss,
+  troubleshooting and recovery. Keep exact settings in the
+  [configuration reference](configuration.md).
+- [ ] **DOC-3 — Python integration.** Walk through the published wheel,
+  first command, files, live logs and recovery. Distinguish client
+  guarantees from example controller and workload policy.
+- [ ] **DOC-4 — Architecture and HTTP.** Reconcile drafts with shipped
+  behavior, [OpenAPI](../api/openapi.yaml) and accepted decisions.
+  Separate proposals from operating instructions. Illustrate process
+  lifetimes across disconnects, agent restarts and reboots.
+- [ ] **DOC-5 — Contributing.** Verify build, test, dependency and release
+  instructions. Review nested guides, fixture notes and coding agent
+  instructions against the commands and conventions they describe.
+- [ ] **DOC-6 — Requirements and history.** Consolidate status summaries,
+  reconcile open questions and retire resolved checklists. Preserve
   unique decisions, measurements and reproduction steps.
-- [ ] Verify links, anchors, diagrams and examples from their documented
-  starting points. Check that every remaining file has a clear use,
-  including historical evidence cited by a decision.
+- [ ] **Final audit.** Reconcile the baseline with the current tracked
+  files. Verify links, anchors, diagrams and examples from their stated
+  starting points. Walk through the result as an operator, framework
+  developer, contributor and maintainer.

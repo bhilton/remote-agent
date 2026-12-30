@@ -3,7 +3,13 @@
 Run the agent and controller together on a disposable Ubuntu 24.04
 (x86-64 or ARM64) or Windows x64 machine. Verify mutual TLS and
 command output, then recover a submission after losing the reply.
-For a hosted run, skip to [Verify a release in Actions](#verify-a-release-in-actions).
+A successful run prints **Installation verified**.
+
+This trial uses loopback, temporary credentials and your current account.
+For a persistent deployment, see [configuration](configuration.md) and
+the [headless Linux service](configuration.md#headless-linux-service),
+which runs as root by default. To run the checks on hosted machines,
+skip to [Verify a release in Actions](#verify-a-release-in-actions).
 
 Use uv, an authenticated GitHub CLI with `gh release verify-asset`, and
 access to Python and wheel downloads. No checkout, Go toolchain or
