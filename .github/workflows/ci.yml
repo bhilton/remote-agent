@@ -107,6 +107,14 @@ jobs:
         env:
           CGO_ENABLED: "1"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Each assembly cross-builds all three release targets.
+      - name: Check release assembly
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          uv run --locked --project python ruff format --check scripts
+          uv run --locked --project python ruff check scripts
+          uv run --locked --project python mypy scripts
+          uv run --locked --project python pytest scripts
       - name: Check the Python controller
         shell: bash
         working-directory: examples/controller
