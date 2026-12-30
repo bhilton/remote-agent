@@ -1,6 +1,6 @@
 # Verify storage before agent execution (Q99.4b.2b.2a)
 
-The [persistent Ubuntu profile](../configuration.md#ubuntu-with-persistent-state)
+The [persistent Ubuntu profile](../operations.md#ubuntu-with-persistent-state)
 kept the agent down under all four faults on Ubuntu 24.04 normal and
 26.04 recovery. Both OS installations remained accessible over SSH.
 The [baseline](2026-12-storage-failures.md) explains the risks and how

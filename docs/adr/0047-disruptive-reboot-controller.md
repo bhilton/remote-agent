@@ -334,7 +334,7 @@ observations in ordinary CI. Actual boots require explicit opt-in.
 ### Guest storage faults (Q99.4b.2b.2b.1)
 
 Use a separate opt-in case for the [Ubuntu persistent storage
-profile](../configuration.md#ubuntu-with-persistent-state). Require both
+profile](../operations.md#ubuntu-with-persistent-state). Require both
 assigned guests and two distinct exclusive disks with formatting disabled.
 Keep both disks attached. Never infer permission to change mount
 configuration from a healthy recovery invocation.
