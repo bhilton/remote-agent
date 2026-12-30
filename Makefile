@@ -31,12 +31,8 @@ run: build
 
 format:
 	gofmt -w .
-	set -e; for project in $(projects); do \
-		uv run --locked --directory "$$project" ruff check --fix .; \
-		uv run --locked --directory "$$project" ruff format .; \
-	done
-	uv run --locked --project python ruff check --fix scripts
-	uv run --locked --project python ruff format scripts
+	uv run --locked --project python ruff check --fix $(projects) scripts
+	uv run --locked --project python ruff format $(projects) scripts
 
 check: check-go check-python test
 
