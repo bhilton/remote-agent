@@ -471,10 +471,12 @@ Settled so far:
 - Files are named by absolute paths. Removal refuses filesystem roots.
   The Q90 cleanup contract also refuses linked roots and unsafe traversal.
   Content is read by offset like captured output, and also by a `Range`
-  header. An upload replaces a file
-  in one step. A directory is delivered as one tar stream. The controller
-  owns exclusive access to the workspace during preparation. The agent
-  keeps no persistent workspace locks or leases
+  header. An upload uses a short temporary name in the destination
+  directory that avoids the requested name or a dangling link’s missing
+  target. A single rename publishes the file. A directory is delivered
+  as one tar stream. The controller owns exclusive access to the
+  workspace during preparation. The agent keeps no persistent workspace
+  locks or leases
   ([ADR 0032](adr/0032-file-access.md)).
 - Several files are followed in one request by looking at them at a fixed
   interval, without operating system file notifications. A file is known by

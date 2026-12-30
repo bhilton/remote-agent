@@ -583,11 +583,11 @@ paths:
       operationId: writeFile
       summary: Create or replace a file
       description: >
-        The request body is the content of the file. It is written to a file
-        of another name in the same directory, `.<name>.upload-<random>`,
-        which takes the name of the target only once all of it has arrived
-        and is flushed to disk. A reader of the path finds the old file or
-        the new one, never a partial upload. A failure before the rename
+        The agent writes the request body to a uniquely named temporary file
+        in the destination directory. Once the upload is complete and flushed
+        to disk, the agent renames the file over the destination.
+        A reader of the path finds the old file or the new one, never a
+        partial upload. A failure before the rename
         leaves the destination unchanged. After the rename, reading the
         resulting metadata or delivering the reply can fail even though
         the new file is in place.

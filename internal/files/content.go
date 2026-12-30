@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/bhilton/remote-agent/internal/fileio"
 	"github.com/bhilton/remote-agent/internal/state"
@@ -180,16 +181,29 @@ func modeFor(replaced fs.FileInfo, wanted *fs.FileMode) fs.FileMode {
 	return defaultFileMode
 }
 
+// Choose a different digit before creation so even a destination that
+// looks like an upload cannot expose partial content.
+func uploadDigit(base string) string {
+	if strings.HasPrefix(strings.TrimLeft(base, ". "), "0") {
+		return "1"
+	}
+	return "0"
+}
+
 // writePartial writes the content to a new file next to path and returns
 // its name and the checksum of the content. The file is complete, flushed
 // and closed, and has the given mode, and when it replaces a file, that
 // file's owner and group as far as they can be kept. On an error nothing is
 // left behind.
 func writePartial(path string, content io.Reader, mode fs.FileMode, replaced fs.FileInfo) (partial, sum string, err error) {
-	// The name starts with a dot and says what the file is, for whoever
-	// finds one that an agent left behind when it was killed in the middle
-	// of an upload.
-	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".upload-*")
+	dir, base := filepath.Split(path)
+	if replaced == nil {
+		base, err = missingUploadBase(path)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	file, err := createUpload(dir, uploadDigit(base))
 	if err != nil {
 		return "", "", err
 	}
