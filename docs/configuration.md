@@ -201,9 +201,8 @@ The agent reads all three files on every new connection. Replace each file
 atomically where possible. A missing or malformed file or a mismatched
 certificate and key prevents startup or fails that handshake. A new
 connection can succeed as soon as the files are usable together.
-To rotate client CAs, include both during the transition, then remove
-the old CA. Existing connections keep their access. **To cut off clients
-of a removed CA, restart the agent after replacing the file.**
+Existing connections keep their access. See
+[credential rotation and access removal](operations.md#maintain-the-agent).
 
 ## Developer mode
 `remote-agent serve --dev` runs with no setup. In developer mode:
@@ -308,10 +307,7 @@ itself writes the two output files
   cleanup cannot stop a running command from filling the volume. A full
   volume can lose output without any indication in the process record
   and can prevent the runner from recording the outcome.
-  If a lookup returns `disk_full` while saving an interruption, free
-  space and look up the same process again. A missing start record
-  cannot rule out execution. Keep the original request ID when retrying
-  a submission while the request record is retained.
+  See [recovering from a full disk](operations.md#full-disk).
 - The script file holds the text of the start request in UTF-8. On Windows
   its line ends are a carriage return and a line feed
   ([ADR 0026](adr/0026-script-files.md)).
@@ -327,7 +323,7 @@ itself writes the two output files
 - The stored request always has a `request_id` string. An empty string
   records an anonymous request. On the wire, omit the field for an
   anonymous start. A missing or ambiguous identity requires
-  [repair and restart](#incomplete-request-recovery).
+  [repair and restart](operations.md#incomplete-request-recovery).
 - `request.json`, `runner.ndjson`, `control/stop.json` and `verdict.json` are
   read through the API (`GET /v1/processes/{id}`). Their content is a
   contract between versions of the agent, not with other programs: read a
@@ -386,10 +382,7 @@ work is gone, or to `cgroup.released` when it releases kept children.
 A `released` result persists even after those children exit. An absent
 field gives no assurance about surviving work.
 
-If deletion returns 409 `cleanup_unconfirmed`, keep the request ID and
-inspect the agent and runner logs. Check state storage, permissions and
-the original cgroup delegation. Retry deletion once the agent can verify
-cleanup or release. A lost runner can leave live work behind even when
+A lost runner can leave live work behind even when
 the command has a final outcome. The agent stops verified abandoned
 groups automatically, even after restart. It records the recovery grace
 deadline and forced termination in the managed ownership file so retries
@@ -408,61 +401,18 @@ can keep running after a reported stop or exit and escape the leftover
 count. macOS uses process groups and Windows uses job objects. Omit the
 setting on both platforms.
 
-Before preparing a job workspace, call `GET /v1/agent` and verify the
-pinned version, `request_index_complete: true`, the required
-`process_containment` (`cgroup`, `process_group` or `job_object`),
-`process_containment_available: true` and
-`process_cleanup_ready: true`. Reject missing evidence or a
-weaker selection. Existing runners keep their selection across restarts.
-
-Cleanup readiness can change between requests. It checks for abandoned
-Linux cgroup work even after a policy change. Healthy running commands
-and intentionally released helpers are compatible with readiness.
-Other platforms return true without claiming equivalent recovery.
-If false or a new start returns 503 `cleanup_unconfirmed`, leave the
-workspace intact. Check the agent log and affected processes. Allow
-automatic recovery a bounded interval, then quarantine the machine
-for inspection if still blocked. Preserve ownership and process records.
-The refusal reserves no ID. Retained repeats and evidence retrieval
-remain available. A successful check cannot prevent later runner loss.
-
 At startup the Linux cgroup probe launches a short-lived internal helper
 as the serving account and checks placement, signaling and cleanup.
-If it fails, inspect the agent log and check delegation, the cgroup v2
-mount and permissions. The agent never switches mechanisms on failure.
-Diagnostics, files and management of existing commands remain available.
-With a complete request index and matching instance, new starts return 503
-`containment_unavailable` without reserving an ID. Repair the installation,
-restart the agent and recheck readiness. Preserve the original request ID
-and instance when recovering an uncertain submission. Only authorize new
-work on the replacement after reconciling the earlier attempt.
+Its result determines `process_containment_available` for this agent
+lifetime. The agent never switches mechanisms on failure. Existing
+runners keep their selection across restarts.
 
-Placement can still fail after acceptance. In that case the recorded
-`start_failed` result keeps the request ID. A matching retry returns the
-same process.
+`process_cleanup_ready` checks for abandoned Linux cgroup work even
+after a policy change. Healthy running commands and intentionally
+released helpers are compatible with readiness. Other platforms return
+true without claiming equivalent recovery. Readiness can change between
+requests. The agent checks again at admission.
 
-## Incomplete request recovery
-
-For machines with a rescue OS, provision [independent normal and recovery
-state](recovery.md) so a damaged normal index cannot block rescue commands.
-
-If `GET /v1/agent` reports `request_index_complete: false`, the agent
-cannot rule out repeating an earlier command. New starts and ambiguous
-request IDs receive 503 `request_index_incomplete`. Unambiguous repeats,
-diagnostics and management of readable processes remain available.
-Expiry skips affected directories and process deletion returns
-409 `process_record_unresolved` for them.
-
-1. Pause submissions. Check the agent log for affected process IDs and
-   causes. Inspect surviving processes and reconcile command effects
-   with the controller. A refusal says nothing about an earlier attempt.
-2. Preserve the affected state. Stop the agent before repairing records.
-   Runners can outlive it, so account for them before changing files.
-3. Resolve read failures or restore records from a trustworthy copy.
-   If records disagree, investigate every claimant. Deleting evidence
-   or inventing an ID can cause duplicate execution. If recovery is
-   impossible, reconcile the work before deciding whether to discard state.
-4. Restart even if the read failure was temporary. Verify that
-   `request_index_complete` is true. Before resuming submissions, check
-   that the intended target still retains the relevant records. Removal,
-   expiry and lost state can all release IDs.
+See [controller verification](operations.md#verify-from-the-controller)
+and [troubleshooting](operations.md#troubleshoot-the-agent) for blocked
+starts and deletions.

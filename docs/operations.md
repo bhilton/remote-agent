@@ -1,6 +1,9 @@
 # Deploy and operate Remote Agent
 
-Use this guide for a fresh installation on a dedicated test machine.
+[Deploy on a dedicated test machine](#choose-a-deployment) ·
+[Maintain the agent](#maintain-the-agent) ·
+[Troubleshoot a failure](#troubleshoot-the-agent)
+
 For a disposable trial on one host, [try a published release](installation.md).
 If records or log cursors must survive a release change, follow the
 [retained-state checklist](state-compatibility.md) before deployment.
@@ -352,9 +355,10 @@ with Client(
     agent.require_version(info, pin)
 ```
 
-Before submitting a command, compare the snapshot against the assignment.
-Stop if required evidence is missing or unexpected. Remove temporary
-staging copies of private keys once you have verified the installation.
+Before preparing each job's workspace, inspect the agent and compare
+the snapshot against the assignment. Stop if required evidence is
+missing or unexpected. Remove temporary staging copies of private keys
+once you have verified the installation.
 
 | Check | Expected observation |
 | --- | --- |
@@ -370,5 +374,227 @@ machine. Bind [new commands](../python/README.md#run-a-command) to the
 inspected instance and inspect again after transitions. For a lost reply,
 [preserve the original request](../python/README.md#recover-a-lost-response).
 Readiness can change and does not establish that the machine is idle.
-If blocked, check [containment](configuration.md#command-containment)
-and [request recovery](configuration.md#incomplete-request-recovery).
+If blocked, [troubleshoot the agent](#troubleshoot-the-agent).
+
+## Maintain the agent
+
+### Renew credentials
+
+For a new certificate under the same issuer, keep the trust bundles in
+place. Stage and validate the matching certificate and key privately.
+Preserve the [file permissions](#provision-credentials-and-configuration)
+and replace each file atomically where possible. Schedule a quiet interval
+if the key changes. The two files change separately, and a mismatched
+pair can temporarily prevent startup or new connections.
+
+- **Target** — Replace `agent.crt` and its key `agent.key`. The agent reads
+  its files at each handshake. No restart is needed for renewal.
+- **Controller** — Replace `client.crt` and its key `client.key`. After any
+  controller credential or trust change, create a new Python `Client` or
+  rebuild both the Go TLS configuration and HTTP transport. An existing
+  client can open a new connection with credentials it loaded earlier.
+
+[Inspect the assigned target](#verify-from-the-controller) over a fresh
+connection. For a renewed agent certificate, use a separate TLS inspection
+tool to compare the presented certificate with the replacement. The
+Python `inspect()` result has no certificate details. Expect the same
+`instance_id` during live renewal. Remove temporary key copies after verification.
+
+### Change an issuing CA
+
+1. Add the new CA alongside the old one **where the peer is verified**.
+   For a new controller issuer, update `client-ca.crt` on each target.
+   For a new agent issuer, update `agent-ca.crt` on each controller.
+   Include both `normal/` and `recovery/` deployments on persistent
+   storage, even when one is offline.
+2. Renew the affected identities as above. Test each environment on
+   its assigned boot. While both issuers are trusted, a successful
+   inspection alone cannot prove the agent switched certificates.
+   If the agent issuer changed, test with a fresh client trusting only
+   the new agent CA.
+3. Once every affected peer has migrated, remove the old CA from the
+   bundles. Close old controller clients, rebuild them and verify the
+   new connections. To cut off existing sessions after removing a
+   controller issuer, follow the steps below.
+
+### Withdraw access
+
+The agent cannot revoke an individual certificate while it still trusts
+its issuer. Identify all controllers that share that trust and arrange
+replacement access first. Remove every chain of trust for the retired
+issuer from the agent's client CA bundle.
+
+**Existing connections retain access.** Restart the agent to close them
+(`sudo systemctl restart remote-agent.service` on Ubuntu, or stop and
+relaunch the [foreground process](#windows) on Windows). Verify a new
+instance with authorized credentials. When safe, confirm the old credentials
+fail TLS authentication on a fresh connection. A timeout is inconclusive.
+Account for surviving commands and reconcile lost replies.
+
+If you suspect compromise, isolate the machine immediately. An authenticated
+client can change files and launch commands with the agent's privileges.
+Use a trusted environment to assess the installation, credentials and
+persistent storage before reuse. Reimaging only the test OS can leave
+modified files on the cache volume.
+
+### Manage storage and retention
+
+Budget for peak concurrent output and retained jobs. Check the state
+volume and workspace separately. Inside the [Python client](../python/README.md#inspect-a-target)
+context, substitute the target's actual directories.
+
+```python
+for path in ("/var/lib/remote-agent", "/var/tmp/work"):
+    print(path, agent.files.space(path).available_bytes)
+```
+
+The result is a snapshot for the serving account. It reserves no space.
+Check filesystem quotas and, on Linux, free inodes as well.
+
+| Data | What limits it | Operator action |
+| --- | --- | --- |
+| Agent diagnostics | Rotation targets ten files of 10 MiB each. Oversize lines or failed cleanup can exceed this. | Collect logs before repeated restarts. Each start opens a new log. |
+| Process records and captured output | Output has no size limit. Finished history normally expires after 30 days. | Limit verbose output at the source and archive results off-target. |
+| Workspace files and application logs | Process expiry leaves them in place. | Arrange separate rotation and cleanup. |
+
+[Age-based expiry](configuration.md#settings) runs at startup and periodically.
+It cannot protect against a running command filling the disk. Setting
+`processes.max_age_seconds` to zero leaves removal to the controller.
+
+After reconciling the outcome and saving evidence, remove finished
+processes through `DELETE /v1/processes/{id}`. Never delete records by
+hand to reclaim space. Removal or expiry frees the request ID even if
+a `.removing` directory still occupies space. Replaying the request
+on the same agent instance can then **run the command again**.
+
+## Troubleshoot the agent
+
+### Before you repair or retry
+
+1. Pause submissions. Keep the assignment, original request body,
+   `request_id`, `expected_instance_id` and any process ID off-target.
+   Confirm the machine, boot environment and backing volume independently.
+2. Save the [agent logs, runner logs and captured output](configuration.md#what-the-agent-writes)
+   and application evidence before restart, deletion or clock correction.
+   A forward clock jump can expire history early. Protect originals,
+   omit private keys and redact sensitive content from copies you share.
+3. Look up a known process ID on the original environment. If you have
+   only a request ID, follow every process page through the last one
+   without `next`, even across empty pages. A match alone cannot verify
+   the original request body. A miss or later refusal cannot rule out
+   earlier execution.
+
+For a [lost reply](../python/README.md#recover-a-lost-response), preserve
+the original request and instance on replay. Never substitute a fresh
+instance or request ID to get past a refusal. If the request was anonymous
+or retention is uncertain, reconcile its effects before authorizing any
+new execution. After repair, repeat [controller verification](#verify-from-the-controller)
+before preparing a workspace.
+
+### Find a problem by symptom
+
+| Observation | First action |
+| --- | --- |
+| Agent unavailable or TLS fails | [Check startup and connectivity](#startup-and-connectivity). |
+| History unexpectedly empty despite readiness | [Check the state volume](#unexpectedly-empty-history) before changing mounts. |
+| Start returns 409 `agent_instance_changed` | Reinspect the target and [reconcile the earlier attempt](#before-you-repair-or-retry). |
+| Start returns 409 `request_id_reused` | Compare the conflicting request with the controller's original. Investigate who submitted it. |
+| Start returns 503 `request_index_incomplete` or deletion returns 409 `process_record_unresolved` | [Preserve and repair the affected records](#incomplete-request-recovery). |
+| Start returns 503 `containment_unavailable` | [Check Linux delegation](#containment-unavailable). This attempt reserved no ID. |
+| Start returns 503 `cleanup_unconfirmed` | [Protect the workspace](#unconfirmed-cleanup). This attempt reserved no ID. |
+| Deletion returns 409 `cleanup_unconfirmed` | [Check cleanup](#unconfirmed-cleanup). The process and request ID remain reserved. |
+| Request returns 500 `disk_full` | [Restore capacity](#full-disk). The command may already have run. |
+
+### Startup and connectivity
+
+Check [Ubuntu service status and the journal](#check-and-start-the-ubuntu-service)
+or [Windows console errors and the listener](#windows) first. Verify the
+configuration path, account permissions, state lock owner and listening
+address. Leave `agent.lock` in place. If the agent is running, check its
+latest log in `state_dir/agent/log/` by numeric sequence.
+
+For TLS failures, check both clocks, certificate validity, matching keys,
+read permissions and [complete CA bundles](configuration.md#mutual-tls)
+in each direction. Restore an incorrect clock independently. Correct the
+files and [retest with a new client](#renew-credentials). A working pooled
+connection can hide a broken replacement.
+
+### Unexpectedly empty history
+
+Check the assignment, boot mode and configured state directory. An
+ordinary directory at the expected mount path can look healthy. For
+the persistent Ubuntu deployment, run only the installed verifier
+with the UUID recorded independently during provisioning.
+
+```bash
+sudo /usr/local/libexec/remote-agent/verify-storage /srv/cache '<uuid>'
+```
+
+If verification fails, stop the service and account for surviving runners
+before changing mounts. Mounting over live state can hide records. Preserve
+both histories separately. Verify the intended volume before starting the
+service again. Even if the check passes, keep submissions paused until
+you can explain the missing history and reconcile outstanding work.
+
+### Incomplete request recovery
+
+When `request_index_complete` is false, the agent refuses new starts
+and ambiguous request IDs. Unambiguous repeats, diagnostics and management
+of readable processes remain available. Affected directories are protected
+from expiry and removal.
+
+1. Identify affected process IDs in the agent log. Check every claimant
+   if IDs conflict. Preserve the state and reconcile command effects.
+2. Stop the agent before repair. Account for surviving runners before
+   changing files. Resolve read failures or restore records from a
+   trustworthy copy. Never invent an ID or discard a conflicting record
+   to make the index complete.
+3. Restart even after a temporary read failure. Verify
+   `request_index_complete: true` and confirm the expected records are
+   still present. If you cannot establish what ran, [escalate to rescue](#when-to-switch-to-rescue).
+
+### Containment unavailable
+
+If `process_containment_available` is false, check the startup probe
+error in the agent log, the cgroup v2 mount, service account permissions
+and [effective delegation](#check-and-start-the-ubuntu-service). Repair
+the installation and restart. Keep the required containment mechanism.
+Diagnostics, file access and management of existing commands remain
+available during the refusal.
+
+Placement can also fail **after acceptance**. A recorded `start_failed`
+retains the request ID. A matching repeat returns that process.
+
+### Unconfirmed cleanup
+
+When `process_cleanup_ready` is false, leave the workspace intact.
+Read the affected processes and inspect agent and runner logs. Check
+storage, permissions and the original cgroup delegation. Preserve the
+[ownership records](configuration.md#command-containment). Allow a bounded
+interval for automatic recovery, then quarantine the machine if still
+blocked. Retained repeats and evidence retrieval remain available.
+
+Check each process's `cleanup` separately from its outcome. A finished
+command can have unconfirmed cleanup even after a wait. Read it again
+before retrying a blocked deletion. Wait for confirmation or release.
+A `released` helper may still be running, and an absent field gives no
+assurance. Neither readiness nor successful deletion proves exclusive use.
+
+### Full disk
+
+[Check capacity](#manage-storage-and-retention) on the state volume and
+the affected workspace or upload destination. Free unrelated expendable
+space first. Lookup, listing and wait can all fail if the agent cannot
+record an interruption. Read the same process again after freeing space.
+A missing start record cannot rule out execution, and even a recorded exit
+can accompany [lost output](experiments/2026-12-ubuntu-full-state.md#measurement).
+Record any gaps in the evidence.
+
+### When to switch to rescue
+
+If local repair is unsafe or the state cannot be trusted, mark the
+machine dirty and keep it out of the pool. Before allowing rescue work,
+establish that the previous OS or its agent and work have stopped.
+Follow the [rescue decision diagram](recovery.md#decide-what-can-run).
+The rescue agent's independent history cannot settle a normal submission.
+Reimaging can leave the damaged normal state intact.

@@ -67,7 +67,7 @@ flowchart TD
    quarantine the machine for review.
 5. Require a complete recovery request index, the intended containment
    mechanism, available containment and cleanup readiness. Follow the
-   [admission checks](configuration.md#command-containment) even for privileged rescue work.
+   [admission checks](operations.md#verify-from-the-controller) even for privileged rescue work.
    An incomplete recovery index permits diagnostics but refuses new
    commands with 503 `request_index_incomplete`.
 6. Authorize each repair separately. Use a fresh request ID and bind
@@ -91,7 +91,7 @@ process API should interpret them.
 | Only the request ID is known | Search all relevant [process pages](adr/0027-start-requests.md) on the original agent for a unique match. Listing cannot verify the submitted body. |
 | Verified terminal outcome | Record the reported outcome. Check external effects separately, especially after interruption. |
 | Original process still running | Continue tracking it and defer handoff. |
-| Missing, ambiguous or unreadable record | Keep the outcome unknown. Follow [incomplete request recovery](configuration.md#incomplete-request-recovery) if repair is possible. |
+| Missing, ambiguous or unreadable record | Keep the outcome unknown. Follow [incomplete request recovery](operations.md#incomplete-request-recovery) if repair is possible. |
 | Recovery has no match or refuses a stale submission | Keep the original outcome unknown. Recovery sees only its own history. |
 
 Output can show progress without proving completion. An absence of output

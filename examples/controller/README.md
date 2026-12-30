@@ -132,7 +132,7 @@ An earlier attempt may have run. Reconcile it before authorizing new
 work on a newly inspected instance.
 
 A 503 `request_index_incomplete` stops submission retries. An earlier
-attempt may have executed. Follow the [agent recovery procedure](../../docs/configuration.md#incomplete-request-recovery)
+attempt may have executed. Follow the [agent recovery procedure](../../docs/operations.md#incomplete-request-recovery)
 before submitting more work.
 
 A 503 `cleanup_unconfirmed` stops retries. Leave the workspace intact.

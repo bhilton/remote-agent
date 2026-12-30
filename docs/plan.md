@@ -235,7 +235,9 @@ on Ubuntu ARM64. [M10.4b](#m10-release-readiness) verified v0.1.3 and
 v0.1.4 on all three hosted targets. DOC-1 routes readers to installation,
 integration and development tasks from the [README](../README.md).
 DOC-2a covers [deployment and initial readiness](operations.md).
-Next, review maintenance and recovery in [DOC-2b](#documentation-review).
+DOC-2b covers [maintenance](operations.md#maintain-the-agent) and
+[troubleshooting](operations.md#troubleshoot-the-agent).
+Next, review Python integration in [DOC-3](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -697,7 +699,7 @@ Check references before moving or removing material.
 - [x] **DOC-2a — Deployment.** Separate [deployment procedures](operations.md)
   from the [configuration reference](configuration.md). Verify service
   accounts, storage, trust boundaries and initial readiness.
-- [ ] **DOC-2b — Maintenance and recovery.** Cover credential rotation
+- [x] **DOC-2b — Maintenance and recovery.** Cover credential rotation
   and removal, storage limits, evidence loss, troubleshooting and recovery.
 - [ ] **DOC-3 — Python integration.** Walk through the published wheel,
   first command, files, live logs and recovery. Distinguish client
