@@ -1,30 +1,33 @@
 # Releases
 
-Each successful main build publishes the qualified wheel, three agent
-binaries, manifest and checksums together in
-[GitHub Releases](https://github.com/bhilton/remote-agent/releases).
-Pin the exact version in the controller. For tag `v0.1.0`, for example,
-use `0.1.0` for both the wheel and the agent. Before deploying with
+Pin the exact version in the controller. For tag `v1.2.3`, use `1.2.3`
+for both the wheel and the agent. Before deploying with
 retained state, follow the [compatibility checklist](state-compatibility.md).
+
+| Stage | What it establishes |
+| --- | --- |
+| Check | From a clean checkout, `make check-release` tests the release and installation scripts. Tests use temporary builds and simulate GitHub writes. |
+| Assemble | The [builder](../scripts/build_release.py) creates a fresh candidate with one version and source revision. |
+| Qualify | The [qualification script](../scripts/qualify_release.py) exercises the exact wheel and native binary on each test host. |
+| Publish | After `check` passes on a push to `main`, the [publisher](../scripts/publish_release.py) reserves the tag and attaches the qualified files to a [GitHub release](https://github.com/bhilton/remote-agent/releases). |
 
 ## Assemble a release candidate
 
 From the root of a clean Git checkout, use the Go version in
 [`go.mod`](../go.mod), uv and Python 3.14 or 3.15. The builder needs
-access to the Go modules and the wheel build backend. Choose **one**
-of these commands. The first rehearses a release locally. The second
-accepts the version spelling used by a Git tag.
+access to the Go modules and the wheel build backend. To rehearse
+assembly locally, run
 
 ```sh
 uv run --locked --project python scripts/build_release.py --version 1.2.3 --output dist/1.2.3
-uv run --locked --project python scripts/build_release.py --tag v1.2.3-rc.1 --output dist/1.2.3rc1
 ```
 
-Both commands build the checked-out commit. The tag argument supplies
-a name only. It does not create a tag or select a revision. Use three decimal
-components without leading zeros and an optional `rc` number. For
-example, the second command gives the agent and wheel the same version,
-`1.2.3rc1`, so the controller can compare its pin directly.
+Use three decimal components without leading zeros. The builder uses
+the checked-out commit. For a separate release-candidate rehearsal,
+replace `--version 1.2.3 --output dist/1.2.3` with
+`--tag v1.2.3-rc.1 --output dist/1.2.3rc1`. The tag argument supplies
+the version `1.2.3rc1` for both the agent and wheel. It does not create
+a tag or select a revision.
 
 Give each build a fresh destination under the ignored `dist/` directory
 or outside the checkout. Use one writer per destination. The builder
@@ -93,15 +96,18 @@ candidates but has no release executable to qualify.
 
 ## Hosted qualification
 
-On pull requests and pushes to main, CI transfers one candidate to all
-four Linux and Windows test jobs in the qualification matrix. Each job
-checks the downloaded files against the producer's digest and pin, the
+On pull requests and pushes to `main`, [CI](../.github/workflows/ci.yml)
+transfers one candidate to all four Linux and Windows qualification
+jobs. Each job checks the files against the producer's digest and pin, the
 native target against the matrix and the Python version in the new
 wheel environment. Development tests run independently.
 
 Rerun an individual qualification job to retry with the same files.
-CI retains the artifact for three days. If it has expired, rerun the
-whole workflow to build and qualify a fresh candidate before publication.
+CI retains the artifact for three days. Identify it by the assembly
+job's artifact ID. A retried job can have a different attempt number.
+If the artifact expires before qualification finishes, a full workflow
+rerun builds a fresh candidate and can recalculate the version. If
+publication may have started, [inspect the release first](#interrupted-publication).
 
 ## Publish from main
 
@@ -115,21 +121,37 @@ the last reachable release tag. A failed build can leave a gap.
 | `(MINOR)` | `v0.2.0` |
 | `(MAJOR)` | `v1.0.0` |
 
-The root Go module supports v0 and v1 tags. A v2 release requires
-a module path change. Pull requests use temporary versions and never
-publish.
+Automatic publication accepts only stable v0 and v1 tags. A v2 release
+requires a Go module path change. Pull requests qualify temporary
+release candidates and never publish.
 
-After `check` passes on main, the publisher verifies the original
-candidate against the producer's digest, version and commit. It creates
-the tag at that commit and attaches the six files. Keep immutable
-releases enabled so neither the tag nor the assets can be replaced.
+Verify **Publish qualified release** separately. The required `check`
+can pass even if publication later fails. Confirm that the tag points
+to the pushed commit and that the six published files match the qualified
+candidate. Keep immutable releases enabled so neither the tag nor the
+assets can be replaced.
 
 ### Interrupted publication
 
-Inspect the tag, release and any draft before retrying. If neither
-tag nor release exists, retry the publisher with the original
-candidate while it is available. If the tag exists, the publisher
-will refuse to reuse it. Check the tagged commit and files against
-the original run before completing a draft manually. If the original
-files cannot be verified, leave the version unused and publish from
-a new commit. Correct a published release with a new version.
+A failed write may have taken effect. Inspect the exact version's tag,
+release and any draft before retrying. The publisher refuses to reuse
+an existing tag. Never delete or move a reserved tag.
+
+Use the original run's **Check producer outputs** step to identify
+`ARTIFACT_ID`, `REVISION`, `VERSION` and `DIGEST`. If a tag exists,
+verify that it names `v<VERSION>` and points to `REVISION`. To verify a
+candidate, compare the SHA-256 of `SHA256SUMS` with `DIGEST`, then check
+the other five files against that list. The artifact archive
+has a separate digest. Never substitute rebuilt files for the original
+qualified candidate under a reserved tag.
+
+| Observed state | Action |
+| --- | --- |
+| No tag, release or draft, original qualified artifact available | Retry the publication job with that artifact. |
+| No tag, release or draft, artifact expired | Rerun the entire workflow to assemble and qualify a fresh candidate. Check the resulting version. |
+| Tag only | Verify the tag and all six original files before manually creating the release at that tag. |
+| Draft with matching tag | Verify the original candidate and every attached file. Complete the draft with the exact six qualified files before publishing. |
+| Published and verified | No retry is needed, even if the job reported failure. |
+| Conflicting or unverifiable evidence | Stop. Leave the version unused and publish a new version from a new commit. |
+
+Correct a published release with a new version.

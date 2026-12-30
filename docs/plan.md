@@ -243,7 +243,8 @@ DOC-3c covers [workload integration](workload-events.md).
 DOC-4a covers [command supervision and recovery](architecture.md).
 DOC-4b covers [HTTP integration](api.md).
 DOC-5a covers [development and testing](../README.md#development).
-Next, review dependency and release guidance in [DOC-5b](#documentation-review).
+DOC-5b covers [dependency review](dependencies.md) and [releases](release.md).
+Next, review coding-agent guidance in [DOC-5c](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -723,7 +724,7 @@ Check references before moving or removing material.
 - [x] **DOC-5a — Development and testing.** Verify local commands, the
   [portable suite](../acceptance/bundle/README.md) and the readers for
   [historical fixtures](state-compatibility.md).
-- [ ] **DOC-5b — Maintenance.** Verify dependency review and release
+- [x] **DOC-5b — Maintenance.** Verify dependency review and release
   procedures against the scripts and hosted workflows.
 - [ ] **DOC-5c — Coding agents.** Review agent instructions and skills
   against the development workflow and project conventions.
