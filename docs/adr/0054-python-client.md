@@ -554,6 +554,22 @@ directory with a single writer. A local rehearsal creates no release or
 deployment commitment. Promote the tested bytes together because a pin
 must continue to name the same build (ADR 0013).
 
+### Native qualification (M10.2a)
+
+Run the installed-client suite against a private copy of the assembled
+files. Take the expected version and the SHA-256 of `SHA256SUMS` from
+the producer separately, and the revision from the clean checkout.
+A replacement directory can be internally consistent. Rechecking its
+own manifest alone cannot establish which build was selected.
+
+Keep the normal development build path. Qualification requires both
+delivered programs and never substitutes a source build. Use the same
+wheel environment for the consumer and both examples, and check every
+agent startup including replacements. Reuse the integration cases so
+a smaller smoke test cannot drift from the supported workflows.
+Require explicit passing results because a test filter can leave the
+test command successful without exercising the candidate.
+
 ## Alternatives considered
 
 - A generated binding still needs custom streaming and recovery semantics.

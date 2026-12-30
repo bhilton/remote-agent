@@ -51,3 +51,34 @@ intended controller pin. Preserve the qualified bytes. A rebuild can
 select a different build backend or toolchain. Follow the
 [state compatibility checklist](state-compatibility.md) before retaining
 state across releases.
+
+## Qualify a candidate on one host
+
+Record the SHA-256 digest of `SHA256SUMS` on the trusted build machine
+immediately after assembly. For example, on Linux run
+`sha256sum dist/1.2.3/SHA256SUMS`. Retain the first field separately
+with the intended version and commit. Computing this value from a
+download would also accept a replacement with regenerated checksums.
+
+On Linux x86-64, Linux ARM64 or Windows x86-64, use a clean checkout
+of that commit with the build prerequisites above. Provide the six
+files in one directory and replace `DIGEST` with the saved hexadecimal
+value. Use the Python minor version you want to qualify.
+
+```sh
+uv run --no-project --python 3.14 scripts/qualify_release.py --candidate dist/1.2.3 --version 1.2.3 --checksums-sha256 DIGEST
+```
+
+The command checks a private copy, installs the wheel in a fresh
+environment and runs the native agent over mutual TLS. It checks the
+installation record against the staged wheel because a resolver override
+can select a different build with the same version. The test helper
+and example executor are built locally. The installed package
+and every agent start must match the pin. The consumer, controller,
+workload, failure and restart exercises must all run and pass. A
+missing result or skipped case fails qualification. The source checkout
+and supplied files stay unchanged.
+
+A pass covers the host and interpreter used. Repeat with the same files
+on each required platform before distribution. macOS can assemble
+candidates but has no release executable to qualify.
