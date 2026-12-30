@@ -624,6 +624,13 @@ of the serving agent. Keep the controller running. Verify progress
 during agent downtime and delivery after reconnection while the same
 command is still running (LOG-3, REL-4, PROC-2, QA-1).
 
+Qualify failure reporting through the installed client. Verify that the
+executor can time out with no controller connected and that the controller
+can stop a live attempt on its own deadline. Preserve the process exit
+code independently of the verdict. Incomplete evidence cannot establish
+success or erase an explicit operation failure (PROC-2, PROC-5, PROC-6,
+QA-1, ADR 0055).
+
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the
 controller. Allow a request-specific read timeout for `files.checksum`
