@@ -41,11 +41,20 @@ func TestUNCObservation(t *testing.T) {
 	if err := os.WriteFile(batch, []byte(script), 0600); err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(unc)
 	a := startAgent(t)
-	for _, cwd := range []string{dir, unc} {
+	info, err := a.Client.Agent(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("agent startup=%q", info.Cwd)
+	if !strings.EqualFold(unc, info.Cwd) {
+		t.Fatal("agent did not inherit UNC")
+	}
+	for _, cwd := range []string{dir, ""} {
 		for _, kind := range []string{"native", "batch"} {
 			for _, via := range []string{"standalone", "agent"} {
-				t.Run(via+"-"+kind+"-"+map[bool]string{true: "UNC", false: "local"}[cwd == unc], func(t *testing.T) {
+				t.Run(via+"-"+kind+"-"+map[bool]string{true: "inherited", false: "local"}[cwd == ""], func(t *testing.T) {
 					var stdout, stderr string
 					if via == "standalone" {
 						cmd := exec.Command(helperBinary, "dump")
