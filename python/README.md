@@ -1,84 +1,164 @@
 # Python client
 
-Use `remote_agent` to inspect an assigned agent over HTTPS and check its
-release before preparing a workspace. Submit tracked commands and observe
-their outcomes, retrieve captured output, list processes, request stops
-and remove finished records. Inspect files, check disk space and compute
-checksums. Create directories, list entries, remove paths, upload files
-and resume downloads. Stream archives and follow captured output and
-application logs while commands run.
+Use the synchronous `remote_agent` client to run commands on an assigned
+target over mutual TLS. Start with [one command](#run-a-command), then
+[connect a test framework](#integrate-with-a-test-framework) or
+[recover a lost response](#recover-a-lost-response).
 
 ## Install
 
-Use Python 3.14 or 3.15. For a published version, follow the
-[release installation guide](../docs/installation.md#get-the-files).
-Install the wheel on the controller and the matching agent binary on
-the target. The client requires HTTPS with mutual TLS. The HTTP endpoint
-started by `make run` is for [developer mode](../docs/configuration.md#developer-mode).
+On the controller, install the [verified wheel](../docs/operations.md#obtain-the-release-files)
+into your framework's Python 3.14 or 3.15 environment. Use the same release
+pin for the wheel and target binary. The examples use `0.1.7`. Substitute
+your pin and interpreter path.
 
-### Build a development wheel
-
-From the repository root, build the wheel and install it into a separate
-consumer environment. On Windows use
-`consumer\Scripts\python.exe` in place of `consumer/bin/python`.
+**Unix**
 
 ```sh
-uv build --package remote-agent-client --wheel --out-dir dist
-uv venv consumer
-uv pip install --python consumer/bin/python dist/remote_agent_client-0.0.0.dev0-py3-none-any.whl
+uv pip install --python .venv/bin/python ./remote_agent_client-0.1.7-py3-none-any.whl
 ```
 
-The wheel contains the client and type information. Deploy the agent
-executable for each target separately.
+**Windows**
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe .\remote_agent_client-0.1.7-py3-none-any.whl
+```
+
+The wheel includes type information. [Deploy the target binary](../docs/operations.md)
+separately. For a disposable trial on one machine, follow the
+[installation guide](../docs/installation.md). The client requires HTTPS.
+The developer endpoint started by `make run` uses HTTP.
 
 ## Inspect a target
 
-Supply the issuing agent CA bundle, the controller's certificate chain
-and its matching unencrypted private key as PEM files. As specified in
-[ADR 0008](../docs/adr/0008-mutual-tls.md), the client verifies the
-agent certificate against the supplied CAs without matching the hostname.
-Any agent with a valid certificate from those CAs can answer. Confirm
-the target assignment independently and keep it stable throughout the job.
+Confirm the device assignment independently and keep it stable throughout
+the job. The client [verifies the certificate chain](../docs/configuration.md#mutual-tls)
+without checking the hostname. Another agent with the same issuer could
+answer. Take expected values from the assignment and provisioning records,
+including the remote platform, account, privileges and state directory.
+
+Call `agent.inspect()` before preparing a workspace and again after any
+transition. Each call sends one `GET /v1/agent` without retries or redirects.
+The immutable `AgentInfo` snapshot can identify a release even if readiness
+fields are missing (`None`). A successful inspection can report blocked
+execution. [Check readiness](../docs/operations.md#verify-from-the-controller)
+before starting work. It can change between requests.
+
+## Run a command
+
+Run this script with the interpreter above from the directory containing
+your controller credentials. It assumes the [dedicated Ubuntu account](../docs/operations.md#dedicated-account)
+on an ARM64 target. Replace the address, release pin and expected profile
+for your deployment. For Windows, expect `windows`, `amd64` and `job_object`,
+use the assigned Windows account and state path, and use `@echo ready`
+to suppress command echo.
+
+**Each run creates a new request.** If you lose a reply, use the
+[recovery steps](#recover-a-lost-response) before running anything else.
 
 ```python
 from pathlib import Path
 
-from remote_agent import Client, VersionMismatchError
+import remote_agent
+from remote_agent import CapturedOutput, Client, StartRequest, new_request_id
+
+pin = "0.1.7"
+if remote_agent.__version__ != pin:
+    raise RuntimeError(f"Expected client {pin}, found {remote_agent.__version__}")
 
 with Client(
     "https://192.0.2.10:8443",
-    ca=Path("agent-ca.pem"),
-    cert=Path("client.pem"),
-    key=Path("client-key.pem"),
-    connect_timeout=10,
-    read_timeout=30,
+    ca=Path("agent-ca.crt"),
+    cert=Path("client.crt"),
+    key=Path("client.key"),
 ) as agent:
     info = agent.inspect()
-    print(info.os, info.arch, info.version, info.boot_mode)
-    try:
-        agent.require_version(info, "1.2.3")
-    except VersionMismatchError as error:
-        print(f"Expected {error.expected}, found {error.actual}")
-        raise
+    print(info)
+    agent.require_version(info, pin)
+    if (
+        info.os != "linux"
+        or info.arch != "arm64"
+        or info.boot_mode != "normal"
+        or info.user != "remote-agent"
+        or info.elevated is not False
+        or info.state_dir != "/var/lib/remote-agent"
+        or info.developer_mode is not False
+        or info.process_containment != "cgroup"
+    ):
+        raise RuntimeError("Unexpected target profile")
+    if (
+        not info.instance_id
+        or info.request_index_complete is not True
+        or info.process_containment_available is not True
+        or info.process_cleanup_ready is not True
+    ):
+        raise RuntimeError("Agent is not ready for new work")
+
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=info.instance_id,
+        script="echo ready",
+        timeout_seconds=15,
+    )
+    print("Submitting", request.request_id, request.expected_instance_id, flush=True)
+    process = agent.processes.start(request)
+    print("Process", process.id, flush=True)
+    process = agent.processes.wait(process.id, timeout_seconds=20)
+    if process.state != "finished":
+        raise RuntimeError(f"Still {process.state}. Check process {process.id}")
+
+    print(process.outcome, process.exit_code, process.cleanup, flush=True)
+    result = agent.processes.get(process.id, include_output=True)
+    for name, stream in (("stdout", result.stdout), ("stderr", result.stderr)):
+        if isinstance(stream, CapturedOutput):
+            print(name, stream.data, "more", stream.more)
+        else:
+            print(name, stream)
+    if process.outcome != "exited" or process.exit_code != 0:
+        raise RuntimeError(f"Command failed. Check process {process.id}")
 ```
 
-Each inspection sends one `GET /v1/agent` without retries or redirects.
-The default connect and read inactivity timeouts are 15 and 30 seconds.
-Both must be positive and at most `threading.TIMEOUT_MAX` seconds.
+Expect `exited`, exit code `0`, stdout containing `ready` and empty stderr.
+Windows normally uses CRLF line endings. If the wait returns with
+unfinished work, use `agent.processes.get(process.id)` or wait again within
+your budget. The command can continue after the script exits.
 
-`AgentInfo` is an immutable snapshot. Version, OS and architecture allow
-identification even when older agents lack other fields. Missing
-observations are `None`. A successful request can still report blocked
-execution. Before new work, check the intended environment, a nonempty
-`instance_id`, the expected containment mechanism and affirmative
-`request_index_complete`, `process_containment_available` and
-`process_cleanup_ready` values. Inspect again after any transition.
+`require_version` compares strings exactly without another request. A
+`VersionMismatchError` exposes `expected` and `actual`. The framework decides
+when to check. On mismatch, withhold new work and keep inspection, process
+lookup, stop requests and evidence reads available for
+[diagnosis](../docs/adr/0054-python-client.md#version-checks-and-recovery).
+The shared development version cannot distinguish builds.
 
-`require_version` compares strings exactly and makes no request. The
-development version cannot distinguish builds. The framework supplies
-its pin explicitly and decides how to handle a mismatch.
+## Understand the result
 
-## Share a client within a worker
+Use `script` for Bash or Windows cmd.exe text, or `argv` for a direct
+invocation. Supply exactly one. A nonzero exit, launch failure, timeout
+or interruption is a process result. An interrupted command may lack a
+recorded reason. Record the outcome before fetching output so a collection
+failure cannot hide it.
+
+Check [cleanup](../docs/operations.md#unconfirmed-cleanup) separately.
+Linux cgroup cleanup can still be `unconfirmed` at completion. Read the
+process again to check progress. A released helper may remain alive.
+Other containment mechanisms can omit this field.
+
+By default both streams are captured separately. Check `process.stdout`
+and `process.stderr` independently, even when the command succeeded.
+
+| Value | Meaning |
+| --- | --- |
+| `CapturedOutput` | Valid size and optional inline bytes. With `include_output=True`, `data` holds up to the first 65,536 bytes and `more` indicates a longer snapshot. Otherwise both fields are `None`. |
+| `InvalidOutput` | Missing or malformed capture information. Log `reason` and retain `size` when available as a minimum for later collection. |
+| `None` | No separate capture. For example, `Capture(stderr="stdout")` sends both streams to stdout. |
+
+An empty prefix is `b""`. More bytes may arrive after a snapshot.
+An invalid stream leaves the process outcome and the other stream
+available. The client makes no extra requests to recover it.
+
+## Integrate with a test framework
+
+### Share a client within a worker
 
 Create a synchronous `Client` inside each worker process. Never pass a
 client, connection or pool between processes. While one thread waits or
@@ -86,24 +166,100 @@ reads a stream, another can call `inspect()` or `processes.stop()` on
 the same client. Give each stream one reader. Use `with` blocks to close
 streams before the client. Closing the client may leave a call blocked.
 
+### Preserve command identity
+
+The script prints identifiers for a human. To survive worker loss, have
+the parent retain the submission details **before** it allows the worker
+to call `start()`.
+
 ```mermaid
-flowchart LR
-    A[Worker A client] -->|start and observe| P[Tracked command]
-    A -->|report process ID| C[Controller]
-    C -->|recover by ID| B[Worker B client]
-    B -->|get or stop| P
+sequenceDiagram
+    participant P as Framework parent
+    participant W as Worker
+    participant A as Agent
+    W->>A: Inspect assigned target
+    A-->>W: Instance and readiness
+    W->>P: Original request ID, instance and inputs
+    P->>P: Save intent with the assignment
+    P-->>W: Authorize submission
+    W->>A: Start once
+    A-->>W: Process ID
+    W->>P: Report ID before waiting
+    W->>A: Wait without output
+    A-->>W: Finished process
+    W->>P: Record outcome before collecting evidence
 ```
 
-Before submission, save the request ID, inspected instance ID and exact
-command inputs outside the worker so you can [recover a lost response](#recover-a-lost-response).
-Report the process ID as soon as it arrives, before waiting or streaming.
-For early handoff, omit `wait_seconds` on `start()`. Requests and process
-snapshots contain read-only mappings that cannot be pickled. Pass plain
-values such as `process.id` and `dict(process.labels)`.
+Keep the assignment, release pin and exact `StartRequest` arguments,
+including the original `expected_instance_id` and `request_id`. Protect
+sensitive scripts and environment values. Pass plain values between
+processes. Requests and process snapshots can contain read-only mappings
+that cannot be pickled. Reconstruct a request from its public inputs.
 
-Neither losing a worker nor closing a client stops a tracked command.
-A sibling can continue its own work and use the saved ID on the same
-assigned target to check the outcome or explicitly request a stop.
+Omit `wait_seconds` on submission so the worker can report `process.id`
+immediately. Save the ID outside the worker before waiting or streaming.
+Retain the outcome, exit code and cleanup status even if evidence collection
+fails. Track how much output the controller actually saved.
+
+### Manage deadlines and parallel tasks
+
+| Limit | Effect |
+| --- | --- |
+| Framework deadline | The whole task on the parent's clock, including recovery and collection. |
+| `StartRequest.timeout_seconds` | The runner requests termination when this interval from command start elapses. Omit for no agent deadline. |
+| `wait(process_id, timeout_seconds=20)` | One observation. An unfinished process keeps running. |
+| `start` or `get` with `wait_seconds` | A single wait of 0–3600 whole seconds. Omit for an immediate snapshot. |
+| `Client` parameters `connect_timeout` and `read_timeout` | Connection setup and read inactivity. Defaults are 15 and 30 seconds respectively. |
+
+Both client timeouts must be positive and at most `threading.TIMEOUT_MAX`
+seconds. Allow room for waits and network delays. A deadline check between
+calls cannot interrupt a blocked worker. Enforce the task deadline from
+the parent. Killing a worker or closing its client does not stop remote
+work. Even after the agent deadline, a command can continue through its
+[grace period](../docs/adr/0014-stopping-a-process.md). Check the outcome
+and cleanup separately.
+
+Parallel workers can use separate clients on one target. The framework
+coordinates workspace access and device-wide actions. Every authenticated
+client can manage every command, regardless of labels.
+
+### Recover a lost response
+
+Each call makes one attempt. A missing or unusable start reply leaves
+execution uncertain. A [refusal before admission](../docs/operations.md#find-a-problem-by-symptom)
+such as 409 `agent_instance_changed` means this attempt launched nothing.
+It cannot settle an earlier lost reply.
+
+Recheck the assignment and environment before acting. **If permission to
+run has expired, observe without calling `start()`.** The worker may have
+died before sending anything, so even an identical replay could start
+the command for the first time.
+
+| What the parent knows | How to observe the original work |
+| --- | --- |
+| Process ID | Call `agent.processes.get(process_id)` and compare `process.request_id` with the saved request ID before acting. |
+| Request ID only | Call `agent.processes.list()` without filters. Follow every [page](#manage-tracked-processes) with `after=page.next` until `next` is `None`, even across empty pages. Look for a unique match. |
+| No reliable match | Keep the outcome unknown. A lookup miss or a later refusal cannot rule out execution. [Reconcile the effects](../docs/operations.md#before-you-repair-or-retry) before authorizing new work. |
+
+A listing cannot verify the submitted body. If execution is still authorized
+and you can rely on retention, `agent.processes.start(request)` with the
+unchanged request can recover a retained process even after an agent
+restart. Never refresh the instance ID on replay. Wait and output options
+can change. Removal, expiry or lost state can allow the same request to
+execute again on the original instance. Keep records until recovery ends.
+
+### Recover after worker termination
+
+Open a new client in a surviving or replacement worker and use the
+parent's records to [observe the command](#recover-a-lost-response).
+If termination is required, [request a stop](#manage-tracked-processes)
+and check the outcome. The stop response alone cannot confirm termination.
+
+If recovery requires a reboot, pause new submissions, coordinate sibling
+tasks and collect available evidence first. Verify the assignment, new
+boot, environment, release and readiness before resuming. A reconnect or
+a changed agent instance alone cannot establish a reboot. If the previous
+work cannot be accounted for, [keep the target out of the pool](../docs/recovery.md#decide-what-can-run).
 
 ## Inspect files and available space
 
@@ -301,68 +457,6 @@ reusing the path.
 `missing_ok=True` suppresses only `404 file_not_found`. On Windows this
 can also mean an intermediate component is a file. The client does not
 retry any of these operations.
-
-## Run a command
-
-Run this inside the open client context after verifying the inspection
-above. Keep the request until you know the process ID. Choose `argv` for a direct invocation or
-`script` for shell text (Bash or Windows cmd.exe).
-
-```python
-from remote_agent import StartRequest, new_request_id
-
-if not info.instance_id:
-    raise RuntimeError("Cannot bind a command to this inspection")
-request = StartRequest(
-    request_id=new_request_id(),
-    expected_instance_id=info.instance_id,
-    script="echo ready",
-    timeout_seconds=60,
-)
-process = agent.processes.start(request, wait_seconds=5, include_output=True)
-while process.state != "finished":
-    process = agent.processes.wait(process.id, include_output=True)
-```
-
-Check `process.outcome` and `process.exit_code` before treating the command
-as successful. A nonzero exit, launch failure, timeout or interruption
-is a process result. An interrupted command may lack a recorded reason.
-A finished process can still have unconfirmed cleanup.
-
-| Setting | Effect |
-| --- | --- |
-| Controller task deadline | Bound the whole task on the controller's clock, including retries and collection. |
-| `StartRequest.timeout_seconds` | Agent deadline measured from command start. Omit for no deadline. |
-| `start` and `get` with `wait_seconds` | Wait once for 0–3600 whole seconds. Omit for an immediate snapshot. |
-| `wait(process_id, timeout_seconds=20)` | One bounded lookup. An unfinished process keeps running. |
-| `Client.connect_timeout` and `Client.read_timeout` | Limit connection setup and read inactivity respectively. Allow room for the requested wait and network delays. |
-
-By default both streams are captured separately. Check `process.stdout`
-and `process.stderr` independently, even when the command succeeded.
-
-| Value | Meaning |
-| --- | --- |
-| `CapturedOutput` | Valid size and optional inline bytes. With `include_output=True`, `data` holds up to the first 65,536 bytes and `more` indicates a longer snapshot. Otherwise both fields are `None`. |
-| `InvalidOutput` | Missing or malformed capture information. Log `reason` and retain `size` when available as a minimum for later collection. |
-| `None` | No separate capture. For example, `Capture(stderr="stdout")` sends both streams to stdout. |
-
-An empty prefix is `b""`. More bytes may arrive after a snapshot.
-An invalid stream leaves the process outcome and the other stream
-available. The client makes no extra requests to recover it.
-
-### Recover a lost response
-
-Each call makes one attempt. A failed submission response can mean the
-command already ran. While the assigned target retains its record,
-`agent.processes.start(request)` with the original frozen request can
-recover the process even after an agent restart. Never refresh the
-instance ID on replay. Wait and output options can change. After record
-removal or expiry, replay on the same instance can launch the command
-again. A later refusal cannot disprove earlier execution.
-
-Once you know the process ID, use `agent.processes.get(process_id)`.
-To preserve an outcome independently of output retrieval, wait without
-output, record the outcome, then call `get(process_id, include_output=True)`.
 
 ## Retrieve captured output
 
@@ -607,6 +701,20 @@ before retrying. For an uncertain submission, keep the original request
 and instance ID. Once you have the process ID, use it for lookup.
 
 ## Development
+
+### Build a development wheel
+
+From the repository root, build the wheel and install it into a separate
+consumer environment. On Windows use
+`consumer\Scripts\python.exe` in place of `consumer/bin/python`.
+
+```sh
+uv build --package remote-agent-client --wheel --out-dir dist
+uv venv consumer
+uv pip install --python consumer/bin/python dist/remote_agent_client-0.0.0.dev0-py3-none-any.whl
+```
+
+### Run checks
 
 The package and both examples share the repository's `uv.lock`. Run these
 checks from `python/` with `UV_PYTHON` set to the desired minor version.

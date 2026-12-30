@@ -237,7 +237,8 @@ integration and development tasks from the [README](../README.md).
 DOC-2a covers [deployment and initial readiness](operations.md).
 DOC-2b covers [maintenance](operations.md#maintain-the-agent) and
 [troubleshooting](operations.md#troubleshoot-the-agent).
-Next, review Python integration in [DOC-3](#documentation-review).
+DOC-3a covers the [first Python command and recovery](../python/README.md#run-a-command).
+Next, review Python file transfers, streaming and evidence in [DOC-3b](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -701,9 +702,14 @@ Check references before moving or removing material.
   accounts, storage, trust boundaries and initial readiness.
 - [x] **DOC-2b — Maintenance and recovery.** Cover credential rotation
   and removal, storage limits, evidence loss, troubleshooting and recovery.
-- [ ] **DOC-3 — Python integration.** Walk through the published wheel,
-  first command, files, live logs and recovery. Distinguish client
-  guarantees from example controller and workload policy.
+- [x] **DOC-3a — First Python command and recovery.** Install the published
+  wheel, check the target and [recover after worker loss](../python/README.md#recover-after-worker-termination).
+- [ ] **DOC-3b — Files, streaming and evidence.** Review client recipes for
+  transfers, live output and logs. Distinguish example controller policy
+  from client guarantees.
+- [ ] **DOC-3c — Workload integration.** Review the workload example, event
+  handling, callbacks and planned disconnects. Keep scheduling and recovery
+  policy in the framework.
 - [ ] **DOC-4 — Architecture and HTTP.** Reconcile drafts with shipped
   behavior, [OpenAPI](../api/openapi.yaml) and accepted decisions.
   Separate proposals from operating instructions. Illustrate process
