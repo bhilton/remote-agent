@@ -368,6 +368,9 @@ The design is in `docs/design.md`, and decisions are recorded in
 - Keep the govulncheck targets aligned with the CI cross-build matrix.
   Include new command entry points reached through reflection in the
   shipped scan ([ADR 0024](docs/adr/0024-dependencies-and-cgo.md)).
+- Add each required CI job directly to `check.needs` in
+  `.github/workflows/ci.yml` because the gate sees only direct dependencies
+  ([ADR 0022](docs/adr/0022-acceptance-harness.md)).
 - Hosted CI is `.github/workflows/ci.yml`: vet and test on Linux (x86-64 and
   ARM64) and Windows (windows-2022 and windows-latest), once without cgo
   and once with the race detector, a

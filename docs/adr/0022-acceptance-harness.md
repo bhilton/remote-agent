@@ -305,6 +305,20 @@ this run's credentials and temporary directory. Leave unrelated runs
 untouched. Return the VM to its original state. Report any restoration
 failure and remaining resources separately without revising the verdict.
 
+**Required check (M10.3a, QA-1, OPS-2).** Give branch protection and
+release publication one result named `check`. List each required job
+as a direct dependency, including assembly and qualification. A skipped
+job can satisfy branch protection, so run the gate even after a failure
+and accept only successful results. Include the shipped-code scan
+from [ADR 0024](0024-dependencies-and-cgo.md). The wider scheduled and
+manual scans run independently.
+
+Cancel superseded builds of a pull request. Queue the complete main
+workflow because each push supplies a release candidate and overlapping
+builds compete for the same runners. GitHub allows up to 100 waiting
+runs. Queue order follows arrival at the concurrency group and can
+differ from commit order.
+
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
   ARM64) and on Windows, and cross-builds every target.
