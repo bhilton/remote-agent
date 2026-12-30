@@ -181,15 +181,39 @@ func modeFor(replaced fs.FileInfo, wanted *fs.FileMode) fs.FileMode {
 	return defaultFileMode
 }
 
-// A valid destination name may already fill the filesystem's length limit.
-// Choose a different leading digit before creation so even a destination
-// that looks like an upload cannot expose partial content. Windows short
-// names can omit leading dots and spaces.
-func uploadPattern(base string) string {
+// Choose a different digit before creation so even a destination that
+// looks like an upload cannot expose partial content.
+func uploadDigit(base string) string {
 	if strings.HasPrefix(strings.TrimLeft(base, ". "), "0") {
-		return ".1-upload-*"
+		return "1"
 	}
-	return ".0-upload-*"
+	return "0"
+}
+
+// Exclusive creation protects existing links but an upload could still
+// make a dangling link readable. Follow only final links to find the name
+// to avoid. The OS resolves all intermediate directory components.
+func missingUploadBase(path string) (string, error) {
+	// Bound the walk even if the chain changes after existingFile's Stat.
+	for range 64 {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return filepath.Base(path), nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			return "", fmt.Errorf("upload target appeared: %s", path)
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		dir, _ := filepath.Split(path)
+		path = uploadLinkTarget(dir, target)
+	}
+	return "", fmt.Errorf("too many symbolic links in upload path: %s", path)
 }
 
 // writePartial writes the content to a new file next to path and returns
@@ -198,7 +222,14 @@ func uploadPattern(base string) string {
 // file's owner and group as far as they can be kept. On an error nothing is
 // left behind.
 func writePartial(path string, content io.Reader, mode fs.FileMode, replaced fs.FileInfo) (partial, sum string, err error) {
-	file, err := os.CreateTemp(filepath.Dir(path), uploadPattern(filepath.Base(path)))
+	dir, base := filepath.Split(path)
+	if replaced == nil {
+		base, err = missingUploadBase(path)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	file, err := createUpload(dir, uploadDigit(base))
 	if err != nil {
 		return "", "", err
 	}

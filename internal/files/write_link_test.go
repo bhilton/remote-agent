@@ -186,8 +186,8 @@ func TestWriteOverALinkThatFailsChangesNothing(t *testing.T) {
 	store, etc, target := linkedFile(t, "old")
 	link := filepath.Join(etc, "app.conf")
 	symlink(t, target, link)
-	if _, err := Write(link, &failingReader{}, WriteOptions{}); err == nil {
-		t.Fatal("the write succeeded, want the error of the reader")
+	if _, err := Write(link, &failingReader{}, WriteOptions{}); !errors.Is(err, errConnectionBroke) {
+		t.Fatalf("write returned %v, want the error of the reader", err)
 	}
 	requireLink(t, link)
 	requireContent(t, target, "old")
@@ -196,5 +196,52 @@ func TestWriteOverALinkThatFailsChangesNothing(t *testing.T) {
 	}
 	if got := names(t, store); !slices.Equal(got, []string{"app.conf"}) {
 		t.Errorf("the directory of the old file holds %v, want the file alone", got)
+	}
+}
+
+func TestWriteAvoidsDanglingLinkTarget(t *testing.T) {
+	for _, shape := range []string{"relative", "absolute", "chain", "parent after symlink"} {
+		t.Run(shape, func(t *testing.T) {
+			dir := t.TempDir()
+			link := filepath.Join(dir, "link")
+			missing := uploadExample("0")
+			target := missing
+			switch shape {
+			case "absolute":
+				target = filepath.Join(dir, missing)
+			case "chain":
+				symlink(t, filepath.Join(dir, missing), filepath.Join(dir, "middle"))
+				target = "middle"
+			case "parent after symlink":
+				if runtime.GOOS == "windows" {
+					t.Skip("Unix resolves .. after following the symlink")
+				}
+				if err := os.MkdirAll(filepath.Join(dir, "nested", "child"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				symlink(t, "nested/child", filepath.Join(dir, "alias"))
+				symlink(t, "../"+missing, filepath.Join(dir, "nested", "middle"))
+				// Cleaning the path first would look for middle in dir and miss the link.
+				target = "alias/../middle"
+			}
+			symlink(t, target, link)
+			before := names(t, dir)
+			body := &failingReader{duringUpload: func() {
+				if _, err := os.Stat(link); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("destination during upload: %v, want no file", err)
+				}
+				got := names(t, dir)
+				if len(got) != len(before)+1 || !isUpload(got[0], "1") {
+					t.Errorf("during upload got %q, want temporary file with digit 1 alongside %q", got, before)
+				}
+			}}
+			if _, err := Write(link, body, WriteOptions{}); !errors.Is(err, errConnectionBroke) {
+				t.Fatalf("write returned %v, want the error of the reader", err)
+			}
+			requireLink(t, link)
+			if got := names(t, dir); !slices.Equal(got, before) {
+				t.Errorf("after failed write got %q, want %q", got, before)
+			}
+		})
 	}
 }

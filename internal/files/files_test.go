@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -74,15 +75,56 @@ func TestWritesShareMissingParents(t *testing.T) {
 	}
 }
 
+func TestUploadDigit(t *testing.T) {
+	for base, want := range map[string]string{
+		"config.txt":                  "0",
+		".hidden":                     "0",
+		".0-UpLoAd-123":               "1",
+		".1-upload-456":               "0",
+		"0-UPLO~1":                    "1",
+		"1-uplo~1":                    "0",
+		". . 0-UPLO~2":                "1",
+		strings.Repeat("a", 255):      "0",
+		"0" + strings.Repeat("界", 84): "1",
+	} {
+		if got := uploadDigit(base); got != want {
+			t.Errorf("uploadDigit(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+func uploadExample(digit string) string {
+	if runtime.GOOS == "windows" {
+		return digit + "ABCDEFG.UPL"
+	}
+	return "." + digit + "-upload-123"
+}
+
+func isUpload(name, digit string) bool {
+	pattern := `^\.` + digit + `-upload-[0-9]+$`
+	if runtime.GOOS == "windows" {
+		pattern = "^" + digit + `[A-Z2-7]{7}\.UPL$`
+	}
+	ok, _ := regexp.MatchString(pattern, name)
+	return ok
+}
+
+var errConnectionBroke = errors.New("the connection broke")
+
 // failingReader delivers some content and then fails, as an upload does
 // whose connection breaks.
 type failingReader struct {
-	delivered bool
+	delivered    bool
+	duringUpload func()
 }
 
 func (r *failingReader) Read(buffer []byte) (int, error) {
+	// Observe the empty file and again after io.Copy writes the first chunk.
+	if r.duringUpload != nil {
+		r.duringUpload()
+	}
 	if r.delivered {
-		return 0, errors.New("the connection broke")
+		return 0, errConnectionBroke
 	}
 	r.delivered = true
 	return copy(buffer, "partial"), nil
@@ -90,9 +132,17 @@ func (r *failingReader) Read(buffer []byte) (int, error) {
 
 func TestWriteThatBreaksOffLeavesNothing(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "big.bin")
-	if _, err := Write(path, &failingReader{}, WriteOptions{}); err == nil {
-		t.Fatal("the write succeeded, want the error of the reader")
+	path := filepath.Join(dir, uploadExample("0"))
+	body := &failingReader{duringUpload: func() {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("destination during creation: %v, want no file", err)
+		}
+		if got := names(t, dir); len(got) != 1 || !isUpload(got[0], "1") {
+			t.Errorf("during creation got %q, want only a temporary file with digit 1", got)
+		}
+	}}
+	if _, err := Write(path, body, WriteOptions{}); !errors.Is(err, errConnectionBroke) {
+		t.Fatalf("write returned %v, want the error of the reader", err)
 	}
 	if got := names(t, dir); len(got) != 0 {
 		t.Errorf("the directory holds %v, want nothing", got)
@@ -103,13 +153,20 @@ func TestWriteThatBreaksOffLeavesNothing(t *testing.T) {
 // partial file is left next to it.
 func TestWriteThatBreaksOffKeepsTheReplacedFile(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "config.txt")
+	base := uploadExample("1")
+	path := filepath.Join(dir, base)
 	writeFile(t, path, "old")
-	if _, err := Write(path, &failingReader{}, WriteOptions{}); err == nil {
-		t.Fatal("the write succeeded, want the error of the reader")
+	body := &failingReader{duringUpload: func() {
+		requireContent(t, path, "old")
+		if got := names(t, dir); len(got) != 2 || !isUpload(got[0], "0") || got[1] != base {
+			t.Errorf("during replacement got %q, want a temporary file with digit 0 and %q", got, base)
+		}
+	}}
+	if _, err := Write(path, body, WriteOptions{}); !errors.Is(err, errConnectionBroke) {
+		t.Fatalf("write returned %v, want the error of the reader", err)
 	}
 	requireContent(t, path, "old")
-	if got := names(t, dir); !slices.Equal(got, []string{"config.txt"}) {
+	if got := names(t, dir); !slices.Equal(got, []string{base}) {
 		t.Errorf("the directory holds %v, want only the file", got)
 	}
 }

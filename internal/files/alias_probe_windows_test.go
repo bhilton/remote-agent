@@ -11,7 +11,7 @@ import (
 
 func TestUploadAliases(t *testing.T) {
 	aliases := 0
-	for _, dst := range []string{"0-UPLO~1", "1-UPLO~1", "0-UPLO~1.UPL", "1-UPLO~1.UPL", ".0-UPLOAD-123456", ".1-upload-123456", "data.bin"} {
+	for _, dst := range []string{"0-UPLO~1", "1-UPLO~1", "0-UPLO~1.UPL", "1-UPLO~1.UPL", ".0-UPLOAD-123456", ".1-upload-123456", "data.bin", "0ABCDEFG.UPL", "1abcdefg.upl"} {
 		root := t.TempDir()
 		if _, err := os.Stat(filepath.Join(root, dst)); !os.IsNotExist(err) {
 			t.Fatal("name already present before first stage", dst, err)
@@ -32,6 +32,7 @@ func TestUploadAliases(t *testing.T) {
 			}
 			short := filepath.Base(windows.UTF16ToString(b[:n]))
 			if short != filepath.Base(p) {
+				t.Errorf("alias %q for %q", short, p)
 				aliases++
 			}
 			if i == 0 || i == 11 {
@@ -42,7 +43,7 @@ func TestUploadAliases(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("distinct short aliases observed: %d of 84", aliases)
+	t.Logf("distinct short aliases observed: %d of 108", aliases)
 }
 
 type probeLinkReader struct {
@@ -58,15 +59,21 @@ func (r *probeLinkReader) Read(p []byte) (int, error) {
 	}
 	data, err := os.ReadFile(r.path)
 	r.t.Logf("during upload: read=%q absent=%t err=%T", string(data), os.IsNotExist(err), err)
-	if err != nil && !os.IsNotExist(err) {
+	if !os.IsNotExist(err) {
 		r.t.Fatal(err)
 	}
 	return 0, io.EOF
 }
 func TestLinkAliasObservation(t *testing.T) {
-	for _, target := range []string{"0-UPLO~1", "1-UPLO~1", "missing.conf"} {
+	for _, target := range []string{"0-UPLO~1", "1-UPLO~1", "missing.conf", "0ABCDEFG.UPL", "1ABCDEFG.UPL"} {
 		t.Run(target, func(t *testing.T) {
 			link := filepath.Join(t.TempDir(), "app.conf")
+			if strings.HasSuffix(target, ".UPL") {
+				if err := os.Symlink(target, filepath.Join(filepath.Dir(link), "middle")); err != nil {
+					t.Fatal(err)
+				}
+				target = "middle"
+			}
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
