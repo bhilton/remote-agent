@@ -25,7 +25,11 @@ func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
 		return nil, nil, err
 	}
 	cmd.Dir = request.Cwd
-	cmd.Env = commandEnvironment(request.Env)
+	if len(request.Env) != 0 {
+		// Environ derives PWD from Dir on Unix only while Env is nil.
+		// os/exec keeps the last entry, so explicit overrides still win.
+		cmd.Env = append(cmd.Environ(), environment(request.Env)...)
+	}
 	outputs, err := openOutputs(dir, request.Capture)
 	if err != nil {
 		return nil, nil, err
@@ -67,19 +71,6 @@ func command(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, error)
 		return exec.Command(request.Argv[0], request.Argv[1:]...), nil
 	}
 	return nil, errors.New("the request holds no command")
-}
-
-// commandEnvironment returns the environment of the command: the runner's,
-// with the request's variables after it. It is nil, which os/exec takes for
-// the runner's own environment, when the request sets no variables.
-//
-// os/exec keeps the last entry of each name (on Windows without regard to
-// case), so the request's variables replace the runner's.
-func commandEnvironment(variables map[string]string) []string {
-	if len(variables) == 0 {
-		return nil
-	}
-	return append(os.Environ(), environment(variables)...)
 }
 
 // environment returns the variables as entries, sorted by name. The order

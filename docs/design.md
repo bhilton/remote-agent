@@ -320,6 +320,8 @@ Settled so far:
 - A script file is UTF-8, with line ends for the command interpreter on
   Windows, where the runner also switches its console to UTF-8
   ([ADR 0026](adr/0026-script-files.md)).
+- On Unix, a supplied `cwd` determines the initial `PWD` unless `env`
+  overrides it (PROC-1, [ADR 0027](adr/0027-start-requests.md)).
 - A start request is recorded before anything runs, is refused when it holds
   a field the agent does not know, and is safe to repeat with a `request_id`
   while the intended target retains the process record. A readable

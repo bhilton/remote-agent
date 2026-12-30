@@ -5,7 +5,7 @@
 //	testprog dump ARGUMENT...
 //
 // prints one JSON object that holds the arguments exactly as the program
-// received them, its working directory, the environment variables whose
+// received them, its working directory, PWD, the environment variables whose
 // names start with TESTPROG_, and whether it inherited a PATH.
 //
 //	testprog context
@@ -128,6 +128,7 @@ func dump(arguments []string) {
 	}
 	printReport(map[string]any{
 		"args":           arguments,
+		"pwd":            os.Getenv("PWD"),
 		"env":            environment,
 		"inherited_path": os.Getenv("PATH") != "",
 	})

@@ -118,7 +118,9 @@ type StartRequest struct {
 	// parsing it.
 	Script string `json:"script,omitempty"`
 	// Cwd is the working directory, as an absolute path on the agent's
-	// machine. Empty means the agent's own working directory.
+	// machine. Empty means the agent's own working directory. On Unix a
+	// supplied Cwd determines the initial PWD unless Env sets it explicitly,
+	// even to an empty string.
 	Cwd string `json:"cwd,omitempty"`
 	// Env is added to the agent's environment for this process. A PATH in
 	// it is what the process runs with and what the shell of a Script

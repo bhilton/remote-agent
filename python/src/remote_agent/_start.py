@@ -63,6 +63,8 @@ class StartRequest:
 
     Supply either a direct argument list or shell text. The agent checks paths
     and program lookup rules because its operating system can differ from ours.
+    On Unix the agent derives the initial PWD from a supplied cwd unless env
+    sets PWD explicitly, even to an empty string. A shell may change it.
     """
 
     request_id: str
