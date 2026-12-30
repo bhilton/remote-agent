@@ -6,9 +6,8 @@ command output, then recover a submission after losing the reply.
 A successful run prints **Installation verified**.
 
 This trial uses loopback, temporary credentials and your current account.
-For a persistent deployment, see [configuration](configuration.md) and
-the [headless Linux service](configuration.md#headless-linux-service),
-which runs as root by default. To run the checks on hosted machines,
+For a separate controller and target, follow the [deployment guide](operations.md).
+The shipped Linux service runs as root by default. For hosted checks,
 skip to [Verify a release in Actions](#verify-a-release-in-actions).
 
 Use uv, an authenticated GitHub CLI with `gh release verify-asset`, and

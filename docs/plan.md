@@ -180,7 +180,7 @@ The [qualification results](experiments/2026-12-rescue-service.md)
 cover three consecutive runs and the hosted cost of the scripted tests.
 The [Q99.4b.2b.1 experiment](experiments/2026-12-storage-failures.md)
 measures startup with missing, incorrect and read-only storage.
-The [Ubuntu storage profile](configuration.md#ubuntu-with-persistent-state)
+The [Ubuntu storage profile](operations.md#ubuntu-with-persistent-state)
 checks the mounted volume before execution on normal and rescue boots
 (Q99.4b.2b.2a). The [measurements](experiments/2026-12-storage-guard.md)
 cover the four faults, restoration, healthy recovery and hosted test cost.
@@ -234,7 +234,8 @@ shared Linux CI steps. M10.4a verified the [installation guide](installation.md)
 on Ubuntu ARM64. [M10.4b](#m10-release-readiness) verified v0.1.3 and
 v0.1.4 on all three hosted targets. DOC-1 routes readers to installation,
 integration and development tasks from the [README](../README.md).
-Next, review deployment and operations in [DOC-2](#documentation-review).
+DOC-2a covers [deployment and initial readiness](operations.md).
+Next, review maintenance and recovery in [DOC-2b](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -693,11 +694,11 @@ Check references before moving or removing material.
 - [x] **DOC-1 — Entry points.** Route readers from the [README](../README.md)
   to the published trial, deployment, Python integration and development.
   Show the controller, target, account privileges and storage boundaries.
-- [ ] **DOC-2 — Deployment and operations.** Verify installation and
-  service instructions against shipped defaults. Cover accounts,
-  credential rotation and removal, storage limits, evidence loss,
-  troubleshooting and recovery. Keep exact settings in the
-  [configuration reference](configuration.md).
+- [x] **DOC-2a — Deployment.** Separate [deployment procedures](operations.md)
+  from the [configuration reference](configuration.md). Verify service
+  accounts, storage, trust boundaries and initial readiness.
+- [ ] **DOC-2b — Maintenance and recovery.** Cover credential rotation
+  and removal, storage limits, evidence loss, troubleshooting and recovery.
 - [ ] **DOC-3 — Python integration.** Walk through the published wheel,
   first command, files, live logs and recovery. Distinguish client
   guarantees from example controller and workload policy.

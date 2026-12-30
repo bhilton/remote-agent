@@ -1,13 +1,13 @@
 # Configuration
 
-How the agent is started and what its configuration file holds. The decisions
-behind this are in [ADR 0019](adr/0019-configuration.md); this document is the
-reference for the settings that exist today. Later milestones add settings
-together with the features that need them.
+Use this reference for command-line options, configuration settings and
+files on disk ([ADR 0019](adr/0019-configuration.md)). For provisioning,
+service accounts, storage and readiness, see [deployment](operations.md).
 
 ## Starting the agent
 ```
-remote-agent serve --config <path> [--dev]
+remote-agent serve --config <path>
+remote-agent serve --dev [--config <path>]
 ```
 
 - `--config <path>` names the configuration file. There is no default
@@ -16,8 +16,9 @@ remote-agent serve --config <path> [--dev]
 - `--dev` turns on developer mode. Nothing in the file can turn it on, so a
   provisioned file cannot switch security off, and developer mode is visible
   in the agent's command line.
-- Environment variables are not read. Every process the agent starts would
-  inherit them.
+- Settings do not come from environment variables. The agent reads its
+  configuration at startup. Restart to change settings. The contents of
+  [credential files](#mutual-tls) are read on each new connection.
 
 Exit codes:
 
@@ -170,13 +171,13 @@ whose runner is alive is kept whatever the value says.
 - An invalid value stops the agent from starting. The message on stderr names
   the setting, for example `log.level: "loud" must be one of "debug", "info",
   "warn" or "error"`. `null` is an invalid value for every setting.
-- A setting the agent does not know is logged as a warning and otherwise
-  ignored. A file written for a newer agent therefore still starts an older
-  one, which the fallback after a failed update depends on. Names are matched
-  exactly, including upper and lower case, so `Listen` is an unknown setting
-  and not `listen`.
-- A mistyped name is safe for security settings: they fail closed. A mistyped
-  TLS setting leaves mutual TLS incomplete, and the agent refuses to start.
+- Names are case-sensitive. Unknown settings are ignored so an older
+  agent can read a newer configuration. Check the agent log for warnings.
+  `log.level` set to `error` suppresses them.
+- **Check the listening address.** Writing `Listen` instead of `listen`
+  leaves the normal-mode default `:8443` (all interfaces) in effect.
+  Mutual TLS still applies. If a misspelling leaves a required TLS
+  setting missing, the agent refuses to start outside developer mode.
 - A UTF-8 byte order mark at the start of the file is accepted.
 
 ## Mutual TLS
@@ -190,11 +191,11 @@ against its own clock. Restore an incorrect clock independently if it
 prevents reconnection. The handshake has ten seconds, separate from the
 ten seconds for request headers.
 
-The Go client's `client.TLSConfig` loads its certificate, key and agent CA
-file once. Use a fresh configuration and transport after replacing them.
-It verifies the chain without checking the host name because an agent can
-change addresses. This authenticates membership in the fleet. Another
-agent with a certificate from the same CA could answer in its place.
+The Python client and Go's `client.TLSConfig` load credentials and agent
+CAs at construction. After replacement, create a new Python client or a
+fresh Go TLS configuration and transport. Both verify the certificate
+chain without checking the hostname. Another agent with a certificate
+from the same CA could answer. Verify target assignment independently.
 
 The agent reads all three files on every new connection. Replace each file
 atomically where possible. A missing or malformed file or a mismatched
@@ -355,149 +356,6 @@ removes it ([ADR 0032](adr/0032-file-access.md)).
 
 Following files writes nothing. What a client has received is recorded in
 the cursor that the client holds ([ADR 0033](adr/0033-following-files.md)).
-
-## Headless Linux service
-
-The [shipped unit](../deploy/systemd/remote-agent.service) runs the agent
-and its commands as root. Every controller trusted by the client CA can
-run arbitrary commands as root. Restrict access to that CA and the
-controller keys. Use a dedicated test machine. Desktop tests need an
-agent started inside the logged-in session.
-
-Start with the JSON example above. Set `state_dir` to
-`/var/lib/remote-agent` and choose a reachable listen address for a
-remote controller. The example binds only to loopback. Provision the
-server certificate for the address the controller will use. Keep the
-certificate, private key and trusted client CA beside `agent.json`.
-For [persistent state](#ubuntu-with-persistent-state), follow the
-separate installation steps below before enabling the unit.
-For a local installation, run these commands from the repository root
-with the built Linux binary and credentials available.
-
-```sh
-sudo install -m 0755 remote-agent /usr/local/bin/remote-agent
-sudo install -d -m 0700 /etc/remote-agent /var/lib/remote-agent
-sudo install -m 0600 agent.json agent.crt agent.key client-ca.crt /etc/remote-agent/
-sudo install -m 0644 deploy/systemd/remote-agent.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now remote-agent.service
-sudo systemctl status remote-agent.service
-```
-
-Enabling starts the agent at boot under `multi-user.target`.
-Ordering after `network.target` does not guarantee the configured
-address is ready. A bind failure or crash triggers a restart after
-five seconds. Check `journalctl -u remote-agent.service` for failures.
-
-Keep `Delegate=yes` for both root and ordinary accounts. It lets the
-runner create a private command cgroup. Verify the installed unit with
-`systemctl show remote-agent.service -p Delegate -p KillMode` and check
-[containment readiness](#command-containment) through the API.
-
-Keep `KillMode=process`. It lets runners and commands survive agent
-restarts and deliberate stops, even when systemd warns about leftover
-processes. A stop leaves the agent down until started explicitly. To
-end tracked commands too, stop them through the API before stopping the
-service. See [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md).
-
-### Account and storage overrides
-
-For a less privileged installation, create a dedicated account and group
-and use `sudo systemctl edit remote-agent.service` before starting it.
-
-```ini
-[Service]
-User=agent
-Group=agent
-```
-
-Grant that account directory traversal, execute access to the binary,
-read access to configuration and credentials, and write access to its
-private state directory. For example, set the configuration directory
-to root:agent mode 0750, its files to root:agent mode 0640, and the state
-directory to agent:agent mode 0700. Keep the binary and unit root-owned.
-
-### Ubuntu with persistent state
-
-Use this profile on both the normal and rescue OS when the agent,
-credentials and [independent state directories](recovery.md) live
-on one local ext4 filesystem. The OS must be able to boot without
-that disk. For local state, the standard installation above is enough
-when history can be discarded.
-
-Provision the service as root. **Install the drop-in before enabling
-the unit.** A working copy under an unmounted directory or on a
-different disk can appear ready with an empty history
-([storage experiment](experiments/2026-12-storage-failures.md)).
-
-1. Reserve a root-owned mount point such as `/srv/cache`. Keep the
-   paths to the agent, configuration and state on that filesystem
-   without symlinks, stacked mounts or submounts. Restrict writes to
-   trusted principals. Verify the assigned volume independently at
-   provisioning and record its lowercase filesystem UUID outside it.
-2. Add the following entry to `/etc/fstab`. Replace `<uuid>` here and
-   in the drop-in with the recorded value. Never learn the expected
-   identity from the active mount during startup.
-
-   ```fstab
-   UUID=<uuid> /srv/cache ext4 defaults,nofail 0 2
-   ```
-
-3. Install the [verifier](../deploy/systemd/verify-storage) on each
-   OS from the trusted release. Keep the verifier and the service's
-   tool search path independent of the cache. The helper needs Linux
-   procfs, util-linux `findmnt`, `grep` and `awk`.
-
-   ```sh
-   sudo install -D -m 0755 deploy/systemd/verify-storage /usr/local/libexec/remote-agent/verify-storage
-   sudo systemctl daemon-reload
-   sudo systemctl start srv-cache.mount
-   sudo /usr/local/libexec/remote-agent/verify-storage /srv/cache '<uuid>'
-   ```
-
-4. Only after verification succeeds, provision the shared executable
-   and separate configurations and state. Install the shipped unit
-   and open the override for editing.
-
-   ```sh
-   sudo install -m 0644 deploy/systemd/remote-agent.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl edit remote-agent.service
-   ```
-
-   Add this override. Select the recovery configuration on the rescue OS.
-   For another mount point, derive its unit name with
-   `systemd-escape --path --suffix=mount /srv/cache` and update all
-   paths. Use a simple absolute path without spaces.
-
-   ```ini
-   [Unit]
-   Requires=srv-cache.mount
-   After=srv-cache.mount
-
-   [Service]
-   ExecCondition=/usr/local/libexec/remote-agent/verify-storage /srv/cache <uuid>
-   ExecStart=
-   ExecStart=/srv/cache/bin/remote-agent serve --config /srv/cache/normal/agent.json
-   ```
-
-5. Run `sudo systemctl daemon-reload` and
-   `sudo systemctl enable --now remote-agent.service`. Verify the
-   service is active and inspect the authenticated agent before use.
-   Restore the unit, verifier, expected UUID, drop-in, fstab entry
-   and permissions when reimaging.
-
-`nofail` allows OS startup to continue. The explicit mount dependency
-still gates the agent. The empty `ExecStart=` clears the local command.
-A failed condition can skip the service without failing the start
-command. Inspect `systemctl status srv-cache.mount remote-agent.service`
-and `journalctl -b -u srv-cache.mount -u remote-agent.service`.
-Keep the machine out of service until the intended mount is restored.
-Then start the mount and service explicitly or reboot and verify both.
-
-The check verifies mount flags at startup. It cannot guarantee later
-writes, detect disk replacement during execution or authenticate a
-cloned disk. Keep independent assignment and exclusive handoff checks.
 
 ## Command containment
 

@@ -14,7 +14,7 @@ check command output and recover a lost reply. Look for
 
 | Task | Start here |
 | --- | --- |
-| Deploy an agent | [Configuration](docs/configuration.md) and [headless Linux service](docs/configuration.md#headless-linux-service) |
+| Deploy an agent | [Deployment guide](docs/operations.md) and [configuration reference](docs/configuration.md) |
 | Integrate a test framework | [Install the Python client](python/README.md#install) and [inspect the target](python/README.md#inspect-a-target) |
 | Recover after a failure | [Lost command reply](python/README.md#recover-a-lost-response) or [rescue boot with separate state](docs/recovery.md) |
 | Build or change the software | [Development](#development) |
