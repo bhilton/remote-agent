@@ -189,11 +189,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # Each assembly cross-builds all three release targets.
       - name: Check release assembly
-        run: |
-          uv run --locked --project python ruff format --check scripts
-          uv run --locked --project python ruff check scripts
-          uv run --locked --project python mypy scripts
-          uv run --locked --project python pytest scripts
+        run: make check-release
       # The negative tests replace binaries. Assemble a fresh candidate for transfer.
       - name: Build release candidate
         id: build
@@ -280,17 +276,8 @@ jobs:
           go-version-file: go.mod
       - name: Check Go module files
         run: go mod tidy -diff
-      # gofmt exits with success when it finds a file to change, so the step
-      # fails on what it lists. The diff is printed for the log.
       - name: gofmt
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "Not formatted with gofmt:"
-            echo "$unformatted"
-            gofmt -d .
-            exit 1
-          fi
+        run: make check-gofmt
 
   # Every other check looks at Go code, so a built binary that is committed
   # with a change passes them all. `go build` leaves one in the root of the
