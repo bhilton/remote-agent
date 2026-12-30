@@ -15,8 +15,12 @@ def test_listener_publication() -> None:
         winerror = 32
 
     sharing = SharingViolation()
-    with patch(
-        "pathlib.Path.read_text", side_effect=[FileNotFoundError(), sharing, _RECORD]
+    with (
+        patch("time.sleep"),
+        patch(
+            "pathlib.Path.read_text",
+            side_effect=[FileNotFoundError(), sharing, _RECORD],
+        ),
     ):
         assert verify._listener(42) == ("127.0.0.1:1234", "now")
 
@@ -74,6 +78,7 @@ def test_listener_permanent_failure(failure: PermissionError | str) -> None:
 def test_windows_open_without_native_error() -> None:
     with (
         patch("sys.platform", "win32"),
+        patch("time.sleep"),
         patch("pathlib.Path.read_text", side_effect=[PermissionError(), _RECORD]),
     ):
         assert verify._listener(42) == ("127.0.0.1:1234", "now")

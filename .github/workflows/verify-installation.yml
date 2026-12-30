@@ -153,7 +153,7 @@ jobs:
           $agent = Start-Process -FilePath $exe -ArgumentList 'serve --config agent.json' -PassThru -NoNewWindow
           try {
             .\.venv\Scripts\python.exe verify_installation.py --version $env:VERSION --pid $agent.Id `
-              --user $identity.Name --elevated $elevated.ToString().ToLowerInvariant()
+              --user $identity.Name --elevated $elevated.ToString()
             if ($LASTEXITCODE -ne 0) { throw "Verification failed ($LASTEXITCODE)" }
             if ($agent.HasExited) { throw "Agent exited during verification" }
           } finally {
