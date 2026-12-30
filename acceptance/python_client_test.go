@@ -97,6 +97,11 @@ func TestPythonClient(t *testing.T) {
 		relay := workloadRelay(t, a.Listen.Address, filepath.Join(scratch, "handoff"))
 		args := append([]string{"-E", "-s", "installed.py", a.BaseURL, s.dir, binary, scratch, relay}, gate...)
 		runPythonCommand(t, "../examples/workload", python, args...)
+		t.Run("failures", func(t *testing.T) {
+			covers(t, "QA-1", "PROC-2", "PROC-5", "PROC-6", "ADR 0055")
+			args := append([]string{"-E", "-s", "installed_failures.py", a.BaseURL, s.dir, binary, t.TempDir()}, steps()...)
+			runPythonCommand(t, "../examples/workload", python, args...)
+		})
 	})
 	t.Run("workload-restart", func(t *testing.T) {
 		covers(t, "QA-1", "LOG-3", "REL-4", "PROC-2", "ADR 0055")

@@ -223,7 +223,8 @@ Q87.5a.2b.2 delivers ordered callbacks. Q87.5a.2c simulates a planned
 disconnect with a real acknowledgment write. Q87.6a checks the installed
 client's operation coverage, concurrency and worker isolation. Q87.6b
 verifies live recovery across a dropped connection and agent replacement.
-Next, qualify failure reporting in Q87.6c.
+Q87.6c verifies independent deadlines, abnormal exit and incomplete
+evidence through the installed wheel.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -560,7 +561,7 @@ policies and exercise each migrated workflow against real agents.
   [workload scenarios](workload-events.md#qualification-against-a-real-agent)
   for normal completion, stream interruption and agent restart against
   a real agent (LOG-3, REL-4, PROC-2).
-- [ ] **Q87.6c — Qualify workload failure reporting.** Exercise independent
+- [x] **Q87.6c — Qualify workload failure reporting.** Exercise independent
   deadlines, crashes and incomplete evidence against a real agent
   (PROC-2, PROC-5, PROC-6).
 

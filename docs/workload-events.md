@@ -206,6 +206,21 @@ recovery even when the final drain could retrieve all the same bytes.
 | Executor crash | Preserve the abnormal process outcome and identify the missing terminal record. |
 | Incomplete evidence | Detect a sequence gap or partial final line even when the process exits successfully. |
 
+The [failure cases](../examples/workload/installed_failures.py) run
+against the same agent. A tracked launcher waits for the submitting
+client to close, runs the native executor and forwards its exit code.
+A fresh client collects the timeout records after the executor exits.
+For the controller deadline, advance only the supervisor's clock after
+live progress and a process lookup. Check the stored client stop reason
+because the agent also has a timer.
+
+For abnormal termination, check the exact exit code and the missing
+terminal event independently. For exit zero, change only the terminal
+sequence number or omit only the final newline. This isolates each
+validation rule while keeping the artifact and JSON valid. For exit
+one, a recorded operation timeout still establishes failure when the
+terminal event is missing.
+
 ## Planned disconnects
 
 Consider a display test that hibernates the device halfway through a run.

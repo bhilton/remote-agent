@@ -22,6 +22,7 @@
 //	bytes:       write the 256 byte values, in order, to stdout
 //	mark:PATH    append one line to the file at PATH
 //	await:PATH   wait until the file at PATH exists
+//	crash:       terminate abnormally without handling a stop request
 //	exit:CODE    exit with CODE
 //	handle:PATH  from now on, a request to stop appends one line to the file
 //	             at PATH and ends the program with exit code 21
@@ -177,6 +178,9 @@ func carryOut(step string) {
 		mark(value)
 	case "await":
 		await(value)
+	case "crash":
+		must(crash())
+		select {}
 	case "exit":
 		code, err := strconv.Atoi(value)
 		if err != nil {
