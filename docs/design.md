@@ -673,6 +673,10 @@ integration cases (QA-1, OPS-2, ADR 0054).
 Hosted CI qualifies one assembly across the development test matrix.
 Each job verifies the expected native target and the Python minor version
 inside the installed wheel environment (QA-1, OPS-2, ADR 0054).
+For each push to main, derive one version from the tested commit.
+After `check` succeeds, publish the six qualified files under an
+immutable tag at that commit (OPS-2, QA-1, ADR 0054). Publication
+alone does not qualify a pin for deployment with retained state.
 The example uses the client's inspection, command operations, finite output
 and HTTPS setup. Its CLI requires
 a serving instance ID and reports the complete inspection document from

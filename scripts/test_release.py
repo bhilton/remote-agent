@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +65,60 @@ def test_release(tmp_path: Path, option: str, value: str, version: str) -> None:
 
     if option == "--tag":
         _qualify(output, version)
+    elif sys.platform != "win32":
+        # The Ubuntu publisher test shadows gh with a POSIX executable.
+        _publish(output, version, revision)
+
+
+def _publish(output: Path, version: str, revision: str) -> None:
+    """Exercise the real handoff without creating a public tag or release."""
+    tools = output.parent
+    gh = tools / "gh"
+    gh.write_text(
+        """#!/bin/bash
+set -eu
+echo "$@" >> "$LOG"
+if [[ $1 == release ]]; then
+    for arg in "$@"; do
+        if [[ -f $arg ]]; then cp "$arg" "$UPLOADS/"; fi
+    done
+fi
+"""
+    )
+    gh.chmod(0o700)
+    uploads = tools / "uploads"
+    uploads.mkdir()
+    log = tools / "calls"
+    env = dict(
+        os.environ,
+        PATH=f"{tools}:{os.environ['PATH']}",
+        LOG=str(log),
+        UPLOADS=str(uploads),
+        GITHUB_SHA=revision,
+        GH_TOKEN="offline",
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/publish_release.py",
+            "--candidate",
+            output,
+            "--version",
+            version,
+            "--checksums-sha256",
+            release.digest(output / "SHA256SUMS"),
+        ],
+        env=env,
+        check=True,
+    )
+    tag, publish = log.read_text().splitlines()
+    assert tag.startswith("api ") and f"ref=refs/tags/v{version}" in tag.split()
+    assert f"sha={revision}" in tag.split()
+    assert publish.startswith(f"release create v{version} ")
+    assert "--verify-tag" in publish.split()
+    assert {p.name for p in uploads.iterdir()} == {p.name for p in output.iterdir()}
+    for path in output.iterdir():
+        assert (uploads / path.name).read_bytes() == path.read_bytes()
 
 
 def _qualify(output: Path, version: str) -> None:

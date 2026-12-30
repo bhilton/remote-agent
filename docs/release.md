@@ -1,4 +1,13 @@
-# Assemble a release candidate
+# Releases
+
+Each successful main build publishes the qualified wheel, three agent
+binaries, manifest and checksums together in
+[GitHub Releases](https://github.com/bhilton/remote-agent/releases).
+Pin the exact version in the controller. For tag `v0.1.0`, for example,
+use `0.1.0` for both the wheel and the agent. Before deploying with
+retained state, follow the [compatibility checklist](state-compatibility.md).
+
+## Assemble a release candidate
 
 From the root of a clean Git checkout, use the Go version in
 [`go.mod`](../go.mod), uv and Python 3.14 or 3.15. The builder needs
@@ -12,8 +21,7 @@ uv run --locked --project python scripts/build_release.py --tag v1.2.3-rc.1 --ou
 ```
 
 Both commands build the checked-out commit. The tag argument supplies
-a name only. It does not create a tag or select a revision. Release CI
-must check out the commit identified by the tag. Use three decimal
+a name only. It does not create a tag or select a revision. Use three decimal
 components without leading zeros and an optional `rc` number. For
 example, the second command gives the agent and wheel the same version,
 `1.2.3rc1`, so the controller can compare its pin directly.
@@ -93,5 +101,35 @@ wheel environment. Development tests run independently.
 
 Rerun an individual qualification job to retry with the same files.
 CI retains the artifact for three days. If it has expired, rerun the
-whole workflow to build and qualify a fresh candidate. These runs
-do not publish a release.
+whole workflow to build and qualify a fresh candidate before publication.
+
+## Publish from main
+
+Choose the version increment in the squash commit subject. CI reads
+the full history of the pushed commit and counts each commit since
+the last reachable release tag. A failed build can leave a gap.
+
+| Subject marker | Example starting at `v0.1.2` |
+| --- | --- |
+| None | `v0.1.3` |
+| `(MINOR)` | `v0.2.0` |
+| `(MAJOR)` | `v1.0.0` |
+
+The root Go module supports v0 and v1 tags. A v2 release requires
+a module path change. Pull requests use temporary versions and never
+publish.
+
+After `check` passes on main, the publisher verifies the original
+candidate against the producer's digest, version and commit. It creates
+the tag at that commit and attaches the six files. Keep immutable
+releases enabled so neither the tag nor the assets can be replaced.
+
+### Interrupted publication
+
+Inspect the tag, release and any draft before retrying. If neither
+tag nor release exists, retry the publisher with the original
+candidate while it is available. If the tag exists, the publisher
+will refuse to reuse it. Check the tagged commit and files against
+the original run before completing a draft manually. If the original
+files cannot be verified, leave the version unused and publish from
+a new commit. Correct a published release with a new version.

@@ -582,6 +582,24 @@ the producer. A retried consumer can have a different attempt number.
 It must reuse the producer's files or fail if they have expired.
 A full rerun creates a new candidate.
 
+### Continuous publication (M10.3b)
+
+Use the full history of the pushed commit and one version increment
+per squash commit. A subject containing `(MAJOR)` or `(MINOR)` selects
+that increment. Other commits increment the patch. Counting commits
+since the last reachable release keeps successive candidates distinct
+even when a release fails. Failures can leave gaps. The checkout keeps
+its development version and pull requests use synthetic pins.
+
+Only the publisher on main can write releases. After `check` passes,
+validate the producer's artifact again, create its tag at the tested
+commit and attach the six files to a GitHub release. An existing tag
+can cause the release API to ignore the requested commit. Refuse tag
+collisions and leave interrupted publication for manual inspection.
+Enable immutable releases so a published pin continues to identify
+the same bytes. Deployments with retained state still require the
+[compatibility checklist](../state-compatibility.md).
+
 ## Alternatives considered
 
 - A generated binding still needs custom streaming and recovery semantics.

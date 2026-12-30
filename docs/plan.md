@@ -228,7 +228,8 @@ evidence through the installed wheel.
 M10.1 assembles and validates a local [release candidate](release.md).
 M10.2a qualifies those exact files on a native host. M10.2b shares one
 assembly across the hosted matrix. M10.3a queues main builds and combines
-required CI results in `check`. Publication remains open in M10.3b.
+required CI results in `check`. M10.3b publishes the same files on main. The clean
+installation rehearsal remains open in M10.4.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -641,7 +642,7 @@ Until it exists a controller learns of a restart by asking the agent.
 - [x] **M10.2b** Qualify one assembly across all hosted target and
   Python combinations, with independent integrity checks after transfer.
 - [x] **M10.3a** Queue main builds and require a single CI result.
-- [ ] **M10.3b** Publish and retain the qualified files through release CI.
+- [x] **M10.3b** Publish and retain the qualified files through release CI.
 - [ ] **M10.4** Rehearse a clean installation and document it for operators.
 - macOS: what is weaker there, documented (PLAT-2).
 - Installation and operations documentation. License (Q20).
