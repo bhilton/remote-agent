@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -48,7 +49,7 @@ func TestIndependentRecovery(t *testing.T) {
 
 	damage := func(mode, path string) {
 		t.Helper()
-		waitForRunnerRelease(t, filepath.Dir(path))
+		waitForRunnerRelease(t, caseContext(t), filepath.Dir(path))
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
@@ -106,14 +107,14 @@ func TestIndependentRecovery(t *testing.T) {
 
 // A finished result can appear before the runner releases its lock.
 // Stopping the serving agent alone cannot establish an exclusive handoff.
-func waitForRunnerRelease(t *testing.T, dir string) {
+func waitForRunnerRelease(t *testing.T, ctx context.Context, dir string) {
 	t.Helper()
 	file, err := os.OpenFile(filepath.Join(dir, "runner.lock"), os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	w := observe(caseContext(t), time.Now(), *processLimit, processTimeout)
+	w := observe(ctx, time.Now(), *processLimit, processTimeout)
 	defer w.cancel()
 	for w.next() {
 		free, err := probeRunnerLock(file)

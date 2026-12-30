@@ -93,8 +93,14 @@ func TestPythonClient(t *testing.T) {
 		// The helper must abandon a late grant within the simulated 15s outage budget.
 		wait := min(helperLimit.or(10*time.Second), 10*time.Second)
 		gate := helperSteps(helperBinary, allowance(wait))
-		args := append([]string{"-E", "-s", "installed.py", a.BaseURL, s.dir, binary, t.TempDir()}, gate...)
+		scratch := t.TempDir()
+		relay := workloadRelay(t, a.Listen.Address, filepath.Join(scratch, "handoff"))
+		args := append([]string{"-E", "-s", "installed.py", a.BaseURL, s.dir, binary, scratch, relay}, gate...)
 		runPythonCommand(t, "../examples/workload", python, args...)
+	})
+	t.Run("workload-restart", func(t *testing.T) {
+		covers(t, "QA-1", "LOG-3", "REL-4", "PROC-2", "ADR 0055")
+		runWorkloadRestart(t, python)
 	})
 }
 
