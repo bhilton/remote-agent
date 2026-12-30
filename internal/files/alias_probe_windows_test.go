@@ -9,9 +9,12 @@ import (
 )
 
 func TestUploadAliases(t *testing.T) {
-	root := t.TempDir()
 	aliases := 0
 	for _, dst := range []string{"0-UPLO~1", "1-UPLO~1", "0-UPLO~1.UPL", "1-UPLO~1.UPL", ".0-UPLOAD-123456", ".1-upload-123456", "data.bin"} {
+		root := t.TempDir()
+		if _, err := os.Stat(filepath.Join(root, dst)); !os.IsNotExist(err) {
+			t.Fatal("name already present before first stage", dst, err)
+		}
 		for i := 0; i < 12; i++ {
 			p, _, err := writePartial(filepath.Join(root, dst), strings.NewReader("probe"), 0600, nil)
 			if err != nil {
