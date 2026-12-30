@@ -137,10 +137,15 @@ jobs:
           $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
           $principal = [Security.Principal.WindowsPrincipal]::new($identity)
           $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-          $allowed = @($identity.User.Value, 'S-1-5-32-544', 'S-1-5-18')
+          # Python's private directories grant inherited access to OWNER RIGHTS.
+          # That entry is safe only when the key owner is trusted too.
+          $owners = @($identity.User.Value, 'S-1-5-32-544', 'S-1-5-18')
+          $allowed = $owners + 'S-1-3-4'
           foreach ($root in 'credentials', 'foreign') {
             foreach ($key in "$root/agent/agent.key", "$root/controller/client.key") {
               $acl = Get-Acl -LiteralPath $key
+              $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+              if ($owner.Value -notin $owners) { throw "Unexpected owner of $key" }
               $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
               if (!$rules.Count) { throw "Missing ACL on $key" }
               foreach ($rule in $rules) {

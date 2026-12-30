@@ -1,8 +1,8 @@
 """Check a local installation and recover a deliberately lost start reply."""
 
 import argparse
-import getpass
 import json
+import os
 import platform
 import sys
 import time
@@ -10,6 +10,7 @@ from pathlib import Path
 
 import remote_agent
 from remote_agent import (
+    AgentConnectionError,
     AgentTimeoutError,
     CapturedOutput,
     Client,
@@ -73,6 +74,20 @@ def _expect_rejection(client: Client) -> None:
     except TLSError:
         return
     raise RuntimeError("Inspection succeeded with untrusted credentials")
+
+
+def _reject_foreign_client(address: str) -> None:
+    # Windows can deliver a reset before the server's TLS alert. A reset
+    # proves nothing, so try a fresh handshake and still require a TLS error.
+    attempts = 3 if sys.platform == "win32" else 1
+    for attempt in range(1, attempts + 1):
+        with _client(address, identity=_FOREIGN) as wrong_client:
+            try:
+                _expect_rejection(wrong_client)
+                return
+            except AgentConnectionError:
+                if attempt == attempts:
+                    raise
 
 
 def _inspect(
@@ -209,7 +224,13 @@ def main() -> None:
             "--elevated", required=True, type=str.lower, choices=("true", "false")
         )
     args = parser.parse_args()
-    user = args.user if windows else getpass.getuser()
+    if sys.platform == "win32":
+        user = args.user
+    else:
+        import pwd
+
+        # LOGNAME can still name the login account after switching users.
+        user = pwd.getpwuid(os.geteuid()).pw_name
     elevated = windows and args.elevated == "true"
     containment = "job_object" if windows else "cgroup"
     version = args.version
@@ -220,8 +241,7 @@ def main() -> None:
     # Change one side of trust at a time and force a new handshake each time.
     with _client(address, trust=_FOREIGN) as wrong_ca:
         _expect_rejection(wrong_ca)
-    with _client(address, identity=_FOREIGN) as wrong_client:
-        _expect_rejection(wrong_client)
+    _reject_foreign_client(address)
     with _client(address) as agent:
         instance = _inspect(agent, version, started_at, user, elevated, containment)
         print(f"Client and agent {version} ready on {address} ({containment})")

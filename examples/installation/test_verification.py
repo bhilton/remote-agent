@@ -93,3 +93,14 @@ def test_windows_open_stops_at_deadline() -> None:
     ):
         verify._listener(42)
     read.assert_called_once()
+
+
+def test_windows_client_rejection_requires_a_tls_alert() -> None:
+    with patch("sys.platform", "win32"), patch.object(verify, "_client") as factory:
+        inspect = factory.return_value.__enter__.return_value.inspect
+        inspect.side_effect = [AgentConnectionError("reset"), TLSError("untrusted")]
+        verify._reject_foreign_client("127.0.0.1:1234")
+        assert factory.call_count == 2
+        inspect.side_effect = AgentConnectionError("offline")
+        with pytest.raises(AgentConnectionError):
+            verify._reject_foreign_client("127.0.0.1:1234")
