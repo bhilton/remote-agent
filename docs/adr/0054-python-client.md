@@ -534,6 +534,26 @@ the version, target coverage and digests before deployment. At job time
 the framework selects a local binary for the target. M8 will accept the
 binary and checksum without requiring package repository access.
 
+### Release assembly (M10.1)
+
+Use an explicit three-part version such as `1.2.3` or `1.2.3rc1` for
+local assembly. Each number is decimal with no leading zeros. For a
+tagged build, convert `v1.2.3` or `v1.2.3-rc.1` at the build boundary.
+The public root Go module uses semantic version tags (ADR 0021).
+Python normalizes prerelease spellings, so use the canonical Python
+spelling for the wheel, manifest, agent and controller pin. Reject aliases
+to avoid assigning multiple identities to one release. Keep development
+versions in the checkout. Deriving a version from commit distance would
+make the result depend on how much history the builder fetched.
+
+Assemble from a clean checkout. Record the full Git commit as `revision`
+in the manifest and verify each executable's embedded build settings
+against that commit and its target. Stage the Python package separately
+so the release version never changes workspace inputs. Write one complete
+directory with a single writer. A local rehearsal creates no release or
+deployment commitment. Promote the tested bytes together because a pin
+must continue to name the same build (ADR 0013).
+
 ## Alternatives considered
 
 - A generated binding still needs custom streaming and recovery semantics.
