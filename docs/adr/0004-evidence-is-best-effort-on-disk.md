@@ -19,6 +19,19 @@ will survive power loss. After reboot preserve a surviving final
 outcome. If the runner is gone without one, report
 interruption ([ADR 0003](0003-single-process-no-resume.md)).
 
+The runner uses one open journal throughout command execution. When a
+write leaves a partial line, prefix the next append with `!\n` in the same
+write. This isolates the fragment so a later outcome remains readable.
+A newline alone could make an unterminated JSON object eligible to
+authorize [Linux cgroup recovery](0052-linux-cgroup-recovery.md). The
+initial `!` keeps the damaged line invalid even if only that byte lands.
+A failed flush alone does not change the record boundary.
+
+An ordinary reader can see a complete JSON object before its newline
+arrives. If the write stops there, isolating the fragment can cause
+previously visible metadata, such as the PID and start time, to disappear.
+The runner never resumes writing a damaged journal after reopening it.
+
 Captured output and diagnostic logs are best effort. Forcing each
 write to disk would interfere with the workload. Buffered data can
 be lost in a hang. The controller owns persistence of its results.

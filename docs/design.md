@@ -354,7 +354,10 @@ Settled so far:
 - Flush process events synchronously, including the final outcome, to
   reduce the risk of losing a result on reboot (REL-1, REL-2,
   [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)). A readable
-  outcome alone does not prove the flush succeeded.
+  outcome alone does not prove the flush succeeded. Isolate a partial
+  journal write from later events so the controller can recover the
+  outcome while damaged evidence still blocks Linux cgroup recovery
+  actions (PROC-2, [ADR 0052](adr/0052-linux-cgroup-recovery.md)).
 - Captured output is read and followed by byte offset. The agent wakes
   waiting requests when a runner it started ends
   ([ADR 0028](adr/0028-output-by-offset.md)).
