@@ -68,7 +68,16 @@ compares the names with the identities.
 - It is gone: delivered to its end from the open handle, then `removed`.
 - It was renamed to a name that matches no pattern, and nothing took its
   name: it is still followed. A rotation that creates the new file a moment
-  after the rename looks like this for an instant.
+  after the rename looks like this for an instant. This rule also applies
+  when resuming from a cursor during that interval.
+
+A pending rotation ends when the agent reports `rotated`. If a pass
+observes the same file under a matching name before then, the agent keeps
+its file number and offset and reports `renamed` only if the name changed.
+Within a request, the disappearance of the replacement alone does not
+cancel a pending rotation. A cursor records positions without a pending
+rotation flag. On reconnect the agent uses the names it can observe,
+so it keeps following a recovered file if the original name is vacant.
 
 **A read checks that the file continues what was delivered.** The agent
 keeps the last 256 bytes it delivered of each file. Every read of a file

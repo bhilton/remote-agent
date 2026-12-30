@@ -156,6 +156,45 @@ func TestFollowReportsAFileThatWasRewritten(t *testing.T) {
 	f.requireEvents("found 1 state.log 0", "truncated 1")
 }
 
+func TestFollowResumesBeforeReplacement(t *testing.T) {
+	covers(t, "LOG-3", "LOG-4", "REL-1", "ADR 0033")
+	t.Parallel()
+	bothModes(t, func(t *testing.T, mode agentMode) {
+		agent := mode.start(t)
+		path := filepath.Join(t.TempDir(), "app.log")
+		paths := []string{path}
+		writeLocal(t, path, "first")
+		live := follow(t, agent, client.FollowOptions{Paths: paths})
+		live.untilData(1, "first")
+		if err := os.Rename(path, path+".1"); err != nil {
+			t.Fatal(err)
+		}
+
+		// Wait for the resumed reader to observe the gap before the writer
+		// appends again. A premature rotation would discard its position.
+		resumed := follow(t, agent, client.FollowOptions{Paths: paths, Cursor: live.cursor})
+		resumed.untilEvents("found 1 app.log 5")
+		resumed.requireEvents("found 1 app.log 5")
+		gap := collectOnce(t, agent, paths, resumed.cursor)
+		gap.requireEvents("found 1 app.log 5")
+
+		appendLocal(t, path+".1", "tail")
+		live.untilData(1, "firsttail")
+		again := collectOnce(t, agent, paths, gap.cursor)
+		if again.data[1] != "tail" {
+			t.Errorf("from the gap cursor got %v, want only tail", again.data)
+		}
+		writeLocal(t, path, "next")
+		live.untilData(2, "next")
+		resumed.untilData(2, "next")
+		live.requireEvents("found 1 app.log 0", "found 2 app.log 0", "rotated 1 9")
+		resumed.requireEvents("found 1 app.log 5", "found 2 app.log 0", "rotated 1 9")
+		if resumed.data[1] != "tail" {
+			t.Errorf("resumed file delivered %q, want only tail", resumed.data[1])
+		}
+	})
+}
+
 // A client that lost its connection goes on from its last cursor and
 // receives everything after it exactly once: what was appended, and what a
 // rotation did in the meantime. The agent keeps nothing, so the cursor is
