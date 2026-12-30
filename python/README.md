@@ -10,8 +10,16 @@ application logs while commands run.
 
 ## Install
 
-Use Python 3.14 or 3.15. From the repository root, build the wheel and
-install it into a separate consumer environment. On Windows use
+Use Python 3.14 or 3.15. For a published version, follow the
+[release installation guide](../docs/installation.md#get-the-files).
+Install the wheel on the controller and the matching agent binary on
+the target. The client requires HTTPS with mutual TLS. The HTTP endpoint
+started by `make run` is for [developer mode](../docs/configuration.md#developer-mode).
+
+### Build a development wheel
+
+From the repository root, build the wheel and install it into a separate
+consumer environment. On Windows use
 `consumer\Scripts\python.exe` in place of `consumer/bin/python`.
 
 ```sh

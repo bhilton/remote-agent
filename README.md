@@ -1,35 +1,103 @@
-# remote-agent
+# Remote Agent
 
-An agent that runs on a system under test, carries out work sent from a remote
-controller, and reports results back.
+Remote Agent lets a test framework run and supervise commands on a target
+machine, follow logs and collect files. The agent runs on the target.
+The controller uses the synchronous [Python client](python/README.md)
+to communicate with it over HTTPS.
 
-The agent requires [mutual TLS](docs/configuration.md#mutual-tls) unless
-started with `--dev` for local testing. It
-starts, tracks and stops processes, serves their captured output, reads and
-writes files, and follows log files through rotation. See
-[the plan](docs/plan.md) for milestone status and [the design](docs/design.md)
-for requirements.
+## Getting started
 
-The [Python client](python/README.md) inspects an HTTPS agent and checks
-its version. The [example controller](examples/controller/README.md)
-also runs commands, transfers files and follows logs.
+**[Try a published release](docs/installation.md)** on a disposable Ubuntu
+or Windows machine. Run both sides locally with temporary credentials,
+check command output and recover a lost reply. Look for
+`Installation verified`. You don't need Go or a checkout.
 
-[Try a published release on Ubuntu or Windows](docs/installation.md) to
-install both components, run a command and recover a lost reply without
-a checkout.
+| Task | Start here |
+| --- | --- |
+| Deploy an agent | [Configuration](docs/configuration.md) and [headless Linux service](docs/configuration.md#headless-linux-service) |
+| Integrate a test framework | [Install the Python client](python/README.md#install) and [inspect the target](python/README.md#inspect-a-target) |
+| Recover after a failure | [Lost command reply](python/README.md#recover-a-lost-response) or [rescue boot with separate state](docs/recovery.md) |
+| Build or change the software | [Development](#development) |
+| Maintain a release | [Release procedure](docs/release.md) and [state compatibility](docs/state-compatibility.md) |
+
+## How it works
+
+```mermaid
+flowchart TB
+    subgraph controller["Controller"]
+        client["Test framework using the Python client"]
+    end
+    subgraph target["Target machine"]
+        agent["Agent"] -->|launches| runner["Runner per command"]
+        runner -->|supervises| command["Test process and children"]
+        agent <--> state[("Process records<br/>and captured output")]
+        runner --> state
+        agent <-->|file operations| files[("Workload files<br/>and artifacts")]
+        command <--> files
+    end
+    client <-->|HTTPS with mutual TLS| agent
+```
+
+The framework assigns the target and chooses workspace paths. The agent
+launches a runner for each tracked command. Process records and captured
+output live in the agent's state directory. The controller can also read
+and write files elsewhere on the target through the agent.
+
+**Every trusted client has the agent account's privileges.** The shipped
+Linux service runs as root by default. The Python client verifies the
+issuing CA without matching the hostname, so confirm the assigned target
+independently. See [mutual TLS](docs/configuration.md#mutual-tls).
+
+| Event | What happens to a running command? |
+| --- | --- |
+| Controller disconnects | The command continues. Reconnect to the same target to inspect it. |
+| Agent restarts | The runner can continue to supervise the command independently. |
+| Target reboots | Running commands end. With retained state, recorded outcomes remain available and commands without a final outcome are reported as `interrupted`. |
+
+The framework decides whether to run a command again. Collect output
+before the agent [removes old process records](docs/configuration.md#the-file).
+
+## Using the Python client
+
+Use the client directly to [run a command](python/README.md#run-a-command),
+[follow live output](python/README.md#follow-live-output),
+[collect application logs](python/README.md#collect-application-logs),
+[upload files](python/README.md#upload-a-file) and
+[resume downloads](python/README.md#resume-a-file-download).
+
+The [example controller](examples/controller/README.md) adds orchestration,
+recovery and evidence collection. The [workload example](examples/workload/README.md#run-through-an-agent)
+shows how a framework can monitor an asynchronous workload through the agent.
+
+## Platforms and releases
+
+[Download a release](https://github.com/bhilton/remote-agent/releases)
+and pin the same version for the Python client and agent. Each release has
+one Python wheel, three separate agent binaries, a manifest and checksums.
+The client is tested with Python 3.14 and 3.15.
+
+| Agent binary | [Hosted installation check](docs/installation.md#verify-a-release-in-actions) |
+| --- | --- |
+| Linux x86-64 | Ubuntu 24.04 |
+| Linux ARM64 | Ubuntu 24.04 |
+| Windows x86-64 | Windows Server 2022 |
+
+[Windows 10 qualification](docs/plan.md#verify-the-combined-workflow)
+remains open. macOS is a best-effort development platform with no
+published agent binary.
 
 ## Development
 
 On Linux and macOS, run `make` at the repository root to list the
 targets. Use GNU Make 3.81 or later, the Go version in [go.mod](go.mod)
-and uv. The race detector also needs a C compiler. Python commands use
-the workspace lock and respect `UV_PYTHON`, for example
-`UV_PYTHON=3.15 make check`.
+and uv. The race detector in `make race` and `make all` also requires a C
+compiler. Python commands use the workspace lock and respect `UV_PYTHON`,
+for example `UV_PYTHON=3.15 make check`.
 
 | Command | Use |
 | --- | --- |
 | `make build` | Build the native agent at `./remote-agent` without cgo. |
-| `make run` | Build and start the agent on `127.0.0.1:8443` in [developer mode](docs/configuration.md#developer-mode), without authentication or encryption. |
+| `make run` | Build and start the agent on `127.0.0.1:8443` in [developer mode](docs/configuration.md#developer-mode), without authentication or encryption. The HTTPS-only Python client cannot connect to this endpoint. |
 | `make format` | Format Go and Python files and apply safe Ruff fixes. |
 | `make check` | Check formatting, modules and types, lint and run Go and Python tests. |
 | `make all` | Run `check`, the Go race detector and the installed-wheel integration test. |
@@ -43,3 +111,11 @@ Windows developers can run `go test ./...` and the direct uv commands
 for the [client](python/README.md#development),
 [controller](examples/controller/README.md#development) and
 [workload](examples/workload/README.md) without Make.
+
+## Project documentation
+
+- [Go client](client/client.go) and [HTTP API contract](api/openapi.yaml)
+- [Project requirements](docs/design.md), [roadmap](docs/plan.md) and
+  [architecture decisions](docs/adr/)
+- [Dependency maintenance](docs/dependencies.md) and
+  [engineering experiments](docs/experiments/)
