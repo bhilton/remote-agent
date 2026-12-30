@@ -20,9 +20,8 @@ const limitKey = ""
 // it finds the files of the cursor, notices followed files that have lost
 // or changed their name, and starts to follow files that are new.
 func (f *Follower) look(send func(Event) error) error {
-	// Every name that matches now, with the identity of its file. A name
-	// is taken out when it turns out to belong to a followed file; what is
-	// left at the end are the new files.
+	// A draining file and its replacement can share a path in the cursor.
+	// Both need to see who holds that name, in either order.
 	names := f.matching()
 	if f.resume != nil {
 		positions := f.resume
@@ -65,16 +64,16 @@ func (f *Follower) matching() map[string]files.Identity {
 	return found
 }
 
-// nameOf returns a name in names that belongs to the identity, and takes
-// it out.
-func nameOf(id files.Identity, names map[string]files.Identity) (string, bool) {
-	for _, path := range sortedKeys(names) {
-		if names[path] == id {
-			delete(names, path)
-			return path, true
+// namesOf returns the matching names of one file in discovery order.
+func namesOf(id files.Identity, names map[string]files.Identity) []string {
+	var paths []string
+	for path, at := range names {
+		if at == id {
+			paths = append(paths, path)
 		}
 	}
-	return "", false
+	slices.Sort(paths)
+	return paths
 }
 
 // checkName finds out whether a followed file still has its name.
@@ -83,42 +82,45 @@ func nameOf(id files.Identity, names map[string]files.Identity) (string, bool) {
 // the old name, or by removing it. The file is held open, so it stays
 // readable either way, and it is read to its end before it is given up.
 func (f *Follower) checkName(send func(Event) error, file *followed, names map[string]files.Identity) error {
-	if file.ending != "" {
+	if file.ending == Removed {
 		return nil
 	}
 	id, taken := names[file.path]
 	if taken && id == file.id {
-		delete(names, file.path)
+		file.ending = ""
 		return nil
 	}
-	// Whether the file was removed is asked of the open file and before
-	// anything else. On a Windows that removes a file only when its last
-	// handle closes, nothing can use the name again until the agent lets
-	// go of the file.
-	if held, err := files.Inspect(file.file); err == nil && !held.Linked {
-		file.ending = Removed
-		return nil
+	// On Windows an unlinked file can block reuse of its name until
+	// the last handle closes. Keep draining a known rotation as such.
+	if file.ending != Rotated {
+		if held, err := files.Inspect(file.file); err == nil && !held.Linked {
+			file.ending = Removed
+			return nil
+		}
 	}
-	if path, found := nameOf(file.id, names); found {
+	if paths := namesOf(file.id, names); len(paths) > 0 {
 		// The new name matches as well, so this is still a file the client
 		// asked for. Given up here, it would be found again as a new file
 		// in the next pass and delivered a second time from its start.
-		file.path = path
-		return send(Event{Kind: Renamed, File: file.number, Path: path})
+		file.ending = ""
+		file.path = paths[0]
+		return send(Event{Kind: Renamed, File: file.number, Path: file.path})
 	}
 	if taken {
-		// Another file has the name.
 		file.ending = Rotated
 	}
-	// Otherwise the file was renamed and nothing has its old name yet. Its
-	// writer may still have it open and write to it, until it starts the
-	// new file. So it is followed until that file appears.
+	// A vacant name alone neither starts nor cancels a rotation.
 	return nil
 }
 
-// discover starts to follow every file whose name is left and that is not
-// followed under another name already.
+// discover starts to follow new files. Discard known names before sorting
+// so an ordinary quiet pass has nothing left to sort.
 func (f *Follower) discover(send func(Event) error, names map[string]files.Identity) error {
+	for _, file := range f.files {
+		if id, ok := names[file.path]; ok && id == file.id {
+			delete(names, file.path)
+		}
+	}
 	for _, path := range sortedKeys(names) {
 		if f.holds(names[path]) {
 			// A second name of a file that is followed already.
@@ -194,25 +196,21 @@ func (f *Follower) resumeFile(send func(Event) error, p position, names map[stri
 		return nil
 	}
 	if resumed := openIfSame(p.Path, id, p); resumed != nil {
-		delete(names, p.Path)
+		// The original may have returned since matching saw a replacement.
+		// Use the identity just verified so checkName keeps the resumed file.
+		names[p.Path] = id
 		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed})
 	}
-	// The file no longer has its name: it was rotated while no one
-	// followed. Under another name that matches, it is still a file the
-	// client asked for.
-	for _, path := range sortedKeys(names) {
-		if names[path] != id {
-			continue
-		}
+	// The file may have moved to another matching name while no one followed.
+	for _, path := range namesOf(id, names) {
 		if resumed := openIfSame(path, id, p); resumed != nil {
-			delete(names, path)
 			return f.follow(send, &followed{path: path, id: id, delivery: resumed})
 		}
 	}
-	// Rotation normally renames a log within its directory. Found there,
-	// the rest of the file is delivered before it is given up.
+	// Keep the name the client knows. As on a live pass, checkName
+	// decides whether a replacement has taken it yet.
 	if resumed := findInDirectory(filepath.Dir(p.Path), id, p); resumed != nil {
-		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed, ending: Rotated})
+		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed})
 	}
 	return send(Event{Kind: Lost, Path: p.Path, Offset: p.Offset})
 }

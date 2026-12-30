@@ -11,9 +11,8 @@ const (
 	// Renamed: a followed file has a new name, which matches a pattern as
 	// well. It is still followed.
 	Renamed = "renamed"
-	// Rotated: a followed file has lost its name to another file, or was
-	// found again under a name that matches no pattern. It was delivered to
-	// its end, and nothing more comes for it.
+	// Rotated: a followed file has lost its name to another file. It was
+	// delivered to its end, and nothing more comes for it.
 	Rotated = "rotated"
 	// Truncated: a followed file has become shorter, or was emptied and
 	// written again, so that it no longer holds what was delivered before

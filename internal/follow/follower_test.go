@@ -363,6 +363,7 @@ func TestFailedDrainAfterReadFailureSendsCursor(t *testing.T) {
 	}
 	d.expect(f, "error 1 app.log")
 	d.expect(f)
+	d.rename("app.log", "app.log.1")
 	file.ending = Rotated
 	var cursor string
 	_, _, err := f.Pass(func(event Event) error {
