@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
-from importlib.metadata import version
+from importlib.metadata import distribution
 from io import BytesIO
 from pathlib import Path
 from threading import Barrier
@@ -814,10 +814,40 @@ def _manage(
 
 def main() -> None:
     """Exercise agent inspection, files and commands through public types."""
+    module = Path(remote_agent.__file__).resolve()
+    if not module.is_relative_to(Path(sys.prefix).resolve()):
+        raise SystemExit(f"client imported outside the installed environment: {module}")
+    package = distribution("remote-agent-client")
+    installed = package.version
+    if remote_agent.__version__ != installed:
+        raise SystemExit(
+            f"client version {remote_agent.__version__} disagrees with {installed}"
+        )
+    if sys.argv[1] == "--check-version":
+        _, _, pin, wheel = sys.argv
+        if installed != pin:
+            raise SystemExit(
+                f"candidate wheel mismatch: installed {installed}, want {pin}"
+            )
+        # A resolver override can supply a different build with the same version.
+        try:
+            record = json.loads(package.read_text("direct_url.json") or "{}")
+            url = record["url"]
+            if not isinstance(url, str):
+                raise ValueError("expected a file URL")
+            origin = Path.from_uri(url)
+            if not origin.samefile(wheel):
+                raise SystemExit(
+                    f"candidate wheel origin mismatch: got {origin}, want {wheel}"
+                )
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise SystemExit(
+                f"cannot verify candidate wheel origin from direct_url.json: {exc}"
+            ) from exc
+        return
+
     url, directory, mode, *steps = sys.argv[1:]
     root = Path(directory)
-    assert Path(remote_agent.__file__).is_relative_to(sys.prefix)
-    assert remote_agent.__version__ == version("remote-agent-client")
     ca = "client-ca.crt" if mode == "untrusted" else "agent-ca.crt"
     with Client(
         url,

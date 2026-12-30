@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
+import build_release as release
 import pytest
 
 
@@ -60,3 +61,43 @@ def test_release(tmp_path: Path, option: str, value: str, version: str) -> None:
         metadata = archive.read(f"remote_agent_client-{version}.dist-info/METADATA")
         assert f"Version: {version}".encode() in metadata.splitlines()
         assert "remote_agent/py.typed" in archive.namelist()
+
+    if option == "--tag":
+        _qualify(output, version)
+
+
+def _qualify(output: Path, version: str) -> None:
+    """Exercise the actual RC files locally without a release workflow."""
+    # Capture the trusted digest at assembly, before the candidate changes hands.
+    digest = hashlib.sha256((output / "SHA256SUMS").read_bytes()).hexdigest()
+    command = [
+        sys.executable,
+        "scripts/qualify_release.py",
+        "--candidate",
+        str(output),
+        "--version",
+        version,
+        "--checksums-sha256",
+        digest,
+    ]
+    if sys.platform == "darwin":
+        result = subprocess.run(command, capture_output=True, text=True)
+        assert result.returncode != 0 and "unsupported" in result.stderr.lower(), result
+        return
+
+    # A developer's test filters cannot supply a false pass.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GOFLAGS", "-skip=.")
+        subprocess.run(command, check=True)
+
+    # A build can carry the right revision and checksums while the linker
+    # supplied the wrong application version. Only a live lookup catches it.
+    release.build_agents(output, "1.2.4")
+    data = release.manifest(output, version, release.revision())
+    (output / "manifest.json").write_text(json.dumps(data), encoding="utf-8")
+    sums = output / "SHA256SUMS"
+    sums.write_bytes(release.checksums(output, version))
+    command[-1] = release.digest(sums)
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "candidate agent mismatch" in result.stderr + result.stdout, result

@@ -22,6 +22,20 @@ import (
 
 var agentBinary, helperBinary string
 
+type releaseCandidate struct {
+	enabled               bool
+	agent, wheel, version string
+}
+
+var candidate releaseCandidate
+
+func (c releaseCandidate) checkAgent(info *client.AgentInfo) error {
+	if c.enabled && (info.Version != c.version || info.OS != runtime.GOOS || info.Arch != runtime.GOARCH) {
+		return fmt.Errorf("candidate agent mismatch: got %q %s/%s, want %q %s/%s", info.Version, info.OS, info.Arch, c.version, runtime.GOOS, runtime.GOARCH)
+	}
+	return nil
+}
+
 func setPrograms(dir string) {
 	agentBinary = filepath.Join(dir, "remote-agent")
 	helperBinary = filepath.Join(dir, "testprog")
@@ -212,6 +226,10 @@ func (a *Agent) waitForAPI() error {
 		if err == nil && !w.expired() {
 			if !info.StartedAt.Equal(a.Listen.StartedAt) {
 				return fmt.Errorf("GET %s/v1/agent started_at %s, listen.json started_at %s", a.BaseURL, info.StartedAt, a.Listen.StartedAt)
+			}
+			// Replacements must independently identify the qualified binary.
+			if err := candidate.checkAgent(info); err != nil {
+				return err
 			}
 			a.InstanceID = info.InstanceID
 			return nil

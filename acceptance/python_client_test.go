@@ -75,8 +75,8 @@ func TestPythonOperationCoverage(t *testing.T) {
 
 // TestPythonClient exercises one installed wheel directly and through both examples.
 func TestPythonClient(t *testing.T) {
-	covers(t, "CONN-4", "SEC-5", "OPS-8", "QA-1", "ADR 0054")
-	if os.Getenv("PYTHON_CLIENT_INTEGRATION") != "1" {
+	covers(t, "CONN-4", "SEC-5", "OPS-8", "QA-1", "OPS-2", "ADR 0054")
+	if !candidate.enabled && os.Getenv("PYTHON_CLIENT_INTEGRATION") != "1" {
 		t.Skip("run with the installed Python client exercise")
 	}
 	python, consumer := installPythonClient(t)
@@ -207,13 +207,22 @@ func interruptedLogConnection(t *testing.T, address string) (string, <-chan erro
 	return "https://" + listener.Addr().String(), cut
 }
 
-func installPythonClient(t *testing.T) (string, string) {
+func buildPythonWheel(t *testing.T, dir string) string {
 	t.Helper()
-	dir := t.TempDir()
 	runPythonCommand(t, "..", "uv", "build", "--package", "remote-agent-client", "--wheel", "--out-dir", dir)
 	wheels, err := filepath.Glob(filepath.Join(dir, "*.whl"))
 	if err != nil || len(wheels) != 1 {
 		t.Fatalf("expected one wheel, got %v: %v", wheels, err)
+	}
+	return wheels[0]
+}
+
+func installPythonClient(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	wheel := candidate.wheel
+	if !candidate.enabled {
+		wheel = buildPythonWheel(t, dir)
 	}
 	constraints := filepath.Join(dir, "constraints.txt")
 	runPythonCommand(t, "..", "uv", "export", "--locked", "--package", "remote-agent-client", "--no-dev", "--no-emit-workspace", "--no-hashes", "--output-file", constraints)
@@ -222,7 +231,12 @@ func installPythonClient(t *testing.T) (string, string) {
 	if runtime.GOOS == "windows" {
 		python = filepath.Join(dir, "env", "Scripts", "python.exe")
 	}
-	runPythonCommand(t, dir, "uv", "pip", "install", "--python", python, "--constraints", constraints, wheels[0])
+	install := []string{"pip", "install", "--python", python, "--constraints", constraints}
+	if candidate.enabled {
+		// Never reuse a cached install of another build with this pin.
+		install = append(install, "--refresh-package", "remote-agent-client")
+	}
+	runPythonCommand(t, dir, "uv", append(install, wheel)...)
 	// Keep both imports and type resolution outside the source tree.
 	source, err := os.ReadFile("../python/tests/consumer.py")
 	if err != nil {
@@ -232,7 +246,31 @@ func installPythonClient(t *testing.T) (string, string) {
 	if err := os.WriteFile(consumer, source, 0600); err != nil {
 		t.Fatal(err)
 	}
-	runPythonCommand(t, "..", "uv", "run", "--locked", "--package", "remote-agent-client", "mypy", "--strict", "--python-executable", python, consumer)
+	if candidate.enabled {
+		runPythonCommand(t, dir, python, "-I", consumer, "--check-version", candidate.version, wheel)
+	} else {
+		// A resolver override can substitute a different wheel with the same pin.
+		other := filepath.Join(t.TempDir(), filepath.Base(wheel))
+		data, err := os.ReadFile(wheel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(other, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		reject := func(pin, path, want string) {
+			t.Helper()
+			cmd := exec.CommandContext(t.Context(), python, "-I", consumer, "--check-version", pin, path)
+			if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), want) {
+				t.Fatalf("expected %s: %v, output %s", want, err, out)
+			}
+		}
+		reject(strings.Split(filepath.Base(wheel), "-")[1], other, "candidate wheel origin mismatch")
+		reject("different", wheel, "candidate wheel mismatch")
+	}
+	t.Setenv("MYPYPATH", "")
+	t.Setenv("PYTHONPATH", "")
+	runPythonCommand(t, "..", "uv", "run", "--isolated", "--locked", "--package", "remote-agent-client", "--only-group", "dev", "mypy", "--strict", "--python-executable", python, "--cache-dir", filepath.Join(dir, "mypy"), consumer)
 	return python, consumer
 }
 

@@ -155,21 +155,20 @@ def wheel_name(version: str) -> str:
 
 def checksums(stage: Path, version: str) -> bytes:
     """Cover the manifest and every payload, excluding the checksum file itself."""
-    names = [
-        *TARGETS.values(),
-        wheel_name(version),
-        "manifest.json",
-    ]
+    names = file_names(version) - {"SHA256SUMS"}
     return "".join(
         f"{digest(stage / name)}  {name}\n" for name in sorted(names)
     ).encode()
 
 
+def file_names(version: str) -> set[str]:
+    """Require exactly these files during assembly and qualification."""
+    return {*TARGETS.values(), wheel_name(version), "manifest.json", "SHA256SUMS"}
+
+
 def validate(stage: Path, version: str, commit: str) -> None:
     """Recheck published file identities independently of their recorded hashes."""
-    wheel = wheel_name(version)
-    expected = {*TARGETS.values(), wheel, "manifest.json", "SHA256SUMS"}
-    if {p.name for p in stage.iterdir()} != expected:
+    if {p.name for p in stage.iterdir()} != file_names(version):
         raise ValueError("unexpected release file set")
     if json.loads((stage / "manifest.json").read_bytes()) != manifest(
         stage, version, commit
@@ -177,7 +176,7 @@ def validate(stage: Path, version: str, commit: str) -> None:
         raise ValueError("incorrect release manifest")
     if (stage / "SHA256SUMS").read_bytes() != checksums(stage, version):
         raise ValueError("incorrect release checksums")
-    check_wheel(stage / wheel, version)
+    check_wheel(stage / wheel_name(version), version)
     for (system, arch), name in TARGETS.items():
         check_agent(stage / name, system, arch, commit)
 

@@ -226,7 +226,8 @@ verifies live recovery across a dropped connection and agent replacement.
 Q87.6c verifies independent deadlines, abnormal exit and incomplete
 evidence through the installed wheel.
 M10.1 assembles and validates a local [release candidate](release.md).
-Execution of those exact files on each target remains open in M10.2.
+M10.2a qualifies those exact files on a native host. Sharing one build
+across the hosted matrix remains open in M10.2b.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -634,8 +635,10 @@ Until it exists a controller learns of a restart by asking the agent.
 - Command-line client.
 - [x] **M10.1** Assemble and validate the wheel and three target binaries
   from one identifier and revision ([ADR 0054](adr/0054-python-client.md#packaging-and-release)).
-- [ ] **M10.2** Exercise those exact files on each target. Check the
-  installed wheel and serving agent against the independently supplied pin.
+- [x] **M10.2a** Exercise the assembled files on one native host. Verify
+  the installed wheel and each serving agent against the controller pin.
+- [ ] **M10.2b** Qualify one assembly across all hosted target and
+  Python combinations, with independent integrity checks after transfer.
 - [ ] **M10.3** Publish and retain the qualified files through release CI.
 - [ ] **M10.4** Rehearse a clean installation and document it for operators.
 - macOS: what is weaker there, documented (PLAT-2).
