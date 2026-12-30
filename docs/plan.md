@@ -241,7 +241,8 @@ DOC-3a covers the [first Python command and recovery](../python/README.md#run-a-
 DOC-3b covers [file transfers, streaming and evidence](../python/README.md#choose-an-evidence-collection-method).
 DOC-3c covers [workload integration](workload-events.md).
 DOC-4a covers [command supervision and recovery](architecture.md).
-Next, review the HTTP guide in [DOC-4b](#documentation-review).
+DOC-4b covers [HTTP integration](api.md).
+Next, review contributor guidance in [DOC-5](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -715,9 +716,9 @@ Check references before moving or removing material.
   policy in the framework.
 - [x] **DOC-4a — Architecture.** Explain command lifetimes across
   disconnects, agent restarts and reboots, including the limits of recovery.
-- [ ] **DOC-4b — HTTP integration.** Reconcile the [HTTP guide](api.md)
-  with shipped behavior, [OpenAPI](../api/openapi.yaml) and accepted
-  decisions. Separate proposals from operating instructions.
+- [x] **DOC-4b — HTTP integration.** Show command execution, lost reply
+  recovery and stream checkpoints in the [HTTP guide](api.md). Keep
+  [OpenAPI](../api/openapi.yaml) authoritative for shipped endpoints.
 - [ ] **DOC-5 — Contributing.** Verify build, test, dependency and release
   instructions. Review nested guides, fixture notes and coding agent
   instructions against the commands and conventions they describe.

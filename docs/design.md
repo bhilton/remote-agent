@@ -483,8 +483,9 @@ Settled so far:
   ([ADR 0033](adr/0033-following-files.md)).
 
 [Command supervision and recovery](architecture.md) explains how the
-agent implements these decisions. The [HTTP guide](api.md) remains a
-draft. Use [OpenAPI](../api/openapi.yaml) for shipped endpoints.
+agent implements these decisions. The [HTTP integration guide](api.md)
+shows how to run a command, recover a lost reply and resume streams.
+[OpenAPI](../api/openapi.yaml) defines the shipped contract.
 
 Provisioning and orchestration assign the target. Controllers must ensure
 the same target handles retries and resumes, stopping if the assignment

@@ -480,7 +480,7 @@ two distinct compatibility obligations.
 | Connect and update | Retain the ability to connect and authenticate, read the existing version, OS and architecture, upload a binary with its checksum, request a switch and inspect its outcome on supported source releases in both directions. |
 | Run tests | Require the pinned release before workspace preparation. Use its normal API without negotiating each optional feature. |
 
-The update calls in the [API draft](api.md) are planned for M8. Only
+The update calls are planned for [M8](plan.md#m8-self-update). Only
 `GET /v1/agent` exists in this sequence today. Read the original fields
 even if all Q96 additions are absent. Ignore extra response fields and
 omit new request options when talking to older agents. Do not depend on
