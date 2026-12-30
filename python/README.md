@@ -2,8 +2,9 @@
 
 Use the synchronous `remote_agent` client to run commands on an assigned
 target over mutual TLS. Start with [one command](#run-a-command), then
-[connect a test framework](#integrate-with-a-test-framework) or
-[recover a lost response](#recover-a-lost-response).
+[connect a test framework](#integrate-with-a-test-framework),
+[recover a lost response](#recover-a-lost-response) or
+[choose an evidence collection method](#choose-an-evidence-collection-method).
 
 ## Install
 
@@ -261,42 +262,83 @@ boot, environment, release and readiness before resuming. A reconnect or
 a changed agent instance alone cannot establish a reboot. If the previous
 work cannot be accounted for, [keep the target out of the pool](../docs/recovery.md#decide-what-can-run).
 
-## Inspect files and available space
+## Choose an evidence collection method
 
-Inside the open client context, pass absolute paths as strings in the
-target's syntax. The agent cleans paths and follows symbolic links.
-A controller on Linux can pass a Windows path such as `r"C:\work\input.bin"`.
+| What you need | Start here | After a disconnect |
+| --- | --- | --- |
+| A job directory and inputs | [Prepare a workspace](#prepare-a-workspace-and-collect-evidence) and [upload files](#upload-a-file) | Check ownership and whether the write took effect. |
+| A stable artifact | [Resume a download](#resume-a-file-download) | Resume from saved bytes and verify the whole file. |
+| Several result files | [Collect an archive](#collect-a-directory-archive) | Restart the archive from the beginning. |
+| Command output after exit | [Retrieve captured output](#retrieve-captured-output) | Keep the inline prefix and read from the saved offset. |
+| Command output during execution | [Follow live output](#follow-live-output) | Resume each stream at its own offset. |
+| Application logs, including rotated files | [Collect](#collect-application-logs) or [follow continuously](#follow-application-logs-continuously) | Resume the same paths from the last committed cursor. |
+
+Use an open [client context](#run-a-command) for each recipe. For file
+and log examples, set the [workspace paths](#prepare-a-workspace-and-collect-evidence)
+first. For output, use the [verified process ID](#recover-a-lost-response).
+Keep the assignment stable and verify it again before resuming. File calls
+do not bind to an agent instance. Reserve a private local directory for
+each run with one writer per destination. The download and archive examples
+allow replacing a previous copy there only after verification.
+
+Record the command outcome, each required artifact and any gaps separately.
+A successful read cannot prove that every intended write succeeded. The
+[example CLI](../examples/controller/README.md#standalone-file-transfers)
+adds retries and its own publication rules. The library makes one attempt.
+
+## Prepare a workspace and collect evidence
+
+Use `Path` for local files. Build absolute remote paths with the target's
+syntax, even when the controller runs a different OS. The file and log
+recipes use these paths under an assigned, writable parent. Substitute a
+unique directory name for each job.
 
 ```python
-space = agent.files.space("/var/tmp/work")
-print(space.available_bytes, space.total_bytes)
+from pathlib import PurePosixPath, PureWindowsPath
 
-item = agent.files.stat("/var/tmp/work/input.bin")
-if item.type == "file":
-    digest = agent.files.checksum(item.path, read_timeout=300)
-    print(digest.path, digest.size, digest.sha256)
+parent = (
+    PureWindowsPath(r"C:\jobs")
+    if info.os == "windows"
+    else PurePosixPath("/var/tmp/jobs")
+)
+job = parent / "run-42"
+inputs = job / "input"
+results = job / "results"
 ```
 
-Each call returns a fresh immutable snapshot. `FilesystemSpace` reports
-what the agent account can use. Zero available bytes is valid and a
-check reserves no space. `FileInfo.modified_at` preserves the UTC timestamp
-as text, including fractional seconds. `mode` is a four-digit octal string
-when reported and `None` on Windows.
+Here `info` is the [verified inspection](#inspect-a-target). Check capacity
+on the existing parent before creating anything. `FilesystemSpace` reports
+what the serving account can use. Zero available bytes is valid and a
+check reserves no space.
 
-The agent reads the entire file for `checksum()` without sending progress.
-Set `read_timeout` in seconds to allow a longer wait for this request
-alone. Omit it or pass `None` to use the client default. The connection
-timeout and concurrent requests are unaffected. Use `FileChecksum.size`
-with its SHA-256 digest because the file can change after `stat()`.
-A missing path raises `AgentError` with code `file_not_found`.
+```python
+space = agent.files.space(str(parent))
+print(space.available_bytes, space.total_bytes)
+```
 
-## Upload a file
+Use `exclusive=True` when a job needs a fresh directory. The agent creates
+missing parents and refuses any existing entry at the final path with
+`409 already_exists`. For a reusable directory, omit the option. Existing
+contents survive and `DirectoryResult.created` is false.
+
+```python
+agent.files.mkdir(str(job), exclusive=True)
+agent.files.mkdir(str(results))
+```
+
+Creation does not lock the directory. If the reply is lost, a conflict
+on a later attempt cannot tell you who created it. Keep ownership and
+retry decisions in the framework.
+
+### Upload a file
 
 Pass bytes for small inputs. The target creates missing directories only
 when you request it.
 
 ```python
-result = agent.files.write("/work/config.json", b'{"runs": 3}', create_parents=True)
+result = agent.files.write(
+    str(inputs / "config.json"), b'{"runs": 3}', create_parents=True
+)
 print(result.info.path, result.created, result.sha256)
 ```
 
@@ -309,10 +351,16 @@ from pathlib import Path
 
 with Path("test-program").open("rb") as source:
     result = agent.files.write(
-        "/work/test-program", source, size=os.fstat(source.fileno()).st_size, mode=0o755
+        str(inputs / "test-program"),
+        source,
+        size=os.fstat(source.fileno()).st_size,
+        create_parents=True,
+        mode=0o755,
     )
 ```
 
+Uploading to a link to a regular file replaces the link itself.
+A dangling link becomes a new file. A link to a directory is refused.
 On Unix, omitting `mode` preserves existing permissions and gives a
 new file mode `0o644`. Windows ignores this option. Each call sends one full file
 and checks the returned size and SHA-256 against the bytes sent. Keep
@@ -326,107 +374,42 @@ control the destination and can supply identical content and options
 from the beginning. A retry may report replacement even if the first
 request created the file.
 
-## Resume a file download
+### Inspect files and available space
 
-Use `agent.files.read(path, offset=0)` inside an open client context.
-It returns a `ReadStream`, the same single-reader iterator as captured
-stdout and stderr. Each call opens one HTTPS response and yields raw
-bytes in chunks of at most 64 KiB. Use a `with` block to release the
-connection even if you stop reading early.
-
-For a stable remote file, keep its expected size and identity with the
-partial download. In this example the caller owns the local file and
-has already verified that any saved prefix belongs to this source.
+[Check space](#prepare-a-workspace-and-collect-evidence) on an existing directory.
+Read operations such as `stat` and `checksum` follow symbolic links.
+After [uploading](#upload-a-file), inspect the configuration file.
 
 ```python
-from pathlib import Path
-
-from remote_agent import Client
-
-
-def resume(agent: Client, source: str, partial: Path, expected_size: int) -> None:
-    with partial.open("ab") as destination:
-        saved = destination.tell()
-        with agent.files.read(source, offset=saved) as stream:
-            if stream.end_offset != expected_size:
-                raise ValueError("Remote file size changed")
-            for chunk in stream:
-                destination.write(chunk)
+item = agent.files.stat(str(inputs / "config.json"))
+if item.type == "file":
+    digest = agent.files.checksum(item.path, read_timeout=300)
+    print(digest.path, digest.size, digest.sha256)
 ```
 
-`end_offset` is the absolute byte position after the last byte in the
-response. It is available before iteration and remains available after
-an error. Starting at EOF succeeds with no chunks. Starting beyond EOF
-raises `AgentError` with HTTP 416 and code `offset_out_of_range`.
+Each call returns a fresh immutable snapshot.
+`FileInfo.modified_at` preserves the UTC timestamp
+as text, including fractional seconds. `mode` is a four-digit octal string
+when reported and `None` on Windows.
 
-After a disconnect, reopen the partial file and resume from its actual
-length. A destination may have saved only part of the last chunk. The
-client leaves retries and publication of the completed file to you.
+The agent reads the entire file for `checksum()` without sending progress.
+Set `read_timeout` in seconds to allow a longer wait for this request
+alone. Omit it or pass `None` to use the client default. The connection
+timeout and concurrent requests are unaffected. Use `FileChecksum.size`
+with its SHA-256 digest because the file can change after `stat()`.
+A missing path raises `AgentError` with code `file_not_found`.
 
-The agent bounds the response at the size observed on open. Appends do
-not extend it. A rewrite can still change unread bytes, and a retry can
-open a replacement of the same size. Keep the source stable throughout
-collection. For stronger verification, compare the SHA-256 of the entire
-local file, including the saved prefix, with `agent.files.checksum(source)`
-before publishing it.
+## Collect artifacts
 
-## Collect a directory archive
+The following examples assume the workload writes to `results`.
 
-After the workload stops writing, collect a directory in one request.
-The agent streams an uncompressed tar. Save it to a temporary file so
-an interruption leaves any previous collection intact.
-
-```python
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-destination = Path("results.tar")
-with TemporaryDirectory(dir=destination.parent) as staging:
-    pending = Path(staging) / destination.name
-    with (
-        pending.open("wb") as tmp,
-        agent.files.archive(
-            "/results", include=["logs/**", "**/*.json"], exclude=["logs/debug/**"]
-        ) as archive,
-    ):
-        for chunk in archive:
-            tmp.write(chunk)
-    pending.replace(destination)
-```
-
-Patterns match case-sensitive relative names with forward slashes on
-every target. `logs/**` includes descendants and `**/*.json` also
-matches top-level files. Exclusions prune matching directories.
-**An empty include sequence selects everything** before exclusions.
-Check dynamically built filters before calling. No matches produce a
-valid empty archive. Verify required members before relying on the result.
-
-`ArchiveStream` yields at most 64 KiB per chunk. Iterate to the end even
-if a tar parser has already stopped, because the HTTP transfer can still
-fail. Closing early discards the rest. After interruption, start over
-with a new call. For a large file that needs resume, use `files.read`.
-
-## Prepare a workspace and collect evidence
-
-Use `exclusive=True` when a job needs a fresh directory. The agent creates
-missing parents and refuses any existing entry at the final path with
-`409 already_exists`. For a reusable directory, omit the option. Existing
-contents survive and `DirectoryResult.created` is false.
-
-```python
-workspace = agent.files.mkdir("/var/tmp/jobs/run-42", exclusive=True)
-results = agent.files.mkdir(workspace.info.path + "/results")
-```
-
-Creation does not lock the directory. If the reply is lost, a conflict
-on a later attempt cannot tell you who created it. Keep ownership and
-retry decisions in the framework.
+### List results
 
 After the command finishes, list the immediate entries or pass
 `recursive=True` to descend into subdirectories.
 
 ```python
-listing = agent.files.list(results.info.path, recursive=True)
+listing = agent.files.list(str(results), recursive=True)
 for entry in listing.entries:
     if entry.error is not None:
         print("Could not read", entry.path, entry.error)
@@ -445,47 +428,149 @@ A broken response yields no listing. The client validates the entire
 document before returning it and raises `ProtocolError` above 16 MiB of
 decoded JSON. List smaller subdirectories separately for larger trees.
 
-### Remove a path
+### Resume a file download
 
-`agent.files.remove(path)` removes a file, a link itself or an empty
-directory. A nonempty directory raises `409 directory_not_empty`.
-Use `recursive=True` only when the whole tree is disposable and the
-framework has exclusive access. A failed removal may leave part of the
-tree. After a lost response, establish that removal has finished before
-reusing the path.
+Use `agent.files.read(path, offset=0)` inside an open client context.
+It returns a `ReadStream`, the same single-reader iterator as captured
+stdout and stderr. Each call opens one HTTPS response and yields raw
+bytes in chunks of at most 64 KiB. Use a `with` block to release the
+connection even if you stop reading early.
 
-`missing_ok=True` suppresses only `404 file_not_found`. On Windows this
-can also mean an intermediate component is a file. The client does not
-retry any of these operations.
+Wait for the producer to finish. Save the assignment, source path,
+expected size and digest with the job **once**, before the first attempt.
+Use a stable source throughout. A replacement can have the same size.
 
-## Retrieve captured output
+```python
+source = str(results / "crash.dmp")
+expected = agent.files.checksum(source, read_timeout=300)
+```
+
+On every attempt use the original expectation. Resume only a partial
+reserved for this artifact. Close the writer before hashing so the check
+includes the saved prefix and any buffered bytes.
+
+```python
+from hashlib import file_digest
+from pathlib import Path
+
+destination = Path("crash.dmp")
+partial = Path("crash.dmp.part")
+with partial.open("ab") as writer:
+    with agent.files.read(source, offset=writer.tell()) as stream:
+        if stream.end_offset != expected.size:
+            raise ValueError("Remote file size changed")
+        for chunk in stream:
+            if writer.write(chunk) != len(chunk):
+                raise OSError("Short local write")
+
+with partial.open("rb") as saved:
+    digest = file_digest(saved, "sha256").hexdigest()
+if partial.stat().st_size != expected.size or digest != expected.sha256:
+    raise ValueError("Download differs from the original artifact")
+partial.replace(destination)
+```
+
+`end_offset` is the absolute byte position after the last byte in the
+response. It is available before iteration and remains available after
+an error. Starting at EOF succeeds with no chunks. Starting beyond EOF
+raises `AgentError` with HTTP 416 and code `offset_out_of_range`.
+
+After a disconnect, reopen the partial file and resume from its actual
+length. A destination may have saved only part of the last chunk. The
+client leaves retries and publication of the completed file to you.
+
+The response ends at the size seen at open. Appends do not extend it,
+but a rewrite can change unread bytes. On mismatch, preserve the partial,
+investigate the source and start fresh with a separate destination.
+Metadata alone saves a full read on each side at the cost of missing
+same-size changes or local corruption.
+
+### Collect a directory archive
+
+After the workload stops writing, collect a directory in one request.
+The agent streams an uncompressed tar. Save it to a temporary file so
+an interruption leaves any previous collection intact.
+
+```python
+import tarfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+destination = Path("results.tar")
+with TemporaryDirectory(dir=destination.parent) as staging:
+    pending = Path(staging) / destination.name
+    with (
+        pending.open("wb") as tmp,
+        agent.files.archive(
+            str(results), include=["logs/**", "**/*.json"], exclude=["logs/debug/**"]
+        ) as archive,
+    ):
+        for chunk in archive:
+            if tmp.write(chunk) != len(chunk):
+                raise OSError("Short archive write")
+    with tarfile.open(pending, "r:") as contents:
+        if not contents.getmember("summary.json").isfile():
+            raise ValueError("Expected a regular summary.json")
+    pending.replace(destination)
+```
+
+The agent follows a link at the archive root. The staged check raises
+`KeyError` if the summary is missing and rejects a link in its place.
+Selected child symlinks are stored as links. No extraction is necessary.
+
+Patterns match case-sensitive relative names with forward slashes on
+every target. `logs/**` includes descendants and `**/*.json` also
+matches top-level files. Exclusions prune matching directories.
+**An empty include sequence selects everything** before exclusions.
+Check dynamically built filters before calling. No matches produce a
+valid empty archive. Verify required members before relying on the result.
+
+`ArchiveStream` yields at most 64 KiB per chunk. Iterate to the end even
+if a tar parser has already stopped, because the HTTP transfer can still
+fail. Closing early discards the rest. After interruption, start over
+with a new call. For a large file that needs resume, use `files.read`.
+
+## Collect command output
+
+### Retrieve captured output
 
 Use `agent.processes.stdout(process_id, offset=0)` or `stderr` for a
 finite snapshot. Opening the stream makes one request. Read it inside
 a `with` block so an early exit closes the response. Each chunk contains
 raw bytes. A running process can write more after the snapshot.
 
-For a finished process, save the outcome first. This example saves
-stdout to a new file, starting with any inline prefix already received.
+For a finished process, save the outcome first. Use the verified
+`process_id` and the `result` snapshot from [the first command](#run-a-command),
+or fetch it as shown here. Reserve a separate file per process and stream.
+Write the inline prefix only on the first attempt.
 
 ```python
+from pathlib import Path
+
 from remote_agent import InvalidOutput
 
-if isinstance(process.stdout, InvalidOutput):
-    raise RuntimeError(process.stdout.reason)
-if process.stdout is None:
+result = agent.processes.get(process_id, include_output=True)
+if isinstance(result.stdout, InvalidOutput):
+    raise RuntimeError(result.stdout.reason)
+if result.stdout is None:
     raise RuntimeError("stdout was not captured separately")
-expected_end = process.stdout.size
-with Path("stdout.bin").open("xb") as destination:
-    prefix = process.stdout.data or b""
-    destination.write(prefix)
-    saved = destination.tell()
-    with agent.processes.stdout(process.id, offset=saved) as output:
+expected_end = result.stdout.size
+local = Path("stdout.bin")
+with local.open("xb") as destination:
+    destination.write(result.stdout.data or b"")
+```
+
+Run this part for the remainder and after each disconnect.
+
+```python
+with local.open("ab") as destination:
+    with agent.processes.stdout(process_id, offset=destination.tell()) as output:
         if output.end_offset < expected_end:
             raise RuntimeError("Captured output shrank")
         expected_end = output.end_offset
         for chunk in output:
-            destination.write(chunk)
+            if destination.write(chunk) != len(chunk):
+                raise OSError("Short output write")
 ```
 
 Keep `expected_end` separately from the number of bytes saved. A child
@@ -502,9 +587,10 @@ before iteration. A disconnect during a valid response raises
 `TransportError` and leaves previously delivered chunks available to save.
 Closing the stream leaves the command running.
 
-## Follow live output
+### Follow live output
 
-Open `follow_stdout()` or `follow_stderr()` with a process ID. Opening
+For live capture instead of a finite read, open `follow_stdout()` or
+`follow_stderr()` after submission with the verified `process_id`. Opening
 waits for the agent to accept the request, even if the command is quiet.
 Use one reader and keep the client and stream open for the entire loop.
 
@@ -515,7 +601,7 @@ from remote_agent import OutputData, OutputHeartbeat
 
 with Path("stdout.bin").open("ab") as destination:
     saved = destination.tell()
-    with agent.processes.follow_stdout(process.id, offset=saved) as output:
+    with agent.processes.follow_stdout(process_id, offset=saved) as output:
         for event in output:
             match event:
                 case OutputData(offset, data):
@@ -526,8 +612,10 @@ with Path("stdout.bin").open("ab") as destination:
                     continue
 ```
 
-Use a destination reserved for this process and stream. After a
-disconnect, verify the target and process and resume from the bytes
+Normal exhaustion means the process finished and the agent sent through
+the file end it observed. Later writes by surviving helpers can still
+extend the file. Use a destination reserved for this process and stream.
+After a disconnect, verify the target and process and resume from the bytes
 actually retained. Reconcile the destination after a short write.
 If the checkpoint must survive a crash, make the bytes durable before
 saving their position. Each call makes one attempt.
@@ -548,37 +636,115 @@ stream stops the command. Observe its outcome separately with `wait()`.
 
 ## Collect application logs
 
-Pass a sequence of 1 to 64 absolute target paths or wildcard patterns.
-Include rotated names in a pattern when they matter. A file that appears
-and disappears between observations can go unseen. Resume checks up to
-the last 256 delivered bytes, so earlier edits alone can go undetected.
+Use 1 to 64 absolute target paths or wildcard patterns. Include rotated
+names. A file that appears and disappears between observations can go
+unseen. Resume checks up to the last 256 delivered bytes, so earlier
+edits alone can go undetected.
+
+```mermaid
+flowchart TD
+    A[New job log] -->|Read from beginning| C{Need live updates?}
+    B[Shared log] -->|Baseline before launch| C
+    C -->|Yes| D[Open follow in a reader]
+    D --> E[Run command while saving batches]
+    E --> F[Cancel follow and join reader]
+    C -->|No| G[Run command]
+    G --> H[Collect from last saved cursor]
+    F --> H
+    H --> I[Check required files and report gaps]
+```
+
+Choose **one** starting point. For a fresh job directory the producer
+may create the log after launch. Include its entire history.
+
+```python
+paths = [str(results / "application.log*")]
+cursor: str | None = None
+```
+
+For an existing shared log, use a baseline instead to skip previous
+history. Substitute the target's actual paths.
 
 ```python
 paths = ["/var/log/app.log*"]
 before = agent.logs.baseline(paths)
 if not any(file.path == "/var/log/app.log" for file in before.files):
-    raise RuntimeError("required log missing")
-
-# Run the workload, then save each batch and cursor together.
-with agent.logs.collect(paths, cursor=before.cursor) as logs:
-    for batch in logs:
-        save_batch(batch.events, batch.cursor)
+    raise RuntimeError("Required log missing")
+cursor = before.cursor
 ```
 
-Here `save_batch` is your controller's durable write. A baseline records
-each file's end individually and skips history. Check required files
-before starting work because an unreadable wildcard directory can look
-empty. A reported problem raises `IncompleteBaselineError` with all
-`LogError` observations in `errors` and no usable cursor.
+A baseline records each file's end individually. Check required files
+because an unreadable wildcard directory can look empty. Reported problems
+raise `IncompleteBaselineError` with all `LogError` observations in
+`errors` and no usable cursor. Retain the chosen starting point with the
+assignment and exact paths. Never take a new baseline to resume a run.
 
-Omit `cursor` to collect from the beginning. Keep even empty batches,
-which can advance the cursor. Resume explicitly with the last saved
-opaque cursor on the same target and paths. A refused cursor raises
-`AgentError`. Only normal exhaustion confirms completion. Interruption
-discards the unfinished batch. A busy writer can prevent exhaustion.
-Both calls accept `read_timeout` in seconds for inactivity and default
-to the client's timeout. Set your own overall deadline and use
-`logs.cancel()` from another thread after opening, as for live output.
+### Follow application logs continuously
+
+Skip to [final collection](#finish-log-collection) if live updates are
+unnecessary. Otherwise open the stream in a reader thread before launch.
+Opening confirms acceptance. The first filesystem scan may still be pending.
+Have the framework give the controlling thread access to `logs` for
+cancellation. Pass the reader the chosen starting cursor.
+
+```python
+from remote_agent import StreamCancelledError
+
+with agent.logs.follow(paths, cursor=cursor, heartbeat_seconds=5) as logs:
+    try:
+        for batch in logs:
+            save_batch(batch.events, batch.cursor)
+            cursor = batch.cursor
+    except StreamCancelledError:
+        pass
+```
+
+`save_batch` is a framework function in these examples. Commit the events
+and opaque cursor together, including empty batches that can advance the
+cursor. Save raw bytes or checkpoint partial records because a batch can
+split a UTF-8 character. If a local write fails, reconcile any partial
+evidence before replay. After a disconnect, resume with the last committed
+cursor on the same target and paths. If the agent rejects it with
+`AgentError`, investigate the gap before choosing a new starting point.
+
+Continuous following has no normal end. Even a clean HTTP end raises
+`ProtocolError`. A broken connection or timeout raises a
+`TransientTransportError` subclass. Completed batches remain valid.
+Choose a heartbeat of 1–300 whole seconds (default 5). Allow more time
+in the client or per-call `read_timeout` for inactivity.
+
+### Finish log collection
+
+When the command finishes, call `logs.cancel()` from the controlling
+thread if following live. Let the reader finish saving its current batch,
+join it and reload `cursor` from the framework checkpoint. If the reader
+cannot stop within the framework deadline, report incomplete collection
+and avoid starting a competing writer. Cancellation cannot interrupt opening a
+request or writing to local storage.
+
+For either path, run this final pass under a separate framework deadline.
+With no saved batches, use the original starting point.
+
+```python
+with agent.logs.collect(paths, cursor=cursor) as logs:
+    for batch in logs:
+        save_batch(batch.events, batch.cursor)
+        cursor = batch.cursor
+```
+
+Only normal exhaustion confirms the pass finished. An interrupted batch
+is discarded. A busy writer can prevent exhaustion. Use `logs.cancel()`
+from another thread after opening if the deadline expires. A read timeout
+limits inactivity only. The [example controller](../examples/controller/README.md#live-output-and-logs)
+uses a single writer and ignores late reader messages during this handoff.
+
+### Account for known gaps
+
+File numbers start fresh in each response. Have `save_batch` start a
+new segment or record a response ID on each follow, reconnect and final
+collection so that reused file numbers stay distinct. Record gaps even
+when later collection succeeds. Report “no known gaps” only after checking for the
+required files and reviewing these events.
 
 Within a response, track `LogFound` and `LogRenamed` by file number.
 `LogData` carries raw bytes, offset and the last announced path. Two
@@ -595,43 +761,26 @@ and 16 MiB of retained UTF-8 paths including unresolved read failures.
 The agent follows at most 256 files simultaneously. Exceeding a decoder
 limit raises `ProtocolError`.
 
-### Follow application logs continuously
+## Clean up
 
-Use one reader for the stream. Opening confirms that the agent accepted
-the request. Its first scan may still be pending. Files that appear later
-can join the stream.
+Remove remote files and process records only after saving the evidence
+and reconciling outstanding work. A finished process can still have
+[surviving helpers](../docs/operations.md#unconfirmed-cleanup).
 
-```python
-from remote_agent import StreamCancelledError
+### Remove a path
 
-with agent.logs.follow(paths, cursor=before.cursor, heartbeat_seconds=5) as logs:
-    try:
-        for batch in logs:
-            save_batch(batch.events, batch.cursor)
-    except StreamCancelledError:
-        pass
-```
+`agent.files.remove(path)` removes a file, a link itself or an empty
+directory. A nonempty directory raises `409 directory_not_empty`.
+Use `recursive=True` only when the whole tree is disposable and the
+framework has exclusive access. A failed removal may leave part of the
+tree. After a lost response, establish that removal has finished before
+reusing the path.
 
-The default heartbeat interval is 5 seconds. Choose 1 to 300 whole
-seconds and allow more time in the client or per-call `read_timeout`.
-An empty batch can repeat a quiet cursor or carry a changed position.
-Save raw bytes or checkpoint partial records with each cursor. A batch
-can split a UTF-8 character.
+`missing_ok=True` suppresses only `404 file_not_found`. On Windows this
+can also mean an intermediate component is a file. The client does not
+retry any of these operations.
 
-Even a clean HTTP end raises `ProtocolError`. A broken connection or
-timeout raises a `TransientTransportError` subclass. Completed batches
-remain valid. To resume, call `follow` again with the same paths and the
-last saved cursor. File numbers start fresh in each response.
-
-Command completion leaves the stream open. Have the controlling thread
-call `logs.cancel()`. If the reader saves evidence, let it finish saving
-the current batch and join it. Then call `collect` from the last saved
-cursor under a separate overall deadline. The [example controller](../examples/controller/README.md#live-output-and-logs)
-uses a single writer that ignores late messages, so it can start the
-drain even if the reader is blocked opening a request. A short-lived
-file seen only in a discarded batch may be gone by the next read.
-
-## Manage tracked processes
+### Manage tracked processes
 
 Use the process ID saved at submission whenever possible. Another worker
 can open its own client for the same assigned target and use that ID.

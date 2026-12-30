@@ -4,7 +4,10 @@ Run the example from this directory in the repository's uv workspace
 with Python 3.14 or later. It uses the matching [Python client](../../python/README.md)
 for inspection, command submission and observation, captured output,
 application logs, file transfers and HTTPS setup. The example owns
-recovery, evidence storage and publication.
+recovery, evidence storage and publication. For direct integration, see
+[Python evidence recipes](../../python/README.md#choose-an-evidence-collection-method).
+The client makes one attempt per call. The retry schedules, exit codes
+and local files below belong to this CLI.
 
 Supply the HTTPS origin, the issuing agent CA bundle, and a client
 certificate and matching unencrypted private key. For a command, use an argument list after `--`. The executable
@@ -14,7 +17,7 @@ to the exact `instance_id` from that inspection.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --ca agent-ca.crt --cert client.crt --key client.key \
   --expected-instance-id="$INSTANCE_ID" \
   --results results -- /usr/bin/hostname
 ```
@@ -32,7 +35,7 @@ collected evidence could mix data from different machines.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.pem --cert client.pem --key client-key.pem --inspect
+  --ca agent-ca.crt --cert client.crt --key client.key --inspect
 ```
 
 This action makes one `GET /v1/agent` without redirects or retries. It prints
@@ -126,33 +129,13 @@ Retain process records through recovery. If a record expires or is removed
 while the original instance is serving, a retry can run the command again.
 Running the controller again creates a fresh request.
 
-A replacement can return a retained result for the original request. A
-409 `agent_instance_changed` stops retries and refuses new execution.
-An earlier attempt may have run. Reconcile it before authorizing new
-work on a newly inspected instance.
-
-A 503 `request_index_incomplete` stops submission retries. An earlier
-attempt may have executed. Follow the [agent recovery procedure](../../docs/operations.md#incomplete-request-recovery)
-before submitting more work.
-
-A 503 `cleanup_unconfirmed` stops retries. Leave the workspace intact.
-The orchestrator can recheck readiness within a bounded interval and
-quarantine a machine that stays blocked. Keep collecting evidence and
-resolving earlier submissions even when new work is disabled.
-
-A 503 `containment_unavailable` also stops retries. Repair containment and
-restart the agent, then inspect it again and verify readiness. The unchanged
-request cannot launch on the replacement. Preserve the original request,
-including both IDs, outside this example if you need to recover it.
-
-To investigate a lost reply without starting work, use an authenticated
-API client on the same target. List `GET /v1/processes` without filters.
-Look for the reported `request_id`, passing each page's `next` as `after`
-even on an empty page. Continue until there is no `next`.
-If several records match, investigate all of them. For a unique match,
-use its `id` with `GET /v1/processes/{id}`. A miss cannot tell
-you whether the command ran. The example avoids an automatic scan because
-it may require reading every retained record.
+A retained request can resolve after an agent restart. A refusal such as
+409 `agent_instance_changed` stops submission retries. For a lost reply,
+[observe the original work](../../python/README.md#recover-a-lost-response)
+before authorizing another command. Preserve the original request and both
+IDs outside the example. The CLI avoids an automatic scan because it may
+require reading every retained record. For blocked starts or cleanup, see
+[agent troubleshooting](../../docs/operations.md#find-a-problem-by-symptom).
 
 Once the process ID is known, the controller only reads
 that process. A restart of the agent interrupts connections while a
@@ -174,13 +157,14 @@ pattern and implies live mode. Quote patterns to prevent local expansion.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --ca agent-ca.crt --cert client.crt --key client.key \
   --expected-instance-id="$INSTANCE_ID" \
   --results run-01 --log '/var/log/app.log*' -- /opt/tests/run
 ```
 
 The agent must accept the log request before the controller submits the
-command. Collection includes existing content and files that appear later.
+command. Acceptance can precede the first scan. The CLI starts with
+existing content and includes files that appear later.
 Match rotated names if a file might change names between polls or while
 disconnected. Files that appear and disappear between polls can go unseen.
 
@@ -194,7 +178,10 @@ Do not concatenate segments based solely on matching names and offsets.
 Only the controller's main thread writes evidence. It advances the
 in-memory cursor after writing the entire batch and closing its files.
 A local write failure leaves partial evidence in place and ends that
-collection to avoid duplicating bytes on replay.
+collection to avoid duplicating bytes on replay. The cursor survives
+a reconnect during this invocation only. For recovery across worker loss,
+[save each batch with its cursor](../../python/README.md#follow-application-logs-continuously)
+in the framework.
 
 When the command finishes, the controller cancels live log following and
 drains remaining logs from the last saved cursor, or from the beginning
@@ -243,11 +230,11 @@ native absolute syntax. Both parent directories must exist.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --ca agent-ca.crt --cert client.crt --key client.key \
   --upload local.cfg /tmp/test.cfg
 
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.pem --cert client.pem --key client-key.pem \
+  --ca agent-ca.crt --cert client.crt --key client.key \
   --download /tmp/crash.dmp crash.dmp
 ```
 
@@ -265,8 +252,10 @@ bytes even during a single request.
 A download reserves `crash.dmp.part` and `crash.dmp.part.json` beside
 the requested destination. Use one writer in a trusted directory on a
 filesystem supporting hard links. Publication creates a link after
-verification so an existing destination is never overwritten. Success
-removes both working names. An interrupted transfer leaves partial
+metadata verification by default. An existing destination is never
+overwritten. Success removes both working names. If local cleanup fails
+after publication, the destination and working names can coexist. Check
+all three before retrying. An interrupted transfer leaves partial
 evidence. Add `--resume` to the download command to continue from the
 length of the partial file. Keep both files together and unmodified.
 
@@ -292,12 +281,14 @@ a new destination or deliberately remove both working files to start over.
 ### Transfer timeouts and reporting
 
 There is no overall deadline. Adjust these intervals in seconds for slow
-targets and intermediaries that close idle connections.
+targets and intermediaries that close idle connections. Connection,
+read and checksum timeouts must be positive and at most
+`threading.TIMEOUT_MAX` seconds.
 
 | Option | Default | Purpose |
 |---|---:|---|
 | `--connect-timeout` | 15 | Bound connection setup and each upload socket write. |
-| `--read-timeout` | 90 | Bound ordinary read inactivity. Any positive interval is allowed. |
+| `--read-timeout` | 90 | Bound ordinary read inactivity. |
 | `--checksum-timeout` | 300 | Wait for the remote digest. The request stays silent during hashing and is attempted once. |
 | `--recovery-timeout` | 0 | Limit each continuous outage. Zero allows unlimited recovery. |
 
