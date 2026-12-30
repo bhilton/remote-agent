@@ -65,7 +65,8 @@ def test_release(tmp_path: Path, option: str, value: str, version: str) -> None:
 
     if option == "--tag":
         _qualify(output, version)
-    else:
+    elif sys.platform != "win32":
+        # The Ubuntu publisher test shadows gh with a POSIX executable.
         _publish(output, version, revision)
 
 
