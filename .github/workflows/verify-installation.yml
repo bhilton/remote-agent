@@ -1,0 +1,174 @@
+name: Verify installation
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag (e.g. v0.1.3)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  verify:
+    name: Install on ${{ matrix.runner }} with Python ${{ matrix.python }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            binary: remote-agent-linux-amd64
+            python: "3.14"
+          - runner: ubuntu-24.04-arm
+            binary: remote-agent-linux-arm64
+            python: "3.15"
+          - runner: windows-2022
+            binary: remote-agent-windows-amd64.exe
+            python: "3.14"
+    defaults:
+      run:
+        shell: bash
+    env:
+      BINARY: ${{ matrix.binary }}
+      UV_PYTHON: ${{ matrix.python }}
+      UV_NO_CACHE: "1"
+    steps:
+      - name: Require main and an explicit stable tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || exit 1
+          [[ $TAG =~ ^v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "Release $TAG · $BINARY · Python $UV_PYTHON · examples $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Create a private installation directory
+        # Python 3.13+ applies a private ACL on Windows for mode 0700.
+        run: uv run --no-project --python "$UV_PYTHON" python -c 'import os; os.mkdir("installation", 0o700)'
+
+      - name: Verify both release assets and retrieve examples at the workflow commit
+        working-directory: installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          wheel="remote_agent_client-$VERSION-py3-none-any.whl"
+          published=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" \
+            --json tagName,isImmutable,isDraft,isPrerelease,publishedAt \
+            --jq 'select(.isImmutable == true and .isDraft == false and .isPrerelease == false and .publishedAt) | .tagName')
+          [[ $published == "$tag" ]] || exit 1
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$BINARY" -p "$wheel"
+          gh release verify-asset "$tag" "$BINARY" -R "$GITHUB_REPOSITORY"
+          gh release verify-asset "$tag" "$wheel" -R "$GITHUB_REPOSITORY"
+          for example in generate_credentials.py verify_installation.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GITHUB_REPOSITORY/contents/examples/installation/$example?ref=$GITHUB_SHA" > "$example"
+          done
+
+      - name: Install the wheel and configure loopback mutual TLS
+        working-directory: installation
+        run: |
+          umask 077
+          uv venv --python "$UV_PYTHON" .venv
+          python=.venv/bin/python
+          if [[ $RUNNER_OS == Windows ]]; then python=.venv/Scripts/python.exe; fi
+          "$python" - <<'PY'
+          import os, platform, sys
+          arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64"}[platform.machine().lower()]
+          binary = f"remote-agent-{platform.system().lower()}-{arch}" + (".exe" if os.name == "nt" else "")
+          version = f"{sys.version_info.major}.{sys.version_info.minor}"
+          if binary != os.environ["BINARY"] or version != os.environ["UV_PYTHON"]:
+              sys.exit(f"Unexpected host or interpreter: {binary}, {sys.version}")
+          PY
+          uv pip install --python "$python" "./remote_agent_client-$VERSION-py3-none-any.whl"
+          "$python" generate_credentials.py credentials
+          "$python" generate_credentials.py foreign
+          cat > agent.json <<'JSON'
+          {
+            "listen": "127.0.0.1:0",
+            "state_dir": "state",
+            "tls": {
+              "certificate": "credentials/agent/agent.crt",
+              "private_key": "credentials/agent/agent.key",
+              "client_ca": "credentials/agent/client-ca.crt"
+            }
+          }
+          JSON
+
+      - name: Verify the delegated service and wait for cgroup removal
+        if: runner.os == 'Linux'
+        working-directory: installation
+        timeout-minutes: 3
+        run: |
+          [[ $(id -u) != 0 ]] || exit 1
+          install -m 700 "$BINARY" remote-agent
+          unit="remote-install-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.service"
+          cleanup() {
+            sudo systemctl stop "$unit"
+            # KillMode=process lets a runner outlive the main PID.
+            timeout 35 sh -ec 'while test -d "$1"; do sleep 0.2; done' sh "/sys/fs/cgroup/system.slice/$unit"
+          }
+          trap cleanup EXIT
+          sudo systemd-run --collect --unit="$unit" --uid="$(id -u)" \
+            --property=Type=exec --property=Restart=no \
+            --property=Delegate=yes --property=KillMode=process \
+            -- "$PWD/remote-agent" serve --config "$PWD/agent.json"
+          systemctl is-active "$unit"
+          pid=$(systemctl show "$unit" -p MainPID --value)
+          [[ $pid =~ ^[1-9][0-9]*$ && -d /sys/fs/cgroup/system.slice/$unit ]] || exit 1
+          .venv/bin/python verify_installation.py --version "$VERSION" --pid "$pid"
+          systemctl is-active "$unit"
+
+      - name: Verify the Windows process and wait for its runners
+        if: runner.os == 'Windows'
+        working-directory: installation
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+          $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          $allowed = @($identity.User.Value, 'S-1-5-32-544', 'S-1-5-18')
+          foreach ($root in 'credentials', 'foreign') {
+            foreach ($key in "$root/agent/agent.key", "$root/controller/client.key") {
+              $acl = Get-Acl -LiteralPath $key
+              $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+              if (!$rules.Count) { throw "Missing ACL on $key" }
+              foreach ($rule in $rules) {
+                if ($rule.IdentityReference.Value -notin $allowed) { throw "Unexpected access to $key" }
+              }
+            }
+          }
+
+          $exe = (Resolve-Path $env:BINARY).Path
+          $agent = Start-Process -FilePath $exe -ArgumentList 'serve --config agent.json' -PassThru -NoNewWindow
+          try {
+            .\.venv\Scripts\python.exe verify_installation.py --version $env:VERSION --pid $agent.Id `
+              --user $identity.Name --elevated $elevated.ToString().ToLowerInvariant()
+            if ($LASTEXITCODE -ne 0) { throw "Verification failed ($LASTEXITCODE)" }
+            if ($agent.HasExited) { throw "Agent exited during verification" }
+          } finally {
+            if (!$agent.HasExited) { $agent.Kill() }
+            if (!$agent.WaitForExit(10000)) { throw "Agent did not stop" }
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while (Get-CimInstance Win32_Process -Filter "Name='$env:BINARY'" |
+                   Where-Object { !$_.ExecutablePath -or $_.ExecutablePath -eq $exe }) {
+              if ($timer.Elapsed.TotalSeconds -gt 35) { throw "Runner still active" }
+              Start-Sleep -Milliseconds 200
+            }
+          }
+
+      # Preserve state for the lifetime of any outstanding work on a failed host.
+      - name: Remove the private installation after verified shutdown
+        run: |
+          rm -rf installation
+          echo "Installation and shutdown verified." >> "$GITHUB_STEP_SUMMARY"

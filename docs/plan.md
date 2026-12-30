@@ -231,8 +231,9 @@ assembly across the hosted matrix. M10.3a queues main builds and combines
 required CI results in `check`. M10.3b publishes the same files on main.
 The [developer commands](#developer-commands) cover local checks and
 shared Linux CI steps. M10.4a verified the [installation guide](installation.md)
-on Ubuntu ARM64. Next, repeat it on hosted targets in M10.4b, then
-[review the remaining documentation](#documentation-review).
+on Ubuntu ARM64. M10.4b adds the manual [hosted verification](installation.md#verify-a-release-in-actions).
+Confirm all three targets on a prior release and the release containing
+the workflow, then [review the remaining documentation](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -662,9 +663,10 @@ Until it exists a controller learns of a restart by asking the agent.
 - [x] **M10.4a** [Rehearse a clean installation](experiments/2026-12-installation.md)
   on Ubuntu ARM64 without a checkout. Verify the published agent and
   wheel pin, mutual TLS, output and recovery after a lost reply.
-- [ ] **M10.4b** Repeat the operator checks against a published release
-  in a manually triggered workflow on Linux x86-64, Linux ARM64 and
-  Windows x86-64.
+- [ ] **M10.4b** Run the [installation workflow](../.github/workflows/verify-installation.yml)
+  on Linux x86-64, Linux ARM64 and Windows x86-64. Verify all three
+  installations and teardown for `v0.1.3` and the first release containing
+  the workflow after it lands on main.
 - macOS: what is weaker there, documented (PLAT-2).
 - License (Q20).
 

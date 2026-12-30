@@ -1,58 +1,92 @@
-# Try a published release on Ubuntu
+# Try a published release
 
-Run the agent and its Python controller on one disposable **Ubuntu 24.04
-ARM64** machine. You'll verify both versions, read command output and
-recover a submission after the client loses its reply. The agent uses
-mutual TLS on loopback and Linux cgroup containment.
+Run the agent and controller together on a disposable Ubuntu 24.04
+(x86-64 or ARM64) or Windows x64 machine. Verify mutual TLS and
+command output, then recover a submission after losing the reply.
+For a hosted run, skip to [Verify a release in Actions](#verify-a-release-in-actions).
 
-Use an ordinary account with sudo access, systemd, cgroup v2, an
-executable `/var/tmp`, uv and an authenticated GitHub CLI with
-`gh release verify-asset`. Allow downloads of Python and wheel dependencies.
-No checkout, Go toolchain or project lockfile is needed. Run the blocks
-in order in one Bash shell. Stop on any failure.
+Use uv, an authenticated GitHub CLI with `gh release verify-asset`, and
+access to Python and wheel downloads. No checkout, Go toolchain or
+workspace lockfile is needed. Choose one stable [release](release.md)
+for both components. The commands use `v0.1.3`. Stop on any failure.
 
 ## Get the files
 
-Use a fresh private directory. Choose one exact stable [release](release.md)
-for both components. The [recorded rehearsal](experiments/2026-12-installation.md)
-used `0.1.2`.
+Use one shell and a fresh private directory on an executable volume.
+
+**Ubuntu** — use Bash as an ordinary user with sudo, systemd and cgroup v2.
 
 ```bash
 umask 077
 work=$(mktemp -d /var/tmp/remote-agent.XXXXXXXX) && cd "$work"
-version=0.1.2
+case "$(uname -m)" in
+  x86_64) binary=remote-agent-linux-amd64 ;;
+  aarch64) binary=remote-agent-linux-arm64 ;;
+  *) echo "Unsupported architecture"; exit 1 ;;
+esac
+version=0.1.3
 repo=bhilton/remote-agent
 wheel="remote_agent_client-$version-py3-none-any.whl"
-gh release download "v$version" -R "$repo" -p remote-agent-linux-arm64 -p "$wheel"
-gh release verify-asset "v$version" remote-agent-linux-arm64 -R "$repo"
+gh release download "v$version" -R "$repo" -p "$binary" -p "$wheel"
+gh release verify-asset "v$version" "$binary" -R "$repo"
 gh release verify-asset "v$version" "$wheel" -R "$repo"
-```
-
-You can also download and verify on a trusted workstation. Transfer the
-two files and compare their SHA-256 digests with the verified originals
-before installing.
-
-Save [generate_credentials.py](../examples/installation/generate_credentials.py)
-and [verify_installation.py](../examples/installation/verify_installation.py)
-in the same directory. Open this guide at a trusted commit or tag that
-contains it and use **Download raw file** on each linked example.
-Review them before running. The release verification covers the two
-assets only. The examples are source files and first appeared after
-`v0.1.2`.
-
-```bash
-install -m 700 remote-agent-linux-arm64 remote-agent
+install -m 700 "$binary" remote-agent
 uv venv --python 3.14 .venv
-uv pip install --python .venv/bin/python "./$wheel"
-.venv/bin/python generate_credentials.py credentials
+python=.venv/bin/python
+uv pip install --python "$python" "./$wheel"
 ```
+
+**Windows** — use PowerShell 7.4 or later. Use a private temporary
+directory so keys and state inherit restricted access.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$work = uv run --no-project --python 3.14 python -c 'import tempfile; print(tempfile.mkdtemp())'
+Set-Location -LiteralPath $work
+$version = '0.1.3'
+$repo = 'bhilton/remote-agent'
+$binary = 'remote-agent-windows-amd64.exe'
+$wheel = "remote_agent_client-$version-py3-none-any.whl"
+gh release download "v$version" -R $repo -p $binary -p $wheel
+gh release verify-asset "v$version" $binary -R $repo
+gh release verify-asset "v$version" $wheel -R $repo
+uv venv --python 3.14 .venv
+$python = '.venv\Scripts\python.exe'
+uv pip install --python $python "./$wheel"
+```
+
+You can also download and verify on a trusted workstation. Compare the
+SHA-256 digests after transfer with the verified originals before installing.
 
 ## Configure mutual TLS
 
-The generator refuses an existing destination. It creates two independent
-issuers, discards their signing keys and writes credentials valid for
-24 hours. Keep the files private. Both unencrypted keys are accessible to
-commands running as this account. Run only trusted commands here.
+Open this guide at a trusted commit or tag and save the matching
+[generate_credentials.py](../examples/installation/generate_credentials.py)
+and [verify_installation.py](../examples/installation/verify_installation.py)
+in the working directory using **Download raw file**. Review these
+source files separately. Release verification covers the two assets only.
+
+Generate two independent sets. The verifier uses `foreign` to check
+that each side rejects an unrelated issuer.
+
+```bash
+# Ubuntu
+"$python" generate_credentials.py credentials
+"$python" generate_credentials.py foreign
+```
+
+```powershell
+# Windows
+& $python generate_credentials.py credentials
+& $python generate_credentials.py foreign
+```
+
+The generator refuses an existing destination. Each set uses separate
+issuers for the agent and client. Their signing keys are discarded.
+The credentials expire after 24 hours. Keep the files private. Commands
+running as this account can read both unencrypted keys, so run only
+trusted commands.
 
 | Directory | Identity | Trusts |
 | --- | --- | --- |
@@ -64,11 +98,10 @@ has full access. The client checks the issuing CA without matching the
 hostname. Confirm the assigned machine independently and keep that
 assignment stable. See [mutual TLS](configuration.md#mutual-tls).
 
-Paths below resolve relative to the configuration file. Port zero asks
-the OS for an available port.
+Save this as `agent.json` in the working directory. Paths resolve relative
+to that file. Port zero asks the OS for an available loopback port.
 
-```bash
-cat > agent.json <<'JSON'
+```json
 {
   "listen": "127.0.0.1:0",
   "state_dir": "state",
@@ -78,16 +111,16 @@ cat > agent.json <<'JSON'
     "client_ca": "credentials/agent/client-ca.crt"
   }
 }
-JSON
 ```
 
-## Start a temporary service
+## Start the agent and verify the installation
 
-Use sudo to create the unit. The agent and commands run as your user.
-Delegation lets the agent manage command trees. Without delegation,
-check [containment](configuration.md#command-containment) before
-proceeding. The weaker `process_group` mode requires an explicit choice
-and won't pass this check.
+### Ubuntu
+
+Use sudo to create the transient unit. The agent and commands run
+as your user. Delegation lets the agent manage command trees. The
+weaker [process group mode](configuration.md#command-containment)
+won't pass this check.
 
 ```bash
 unit="$(basename "$PWD").service"
@@ -95,46 +128,55 @@ sudo systemd-run --collect --unit="$unit" --uid="$(id -u)" \
   --property=Type=exec --property=Restart=no \
   --property=Delegate=yes --property=KillMode=process \
   -- "$PWD/remote-agent" serve --config "$PWD/agent.json"
-
-timeout 15 sh -ec 'until test -s state/agent/listen.json; do sleep 0.1; done'
-systemctl show "$unit" -p ActiveState -p MainPID -p Delegate -p KillMode
-cat state/agent/listen.json
+pid=$(systemctl show "$unit" -p MainPID --value)
+"$python" verify_installation.py --version "$version" --pid "$pid"
 ```
 
-Expect `active`, `Delegate=yes` and `KillMode=process`. Check that
-`MainPID` matches `pid` in the file. The file survives shutdown, so start
-with empty state and check the authenticated start time too. For startup
-errors, inspect `sudo journalctl -u "$unit"` and `state/agent/`.
+Inspect `sudo journalctl -u "$unit"` and `state/agent/` for startup errors.
+After verification, check `systemd-cgls --unit="$unit"` for the agent
+alone, then run `sudo systemctl stop "$unit"`. Expect
+`systemctl is-active "$unit"` to report `inactive` with a nonzero status.
 
-## Run and recover a command
+### Windows
 
-```bash
-.venv/bin/python verify_installation.py --version "$version"
+Launch directly under the current account. The verifier compares the
+agent's reported identity with the launching account and requires job
+object containment.
+
+```powershell
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+$admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$agent = Start-Process -FilePath ".\$binary" -ArgumentList 'serve --config agent.json' -PassThru
+try {
+    & $python verify_installation.py --version $version --pid $agent.Id --user $identity.Name --elevated $admin.ToString()
+} finally {
+    if (!$agent.HasExited) { $agent.Kill() }
+    $agent.WaitForExit()
+}
 ```
 
-The verifier checks the installed wheel and serving version, start time,
-platform, user, mode, instance ID and readiness before submitting work.
-Here's the central call with the inspected instance and an open client.
+## Interpret the result
 
-```python
-request = StartRequest(
-    request_id=new_request_id(),
-    expected_instance_id=instance,
-    script="echo ready && echo diagnostic >&2",
-    timeout_seconds=15,
-)
-result = agent.processes.start(request, wait_seconds=10, include_output=True)
-```
+Look for **Installation verified**. The verifier matches the listener PID
+and authenticated start time, checks the installed and serving versions,
+platform, account, mode, instance and readiness. Both untrusted TLS
+connections must fail and a fresh connection with valid credentials
+must succeed.
 
-Expect zero exit status, `ready` on stdout and `diagnostic` on stderr.
-The verifier checks both complete streams and confirms cleanup.
+1. The first command exits zero with `ready` on stdout and `diagnostic`
+   on stderr. Both roles share a machine, so the agent can run the
+   controller's Python executable by its absolute path.
+2. The second command appends a line to a new file, sleeps four seconds
+   and prints `recovered`. A one-second client read timeout is intentional.
+   Before replay the verifier checks for one line and records the listed
+   process ID. Repeating the original request must return that same ID
+   with the expected result and still only one line.
 
-The **second** command appends a line to a new file, sleeps four seconds
-and prints `recovered`. A one-second client read timeout is intentional.
-The agent keeps working. Before repeating the request, the verifier
-checks for one line and records the listed process ID. It then repeats
-the original request and checks the same ID, result, single line and
-readiness. Look for **Installation verified**.
+Linux requires confirmed cgroup cleanup. Windows has no per-command
+cleanup field. On either OS, runners can survive the agent. Check for
+remaining processes from this directory before deleting it. If a check
+failed, keep state until work has settled or discard the disposable host.
 
 In a [controller](../python/README.md), save the original request before
 sending it. If you know the process ID, look it up directly. To recover
@@ -142,19 +184,18 @@ an ambiguous submission, keep the original request and instance ID
 unchanged. A refusal cannot rule out earlier execution. After removal or
 expiry the record can no longer prevent a second execution.
 
-## Stop and clean up
+## Verify a release in Actions
 
-`KillMode=process` allows runners to survive the agent. Check
-`systemd-cgls --unit="$unit"` for the agent alone before stopping.
-If verification failed, inspect outstanding work first. Keep the state
-until work has settled or discard the whole disposable machine.
+Run [Verify installation](../.github/workflows/verify-installation.yml)
+from `main` with an explicit stable tag.
 
 ```bash
-sudo systemctl stop "$unit"
-systemctl is-active "$unit"
+gh workflow run verify-installation.yml -R bhilton/remote-agent --ref main -f tag=v0.1.3
 ```
 
-Expect `inactive` with a nonzero status. The transient unit may already
-have been collected. Leave the directory and delete only the private
-work directory you created, including keys, state and output. For a
-persistent service, follow the [configuration reference](configuration.md).
+Check all three job summaries. The workflow tests a published binary
+and wheel on Ubuntu x86-64 and Windows Server 2022 with Python 3.14,
+and Ubuntu ARM64 with Python 3.15. The examples come from the selected
+main commit so you can exercise an earlier release with updated checks.
+Record both the tag and verifier revision when reporting a result.
+Hosted Windows coverage leaves Windows 10 qualification open.
