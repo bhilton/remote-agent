@@ -210,6 +210,13 @@ def _connection_failure(cause: OSError) -> exceptions.NewConnectionError:
             exceptions.ProtocolError("lost", ConnectionResetError()),
             AgentConnectionError,
         ),
+        (
+            exceptions.ProtocolError(
+                "Connection aborted.",
+                ConnectionAbortedError(10053, "connection aborted"),
+            ),
+            AgentConnectionError,
+        ),
         (ConnectionAbortedError(), AgentConnectionError),
         (BrokenPipeError(), AgentConnectionError),
         (exceptions.ProtocolError("lost", TimeoutError()), AgentTimeoutError),
