@@ -230,8 +230,9 @@ M10.2a qualifies those exact files on a native host. M10.2b shares one
 assembly across the hosted matrix. M10.3a queues main builds and combines
 required CI results in `check`. M10.3b publishes the same files on main.
 The [developer commands](#developer-commands) cover local checks and
-shared Linux CI steps. Next, rehearse installation and verify the operator
-guide in M10.4, then [review the remaining documentation](#documentation-review).
+shared Linux CI steps. M10.4a verified the [installation guide](installation.md)
+on Ubuntu ARM64. Next, repeat it on hosted targets in M10.4b, then
+[review the remaining documentation](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -658,10 +659,12 @@ Until it exists a controller learns of a restart by asking the agent.
   Python combinations, with independent integrity checks after transfer.
 - [x] **M10.3a** Queue main builds and require a single CI result.
 - [x] **M10.3b** Publish and retain the qualified files through release CI.
-- [ ] **M10.4** Rehearse a clean installation from a published release.
-  Follow the README without a checkout. Verify the agent and wheel pin,
-  configure mutual TLS, run a command from Python, collect its result
-  and recover after a lost reply. Document the tested path for operators.
+- [x] **M10.4a** [Rehearse a clean installation](experiments/2026-12-installation.md)
+  on Ubuntu ARM64 without a checkout. Verify the published agent and
+  wheel pin, mutual TLS, output and recovery after a lost reply.
+- [ ] **M10.4b** Repeat the operator checks against a published release
+  in a manually triggered workflow on Linux x86-64, Linux ARM64 and
+  Windows x86-64.
 - macOS: what is weaker there, documented (PLAT-2).
 - License (Q20).
 

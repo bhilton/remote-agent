@@ -600,6 +600,21 @@ Enable immutable releases so a published pin continues to identify
 the same bytes. Deployments with retained state still require the
 [compatibility checklist](../state-compatibility.md).
 
+### Clean installation (M10.4a)
+
+Provide two standalone examples alongside the guide. Generate short-lived
+credentials locally with the installed client's cryptography dependency.
+Use separate ephemeral issuers for each direction of trust and discard
+their signing keys. Shared example keys would authorize other installations.
+Keep this evaluation setup separate from production provisioning and
+from the six release assets.
+
+Exercise the installed public API against a temporary delegated Linux
+service on loopback. A short client read timeout loses a real submission
+reply. Observe the process and a separate execution marker before repeating
+the identical request against the same instance. A successful repeat alone
+could have started the command for the first time.
+
 ## Alternatives considered
 
 - A generated binding still needs custom streaming and recovery semantics.

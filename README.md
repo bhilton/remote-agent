@@ -14,6 +14,10 @@ The [Python client](python/README.md) inspects an HTTPS agent and checks
 its version. The [example controller](examples/controller/README.md)
 also runs commands, transfers files and follows logs.
 
+[Try a published release on Ubuntu ARM64](docs/installation.md) to
+install both components, run a command and recover a lost reply without
+a checkout.
+
 ## Development
 
 On Linux and macOS, run `make` at the repository root to list the
