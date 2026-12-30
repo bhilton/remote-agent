@@ -195,6 +195,7 @@ func controllerCases(t *testing.T, python, mode string) {
 		t.Helper()
 		mark := filepath.Join(t.TempDir(), "ran")
 		_, msg := run(t, dir, steps("mark:"+mark), 2)
+		t.Logf("CONTROLLER %s", msg)
 		if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("expected no command marker: %v", err)
 		}
@@ -236,16 +237,36 @@ func controllerCases(t *testing.T, python, mode string) {
 		})
 		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
 	})
-	t.Run("untrusted-client", func(t *testing.T) {
-		other := issue(t, s.agentCA, "other", x509.ExtKeyUsageClientAuth, 0)
-		putPEM(t, s.dir, "client.crt", other.PEM)
-		putPEM(t, s.dir, "client.key", other.KeyPEM)
-		// Windows can deliver the server's reset before the TLS alert.
-		// Check that the same agent accepts a valid client immediately afterwards.
-		refused(t, filepath.Join(t.TempDir(), "results"), "tls", "connectionreseterror")
-		s.config(t)
-		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
-	})
+	for range 20 {
+		t.Run("untrusted-client", func(t *testing.T) {
+			before := list(t, a, client.ProcessFilter{})
+			first := len(startupLogLines(t, a))
+			other := issue(t, s.agentCA, "other", x509.ExtKeyUsageClientAuth, 0)
+			putPEM(t, s.dir, "client.crt", other.PEM)
+			putPEM(t, s.dir, "client.key", other.KeyPEM)
+			// Windows can deliver the server's reset before the TLS alert.
+			// Check that the same agent accepts a valid client immediately afterwards.
+			refused(t, filepath.Join(t.TempDir(), "results"), "tls", "connectionreseterror")
+			after := list(t, a, client.ProcessFilter{})
+			requireIDs(t, "history", after, before...)
+			rejected := 0
+			for _, line := range startupLogLines(t, a)[first:] {
+				msg, _ := line["msg"].(string)
+				if strings.Contains(msg, "TLS handshake error") {
+					t.Logf("SERVER %s", msg)
+					if strings.Contains(msg, "certificate") {
+						rejected++
+					}
+				}
+			}
+			if rejected == 0 {
+				t.Error("missing certificate rejection")
+			}
+			t.Logf("PROBE history=%d->%d rejected=%d", len(before), len(after), rejected)
+			s.config(t)
+			run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
+		})
+	}
 	t.Run("expired-agent", func(t *testing.T) {
 		// A valid certificate is needed for the harness readiness check.
 		expired := issue(t, s.agentCA, "expired", x509.ExtKeyUsageServerAuth, -2*time.Hour)
