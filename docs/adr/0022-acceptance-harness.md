@@ -319,6 +319,16 @@ builds compete for the same runners. GitHub allows up to 100 waiting
 runs. Queue order follows arrival at the concurrency group and can
 differ from commit order.
 
+**Developer commands (QA-1, PLAT-2).** Keep a single Makefile at the
+repository root. Share the Go formatting and release tooling checks
+with Linux CI. Keep the mixed-platform jobs independent of Make so
+Windows needs no extra tooling and each project retains its own result.
+
+Check Python projects separately because test modules can share a
+name. Serialize their commands because uv manages one environment
+for the workspace. Keep release assembly outside ordinary development
+checks because it requires the files of a clean commit.
+
 **Where it runs.**
 - On every change, hosted CI runs the suite on Ubuntu 24.04 (x86-64 and
   ARM64) and on Windows, and cross-builds every target.

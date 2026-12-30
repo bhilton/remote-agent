@@ -696,6 +696,11 @@ natively on each operating system, on a developer machine and in hosted CI:
 on Linux and Windows for every change. On macOS it runs on the developer's
 machine, and hosted CI builds and vets that target.
 
+On Linux and macOS, run `make check` during development and `make all`
+to include race detection and installed-wheel integration. Both accept
+uncommitted changes. Release assembly tests run separately from a clean
+checkout (QA-1, PLAT-2, [ADR 0022](adr/0022-acceptance-harness.md)).
+
 The CI job `check` requires all development, assembly, qualification
 and shipped-code vulnerability checks to succeed (QA-1, OPS-2,
 [ADR 0022](adr/0022-acceptance-harness.md)). Queue pushes to main so

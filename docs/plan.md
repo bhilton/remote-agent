@@ -229,9 +229,9 @@ M10.1 assembles and validates a local [release candidate](release.md).
 M10.2a qualifies those exact files on a native host. M10.2b shares one
 assembly across the hosted matrix. M10.3a queues main builds and combines
 required CI results in `check`. M10.3b publishes the same files on main.
-Next, [standardize developer commands](#developer-commands) before the
-M10.4 installation rehearsal. Use that rehearsal to verify the operator
-guide, then [review the remaining documentation](#documentation-review).
+The [developer commands](#developer-commands) cover local checks and
+shared Linux CI steps. Next, rehearse installation and verify the operator
+guide in M10.4, then [review the remaining documentation](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -667,11 +667,11 @@ Until it exists a controller learns of a restart by asking the agent.
 
 ### Developer commands
 
-- [ ] Add a root Makefile with discoverable targets for building,
+- [x] Add a root Makefile with discoverable targets for building,
   formatting, checking, testing, race detection and installed-wheel
   integration on Linux and macOS. Keep checks usable without rewriting
   sources. Explain prerequisites and which checks need a clean checkout.
-- [ ] Use the same targets for equivalent Linux CI steps. Preserve the
+- [x] Use the same targets for equivalent Linux CI steps. Preserve the
   existing coverage and Python version selection. Keep Windows commands
   independent of Make. Leave runner setup, privileged tests, release
   qualification and publication in the workflow.

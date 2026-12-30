@@ -329,5 +329,7 @@ environment and run `go test -count=1 -run '^TestPythonClient$' ../../acceptance
 The harness installs the wheel in a fresh environment for both the client
 and the example. It builds the agent and a test command and provisions
 temporary credentials. Set `UV_PYTHON` to select the interpreter for all steps.
-Where Make is available, `make help` lists shortcuts and `make all` runs
-the checks and integration exercise.
+
+On Linux and macOS, run [`make all` from the repository root](../../README.md#development)
+for the full development checks, or `make integration` for the installed
+wheel exercise alone.

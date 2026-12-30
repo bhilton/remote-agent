@@ -289,7 +289,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   share event fixtures (ADR 0055). Run the [example checks](examples/workload/README.md)
   with Go available so the Python tests can build the real executor.
 - `examples/controller/`: Python 3.14+ consumer of the client and HTTPS
-  contract (ADR 0045). Run `make all` there or use its README. Use
+  contract (ADR 0045). Run `make all` at the repository root or follow
+  the example README for controller-only checks. Use
   public client operations except for the single-response inspection
   helper, which preserves unknown fields (ADR 0054).
 - Keep Linux REL-4 tests opt-in on disposable hosts. Install the shipped
