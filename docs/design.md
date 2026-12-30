@@ -683,6 +683,12 @@ credentials, verify the serving instance and readiness, then demonstrate
 command output and recovery of a retained submission after a lost reply
 (OPS-1, OPS-2, OPS-8, PROC-2, SEC-4, SEC-5, SEC-7, SEC-8, QA-1, ADR 0054).
 
+Repeat the installation manually on hosted Linux x86-64, Linux ARM64
+and Windows x86-64 runners. Record the selected release and the source
+revision of the examples separately. Verify both directions of mutual
+TLS, the launched identity and platform-specific teardown (PLAT-1,
+SEC-5, SEC-7, OPS-1, OPS-8, QA-1, ADR 0054).
+
 The [example controller](../examples/controller/README.md) uses the
 client's inspection, command operations, finite output
 and HTTPS setup. Its CLI requires

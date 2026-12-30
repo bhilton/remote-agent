@@ -615,6 +615,22 @@ reply. Observe the process and a separate execution marker before repeating
 the identical request against the same instance. A successful repeat alone
 could have started the command for the first time.
 
+### Hosted installation (M10.4b)
+
+Dispatch a separate read-only workflow from main for one explicit stable
+release tag. Test the attested native binary and wheel with freshly resolved
+dependencies on each release target. Fetch just the standalone examples
+from the workflow commit so fixes to the verification procedure can be
+applied to an earlier release. Report both revisions. The normal CI matrix
+qualifies candidates before publication. This exercise checks the operator
+path after publication without a source checkout or a workspace lock.
+
+Use native launch and teardown around the same public client checks.
+Use the local Python interpreter for the commands because both roles
+share one machine. Require confirmed cgroup cleanup on Linux. Windows
+reports job object containment without a per-command cleanup field.
+Check for surviving runners before removing the private directory.
+
 ## Alternatives considered
 
 - A generated binding still needs custom streaming and recovery semantics.
