@@ -238,7 +238,8 @@ DOC-2a covers [deployment and initial readiness](operations.md).
 DOC-2b covers [maintenance](operations.md#maintain-the-agent) and
 [troubleshooting](operations.md#troubleshoot-the-agent).
 DOC-3a covers the [first Python command and recovery](../python/README.md#run-a-command).
-Next, review Python file transfers, streaming and evidence in [DOC-3b](#documentation-review).
+DOC-3b covers [file transfers, streaming and evidence](../python/README.md#choose-an-evidence-collection-method).
+Next, review workload integration in [DOC-3c](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -704,7 +705,7 @@ Check references before moving or removing material.
   and removal, storage limits, evidence loss, troubleshooting and recovery.
 - [x] **DOC-3a — First Python command and recovery.** Install the published
   wheel, check the target and [recover after worker loss](../python/README.md#recover-after-worker-termination).
-- [ ] **DOC-3b — Files, streaming and evidence.** Review client recipes for
+- [x] **DOC-3b — Files, streaming and evidence.** Review client recipes for
   transfers, live output and logs. Distinguish example controller policy
   from client guarantees.
 - [ ] **DOC-3c — Workload integration.** Review the workload example, event
