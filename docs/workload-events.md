@@ -111,10 +111,12 @@ attempt files and the process record for the caller to manage.
 
 ### Live evidence collection
 
-The installed-wheel test exercises the internal collector directly.
-It opens a follow request for a missing file, saves a prefix, stops
-following and then drains the remaining bytes. The same writer handles
-both phases. A record split at the handoff is final if its newline
+The installed-wheel test opens a follow request for a missing file.
+After the observer saves part of a measurement, a TCP relay drops
+the connection. The observer resumes from its cursor and completes
+the measurement live. It then stops following partway through another
+record and drains the remaining bytes. One writer handles both phases.
+A record split at the handoff is final if its newline
 arrives in the drain. A recovered cursor preserves byte position within
 this run. It cannot recover a controller that has lost its local state.
 
@@ -188,7 +190,13 @@ integration without introducing a workflow language or a new agent API.
 
 ### Qualification against a real agent
 
-| Scenario | What Q87.6 should verify |
+The recovery cases keep one Python controller alive. During agent
+replacement a helper writes the measurement while the agent is down.
+The controller verifies the new instance on the same boot and looks up
+the original process before allowing it to finish. This requires live
+recovery even when the final drain could retrieve all the same bytes.
+
+| Scenario | Qualification criteria |
 | --- | --- |
 | Normal completion | The framework observes progress before exit and receives the final measurement and artifact. |
 | Stream interruption | Disconnect partway through a record. Resume from the committed cursor and verify the assembled result has no gaps or duplicate measurements. |

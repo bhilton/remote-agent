@@ -3,12 +3,12 @@
 import sys
 from dataclasses import replace
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 import remote_agent
 from callbacks import LiveWindow
 from disconnect import Device, Transition
-from framework import Progress, Workload, WorkloadEvent, decode
+from framework import Measurement, Progress, Workload, WorkloadEvent, decode
 from observer import Observer
 from remote import RemoteResult, _run_prepared, run_remote
 from remote_agent import (
@@ -20,35 +20,65 @@ from remote_agent import (
 )
 
 
+def installed_client(url: str, credentials: Path) -> Client:
+    """Use the installed wheel and the harness's mutual TLS credentials."""
+    assert Path(remote_agent.__file__).is_relative_to(sys.prefix)
+    return Client(
+        url,
+        ca=credentials / "agent-ca.crt",
+        cert=credentials / "client.crt",
+        key=credentials / "client.key",
+    )
+
+
 def _handoff(client: Client, target: Path, local: Path) -> None:
-    """Finish a split record after retiring the live reader."""
+    """Complete one split record live after a disconnect and another in the drain."""
     work = Workload("fixture", 3, 10)
     raw = Path("testdata/success.jsonl").read_bytes()
     lines = raw.splitlines(keepends=True)
-    prefix = lines[0] + lines[1] + lines[2][:12]
+    prefix = b"".join(lines[:4]) + lines[4][:24]
+    resumed = b"".join(lines[:5]) + lines[5][:12]
     path = target / "events.jsonl"
     saved = local / "events.jsonl"
     local.mkdir()
+
+    def receive_through(expected: bytes) -> None:
+        while observer.offset < len(expected):
+            if not observer.receive(deadline):
+                raise AssertionError("live data unavailable") from observer.live_error
+        assert saved.read_bytes() == expected
+
     with Observer(client, work, path, saved) as observer:
         deadline = monotonic() + 15
         observer.follow(deadline)
         # This harness owns both sides. Append in place to retain file identity.
         path.write_bytes(prefix)
-        while observer.offset < len(prefix):
-            if not observer.receive(deadline):
-                raise AssertionError("live prefix unavailable") from observer.live_error
-        assert saved.read_bytes() == prefix
-        assert [e.sequence for e in observer.events] == [1, 2]
+        # receive returns after the cursor and partial line have been saved.
+        receive_through(prefix)
+        assert [e.sequence for e in observer.events] == [1, 2, 3, 4]
         assert observer.events[1].payload == Progress(3, 3)
+        (local / "cut").touch()
+        while not (local / "cut-done").exists():
+            assert monotonic() < deadline, "relay did not confirm disconnect"
+            sleep(0.02)
+        with path.open("ab") as stream:
+            stream.write(resumed[len(prefix) :])
+        receive_through(resumed)
+        assert len(observer.events) == 5
+        assert isinstance(observer.events[4].payload, Measurement)
+        assert observer.events[4].phase == "live"
         observer.stop()
         with path.open("ab") as stream:
-            stream.write(raw[len(prefix) :])
+            stream.write(raw[len(resumed) :])
         complete = observer.drain(monotonic() + 15)
         assert complete
         assert observer.live_error is None
         assert [e.sequence for e in observer.events] == list(range(1, 9))
         assert all(e.attempt_id == work.attempt_id for e in observer.events)
-        assert [e.phase for e in observer.events] == ["live"] * 2 + ["final"] * 6
+        assert [e.phase for e in observer.events] == ["live"] * 5 + ["final"] * 3
+        assert [e.payload for e in observer.events] == list(
+            decode([raw], work.attempt_id)
+        )
     assert saved.read_bytes() == raw
 
 
@@ -148,20 +178,14 @@ def _gate(client: Client, root: Path, steps: list[str]) -> None:
 
 def main() -> None:
     """Check one native deployment and its independent local evidence."""
-    url, directory, binary, scratch, *steps = sys.argv[1:]
-    assert Path(remote_agent.__file__).is_relative_to(sys.prefix)
+    url, directory, binary, scratch, relay, *steps = sys.argv[1:]
     root = Path(directory)
     target = Path(scratch) / "target root"
     target.mkdir()
     local = Path(scratch) / "collected evidence"
     description = Path("workload.json")
     work = Workload.load(description)
-    with Client(
-        url,
-        ca=root / "agent-ca.crt",
-        cert=root / "client.crt",
-        key=root / "client.key",
-    ) as client:
+    with installed_client(url, root) as client:
         info = client.inspect()
         boot, containment = info.boot_mode, info.process_containment
         assert boot and containment
@@ -207,7 +231,10 @@ def main() -> None:
         data = (local / "artifacts/data.bin").read_bytes()
         assert data == bytes(range(256)) * 32768
         _gate(client, Path(scratch), steps)
-        _handoff(client, target, Path(scratch) / "handoff")
+        # Only observation goes through the relay. Inspect the agent directly.
+        with installed_client(relay, root) as reader:
+            _handoff(reader, target, Path(scratch) / "handoff")
+        assert client.inspect().instance_id == info.instance_id
 
 
 if __name__ == "__main__":

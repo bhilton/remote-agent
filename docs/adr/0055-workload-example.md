@@ -90,6 +90,21 @@ window when claiming its one pending marker. Close that window on
 completion, loss of control or expiry, before reconciliation or final
 collection. A write already claimed may still take effect (ADR 0056).
 
+### Qualifying live recovery (Q87.6b)
+
+Final collection can conceal a failed live reconnect. Require a live
+measurement after each disruption. Cut only the connection after the
+observer commits part of a record. Keep the same observer and decoder
+through reconnection and the handoff to final collection.
+
+For agent replacement, require an acknowledged submission and live
+progress before stopping the agent. Let the original command write
+a measurement during downtime. Only its live delivery after replacement
+can authorize the helper to finish. Check the serving instance, boot
+and original process, then recheck the live window before release.
+Keep the original execution deadline. The controller retains its state
+throughout both cases.
+
 ## Alternatives considered
 
 - Independent live and final downloads would require reconciling two

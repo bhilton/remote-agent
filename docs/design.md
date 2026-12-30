@@ -619,6 +619,11 @@ separately and finish all callback work before returning. A live event
 alone cannot authorize a control write (LOG-2 to LOG-4, FILE-1, CONN-4,
 QA-1, ADRs 0055 and 0056).
 
+Qualify live recovery separately for a lost connection and replacement
+of the serving agent. Keep the controller running. Verify progress
+during agent downtime and delivery after reconnection while the same
+command is still running (LOG-3, REL-4, PROC-2, QA-1).
+
 Use the installed client for standalone transfers (FILE-1, FILE-2,
 ADRs 0045 and 0054). Keep recovery and local publication in the
 controller. Allow a request-specific read timeout for `files.checksum`
