@@ -69,6 +69,11 @@ def qualify(candidate: Path, version: str, digest: str) -> None:
     ).split()
     if (system, arch) not in release.TARGETS:
         raise ValueError(f"unsupported qualification host: {system}/{arch}")
+    expected = os.environ.get("RELEASE_EXPECTED_TARGET")
+    if expected is not None and expected != f"{system}/{arch}":
+        raise ValueError(
+            f"qualification host mismatch: got {system}/{arch}, want {expected}"
+        )
     commit = release.revision()
     with TemporaryDirectory() as temp:
         stage = Path(temp)

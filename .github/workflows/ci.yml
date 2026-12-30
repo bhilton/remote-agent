@@ -39,19 +39,23 @@ jobs:
     strategy:
       # One failing system must not hide whether the others pass.
       fail-fast: false
-      matrix:
+      matrix: &platforms
         include:
           - name: Ubuntu 24.04 x86-64
             runner: ubuntu-24.04
+            target: linux/amd64
             python: "3.14"
           - name: Ubuntu 24.04 ARM64
             runner: ubuntu-24.04-arm
+            target: linux/arm64
             python: "3.15"
           - name: Windows
             runner: windows-latest
+            target: windows/amd64
             python: "3.15"
           - name: Windows Server 2022
             runner: windows-2022
+            target: windows/amd64
             python: "3.14"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,14 +111,6 @@ jobs:
         env:
           CGO_ENABLED: "1"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      # Each assembly cross-builds all three release targets.
-      - name: Check release assembly
-        if: matrix.runner == 'ubuntu-24.04'
-        run: |
-          uv run --locked --project python ruff format --check scripts
-          uv run --locked --project python ruff check scripts
-          uv run --locked --project python mypy scripts
-          uv run --locked --project python pytest scripts
       - name: Check the Python controller
         shell: bash
         working-directory: examples/controller
@@ -157,6 +153,93 @@ jobs:
         run: go test -count=1 -v -run TestIDDoesNotChangeWhenTheClockIsSet ./internal/boot
         env:
           REMOTE_AGENT_TEST_SET_CLOCK: "1"
+
+  assemble:
+    name: Assemble release candidate
+    runs-on: ubuntu-24.04
+    env:
+      UV_PYTHON: "3.14"
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+      revision: ${{ steps.build.outputs.revision }}
+      digest: ${{ steps.build.outputs.digest }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Each assembly cross-builds all three release targets.
+      - name: Check release assembly
+        run: |
+          uv run --locked --project python ruff format --check scripts
+          uv run --locked --project python ruff check scripts
+          uv run --locked --project python mypy scripts
+          uv run --locked --project python pytest scripts
+      # The negative tests replace binaries. Assemble a fresh candidate for transfer.
+      - name: Build release candidate
+        id: build
+        run: |
+          version="0.0.0rc$GITHUB_RUN_NUMBER"
+          uv run --locked --project python scripts/build_release.py --version "$version" --output "$RUNNER_TEMP/candidate"
+          digest=$(sha256sum "$RUNNER_TEMP/candidate/SHA256SUMS")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate
+          if-no-files-found: error
+          retention-days: 3
+
+  qualify:
+    name: Qualify release on ${{ matrix.name }} with Python ${{ matrix.python }}
+    needs: assemble
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    env:
+      VERSION: ${{ needs.assemble.outputs.version }}
+      DIGEST: ${{ needs.assemble.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # A retried job may have a different attempt number. An empty ID
+      # would download every artifact instead of the producer's candidate.
+      - name: Check producer outputs
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.assemble.outputs.artifact-id }}
+          REVISION: ${{ needs.assemble.outputs.revision }}
+        run: |
+          [[ $ARTIFACT_ID =~ ^[1-9][0-9]*$ ]] || exit 1
+          [[ $REVISION == "$GITHUB_SHA" && $REVISION == "$(git rev-parse HEAD)" ]] || exit 1
+          [[ $VERSION == "0.0.0rc$GITHUB_RUN_NUMBER" ]] || exit 1
+          [[ $DIGEST =~ ^[0-9a-f]{64}$ ]] || exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+      - name: Qualify the downloaded candidate
+        shell: bash
+        env:
+          RELEASE_EXPECTED_TARGET: ${{ matrix.target }}
+          RELEASE_EXPECTED_PYTHON: ${{ matrix.python }}
+        run: |
+          uv run --no-project --python "$RELEASE_EXPECTED_PYTHON" scripts/qualify_release.py \
+            --candidate "$RUNNER_TEMP/candidate" --version "$VERSION" --checksums-sha256 "$DIGEST"
 
   # gofmt reads every Go file whatever its build tags say, so one run on one
   # machine covers every target.

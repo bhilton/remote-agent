@@ -825,6 +825,12 @@ def main() -> None:
         )
     if sys.argv[1] == "--check-version":
         _, _, pin, wheel = sys.argv
+        expected = os.environ.get("RELEASE_EXPECTED_PYTHON")
+        actual = ".".join(map(str, sys.version_info[:2]))
+        if expected is not None and actual != expected:
+            raise SystemExit(
+                f"candidate Python mismatch: got {actual}, want {expected}"
+            )
         if installed != pin:
             raise SystemExit(
                 f"candidate wheel mismatch: installed {installed}, want {pin}"

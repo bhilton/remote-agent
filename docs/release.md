@@ -82,3 +82,16 @@ and supplied files stay unchanged.
 A pass covers the host and interpreter used. Repeat with the same files
 on each required platform before distribution. macOS can assemble
 candidates but has no release executable to qualify.
+
+## Hosted qualification
+
+On pull requests and pushes to main, CI transfers one candidate to all
+four Linux and Windows test jobs in the qualification matrix. Each job
+checks the downloaded files against the producer's digest and pin, the
+native target against the matrix and the Python version in the new
+wheel environment. Development tests run independently.
+
+Rerun an individual qualification job to retry with the same files.
+CI retains the artifact for three days. If it has expired, rerun the
+whole workflow to build and qualify a fresh candidate. These runs
+do not publish a release.

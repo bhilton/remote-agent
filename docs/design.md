@@ -670,6 +670,9 @@ Qualify a private copy against an independently supplied checksum digest
 and pin. Check the installed package before starting work, the serving
 version and platform on every start and the results of the required
 integration cases (QA-1, OPS-2, ADR 0054).
+Hosted CI qualifies one assembly across the development test matrix.
+Each job verifies the expected native target and the Python minor version
+inside the installed wheel environment (QA-1, OPS-2, ADR 0054).
 The example uses the client's inspection, command operations, finite output
 and HTTPS setup. Its CLI requires
 a serving instance ID and reports the complete inspection document from
