@@ -99,13 +99,27 @@ the end is status 416 with the code `offset_out_of_range` and
 
 **Writing.** `PUT /v1/files/content` creates or replaces a file with the
 request body. The agent writes the body to a temporary file in the same
-directory, named `.<name>.upload-<random>`, flushes it to disk and renames
-it to the path. A reader finds the old file or the new one, never a part.
+directory, flushes it to disk and renames it to the path.
+A reader finds the old file or the new one, never a part.
 Failure before the rename leaves the destination unchanged. After the
 rename, the metadata lookup can fail or the reply can be lost (Q83).
 Retry only with identical bytes and options while controlling the
 destination, since a retry replaces any intervening write. A retry can
 return 200 after the first attempt created the file.
+
+Keep temporary names short so even a destination at the filesystem's
+name limit can be uploaded. On Unix use `.0-upload-<random>` or
+`.1-upload-<random>`. On Windows use a digit (0 or 1), seven random
+uppercase base32 characters and `.UPL`. This fits the 8.3 format so
+Windows need not generate a second name that could expose the upload.
+
+Choose the digit before creating the file. For a missing destination,
+avoid its leading digit after ignoring leading dots and spaces. For a
+dangling link, follow the chain to avoid the missing target's digit.
+Otherwise even an empty temporary file could appear through the link.
+Exclusive creation protects existing entries, including the link itself.
+The controller must keep the destination and link chain stable during
+the upload.
 
 The optional `mode` sets the permission bits. Without it a replaced file
 keeps its bits and a
@@ -335,7 +349,7 @@ file can still rename and remove it while the agent delivers it.
   create a file in the directory. A file cannot be replaced in a directory
   where the account may write the file but not create one.
 - A temporary upload file is left behind when the agent is killed during an
-  upload. Its name starts with a dot and tells what it is.
+  upload. Its name alone cannot distinguish it from a user file.
 - Content that was damaged on the way replaces the file before anyone
   notices. The client that compares the checksum in the answer notices then,
   and uploads again.

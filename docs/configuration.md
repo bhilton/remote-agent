@@ -345,10 +345,12 @@ The agent writes outside the state location only what a client asks it to:
 the files and directories of file requests, at the paths the client names.
 
 While a file is uploaded, its content is in a file in the same directory
-named `.<name>.upload-<random>`. The agent renames it to the path when the
-upload is complete and removes it when the upload fails. One that stays
-behind is left from an agent that was killed during the upload; nothing
-removes it ([ADR 0032](adr/0032-file-access.md)).
+with a short name such as `.0-upload-123456` on Unix or `1ABCDEFG.UPL`
+on Windows. The agent renames it to the requested path when the upload
+is complete and removes it on failure. Killing the agent during an upload
+can leave a temporary file behind. The agent leaves these files alone
+because ordinary files can have the same naming pattern
+([ADR 0032](adr/0032-file-access.md)).
 
 Following files writes nothing. What a client has received is recorded in
 the cursor that the client holds ([ADR 0033](adr/0033-following-files.md)).

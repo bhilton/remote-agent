@@ -2,13 +2,16 @@ package acceptance
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -25,6 +28,9 @@ func TestFileIsWrittenReadAndRemoved(t *testing.T) {
 
 func fileIsWrittenReadAndRemoved(t *testing.T, mode agentMode) {
 	agent := mode.start(t)
+	t.Run("long-name", func(t *testing.T) {
+		checkLongUploadName(t, agent)
+	})
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "report.txt")
 
@@ -77,6 +83,31 @@ func fileIsWrittenReadAndRemoved(t *testing.T, mode agentMode) {
 	_, err = agent.Client.StatFile(ctx, path)
 	requireErrorCode(t, err, http.StatusNotFound, "file_not_found")
 	requireErrorCode(t, agent.Client.RemoveFile(ctx, path, false), http.StatusNotFound, "file_not_found")
+}
+
+func checkLongUploadName(t *testing.T, agent *Agent) {
+	// A valid destination can leave too little room to extend its name
+	// with a temporary suffix. Check the filesystem independently first.
+	path := filepath.Join(t.TempDir(), strings.Repeat("a", 250))
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		const nameTooLong = syscall.Errno(206) // Windows ERROR_FILENAME_EXCED_RANGE
+		if errors.Is(err, syscall.ENAMETOOLONG) || (runtime.GOOS == "windows" && errors.Is(err, nameTooLong)) {
+			t.Skipf("filesystem cannot create the destination: %v", err)
+		}
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for i, body := range []string{"first", "replacement"} {
+		written, created := upload(t, agent, path, body, client.WriteFileOptions{})
+		if created != (i == 0) || written.Path != path || written.Size != int64(len(body)) || written.SHA256 != sumOf(body) {
+			t.Fatalf("upload %d returned %+v (created %v)", i, written, created)
+		}
+		if got := download(t, agent, path, 0); got != body {
+			t.Fatalf("download got %q, want %q", got, body)
+		}
+	}
 }
 
 // TestUploadCreatesParents checks that one upload can populate a new tree
