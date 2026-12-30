@@ -88,8 +88,8 @@ The design is in `docs/design.md`, and decisions are recorded in
 - `docs/design.md`: requirements, settled architecture points, open questions.
 - `docs/adr/`: one record per decision. A "proposed" record is not yet agreed.
 - `docs/architecture.md` explains command supervision and recovery.
-- `docs/api.md` remains a draft. Use `api/openapi.yaml` for shipped endpoints
-  and accepted ADRs for design decisions.
+- `docs/api.md` guides HTTP clients through execution, recovery and streaming.
+  Use `api/openapi.yaml` for the shipped contract and accepted ADRs for decisions.
 - `docs/configuration.md`: reference for the command line, every setting and
   the files the agent writes. Update it in the same change as a setting.
 - `docs/plan.md`: milestones, in build order.

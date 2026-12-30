@@ -117,7 +117,8 @@ for the [client](python/README.md#development),
 
 ## Project documentation
 
-- [Go client](client/client.go) and [HTTP API contract](api/openapi.yaml)
+- [Go client](client/client.go), [HTTP integration guide](docs/api.md) and
+  [OpenAPI contract](api/openapi.yaml)
 - [Project requirements](docs/design.md), [roadmap](docs/plan.md) and
   [architecture decisions](docs/adr/)
 - [Dependency maintenance](docs/dependencies.md) and
