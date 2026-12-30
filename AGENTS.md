@@ -87,9 +87,9 @@ The design is in `docs/design.md`, and decisions are recorded in
 ## Where things are
 - `docs/design.md`: requirements, settled architecture points, open questions.
 - `docs/adr/`: one record per decision. A "proposed" record is not yet agreed.
-- `docs/architecture.md` and `docs/api.md`: drafts under review. Do not treat
-  them as decided until the matching ADR is accepted. For endpoints that
-  exist, `api/openapi.yaml` is the reference.
+- `docs/architecture.md` explains command supervision and recovery.
+- `docs/api.md` remains a draft. Use `api/openapi.yaml` for shipped endpoints
+  and accepted ADRs for design decisions.
 - `docs/configuration.md`: reference for the command line, every setting and
   the files the agent writes. Update it in the same change as a setting.
 - `docs/plan.md`: milestones, in build order.
@@ -125,8 +125,8 @@ The design is in `docs/design.md`, and decisions are recorded in
   role: starts one command and records what happened), `detach` (starts a
   runner so that it outlives the agent, ADR 0025), `tracker` (what the agent
   does with processes: start, repeat, list, wait, output, stop, settle,
-  remove). The agent keeps no process state in memory; `tracker` reads the
-  records on every request.
+  remove). Disk records establish process history. In memory, `tracker`
+  indexes requests, tracks launches and protects recovery decisions.
 - Bind commands to the inspected serving instance at construction. Never
   fill in or refresh the ID on a retry, even in the harness. Recovery of a
   retained request depends on its original fingerprint (ADR 0053).

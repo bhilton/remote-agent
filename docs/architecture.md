@@ -1,185 +1,182 @@
-# Architecture
+# How the agent supervises a command
 
-> **Draft for review.** Nothing here is decided until it moves into an ADR.
-> Decisions already made are linked.
+A controller can lose its connection just after a test starts. The agent
+can even restart while the test runs. The command can continue because
+a separate **runner** supervises it, and the next agent can read the
+same process records. A reboot ends execution. Recovery then depends on
+which records survived.
 
-## 1. One binary, three roles
-| Role | Started by | Lives for | Job |
-|---|---|---|---|
-| **agent** | the host's startup mechanism, or the Windows launcher | until stopped | Serves the API, reads state from disk, reads, writes and follows files, sends the startup notification |
-| **runner** | the agent, one per tracked process | the life of that process | Starts the command, waits for it, enforces the deadline, stops it, records the outcome ([ADR 0009](adr/0009-per-process-runner.md)) |
-| **self-check** | the agent, during an update | a few seconds | Proves that a new version can run on this machine |
+## Responsibilities and identity
 
-The Windows launcher is a separate small binary
-([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
+The [system overview](../README.md#how-it-works) shows the controller and
+target. The controller assigns work, keeps the job record and decides
+whether another execution is authorized. The target runs the same binary
+for serving requests and supervising commands.
 
-## 2. Process lifecycle
-States: `accepted` → `running` → `finished`.
+- **Serving agent.** Answers requests, admits commands, launches runners
+  and reconciles their records. It holds `agent.lock` for its lifetime so
+  only one agent owns a [state directory](adr/0049-state-ownership.md).
+- **Runner.** Supervises one command, enforces its deadline and records
+  what happened. It holds that process's `runner.lock` independently.
+  [Detachment](adr/0025-detaching-the-runner.md) keeps the runner from
+  inheriting the agent lock, so a replacement agent can take over.
 
-A finished process has one outcome:
+The controller needs several identities to recover a lost reply.
 
-| Outcome | Meaning | Exit status known |
-|---|---|---|
-| `exited` | Ended by itself | yes |
-| `stopped` | Stopped at a client's request | yes, if it exited within the grace period |
-| `timed_out` | Passed its deadline and was stopped | yes, if it exited within the grace period |
-| `interrupted` | The system rebooted, or the runner was lost. The command may or may not have been started. | no |
-| `start_failed` | The command could not be started, so it did not run | no |
+| Identity | What it establishes | Limit |
+| --- | --- | --- |
+| Target assignment | Which machine the scheduler assigned to the job | A shared certificate issuer or reused address can lead to another machine. |
+| `boot_id` | An operating system boot, when available | A service restart or resume from hibernation can leave it unchanged. |
+| `instance_id` | One serving agent lifetime | Restarting the agent changes it even on the same boot. |
+| `request_id` | The controller's intended submission | Duplicate detection depends on retaining the request. Anonymous starts have no such protection. |
+| Process `id` | The agent's record of an accepted command | This ID belongs to the retained history. The OS can reuse a numeric PID. |
 
-Starting a process:
-1. The agent assigns an ID, writes the request to disk and flushes it
-   ([ADR 0027](adr/0027-start-requests.md)).
-2. The agent starts a runner, detached from the agent's own lifetime
-   ([ADR 0025](adr/0025-detaching-the-runner.md)), and answers the client.
-3. The runner takes the runner lock, opens the output files, starts the
-   command and records its process ID and start time.
-4. The runner waits. When the command exits, the runner stops any processes
-   the command left behind, unless told to keep them. It then records the
-   outcome and exits too.
-5. The agent, which waits for each runner it started, answers the clients
-   that wait for the process ([ADR 0028](adr/0028-output-by-offset.md)). If
-   the runner ended without recording an outcome, the agent records one in
-   `verdict.json` ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+Verify the assignment independently and keep it stable through recovery.
+Every trusted client can act with the agent account's privileges. The
+framework coordinates [parallel tasks and device access](../python/README.md#manage-deadlines-and-parallel-tasks).
 
-## 3. State on disk
-State lives on the operating system volume by default
-([ADR 0010](adr/0010-storage-layout.md)).
+## Command lifetime
 
-```
-state/
-  processes/
-    <process-id>/
-      request.json     written once by the agent
-      script.sh|.bat   the command text when given as a script, written once by the agent
-      runner.lock      locked by the runner for as long as it lives
-      runner.ndjson    appended by the runner: started, stopping, killed, finished
-      runner.log       what the runner printed about its own problems; normally empty
-      control/         requests from the agent to the runner, one file each
-      verdict.json     written by the agent only when the runner could not finish
-      stdout.log       written directly by the process
-      stderr.log       written directly by the process
-  agent/
-    listen.json        address, process ID and start time of the serving agent
-    updates.ndjson     history of update attempts
-    log/               the agent's own log, one or more files per agent start
-```
+For new work, the controller inspects the assigned agent and binds the
+request to that [serving instance](adr/0053-serving-instance-identity.md).
+After validation the agent resolves unambiguous retained request IDs
+first. Matching content identifies the existing process even after an
+agent restart. Conflicting content cannot start a second command.
 
-`listen.json` is described in [ADR 0022](adr/0022-acceptance-harness.md) and
-the log in [ADR 0020](adr/0020-agent-log.md).
+New execution requires a complete request index, the expected instance
+and available containment. On Linux the agent also checks for abandoned
+command cgroups at admission. A refusal covers only that attempt.
+**A replay can be the first execution** if the
+original request never arrived. Removal or expiry can also free an ID
+while the original agent is still serving. Keep the original instance
+on replay. If authorization has expired, [observe without submitting](../python/README.md#recover-a-lost-response).
 
-Rules:
-- Each file has exactly one writer.
-- `request.json` and every line of `runner.ndjson` are flushed to disk when
-  written. These are a handful of small writes per process.
-- Output files are never flushed by the agent
-  ([ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)).
-- The agent asks a runner to act by creating a file in `control/`. The runner
-  looks for it four times a second. This needs no socket, works on every
-  platform and survives an agent restart
-  ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
-- Every record carries a format version. Runners and agents of different
-  versions must read each other's records
-  ([ADR 0009](adr/0009-per-process-runner.md)).
+The agent publishes the request on disk before launching a runner.
+The diagram follows one accepted command through alternative events.
+It assumes readable retained state and a runner that survives an agent
+restart.
 
-## 4. Agent startup
-1. Read the boot identity of this boot
-   ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
-2. For every process without an outcome, try to take its runner lock
-   ([ADR 0029](adr/0029-runner-lock-and-control-files.md)):
-   - the lock is held: the runner is alive, and the process is picked up;
-   - the lock is free and the request record names another boot: write
-     `verdict.json` with `interrupted` (reason: reboot);
-   - the lock is free, same boot: write `verdict.json` with `interrupted`
-     (reason: runner lost), whether or not a start is on record. The runner
-     records the start after it starts the command, so a missing record
-     does not show that the command did not run.
-3. Apply the age limit to old finished processes (OPS-6,
-   [ADR 0030](adr/0030-removing-processes.md)).
-4. Start serving, then write `listen.json`.
-5. Run the startup command, then send the startup notification, retrying
-   until it is delivered (CONN-2, CONN-3).
-
-Steps 1 to 4 are built. The request record of a process holds the boot
-identity of the boot it was accepted in, so the agent needs no record of its
-own previous start. Step 2 is repeated whenever the agent reads a process
-that it did not start itself, because a runner can be lost at any time.
-
-Resuming from hibernation is not a new boot, so processes that survived it
-are picked up.
-
-## 5. Stopping a process
-See [ADR 0014](adr/0014-stopping-a-process.md).
-
-The runner enforces deadlines by itself, so a deadline still applies while the
-agent is down.
-
-A stop request and the deadline are about the command. Once the command has
-ended by itself, the runner looks for neither: what the command left behind
-is already being stopped, with the same grace period. The agent reports a
-stop request from the request it recorded, whether or not a runner took it
-up ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
-
-## 6. Following logs
-See [ADR 0033](adr/0033-following-files.md).
-
-- Process output and other log files are read and followed with the same
-  parameters ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md),
-  [ADR 0032](adr/0032-file-access.md)).
-- While a client follows, the agent looks at the files at a fixed interval:
-  four times a second for a request that follows several files, ten times a
-  second for a single file or captured output. It uses no operating system
-  file notifications. It does no work while nobody follows.
-- A follow request names files or patterns. Files that do not exist yet are
-  picked up when they appear (LOG-4).
-- A file is tracked by its identity on disk, not its name, and the agent
-  keeps it open. A rotated file is therefore read to its end, also when its
-  name already belongs to the new file. A failed read is reported once and
-  retried on the next pass unless the file is ending after rotation or
-  removal, in which case the agent gives it up.
-- Every read of a followed file begins at the last bytes that were
-  delivered and compares them with what the file holds there. A file that
-  differs was emptied and written again, which its size need not show; the
-  client is told, and the file is delivered from its start.
-- On Windows the agent opens every file it holds so that the owner of the
-  file can still rename and remove it.
-- The response carries a cursor after each group of events. After an
-  interruption the client sends the last cursor it has and receives what
-  came after it, once. The cursor holds the position in every file, and the
-  agent keeps no per-client state (LOG-3).
-- If a file that the cursor knew cannot be found any more, the response says
-  so rather than skipping silently.
-
-## 7. Self-update
-See [ADR 0013](adr/0013-self-update.md).
-
-```
-bin/
-  entry             fixed path used by the host's startup mechanism
-  current           small text file naming the current version
-  versions/
-    1.4.0/agent
-    1.5.0/agent
+```mermaid
+flowchart TD
+    A[Agent records request] --> B[Runner starts command]
+    B --> C{What happens next?}
+    C -->|Normal exit| F[Runner records outcome]
+    C -->|Connection lost| D[Runner continues supervision]
+    C -->|Agent restarts| E[New agent finds live runner]
+    E --> D
+    D -->|Command ends| F
+    C -->|Device reboots| G[Execution ends]
+    G --> H{Final outcome on disk?}
+    H -->|Yes| I[Preserve outcome]
+    H -->|No| J[Record interruption]
+    F -->|Later reboot| H
 ```
 
-The fixed entry starts the version named in `current`. `current` is changed
-only after the selected release reports readiness. Check for idle before
-handover and keep command admission closed until the switch commits or
-fallback restores the original release (ADR 0013).
+A process can go from `accepted` directly to `finished`. For example,
+launch can fail or a stop can take effect before the command starts.
+A recorded `start_failed` establishes that the command did not run.
+A missing start record cannot establish that. The runner starts the
+command **before** recording the start, so even an `accepted` record can
+belong to a command that ran.
 
-## 8. To validate in a prototype
-- Detaching runners from the agent on Windows 10 and when the operating
-  system stops the agent (Q47). Killing the agent, console events and job
-  objects are measured ([ADR 0025](adr/0025-detaching-the-runner.md)).
-- Stopping on Windows is measured on a hosted machine
-  ([ADR 0014](adr/0014-stopping-a-process.md)). Still to confirm on a real
-  one: Windows 10 itself and programs with windows in a desktop session
-  (Q52).
-- Handing the listening port from the old agent to the new one during an
-  update.
-- The fixed entry path on a volume without symbolic links.
-- Following on Windows 10 itself: whether a file that was removed while the
-  agent holds it keeps its name until the agent closes it
-  ([ADR 0033](adr/0033-following-files.md), Q54).
-- The boot identity source on Windows is measured on a hosted machine
-  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Still to confirm on
-  a real one: a standard user, hibernation and fast startup (Q52).
+### Stopping and cleanup
+
+The agent records a stop request in the process directory. The runner
+polls for it and enforces the command deadline even while the agent is
+down. The first stop request stands. The runner allows a grace period
+before forcing termination of remaining tracked processes.
+
+A stop can race a natural exit. If the command already ended by itself,
+a recorded stop leaves the outcome `exited` and the grace period for
+leftover children unchanged. Read the [outcome](adr/0031-stop-deadline-and-leftover-contract.md)
+to distinguish a natural exit, a client stop (`stopped`) and a deadline
+(`timed_out`).
+
+Containment determines which descendants the runner can reach. Windows
+uses a job object. Linux normally uses a delegated cgroup v2 subtree per
+command. A child can escape a process group by changing groups, so Linux
+never silently falls back to that weaker mechanism. Process groups are
+the default on macOS and in Linux developer mode. See
+[containment selection](adr/0051-linux-command-containment.md).
+
+On Linux, cgroup ownership is recorded before placement and can outlive
+process history. A finished command can still have `cleanup: unconfirmed`.
+With `leftover_children: keep`, a verified release after ordinary exit can
+leave helpers alive even after history removal. The agent blocks new
+commands when abandoned cgroup work may remain. Healthy concurrent commands and
+intentionally released helpers can coexist with readiness. The framework
+must still establish exclusive access before reusing a workspace.
+See [cleanup and recovery](adr/0052-linux-cgroup-recovery.md).
+
+## Restart and recovery
+
+The [process records](configuration.md#process-directories) are authoritative.
+The agent keeps a request index and coordinates launches and recovery in
+memory. Before serving, it checks containment, rebuilds the index, examines
+unfinished processes, checks outstanding cgroup ownership and applies
+retention to eligible history.
+
+A deliberately anonymous request is valid. If the agent cannot tell
+whether a retained request was anonymous or cannot recover its ID
+unambiguously, it blocks new commands until
+[repair and restart](operations.md#incomplete-request-recovery). Diagnostics,
+unambiguous repeat resolution and management of readable processes remain
+available. A readable request can reserve its ID even if the rest of the
+process cannot be loaded.
+
+The agent watches runners it launched. At startup and when reading an
+unfinished process inherited from another agent, it uses the
+[runner lock](adr/0029-runner-lock-and-control-files.md) to decide what
+it can record.
+
+1. Preserve a final outcome already on disk. A reboot cannot turn a
+   recorded exit into an interruption.
+2. If the runner holds the lock, continue observing it even if a boot
+   observation appears inconsistent. A failure to open or check the lock
+   leaves liveness uncertain.
+3. If the agent acquires the lock, reread the records under that lock.
+   The runner may have finished since the first read. If the process
+   remains unfinished, record `interrupted`. A delayed runner checks for
+   this verdict under the same lock and cannot launch the command afterward.
+
+Two known, different boot IDs support the reason `reboot`. With equal
+or unavailable boot IDs the agent reports `runner_lost` for a missing
+runner. A command can outlive a lost runner. Interruption leaves its
+effects uncertain. The agent never restarts the command automatically.
+A [rescue environment](recovery.md) with separate state cannot resolve
+the original request from its own history.
+
+In Ubuntu ARM64 tests, a [forced reboot](experiments/2026-12-ubuntu-rel2.md)
+left an interruption with reason `reboot`. During an
+[orderly reboot](experiments/2026-12-ubuntu-graceful.md) the runner recorded
+`exited` with code 143 before shutdown. The exit code alone cannot tell
+the controller what caused the exit.
+
+## Evidence and observation
+
+The runner synchronously flushes journal events, including the outcome.
+A reader can see a complete entry before its flush returns, and the flush
+can fail. An observed result can therefore be lost to a power failure.
+The command writes captured output directly to files. Output and diagnostic
+logs are [best effort](adr/0004-evidence-is-best-effort-on-disk.md).
+A [full volume](experiments/2026-12-ubuntu-full-state.md#measurement) can
+lose bytes even when the exit code survives. Save the outcome and evidence
+independently on the controller.
+
+| Live observation | Resume from | When the stream ends |
+| --- | --- | --- |
+| Captured stdout or stderr | Payload bytes saved for that process and stream | Normally after the process finishes and the agent sends through the file end it observes. |
+| A single file with `follow=true` | Byte offset after checking the file still matches | No normal end. Detected truncation, replacement or removal breaks the stream. |
+| Multiple files or patterns via `/v1/follow` | Opaque cursor saved with each event batch | Continuous following has no normal end. A finite collection can drain the available events. |
+
+The agent polls while a client follows. For multi-file observation it
+tracks open files by identity through rotation. A file that comes and
+goes between checks can escape observation. Comparing up to the last 256
+delivered bytes can reveal a rewrite but cannot detect every earlier
+edit. The controller records gaps and saves each cursor with the data
+it retained. See [observation limits](adr/0033-following-files.md) and
+[Python collection recipes](../python/README.md#choose-an-evidence-collection-method).
+
+The [Windows launcher](plan.md#remaining-machine-and-launcher-work),
+[self-update](plan.md#m8-self-update) and [startup notification](plan.md#m9-startup-notification)
+are planned work.

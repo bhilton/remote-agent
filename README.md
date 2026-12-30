@@ -57,6 +57,8 @@ independently. See [mutual TLS](docs/configuration.md#mutual-tls).
 
 The framework decides whether to run a command again. Collect output
 before the agent [removes old process records](docs/configuration.md#the-file).
+See [how the agent supervises a command](docs/architecture.md) for the
+lifetime diagram and how the agent recovers an unfinished process.
 
 ## Using the Python client
 
