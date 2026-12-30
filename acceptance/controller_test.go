@@ -190,20 +190,22 @@ func controllerCases(t *testing.T, python, mode string) {
 			}
 		})
 	}
-	// Python also exits with status 2 when it cannot open the script.
-	refused := func(t *testing.T, dir string, reasons ...string) {
+	failed := func(t *testing.T, dir string) ([]byte, string) {
 		t.Helper()
 		mark := filepath.Join(t.TempDir(), "ran")
-		_, msg := run(t, dir, steps("mark:"+mark), 2)
+		out, msg := run(t, dir, steps("mark:"+mark), 2)
 		if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("expected no command marker: %v", err)
 		}
-		for _, reason := range reasons {
-			if strings.Contains(strings.ToLower(msg), reason) {
-				return
-			}
+		return out, msg
+	}
+	// Python also exits with status 2 when it cannot open the script.
+	refused := func(t *testing.T, dir, reason string) {
+		t.Helper()
+		_, msg := failed(t, dir)
+		if !strings.Contains(strings.ToLower(msg), reason) {
+			t.Errorf("want %q in diagnostic, got %q", reason, msg)
 		}
-		t.Errorf("want one of %q in diagnostic, got %q", reasons, msg)
 	}
 	t.Run("existing", func(t *testing.T) { refused(t, t.TempDir(), "exist") })
 	for _, tc := range []struct {
@@ -237,12 +239,16 @@ func controllerCases(t *testing.T, python, mode string) {
 		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
 	})
 	t.Run("untrusted-client", func(t *testing.T) {
+		before := list(t, a, client.ProcessFilter{})
 		other := issue(t, s.agentCA, "other", x509.ExtKeyUsageClientAuth, 0)
 		putPEM(t, s.dir, "client.crt", other.PEM)
 		putPEM(t, s.dir, "client.key", other.KeyPEM)
-		// Windows can deliver the server's reset before the TLS alert.
+		out, msg := failed(t, filepath.Join(t.TempDir(), "results"))
+		requireIDs(t, "processes after untrusted submission", list(t, a, client.ProcessFilter{}), before...)
+		if len(out) != 0 || !untrustedSubmission(msg, a.InstanceID) {
+			t.Errorf("expected uncertain submission after client rejection, got stdout %q, stderr %q", out, msg)
+		}
 		// Check that the same agent accepts a valid client immediately afterwards.
-		refused(t, filepath.Join(t.TempDir(), "results"), "tls", "connectionreseterror")
 		s.config(t)
 		run(t, filepath.Join(t.TempDir(), "results"), steps("exit:0"), 0)
 	})
@@ -253,4 +259,17 @@ func controllerCases(t *testing.T, python, mode string) {
 		putPEM(t, s.dir, "agent.key", expired.KeyPEM)
 		refused(t, filepath.Join(t.TempDir(), "results"), "tls")
 	})
+}
+
+// A TLS 1.3 write can fail before the client reads the rejection alert.
+// Check the final diagnosis because earlier retries can fail differently.
+func untrustedSubmission(msg, instanceID string) bool {
+	msg = strings.TrimSpace(msg)
+	final := msg[strings.LastIndexByte(msg, '\n')+1:]
+	request, reason, _ := strings.Cut(final, " expected_instance_id="+instanceID+": ")
+	requestID, hasRequest := strings.CutPrefix(request, "request_id=")
+	return strings.Contains(msg, "Submission outcome unknown") && strings.Contains(msg, "Reconcile") &&
+		hasRequest && requestID != "" &&
+		(strings.HasPrefix(reason, "TLS failure:") ||
+			strings.HasPrefix(reason, "submission recovery timeout: agent connection failed"))
 }
