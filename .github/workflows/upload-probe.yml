@@ -1,0 +1,20 @@
+name: Upload alias probe
+on:
+  push:
+    branches: [codex/validate-upload-names]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -v -run '^TestUploadAliases$' ./internal/files
+      - run: go test -count=1 -v -run '^TestFileIsWrittenReadAndRemoved$/./long-name' ./acceptance
