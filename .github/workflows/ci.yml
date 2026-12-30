@@ -31,6 +31,8 @@ env:
   # makes a step fail if cgo becomes necessary. The race detector step turns
   # it back on for itself (ADR 0024).
   CGO_ENABLED: "0"
+  # Root Go module tags cannot advance to v2 without a module path change.
+  RELEASE_PATTERN: '^[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 jobs:
   test:
@@ -170,6 +172,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+      - name: Determine the release version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: semver
+        uses: PaulHatch/semantic-version@5ae1354e589c5a67345fb2c6e65b025ff676d7c7 # v6.0.7
+        with:
+          tag_prefix: v
+          major_pattern: '(MAJOR)'
+          minor_pattern: '(MINOR)'
+          bump_each_commit: true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -184,11 +197,17 @@ jobs:
       # The negative tests replace binaries. Assemble a fresh candidate for transfer.
       - name: Build release candidate
         id: build
+        env:
+          VERSION: ${{ steps.semver.outputs.version }}
         run: |
-          version="0.0.0rc$GITHUB_RUN_NUMBER"
-          uv run --locked --project python scripts/build_release.py --version "$version" --output "$RUNNER_TEMP/candidate"
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            VERSION="0.0.0rc$GITHUB_RUN_NUMBER"
+          else
+            [[ $VERSION =~ $RELEASE_PATTERN ]] || exit 1
+          fi
+          uv run --locked --project python scripts/build_release.py --version "$VERSION" --output "$RUNNER_TEMP/candidate"
           digest=$(sha256sum "$RUNNER_TEMP/candidate/SHA256SUMS")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -206,7 +225,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: *platforms
-    env:
+    env: &candidate
       VERSION: ${{ needs.assemble.outputs.version }}
       DIGEST: ${{ needs.assemble.outputs.digest }}
     steps:
@@ -219,7 +238,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # A retried job may have a different attempt number. An empty ID
       # would download every artifact instead of the producer's candidate.
-      - name: Check producer outputs
+      - &check-producer
+        name: Check producer outputs
         shell: bash
         env:
           ARTIFACT_ID: ${{ needs.assemble.outputs.artifact-id }}
@@ -227,9 +247,14 @@ jobs:
         run: |
           [[ $ARTIFACT_ID =~ ^[1-9][0-9]*$ ]] || exit 1
           [[ $REVISION == "$GITHUB_SHA" && $REVISION == "$(git rev-parse HEAD)" ]] || exit 1
-          [[ $VERSION == "0.0.0rc$GITHUB_RUN_NUMBER" ]] || exit 1
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            [[ $VERSION == "0.0.0rc$GITHUB_RUN_NUMBER" ]] || exit 1
+          else
+            [[ $VERSION =~ $RELEASE_PATTERN ]] || exit 1
+          fi
           [[ $DIGEST =~ ^[0-9a-f]{64}$ ]] || exit 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - &download-candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.assemble.outputs.artifact-id }}
           merge-multiple: true
@@ -369,3 +394,28 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$RESULTS"
+
+  publish:
+    name: Publish qualified release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [assemble, check]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env: *candidate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - *check-producer
+      - *download-candidate
+      - name: Tag and publish the downloaded candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv run --no-project --python 3.14 scripts/publish_release.py \
+            --candidate "$RUNNER_TEMP/candidate" --version "$VERSION" --checksums-sha256 "$DIGEST"
