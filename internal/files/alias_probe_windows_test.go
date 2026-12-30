@@ -2,6 +2,7 @@ package files
 
 import (
 	"golang.org/x/sys/windows"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,4 +43,41 @@ func TestUploadAliases(t *testing.T) {
 		}
 	}
 	t.Logf("distinct short aliases observed: %d of 84", aliases)
+}
+
+type probeLinkReader struct {
+	t     *testing.T
+	path  string
+	first bool
+}
+
+func (r *probeLinkReader) Read(p []byte) (int, error) {
+	if !r.first {
+		r.first = true
+		return copy(p, "first"), nil
+	}
+	data, err := os.ReadFile(r.path)
+	r.t.Logf("during upload: read=%q absent=%t err=%T", string(data), os.IsNotExist(err), err)
+	if err != nil && !os.IsNotExist(err) {
+		r.t.Fatal(err)
+	}
+	return 0, io.EOF
+}
+func TestLinkAliasObservation(t *testing.T) {
+	for _, target := range []string{"0-UPLO~1", "1-UPLO~1", "missing.conf"} {
+		t.Run(target, func(t *testing.T) {
+			link := filepath.Join(t.TempDir(), "app.conf")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(link); !os.IsNotExist(err) {
+				t.Fatal("not initially dangling", err)
+			}
+			if _, err := Write(link, &probeLinkReader{t: t, path: link}, WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			requireRegular(t, link)
+			requireContent(t, link, "first")
+		})
+	}
 }
