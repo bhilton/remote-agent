@@ -242,7 +242,8 @@ DOC-3b covers [file transfers, streaming and evidence](../python/README.md#choos
 DOC-3c covers [workload integration](workload-events.md).
 DOC-4a covers [command supervision and recovery](architecture.md).
 DOC-4b covers [HTTP integration](api.md).
-Next, review contributor guidance in [DOC-5](#documentation-review).
+DOC-5a covers [development and testing](../README.md#development).
+Next, review dependency and release guidance in [DOC-5b](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -719,9 +720,13 @@ Check references before moving or removing material.
 - [x] **DOC-4b — HTTP integration.** Show command execution, lost reply
   recovery and stream checkpoints in the [HTTP guide](api.md). Keep
   [OpenAPI](../api/openapi.yaml) authoritative for shipped endpoints.
-- [ ] **DOC-5 — Contributing.** Verify build, test, dependency and release
-  instructions. Review nested guides, fixture notes and coding agent
-  instructions against the commands and conventions they describe.
+- [x] **DOC-5a — Development and testing.** Verify local commands, the
+  [portable suite](../acceptance/bundle/README.md) and the readers for
+  [historical fixtures](state-compatibility.md).
+- [ ] **DOC-5b — Maintenance.** Verify dependency review and release
+  procedures against the scripts and hosted workflows.
+- [ ] **DOC-5c — Coding agents.** Review agent instructions and skills
+  against the development workflow and project conventions.
 - [ ] **DOC-6 — Requirements and history.** Consolidate status summaries,
   reconcile open questions and retire resolved checklists. Preserve
   unique decisions, measurements and reproduction steps.
