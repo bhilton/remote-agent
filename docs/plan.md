@@ -220,8 +220,9 @@ standalone workload locally and evaluates its evidence. Q87.5a.2a deploys
 and supervises it remotely and collects final evidence. Q87.5a.2b.1
 follows workload evidence through the handoff to final collection.
 Q87.5a.2b.2 delivers ordered callbacks. Q87.5a.2c simulates a planned
-disconnect with a real acknowledgment write. Next, qualify the client
-in Q87.6.
+disconnect with a real acknowledgment write. Q87.6a checks the installed
+client's operation coverage, concurrency and worker isolation. Next,
+qualify recovery in Q87.6b and failure reporting in Q87.6c.
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. Resolve M7.19 before
 implementing M7.20. The [review tracker](framework-api-review.md) records
@@ -549,16 +550,18 @@ policies and exercise each migrated workflow against real agents.
   and recovery with a simulated outage. Cover denial, late or repeated
   requests, ambiguous acknowledgment and worker loss. Keep scheduling
   and power controls outside the agent (Q100, ADR 0056, QA-1).
-- [ ] **Q87.6 — Qualify the client.** Document usage. Verify wheel
-  coverage of all 18 current
-  [HTTP operations](../api/openapi.yaml), including those outside the
-  example (QA-1). Check that waits and open streams leave inspection and
-  stop available on the same client. Terminate one worker abruptly and
-  verify sibling clients continue and remote work stays tracked (CONN-4).
-  Run the [workload scenarios](workload-events.md#qualification-against-a-real-agent)
-  against a real agent. Verify recovery after disconnection and agent
-  restart, independent timeout handling, and reporting of crashes and
-  incomplete evidence (LOG-3, REL-4, PROC-2, PROC-5, PROC-6).
+- [x] **Q87.6a — Qualify the installed client.** Document worker lifetime,
+  map the [HTTP operations](../api/openapi.yaml) to installed-wheel cases
+  and check the mapping for drift (QA-1). Verify inspection and stop
+  during waits and open streams on one client. Terminate a worker abruptly
+  and verify sibling clients continue and remote work stays tracked (CONN-4).
+- [ ] **Q87.6b — Qualify workload recovery.** Exercise the
+  [workload scenarios](workload-events.md#qualification-against-a-real-agent)
+  for normal completion, stream interruption and agent restart against
+  a real agent (LOG-3, REL-4, PROC-2).
+- [ ] **Q87.6c — Qualify workload failure reporting.** Exercise independent
+  deadlines, crashes and incomplete evidence against a real agent
+  (PROC-2, PROC-5, PROC-6).
 
 ### Remaining machine and launcher work
 

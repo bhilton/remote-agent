@@ -57,8 +57,6 @@ with Client(
 Each inspection sends one `GET /v1/agent` without retries or redirects.
 The default connect and read inactivity timeouts are 15 and 30 seconds.
 Both must be positive and at most `threading.TIMEOUT_MAX` seconds.
-Share a client between threads in one process. Create a new
-one in each worker. Use a context manager or call `close()` when done.
 
 `AgentInfo` is an immutable snapshot. Version, OS and architecture allow
 identification even when older agents lack other fields. Missing
@@ -71,6 +69,33 @@ execution. Before new work, check the intended environment, a nonempty
 `require_version` compares strings exactly and makes no request. The
 development version cannot distinguish builds. The framework supplies
 its pin explicitly and decides how to handle a mismatch.
+
+## Share a client within a worker
+
+Create a synchronous `Client` inside each worker process. Never pass a
+client, connection or pool between processes. While one thread waits or
+reads a stream, another can call `inspect()` or `processes.stop()` on
+the same client. Give each stream one reader. Use `with` blocks to close
+streams before the client. Closing the client may leave a call blocked.
+
+```mermaid
+flowchart LR
+    A[Worker A client] -->|start and observe| P[Tracked command]
+    A -->|report process ID| C[Controller]
+    C -->|recover by ID| B[Worker B client]
+    B -->|get or stop| P
+```
+
+Before submission, save the request ID, inspected instance ID and exact
+command inputs outside the worker so you can [recover a lost response](#recover-a-lost-response).
+Report the process ID as soon as it arrives, before waiting or streaming.
+For early handoff, omit `wait_seconds` on `start()`. Requests and process
+snapshots contain read-only mappings that cannot be pickled. Pass plain
+values such as `process.id` and `dict(process.labels)`.
+
+Neither losing a worker nor closing a client stops a tracked command.
+A sibling can continue its own work and use the saved ID on the same
+assigned target to check the outcome or explicitly request a stop.
 
 ## Inspect files and available space
 
@@ -298,16 +323,11 @@ A finished process can still have unconfirmed cleanup.
 
 | Setting | Effect |
 | --- | --- |
+| Controller task deadline | Bound the whole task on the controller's clock, including retries and collection. |
 | `StartRequest.timeout_seconds` | Agent deadline measured from command start. Omit for no deadline. |
 | `start` and `get` with `wait_seconds` | Wait once for 0–3600 whole seconds. Omit for an immediate snapshot. |
 | `wait(process_id, timeout_seconds=20)` | One bounded lookup. An unfinished process keeps running. |
-| `Client.read_timeout` | Socket inactivity limit. Allow room for the requested wait and network delays. |
-
-Closing the client leaves the command running. Bound the overall task on
-the controller's clock independently of the target and any wait loop.
-Keep requests and snapshots inside the worker. Their read-only mappings
-cannot be pickled. Return the process ID and the result fields your
-parent process needs, copying labels with `dict(process.labels)`.
+| `Client.connect_timeout` and `Client.read_timeout` | Limit connection setup and read inactivity respectively. Allow room for the requested wait and network delays. |
 
 By default both streams are captured separately. Check `process.stdout`
 and `process.stderr` independently, even when the command succeeded.
@@ -580,7 +600,7 @@ and instance ID. Once you have the process ID, use it for lookup.
 
 ## Development
 
-The package and example share the repository's `uv.lock`. Run these
+The package and both examples share the repository's `uv.lock`. Run these
 checks from `python/` with `UV_PYTHON` set to the desired minor version.
 
 ```sh
@@ -590,13 +610,16 @@ uv run --locked mypy .
 uv run --locked pytest
 ```
 
-Set `PYTHON_CLIENT_INTEGRATION=1` and run
-`go test -count=1 -run '^TestPythonClient$' ../acceptance` to build
-and install the wheel outside the checkout. The test type-checks a
-consumer and compares its live inspections to the Go client's results
-before and after agent replacement. It also checks file metadata, space,
-checksums, verified uploads, resumed reads, archive collection, log baselines,
-continuous following through disconnect and rotation, directory operations, command
-execution, replay, waiting, output, deadlines, an untrusted CA and an unavailable agent. The
-[example controller](../examples/controller/README.md)
-then runs its HTTPS workflows using the same installed wheel.
+From the repository root, run both acceptance checks.
+
+```sh
+go test -run '^TestPythonOperationCoverage$' ./acceptance
+PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$' ./acceptance
+```
+
+[`TestPythonOperationCoverage`](../acceptance/python_client_test.go)
+compares the declared mapping of public calls and [consumer](tests/consumer.py)
+scenarios with the OpenAPI operation IDs. To verify behavior,
+`TestPythonClient` installs the wheel outside the checkout, type-checks
+the consumer and runs the consumer and both examples against real agents
+with that wheel. Use `-count=1` because Go's test cache misses Python changes.

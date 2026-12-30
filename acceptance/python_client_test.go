@@ -11,9 +11,67 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
 )
+
+// TestPythonOperationCoverage checks declared coverage in python/tests/consumer.py.
+// TestPythonClient exercises the behavior against the installed wheel.
+func TestPythonOperationCoverage(t *testing.T) {
+	covers(t, "QA-1", "ADR 0054")
+	coverage := map[string]struct{ calls, scenarios string }{
+		"getAgent":         {"inspect", "inspect"},
+		"startProcess":     {"processes.start", "_commands"},
+		"listProcesses":    {"processes.list", "_manage"},
+		"getProcess":       {"processes.get, processes.wait", "_commands"},
+		"deleteProcess":    {"processes.remove", "_manage"},
+		"stopProcess":      {"processes.stop", "_manage"},
+		"getProcessStdout": {"processes.stdout, processes.follow_stdout", "_output, _live_output"},
+		"getProcessStderr": {"processes.stderr, processes.follow_stderr", "_commands, _live_output"},
+		"readFile":         {"files.read", "_read_file"},
+		"writeFile":        {"files.write", "_write_file"},
+		"statFile":         {"files.stat", "_files"},
+		"filesystemSpace":  {"files.space", "_files"},
+		"listFiles":        {"files.list", "_directories"},
+		"checksumFile":     {"files.checksum", "_files"},
+		"archiveFiles":     {"files.archive", "_archive"},
+		"makeDirectory":    {"files.mkdir", "_directories"},
+		"deleteFile":       {"files.remove", "_directories"},
+		"followFiles":      {"logs.baseline, logs.collect, logs.follow", "_logs, _live_logs"},
+	}
+
+	doc, err := openapi3.NewLoader().LoadFromFile(filepath.Join(contractRoot, "api", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]string)
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			route := method + " " + path
+			id := op.OperationID
+			if strings.TrimSpace(id) == "" {
+				t.Errorf("%s has no operationId", route)
+				continue
+			}
+			if first, ok := seen[id]; ok {
+				t.Errorf("%s and %s share operationId %q", first, route, id)
+			}
+			seen[id] = route
+			entry := coverage[id]
+			if strings.TrimSpace(entry.calls) == "" || strings.TrimSpace(entry.scenarios) == "" {
+				t.Errorf("%s (%s) needs a Python client call and consumer scenario", route, id)
+			}
+		}
+	}
+	for id := range coverage {
+		if _, ok := seen[id]; !ok {
+			t.Errorf("Python coverage names unknown operationId %q", id)
+		}
+	}
+}
 
 // TestPythonClient exercises one installed wheel directly and through both examples.
 func TestPythonClient(t *testing.T) {
@@ -87,6 +145,11 @@ func pythonConsumer(t *testing.T, python, consumer string) {
 		if len(saved) == 0 {
 			t.Fatal("missing retained command identity")
 		}
+	})
+	t.Run("workers", func(t *testing.T) {
+		covers(t, "CONN-4", "PROC-2", "PROC-5", "LOG-1", "ADR 0054")
+		args := append([]string{"-I", consumer, a.BaseURL, s.dir, "workers"}, steps()...)
+		runPythonCommand(t, dir, python, args...)
 	})
 	runPythonCommand(t, dir, python, "-I", consumer, a.BaseURL, s.dir, "untrusted")
 	a.Kill()

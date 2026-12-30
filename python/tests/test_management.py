@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from enum import Enum
 from io import BytesIO
-from threading import Barrier
+from threading import Event
 from typing import Any
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
@@ -225,20 +225,29 @@ def test_exit_during_stop(client: Client, send: MagicMock, status: int) -> None:
 
 
 def test_stop_during_wait(client: Client, send: MagicMock) -> None:
-    """A wait and a stop on the same client must both enter the transport."""
-    pending = Barrier(2, timeout=5)
+    """Inspection and stop must finish while the wait reply is still pending."""
+    waiting = Event()
+    release = Event()
 
     def reply(method: str, path: str, **kwargs: object) -> HTTPResponse:
-        pending.wait()
+        if path == "/v1/agent":
+            return _reply({"version": "1", "os": "linux", "arch": "arm64"})
         if method == "POST":
             return _reply({**_PROCESS, "stop": _STOP}, 202)
+        waiting.set()
+        assert release.wait(timeout=5), "inspection or stop blocked behind wait"
         return _reply(_PROCESS)
 
     send.side_effect = reply
     with ThreadPoolExecutor(max_workers=1) as executor:
         wait = executor.submit(client.processes.wait, "p")
-        assert client.processes.stop("p").stop
-        assert wait.result().stop is None
+        try:
+            assert waiting.wait(timeout=5)
+            assert client.inspect().version == "1"
+            assert client.processes.stop("p").stop
+        finally:
+            release.set()
+        assert wait.result(timeout=5).stop is None
 
 
 def test_remove(client: Client, send: MagicMock) -> None:

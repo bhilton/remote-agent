@@ -554,6 +554,16 @@ binary and checksum without requiring package repository access.
 
 Exercise the installed wheel through the example and independently
 cover operations outside its workflows against the
-[HTTP contract](../../api/openapi.yaml). Test type information from a
-clean consumer environment. The [plan](../plan.md#supported-python-client)
+[HTTP contract](../../api/openapi.yaml). Compare the declared Python
+coverage with OpenAPI operation IDs so a contract change prompts review.
+The mapping identifies the public calls and consumer scenarios. Only
+executing the installed wheel tests their behavior. Test type information
+from a clean consumer environment.
+
+Use a gated command to prove a shared client can inspect and stop
+while submission waits for completion. Terminate a disposable Python
+worker inside a live stream without running cleanup. Verify the surviving
+worker can keep reading its own stream and reconcile the abandoned
+command by ID. This exercises client lifetime independently of the
+framework's choice of process manager. The [plan](../plan.md#supported-python-client)
 tracks delivery. This decision defines no new agent endpoints.

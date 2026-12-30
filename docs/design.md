@@ -532,10 +532,12 @@ questions before building on the affected operation.
 The [Python client](../python/README.md) supports typed, synchronous
 inspection over mutual TLS, explicit version checks and structured
 errors. Identification requires version, OS and architecture. Missing
-readiness observations remain unknown. Planned operations include
-live streams with byte offsets and opaque cursors ([ADR 0054](adr/0054-python-client.md)).
-Threads may share a client within a worker process. Losing a worker leaves its remote
-commands tracked and other clients able to manage them. The caller
+readiness observations remain unknown. The client streams live output
+and follows logs with byte offsets and opaque cursors ([ADR 0054](adr/0054-python-client.md)).
+Threads may share a client within a worker process. Inspection and stop
+remain available during waits and open streams. Losing a worker leaves
+its remote commands tracked and sibling clients able to continue their
+own work and manage those commands (CONN-4). The caller
 controls connection reuse, timeouts and retries. An explicit replay
 keeps the immutable request and its inspected instance ID.
 The client distinguishes transient communication failures from malformed
