@@ -482,10 +482,9 @@ Settled so far:
   or removal
   ([ADR 0033](adr/0033-following-files.md)).
 
-Drafts for review, not yet decided:
-- [architecture.md](architecture.md): roles, process lifecycle, state on disk,
-  startup, stopping, log following and self-update.
-- [api.md](api.md): the `/v1` API surface and the startup notification.
+[Command supervision and recovery](architecture.md) explains how the
+agent implements these decisions. The [HTTP guide](api.md) remains a
+draft. Use [OpenAPI](../api/openapi.yaml) for shipped endpoints.
 
 Provisioning and orchestration assign the target. Controllers must ensure
 the same target handles retries and resumes, stopping if the assignment
@@ -992,8 +991,8 @@ evidence for each.
   reports a write and a rename.
 ### Update and compatibility
 - **Q34** Self-update details to validate in a prototype: the fixed entry
-  path that hands over to the current version, and handing over the listening
-  port on Windows.
+  path that hands over to the current version even on a filesystem without
+  symbolic links, and handing over the listening port on Windows.
 
 - **Q66** The handover of [ADR 0013](adr/0013-self-update.md) under
   something that restarts the agent. Measured with a stand-in for the agent
