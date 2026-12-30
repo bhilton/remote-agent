@@ -43,7 +43,7 @@ assets only. The examples are source files and first appeared after
 ```bash
 install -m 700 remote-agent-linux-arm64 remote-agent
 uv venv --python 3.14 .venv
-uv pip install --python .venv/bin/python "./remote_agent_client-$version-py3-none-any.whl"
+uv pip install --python .venv/bin/python "./$wheel"
 .venv/bin/python generate_credentials.py credentials
 ```
 
