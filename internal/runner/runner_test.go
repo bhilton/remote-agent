@@ -72,7 +72,7 @@ func TestMain(m *testing.M) {
 //
 //	out:TEXT, err:TEXT  print
 //	args                print the arguments as JSON
-//	env:NAME            print a variable
+//	env:NAME            print a variable or fail if unset
 //	cwd                 print the working directory
 //	touch:PATH          create the file at PATH
 //	pid:PATH            write the process ID to the file at PATH
@@ -97,7 +97,12 @@ func commandStandIn(steps string) int {
 		case "args":
 			_ = json.NewEncoder(os.Stdout).Encode(os.Args[1:])
 		case "env":
-			fmt.Fprint(os.Stdout, os.Getenv(value))
+			variable, ok := os.LookupEnv(value)
+			if !ok {
+				fmt.Fprintln(os.Stderr, "unset variable:", value)
+				return 96
+			}
+			fmt.Fprint(os.Stdout, variable)
 		case "cwd":
 			dir, _ := os.Getwd()
 			fmt.Fprint(os.Stdout, dir)
@@ -432,6 +437,45 @@ func TestRunEnvironment(t *testing.T) {
 	if got := content(t, dir.StdoutFile()); got != "kept,new,added = here" {
 		t.Errorf("the command saw %q, want kept,new,added = here", got)
 	}
+}
+
+func TestRunPWD(t *testing.T) {
+	t.Setenv("PWD", "inherited")
+	cwd := t.TempDir()
+	check := func(dir, name, value, want string) {
+		t.Helper()
+		// standIn always supplies an unrelated environment variable.
+		request := standIn("env:PWD")
+		request.Cwd = dir
+		if name != "" {
+			request.Env[name] = value
+		}
+		p, files := ran(t, request)
+		requireExited(t, p, 0)
+		if got := content(t, files.StdoutFile()); got != want {
+			t.Errorf("PWD = %q, want %q", got, want)
+		}
+	}
+
+	check("", "", "", "inherited")
+	check(cwd, "PWD", "explicit", "explicit")
+	check(cwd, "PWD", "", "")
+	if runtime.GOOS == "windows" {
+		check(cwd, "", "", "inherited")
+		check(cwd, "Pwd", "explicit", "explicit")
+		return
+	}
+
+	check(cwd, "", "", cwd)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(cwd, link); err != nil {
+		t.Fatal(err)
+	}
+	check(link+"/.", "", "", link)
+	if err := os.Unsetenv("PWD"); err != nil {
+		t.Fatal(err)
+	}
+	check(cwd, "", "", cwd)
 }
 
 func TestRunWorkingDirectory(t *testing.T) {

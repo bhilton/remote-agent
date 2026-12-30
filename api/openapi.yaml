@@ -1392,6 +1392,9 @@ components:
           description: >
             The working directory, as an absolute path. Without it the
             process runs in the working directory of the agent.
+            On Unix the agent derives PWD from a supplied cwd unless env
+            explicitly sets PWD, including to an empty string. The shell or
+            program may change it after launch.
         env:
           type: object
           additionalProperties:

@@ -67,6 +67,12 @@ parameter that an endpoint does not know, on every endpoint.
 runs in the agent's working directory. `env` is added to the agent's
 environment. The request body is limited to 16 MiB.
 
+On Unix, derive `PWD` from a supplied `cwd` before applying `env` so
+unrelated overrides cannot change the path a command sees. Clean the
+absolute path lexically, preserving symlink names. An explicit `PWD`,
+including an empty value, takes precedence. A shell or program may
+change it after launch. Windows treats `PWD` like any other variable.
+
 **Finding the program.** A program that `argv` names without a directory is
 found as the standard library finds it: in the agent's `PATH`, and on
 Windows with the agent's `PATHEXT`. The `PATH` that `env` sets is the one

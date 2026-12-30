@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 // reaches the program exactly as it was sent, whatever a shell would make of
 // it, in the working directory and with the environment that were asked for.
 func TestArgumentListReachesTheProgramUnchanged(t *testing.T) {
-	covers(t, "PROC-1", "PROC-2", "PROC-3", "ADR 0017")
+	covers(t, "PROC-1", "PROC-2", "PROC-3", "ADR 0017", "ADR 0027")
 	t.Parallel()
 	agent := startAgent(t)
 	cwd := t.TempDir()
@@ -49,6 +50,7 @@ func TestArgumentListReachesTheProgramUnchanged(t *testing.T) {
 	var report struct {
 		Args          []string          `json:"args"`
 		Cwd           string            `json:"cwd"`
+		PWD           string            `json:"pwd"`
 		Env           map[string]string `json:"env"`
 		InheritedPath bool              `json:"inherited_path"`
 	}
@@ -61,6 +63,10 @@ func TestArgumentListReachesTheProgramUnchanged(t *testing.T) {
 	}
 	if !sameFile(t, report.Cwd, cwd) {
 		t.Errorf("the program ran in %s, want %s", report.Cwd, cwd)
+	}
+	// Getwd can return the correct directory even when PWD is stale.
+	if runtime.GOOS != "windows" && report.PWD != filepath.Clean(cwd) {
+		t.Errorf("the program received PWD %q, want %q", report.PWD, filepath.Clean(cwd))
 	}
 	if report.Env["TESTPROG_GREETING"] != "hello world" {
 		t.Errorf("the program saw the environment %v", report.Env)
