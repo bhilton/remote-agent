@@ -875,12 +875,32 @@ uv run --locked mypy .
 uv run --locked pytest
 ```
 
-From the repository root, run both acceptance checks.
+From the repository root, check coverage and exercise the installed wheel.
+On Linux and macOS, `make integration` runs the installed-wheel test alone.
+For verbose results in a POSIX shell, run both checks directly.
 
 ```sh
 go test -run '^TestPythonOperationCoverage$' ./acceptance
-PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$' ./acceptance
+PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -v -run '^TestPythonClient$' ./acceptance
 ```
+
+In PowerShell, restore the previous setting after the test so ordinary
+Go runs keep their usual coverage.
+
+```powershell
+go test -run '^TestPythonOperationCoverage$' ./acceptance
+$previous = $env:PYTHON_CLIENT_INTEGRATION
+try {
+    $env:PYTHON_CLIENT_INTEGRATION = '1'
+    go test -count=1 -v -run '^TestPythonClient$' ./acceptance
+} finally {
+    $env:PYTHON_CLIENT_INTEGRATION = $previous
+}
+```
+
+Verify that `TestPythonClient` and its `consumer`, `controller`, `workload`
+and `workload-restart` subtests all pass. Without the environment setting
+the test skips and Go can still report success.
 
 [`TestPythonOperationCoverage`](../acceptance/python_client_test.go)
 compares the declared mapping of public calls and [consumer](tests/consumer.py)

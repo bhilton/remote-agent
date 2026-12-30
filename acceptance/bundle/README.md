@@ -1,22 +1,33 @@
 # Portable acceptance suite
 
-Build on a machine with Git and the repository's Go version. From a
-clean repository root, choose a new archive path outside the checkout
-on a filesystem supporting hard links. For example, on a Mac or Linux host
-run the following to prepare an Ubuntu ARM64 bundle.
+Use this suite to test a target without installing Go or copying a
+checkout there. The [historical compatibility checks](../../docs/state-compatibility.md)
+run separately from source.
+
+## Build for the target
+
+Use Git and the Go version in [go.mod](../../go.mod). From the repository
+root, check that `git status --porcelain --untracked-files=all` prints
+nothing. Untracked files can affect the build without appearing in the
+recorded revision. Choose a new archive path outside the checkout on a
+filesystem supporting hard links. For Ubuntu ARM64, run this on a Mac
+or Linux host.
 
 ```sh
 go run ./acceptance/bundle -target linux/arm64 -o /tmp/acceptance-linux-arm64.tar.gz
 ```
 
-Targets are `linux/amd64`, `linux/arm64`, `windows/amd64` and, for
-development, `darwin/arm64`. Commit local changes first. The builder
+For other targets, change both `-target` and the archive name. Use
+`linux/amd64` for Ubuntu x86-64, `windows/amd64` for Windows x86-64
+or `darwin/arm64` for development on Apple silicon. The builder
 checks imports and dependencies, builds without cgo and checks the
 checkout again before publishing. It refuses to replace an existing file.
 
 ## Run on the target
 
-Extract into a fresh directory, preserving executable permissions.
+Transfer the archive to the target. Run the extraction commands from
+the directory containing the archive, using the filename you chose.
+Extract into a fresh directory and preserve executable permissions.
 Alternatively deliver the extracted tree. The target needs its ordinary
 system tools (including Bash on Unix), writable temporary storage and
 permission to start processes and listen on local ports. It needs
@@ -28,7 +39,8 @@ tar -xzf acceptance-linux-arm64.tar.gz -C suite
 ./suite/acceptance.test -test.v -test.timeout=10m
 ```
 
-On Windows, run the extracted executable from PowerShell.
+On Windows, extract the `windows/amd64` archive into a fresh `suite`
+directory and run the executable from PowerShell.
 
 ```powershell
 .\suite\acceptance.test.exe -test.v -test.timeout=10m
@@ -47,7 +59,17 @@ together, select `-test.run '^TestFrameworkWorkflow$' -test.v`. Check
 that both `dev` and `tls` pass. The tracked helper deliberately exits 7
 so the controller must collect evidence for a failed command.
 
-Use `-test.short` to skip listeners on all interfaces. Leave
+Use `-test.short` to skip listeners on all interfaces.
+[Hosted CI](../../.github/workflows/ci.yml) uses [check.sh](check.sh)
+to run the full ordinary selection on Ubuntu x86-64 and selected cases
+on the other runners. All four test runners qualify completion latency
+separately to avoid contention from concurrent tests.
+
+## Optional tests on disposable targets
+
+Keep storage exhaustion, cgroup and systemd tests opt-in. Follow the
+Linux setup instructions below before exercising containment or installing
+test services. Leave
 `REMOTE_AGENT_FULL_DISK` unset unless a disposable, already full test
 volume is available. Platform-specific skips still apply. Python and
 performance exercises run separately. Cases that interrupt the guest

@@ -16,7 +16,17 @@ positions cover an empty file, four bytes (`one\n`) and a file at offset
 4294967297 ending with 253 ASCII zeroes and `123`. The checksums are the
 first eight bytes of SHA-256 over those four and 256 bytes respectively.
 
-## Generating a candidate
+## Check saved cursors
+
+From the repository root, run the reader without generating new tokens.
+Check the verbose output for the expected generations. Run on both Unix
+and Windows to exercise both path styles.
+
+```sh
+go test -count=1 -v ./internal/follow -run '^TestReadHistoricalCursors$'
+```
+
+## Generate a candidate
 
 Follow the [deployment checklist](../../../../docs/state-compatibility.md).
 From the root of a clean checkout of the candidate, set `version` to
@@ -32,7 +42,9 @@ FOLLOW_CURSOR_OUTPUT="$output/${version:?}" go test -count=1 -buildvcs=true \
 
 The generator requires a clean VCS stamp and refuses an existing
 directory. Review both files against the candidate and its inputs before
-copying the release directory here. Compare decoded positions because
+copying the release directory here in a separate checkout of the same
+revision. Repeat the [reader check](#check-saved-cursors) with the new
+generation present. Compare decoded positions because
 DEFLATE output can vary. Ordinary tests read the saved tokens so matching
 writer and reader changes cannot conceal a break. Replace the development
 baseline only after review. Keep deployed generations immutable and add

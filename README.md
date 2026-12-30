@@ -93,27 +93,36 @@ published agent binary.
 
 On Linux and macOS, run `make` at the repository root to list the
 targets. Use GNU Make 3.81 or later, the Go version in [go.mod](go.mod)
-and uv. The race detector in `make race` and `make all` also requires a C
-compiler. Python commands use the workspace lock and respect `UV_PYTHON`,
-for example `UV_PYTHON=3.15 make check`.
+and uv with Python 3.14 or 3.15. The race detector in `make race` and
+`make all` also requires a C compiler. Select the interpreter with
+`UV_PYTHON`, for example `UV_PYTHON=3.15 make check`.
 
 | Command | Use |
 | --- | --- |
 | `make build` | Build the native agent at `./remote-agent` without cgo. |
 | `make run` | Build and start the agent on `127.0.0.1:8443` in [developer mode](docs/configuration.md#developer-mode), without authentication or encryption. The HTTPS-only Python client cannot connect to this endpoint. |
 | `make format` | Format Go and Python files and apply safe Ruff fixes. |
-| `make check` | Check formatting, modules and types, lint and run Go and Python tests. |
-| `make all` | Run `check`, the Go race detector and the installed-wheel integration test. |
-| `make check-release` | Test [release assembly](docs/release.md) from a clean Git checkout. |
+| `make check` | For routine edits, check formatting, modules and types, lint and run Go and Python tests. |
+| `make integration` | Build and install the Python wheel in a fresh environment and exercise it against a real agent. |
+| `make all` | Run `check`, the Go race detector and `integration`. |
+| `make check-release` | Separately test the [release](docs/release.md) and installation scripts from a clean Git checkout. |
 
-Use `make check` or `make all` with uncommitted changes. On macOS,
+Both `make check` and `make all` work with uncommitted changes. On macOS,
 `make test-go GOFLAGS=-short` skips cases that listen on every interface
 and can trigger a firewall prompt.
 
 Windows developers can run `go test ./...` and the direct uv commands
-for the [client](python/README.md#development),
+for the [client](python/README.md#run-checks),
 [controller](examples/controller/README.md#development) and
-[workload](examples/workload/README.md) without Make.
+[workload](examples/workload/README.md#checks) without Make.
+Run the three projects' checks one at a time because uv updates a shared
+workspace environment. The client guide includes the PowerShell command
+for the installed-wheel test.
+
+Use the [portable acceptance suite](acceptance/bundle/README.md) to test
+a target without Go or a checkout. For changes to retained process records
+or follow cursors, run the [compatibility checks](docs/state-compatibility.md)
+from source.
 
 ## Project documentation
 
