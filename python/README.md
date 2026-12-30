@@ -297,7 +297,9 @@ unique directory name for each job.
 from pathlib import PurePosixPath, PureWindowsPath
 
 parent = (
-    PureWindowsPath(r"C:\jobs") if info.os == "windows" else PurePosixPath("/var/tmp/jobs")
+    PureWindowsPath(r"C:\jobs")
+    if info.os == "windows"
+    else PurePosixPath("/var/tmp/jobs")
 )
 job = parent / "run-42"
 inputs = job / "input"
