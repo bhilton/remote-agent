@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import subprocess
 import sys
 import tarfile
 from collections.abc import Iterator
@@ -418,6 +420,18 @@ def _live_logs(
             commands.stop(pid)
 
 
+def _read_ready(stream: OutputStream) -> None:
+    prefix = bytearray()
+    deadline = monotonic() + 15
+    for event in stream:
+        assert monotonic() < deadline, "command did not become ready"
+        if isinstance(event, OutputData):
+            prefix.extend(event.data)
+            if len(prefix) >= len(b"ready"):
+                break
+    assert prefix == b"ready"
+
+
 def _live_output(agent: Client, instance: str, steps: list[str], root: Path) -> None:
     commands = agent.processes
     request = StartRequest(
@@ -446,13 +460,7 @@ def _live_output(agent: Client, instance: str, steps: list[str], root: Path) -> 
             commands.follow_stderr(pid, heartbeat_seconds=20) as errors,
             ThreadPoolExecutor(1) as pool,
         ):
-            prefix = bytearray()
-            for item in errors:
-                if isinstance(item, OutputData):
-                    prefix.extend(item.data)
-                    if len(prefix) >= 5:
-                        break
-            assert prefix == b"ready"
+            _read_ready(errors)
 
             def interrupt() -> None:
                 try:
@@ -659,14 +667,74 @@ def _recover(agent: Client, saved: str) -> None:
         assert b"".join(stream) == _EXPECTED_OUTPUT[_PREFIX_SIZE:]
 
 
+@contextmanager
+def _worker_stream(
+    agent: Client, instance: str, steps: list[str], release: Path
+) -> Iterator[tuple[Process, OutputStream]]:
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=instance,
+        argv=[*steps, "out:ready", f"await:{release}", "out:continued"],
+        timeout_seconds=60,
+        grace_seconds=0,
+    )
+    process = agent.processes.start(request)
+    assert process.request_id == request.request_id
+    with agent.processes.follow_stdout(process.id) as output:
+        _read_ready(output)
+        yield process, output
+
+
+def _workers(
+    agent: Client, instance: str, steps: list[str], root: Path, url: str
+) -> None:
+    release = root / "survivor-release"
+    commands = agent.processes
+    try:
+        with _worker_stream(agent, instance, steps, release) as (process, output):
+            child = subprocess.run(
+                [sys.executable, "-I", __file__, url, str(root), "child", *steps],
+                stdout=subprocess.PIPE,
+                timeout=30,
+            )
+            assert child.returncode == 23, child.returncode
+            # Only now can the original stream receive the remaining bytes.
+            release.touch()
+            tail = bytearray()
+            deadline = monotonic() + 15
+            for event in output:
+                assert monotonic() < deadline, "survivor stream did not finish"
+                if isinstance(event, OutputData):
+                    tail.extend(event.data)
+            assert tail == b"continued"
+        result = commands.wait(process.id, timeout_seconds=15)
+        assert result.outcome == "exited" and result.exit_code == 0
+
+        pid, request_id = json.loads(child.stdout)
+        deadline = monotonic() + 15
+        while (abandoned := commands.get(pid)).state == "accepted":
+            assert monotonic() < deadline, "missing worker start record"
+            sleep(0.02)
+        assert abandoned.id == pid and abandoned.request_id == request_id
+        assert abandoned.state == "running"
+        commands.stop(pid)
+        stopped = commands.wait(pid, timeout_seconds=15, include_output=True)
+        assert stopped.outcome == "stopped"
+        assert stopped.stdout == CapturedOutput(size=5, data=b"ready", more=False)
+    finally:
+        # Even a child lost before it could report its IDs may have submitted work.
+        release.touch()
+        (root / "child-release").touch()
+
+
 def _manage(
     agent: Client, observer: Client, instance: str, steps: list[str], root: Path
 ) -> None:
-    """Coordinate a stop from a second client and retain evidence before deletion."""
+    """Stop from the submitting client and from a separate observer."""
     commands = observer.processes
     labels = {"job": "a=b & +%", "task": "Δ"}
     assert not commands.list(labels=labels).processes
-    for forced in (False, True):
+    for forced in (True, False):
         ready = root / f"ready-{forced}"
         release = root / f"release-{forced}"
         request = StartRequest(
@@ -683,37 +751,45 @@ def _manage(
             grace_seconds=0 if forced else 15,
             timeout_seconds=60,
         )
-        process = agent.processes.start(request)
-        try:
-            # A stop before the helper installs its handler can prevent launch.
-            deadline = monotonic() + 15
-            while not ready.exists():
-                assert monotonic() < deadline, "helper did not become ready"
-                sleep(0.02)
+        manager = agent if forced else observer
+        with ThreadPoolExecutor(max_workers=1) as pool:
             try:
-                commands.remove(process.id)
-            except AgentError as exc:
-                assert (exc.status, exc.code) == (409, "process_not_finished")
-            else:
-                raise AssertionError("removed a running process")
-            with (
-                commands.stdout(process.id) as output,
-                ThreadPoolExecutor(max_workers=1) as pool,
-            ):
-                assert observer.inspect().instance_id == instance
-                pending = pool.submit(agent.processes.wait, process.id)
-                stopped = assert_type(commands.stop(process.id), Process)
-                assert stopped.id == process.id and stopped.stop
-                assert stopped.stop.reason == "client"
-                final = pending.result()
-                assert b"".join(output) == b"evidence"
-        finally:
-            release.touch()
+                if forced:
+                    pending = pool.submit(
+                        agent.processes.start, request, wait_seconds=20
+                    )
+                else:
+                    started = agent.processes.start(request)
+                    pending = pool.submit(agent.processes.wait, started.id)
+                # A stop before the helper installs its handler can prevent launch.
+                deadline = monotonic() + 15
+                while not ready.exists():
+                    assert monotonic() < deadline, "helper did not become ready"
+                    sleep(0.02)
+                assert manager.inspect().instance_id == instance
+                # The helper can signal readiness before the runner records its start.
+                page = manager.processes.list(labels=labels)
+                (process,) = (
+                    p for p in page.processes if p.request_id == request.request_id
+                )
+                assert process.state != "finished"
+                with _expect_agent_error(409, "process_not_finished"):
+                    manager.processes.remove(process.id)
+                with manager.processes.stdout(process.id) as output:
+                    assert not pending.done(), "wait completed before stop"
+                    stopped = assert_type(manager.processes.stop(process.id), Process)
+                    assert stopped.id == process.id and stopped.stop
+                    assert stopped.stop.reason == "client"
+                    final = pending.result()
+                    assert final.id == process.id
+                    assert b"".join(output) == b"evidence"
+            finally:
+                release.touch()
         assert final.outcome == "stopped" and final.stop
         assert final.stop.reason == "client" and final.stop.forced == forced
         if not forced:
             assert final.exit_code == 21
-        assert commands.stop(process.id).stop == final.stop
+        assert manager.processes.stop(process.id).stop == final.stop
 
     assert not commands.list(state="running", labels=labels).processes
     for key in labels:
@@ -732,12 +808,8 @@ def _manage(
             and evidence.stdout.data == b"evidence"
         )
         commands.remove(item.id)
-        try:
+        with _expect_agent_error(404, "process_not_found"):
             commands.get(item.id)
-        except AgentError as exc:
-            assert (exc.status, exc.code) == (404, "process_not_found")
-        else:
-            raise AssertionError("removed command still visible")
 
 
 def main() -> None:
@@ -753,7 +825,7 @@ def main() -> None:
         cert=root / "client.crt",
         key=root / "client.key",
         connect_timeout=3,
-        read_timeout=30 if mode == "commands" else 5,
+        read_timeout=30 if mode in {"commands", "workers", "child"} else 5,
     ) as agent:
         try:
             info = assert_type(agent.inspect(), AgentInfo)
@@ -765,6 +837,18 @@ def main() -> None:
             if mode == "offline":
                 return
             raise
+        if mode == "child":
+            assert info.instance_id
+            with _worker_stream(
+                agent, info.instance_id, steps, root / "child-release"
+            ) as (process, _):
+                print(json.dumps([process.id, process.request_id]), flush=True)
+                # Simulate worker loss without closing the stream or the client.
+                os._exit(23)
+        if mode == "workers":
+            assert info.instance_id
+            _workers(agent, info.instance_id, steps, root, url)
+            return
         if mode == "recover":
             _recover(agent, steps[0])
             return
