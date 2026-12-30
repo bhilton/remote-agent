@@ -41,8 +41,9 @@ func TestUNCObservation(t *testing.T) {
 	if err := os.WriteFile(batch, []byte(script), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(unc)
+	t.Setenv("UNC_OBSERVATION_DIR", unc)
 	a := startAgent(t)
+	t.Chdir(unc)
 	info, err := a.Client.Agent(t.Context())
 	if err != nil {
 		t.Fatal(err)
