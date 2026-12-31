@@ -4,16 +4,17 @@ The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/5252851891
 on 2026-12-29 UTC exercised the installed wheel at `dda2686` (Q87.5.1,
 PROC-4, LOG-1, LOG-3, CONN-4, [ADR 0054](../adr/0054-python-client.md)).
 The [measurement workflow, consumer and test program](https://github.com/bhilton/remote-agent/commit/62aba885468673d1d585932caf836dedad421229)
-run separately from normal CI.
+ran separately from normal CI.
 
 ## Live delivery and cancellation
 
 The reader waited for a heartbeat before releasing a quiet command.
 The command wrote 40 numbered timestamps to stdout with varying delays
 of 111 to 181 ms to sample different phases of the output poll.
-The consumer compared the timestamp just before each write with the
-time it received the complete line, using the same host clock. It
-checked the order and verified that the command was still running.
+The test program recorded the host wall clock just before each write
+with Go's `UnixNano`. The consumer used Python's `time_ns` on the same
+host when it received the complete line. It checked the order and
+verified that the command was still running.
 
 For each of ten trials the consumer opened a quiet stderr stream with
 a 20-second heartbeat, started a reader and inspected the agent on
@@ -30,11 +31,11 @@ exit using a monotonic clock. The command kept running.
 Cancellation followed a 50 ms pause and an inspection on each trial.
 The phase of a Windows read when cancellation starts affects the delay.
 
-The last column times one execution of the new live output exercise
-in the existing command consumer. It includes waiting for a one-second
+The last column times one execution per runner of the live output case
+in the command consumer. It includes waiting for a one-second
 heartbeat, cancelling stderr and stopping the command with stdout open.
 It excludes building the wheel, starting the agent and other shared
-setup. The case runs once in regular CI.
+setup. The case runs once per command consumer invocation.
 
 ## Reading a backlog
 
@@ -54,7 +55,10 @@ with `tracemalloc`, excluding native buffers and agent memory.
 
 These are loopback observations. Network delays, scheduling and target
 I/O can affect delivery. Backlog throughput measures how quickly the
-reader can catch up when all the bytes are already available.
+reader can catch up when all the bytes are already available. To
+[resume captured output](../../python/README.md#follow-live-output)
+after a disconnect, track the byte offset actually retained for each
+process and stream.
 
 ## Windows cancellation probes
 

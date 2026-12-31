@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.3d](#documentation-review). Audit the Python client,
-performance and installation reports.
+**Next** — [DOC-6e.3d.2](#documentation-review). Audit the performance
+and installation reports.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -353,6 +353,16 @@ wheel for the consumer and [example controller](../examples/controller/README.md
   Q87.6b and Q87.6c exercise [recovery and failure reporting](workload-events.md#qualification-against-a-real-agent)
   against real agents (QA-1).
 
+The Q87.4 and Q87.5 reports link to temporary measurement workflows.
+Each runner used one Python version, so the results cannot isolate the
+effect of Python version. To check the [current consumer](../python/tests/consumer.py),
+run the [installed-wheel checks](../python/README.md#run-checks) and
+verify that both subtests below pass under `TestPythonClient`.
+
+- `consumer/files` covers file reads, uploads, archives and finite log collection.
+- `consumer/commands` covers the combined file workflow, live output and
+  continuous log following.
+
 ### Release qualification
 
 M10.1 assembles the wheel and binaries [from one revision](adr/0054-python-client.md#packaging-and-release).
@@ -410,8 +420,8 @@ and link the evidence to the decisions it informs.
   and framework integration reports.
 - [x] **DOC-6e.3c.2** Audit the four reports on recovery roots, rescue
   service and storage.
-- [ ] **DOC-6e.3d** Audit the nine Python client, performance and
-  installation reports.
+- [x] **DOC-6e.3d.1** Audit the seven Python client measurement reports.
+- [ ] **DOC-6e.3d.2** Audit the performance and installation reports.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
   files. Verify links, anchors, diagrams and examples from their stated
   starting points. Walk through the result as an operator, framework

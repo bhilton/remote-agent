@@ -4,7 +4,7 @@ The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/5254059549
 on 2026-12-29 UTC exercised the installed wheel at `81041c8` (Q87.5.2.2,
 LOG-2 to LOG-4, CONN-4, [ADR 0054](../adr/0054-python-client.md)).
 The [measurement workflow and consumer](https://github.com/bhilton/remote-agent/commit/a386c14fe00fe2a7675856d9705418d0b238deff)
-run separately from regular CI.
+ran separately from regular CI.
 
 ## Delivery latency
 
@@ -34,13 +34,14 @@ These observations establish no delivery deadline.
 
 ## Cancellation, resume and final collection
 
-Each of ten trials opened a fresh follow request from a saved cursor
-through receipt of one already appended byte. A reader then waited
-with a 20-second heartbeat. After a 50 ms pause and an independent
+Each of ten trials timed resume from opening a fresh follow request
+with a saved cursor through receipt of one already appended byte.
+The reader saved that batch's cursor and waited with a 20-second
+heartbeat. After a 50 ms pause and an independent
 agent inspection, the controller timed cancellation through reader exit.
-It appended another byte and timed finite collection from the saved
-position through normal exhaustion. Both reads verified their bytes.
-Resume excludes detecting a lost connection and any retry delay.
+It appended another byte and timed finite collection from that batch's
+cursor through normal exhaustion. Both reads verified their bytes.
+These timings exclude disconnect detection and retry delays.
 
 | Runner | Resume median / max (ms) | Cancel median / max (ms) | Final drain median / max (ms) | Added case (s) |
 |---|---:|---:|---:|---:|
@@ -49,12 +50,18 @@ Resume excludes detecting a lost connection and any retry delay.
 | windows-2022 | 3.350 / 18.174 | 50.761 / 53.523 | 1.842 / 2.254 | 1.995 |
 | windows-latest | 3.095 / 25.717 | 48.180 / 61.463 | 1.165 / 1.878 | 1.870 |
 
-Windows checks for cancellation during quiet TLS reads at 100 ms
-intervals. The phase of the read affects the observed delay
+Windows checks for cancellation during quiet TLS reads at intervals
+of up to 100 ms. The phase of the read affects the delay.
+This interval sets no deadline for reader exit
 ([live output experiment](2026-12-python-live-output.md)).
 
-The last column times one execution of the added installed-wheel
-acceptance case, including a one-second quiet heartbeat, starting a
+The last column times a separate installed-wheel acceptance case once
+per runner. It includes a one-second quiet heartbeat, starting a
 writer, a TCP relay disconnect during a 512 KiB record, resume, rotation,
 inspection, stop, cancellation and final drain. Shared setup such as
 building the wheel and starting the agent is excluded.
+
+The [current consumer](../../python/tests/consumer.py) keeps evidence
+and the cursor in memory through reconnection and checks a late append
+in the final drain. Recovery after a controller crash depends on the
+framework [committing events and their opaque cursor together](../../python/README.md#follow-application-logs-continuously).
