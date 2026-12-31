@@ -45,16 +45,18 @@ collection for both modes.
 
 ### Live evidence (Q87.5a.2b.1)
 
-Use a single writer for the live stream and final drain (LOG-2 to LOG-4,
-QA-1, ADRs 0033 and 0054). Follow the exact path before it exists.
-Opening must succeed within the setup budget. It confirms acceptance
-of the request. File access can still fail. A reader hands complete
-batches to the writer. Only the writer can advance the cursor, after
-saving the corresponding bytes. Keep the offset, partial line and
-validation state across responses within one controller lifetime.
-Process even empty cursor updates. Match the path and committed offset
-again when a new response assigns its own file numbers. Require the
-file to be found during the final drain even when no new bytes arrive.
+Give [live collection and final drain](../workload-events.md#live-evidence-collection)
+one writer (LOG-2 to LOG-4, QA-1, ADRs 0033 and 0054). Follow the exact
+path before it exists. Require acceptance within the setup budget.
+Acceptance cannot guarantee file access or completion of the first poll.
+
+Readers hand complete batches to the writer. Advance the cursor only
+after saving and flushing the corresponding bytes. Commit cursor updates
+even when a batch carries no data. Keep the offset, partial line and validation
+state across responses within one controller lifetime. File numbers are
+local to a response, so match the path and committed offset again.
+Require fresh confirmation of the file in the final drain even when
+no new bytes arrive.
 
 Retry transient observation failures with bounded backoff. Never
 resubmit a command or silently discard a checkpoint. Retire a reader
@@ -72,12 +74,12 @@ The collector is internal to the example.
 
 ### Framework callbacks (Q87.5a.2b.2)
 
-With a callback, open the follow before submission. Offer validated
-events only after saving their batch. One worker delivers them in order
-from a bounded queue. On overflow or callback failure, stop delivery
-and report the last sequence that returned successfully. Never retry
-a callback because its side effects may already have happened. Keep
-supervision and evidence collection independent of that worker.
+When [callbacks](../workload-events.md#framework-callbacks) are enabled,
+open the follow before submission. Offer validated events only after
+saving their batch. One worker delivers them in order from a bounded
+queue. Overflow or failure ends delivery independently of supervision
+and evidence collection. Preserve the last successful sequence and
+never retry a callback because its side effects may already have happened.
 
 Finish collecting evidence before joining the worker. The framework
 owns its callbacks and bounds their work. A timeout on the join would
@@ -92,29 +94,26 @@ collection. A write already claimed may still take effect (ADR 0056).
 
 ### Qualifying live recovery (Q87.6b)
 
-Final collection can conceal a failed live reconnect. Require a live
-measurement after each disruption. Cut only the connection after the
-observer commits part of a record. Keep the same observer and decoder
-through reconnection and the handoff to final collection.
+Final collection can conceal a failed live reconnect. The
+[qualification cases](../workload-events.md#qualification-against-a-real-agent)
+require a live measurement after each disruption. Keep one observer and
+decoder across the reconnect and final drain. Drop the connection only
+after the observer commits part of a record to test that boundary.
 
 For agent replacement, require an acknowledged submission and live
-progress before stopping the agent. Let the original command write
-a measurement during downtime. Only its live delivery after replacement
-can authorize the helper to finish. Check the serving instance, boot
-and original process, then recheck the live window before release.
-Keep the original execution deadline. The controller retains its state
-throughout both cases.
+progress before stopping the agent. Only live delivery of the measurement
+written during downtime can authorize the helper to finish. Check the
+serving instance, boot and original process, then recheck the live
+window before release. Keep the original execution deadline.
 
 ## Alternatives considered
 
 - Independent live and final downloads would require reconciling two
   histories and could repeat events at the handoff.
-
 - Extending the generic controller example would mix workload-specific
   event and artifact rules into a demonstration of transport recovery.
 - Relying on the agent timer alone would let a stalled target clock
   delay the controller's recovery decision.
-
 - A scripted transport test would miss disagreements between the writer
   and the consumer about event boundaries, outcomes or artifact content.
 - An SDK or an agent endpoint for these messages would bind other

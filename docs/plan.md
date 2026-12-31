@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.2](#documentation-review). Audit the controller, client,
-repository and acceptance decisions.
+**Next** — [DOC-6e.3](#documentation-review). Audit the experiment reports
+and link their evidence to the decisions they inform.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -393,7 +393,7 @@ Check references before moving or removing material.
   and [simplicity](review-2026-12-simplicity.md) findings and decisions.
 - [x] **DOC-6e.1** Audit agent and platform decisions, including the ADR
   template and superseded records.
-- [ ] **DOC-6e.2** Audit ADRs 0021, 0022, 0045, 0047 and 0054–0056 for
+- [x] **DOC-6e.2** Audit ADRs 0021, 0022, 0045, 0047 and 0054–0056 for
   controller, client, repository and acceptance decisions.
 - [ ] **DOC-6e.3** Audit experiment reports. Preserve unique reasoning,
   measurements and reproduction steps and link them to the decisions

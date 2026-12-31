@@ -20,18 +20,20 @@ events and files without interpreting them (LOG-2, LOG-3, FILE-1).
 
 1. The workload requests one transition with its kind, a unique ID within
    the attempt and a maximum outage duration. It waits for a matching
-   acknowledgment before acting. Denial or expiration of its bounded
-   wait fails the operation. Ignore late markers and never reuse an ID.
+   acknowledgment before acting. Use a local deadline because the clocks
+   can differ. Denial or expiry fails the operation. Ignore late markers
+   and never reuse an ID.
 2. The parent checks for conflicting tasks and an outstanding transition
    while reserving the device against new work in the same scheduling
    decision. Deny by default if siblings are active, coordination is
    uncertain or the requested window cannot fit within the task budget.
    Do not queue requests.
 3. The task controller registers the expected outage with its health
-   monitor **before** publishing the grant. Use an empty marker at an
-   attempt-specific path derived from a validated transition ID. The
-   workload polls locally. Only the matching pending request can act
-   on that marker, once. Replayed events cannot renew the window.
+   monitor **before** publishing the grant. Publish an empty
+   [marker](../workload-events.md#planned-disconnects) for that attempt
+   and validated transition ID. The workload polls locally. Only the
+   matching pending request can act on that marker, once. Replayed
+   events cannot renew the window.
 4. Bound the window on the controller clock, including time spent
    delivering the grant. Keep the overall task deadline running (PROC-6).
    A lost upload reply can mean the marker is already visible. Preserve
@@ -64,22 +66,19 @@ framework's recovery policy if the expected return cannot be established.
 
 ### Demonstration (Q87.5a.2c)
 
-Make one decision per attempt in this example. Replaying a denied
-request after a conflict clears cannot turn it into a grant. Use a
-separate transition fixture at the live callback in the
-[installed example](../../examples/workload/installed.py). Ordinary
-progress carries no authority to disconnect. Reserve the device and
-arm monitoring before publishing the marker through the installed
-client. Keep network I/O outside the scheduling decision. A marker
-already in flight cannot be revoked. The workload bounds its own wait
-without comparing clocks across machines.
+The [example coordinator](../../examples/workload/disconnect.py) makes
+one decision per attempt. A replay after a sibling finishes cannot turn
+a denial into a grant. Keep network I/O outside the scheduling decision.
+A marker already in flight cannot be revoked. Match recovery to the
+reserved attempt and transition so stale evidence cannot release a
+newer reservation. A recovered device can still have a failed task.
 
-Simulate health observations and transition evidence. Check the real
-agent inspection and process lookup on the return path. Match recovery
-to the reserved attempt and transition so a stale report cannot release
-a newer reservation. A recovered device can still have a failed task.
-Actual power changes and the behavior of clocks during suspension
-remain outside this example.
+The [installed-wheel fixture](../workload-events.md#what-the-example-tests)
+supplies a separate request during a live progress callback. Progress
+alone carries no authority to disconnect. The marker write, inspection
+and process lookup are real. The outage and transition evidence are
+simulated, so the example cannot establish power or clock behavior
+during suspension.
 
 ## Alternatives considered
 
