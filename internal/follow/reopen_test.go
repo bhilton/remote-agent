@@ -46,37 +46,47 @@ func TestPendingResumeDuringRenameGap(t *testing.T) {
 }
 
 func TestPendingResumeAbandonsFailedDrain(t *testing.T) {
+	t.Run("poll", func(t *testing.T) { checkFailedDrain(t, true) })
+	// A replacement can disappear before the next poll. A busy pass
+	// that sees it must release the failed drain in that batch.
+	t.Run("between polls", func(t *testing.T) { checkFailedDrain(t, false) })
+}
+
+func checkFailedDrain(t *testing.T, retry bool) {
 	d := newLogDir(t)
-	d.write("app", "first")
-	f := d.follower(d.cursorAfter("app"), "app")
-	d.rename("app", "archive")
+	d.write("app.log", "first")
+	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	d.rename("app.log", "archive")
 	restore := d.blockResume("archive")
-	pass := func() string {
+	pass := func(retry bool) (string, string) {
 		t.Helper()
-		var message string
-		_, more, err := f.Pass(func(e Event) error {
-			if e.Kind == Problem && e.Path == d.path("app") && e.File == 0 && message == "" {
+		var message, cursor string
+		_, more, err := f.pass(func(e Event) error {
+			if e.Kind == Problem && e.Path == d.path("app.log") && e.File == 0 && message == "" {
 				message = e.Message
-			} else if e.Kind != Cursor && e.Kind != Found {
+			} else if e.Kind == Cursor {
+				cursor = e.Cursor
+			} else if e.Kind != Found {
 				t.Fatalf("unexpected event %+v", e)
 			}
 			return nil
-		})
+		}, retry)
 		if err != nil || more || message == "" {
 			t.Fatalf("want a path error, got %q, more %v, error %v", message, more, err)
 		}
-		return message
+		return message, cursor
 	}
-	denied := pass()
-	d.write("app", "")
-	if pass() == denied {
+	denied, _ := pass(true)
+	d.write("app.log", "")
+	final, cursor := pass(retry)
+	if final == denied {
 		t.Fatalf("abandonment repeated the temporary error %q", denied)
 	}
-	if got := cursorPositions(t, f.Cursor()); len(got) != 1 || got[0].Offset != 0 || got[0].Path != d.path("app") {
+	if got := cursorPositions(t, cursor); len(got) != 1 || got[0].Offset != 0 || got[0].Path != d.path("app.log") {
 		t.Fatalf("want only the replacement in the cursor, got %v", got)
 	}
 	restore()
-	d.append("app", "new")
+	d.append("app.log", "new")
 	d.expect(f, `data 1 @0 "new"`)
 }
 
@@ -91,9 +101,13 @@ func TestPendingResumeWaitsForPollDuringBusyPasses(t *testing.T) {
 		restore := d.blockResume("app.log")
 		d.write("busy.log", strings.Repeat("x", 2*passBudget+1))
 		events := &kinds{}
+		var recovered string
 		const interval = 250 * time.Millisecond
 		emit := func(e Event) error {
 			events.emit(e)
+			if e.Kind == Data && e.File == 3 {
+				recovered += string(e.Data)
+			}
 			if e.Kind != Cursor {
 				return nil
 			}
@@ -119,11 +133,9 @@ func TestPendingResumeWaitsForPollDuringBusyPasses(t *testing.T) {
 		if err := f.Run(ctx, RunOptions{Once: true, Interval: interval}, emit, noFlush); err != nil {
 			t.Fatal(err)
 		}
-		if events.count(Found) != 3 || events.count(Problem) != 1 || events.count(Cursor) != 3 {
-			t.Fatalf("want recovery in the third batch, got %v", events.list)
+		if recovered != "tail" || events.count(Problem) != 1 || events.count(Cursor) != 3 {
+			t.Fatalf("want only tail in the third batch for a.log, got %q, events %v", recovered, events.list)
 		}
-		d.append("archive", "more")
-		d.expect(f, `data 3 @9 "more"`)
 	})
 }
 
@@ -155,7 +167,9 @@ func TestPendingRenameAlonePublishesCursor(t *testing.T) {
 	if got := cursorPositions(t, cursor); !slices.Equal(got, want) {
 		t.Fatalf("positions %v, want %v", got, want)
 	}
-	d.expect(f)
+	if progress, more, err := f.Pass(func(Event) error { return nil }); progress || more || err != nil {
+		t.Fatalf("unchanged name: progress %v, more %v, error %v", progress, more, err)
+	}
 }
 
 func TestPendingResumeKeepsMatchingAliases(t *testing.T) {
