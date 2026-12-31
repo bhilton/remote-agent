@@ -589,473 +589,219 @@ being ignored and lost when an older agent reissues the cursor.
   from another start in the same boot.
 
 ## 6. Open questions
-Question numbers are stable. Answered questions move to "Resolved" below.
-Q56 to Q69 come from the review after M3
-([review-2026-12-after-m3.md](review-2026-12-after-m3.md)), which holds the
-evidence for each.
 
-### Connectivity and security
-- **Q99.4b** The [storage experiment](experiments/2026-12-recovery-roots.md)
-  and [service qualification](experiments/2026-12-rescue-service.md)
-  verified recovery across Ubuntu guests with the intended cache mounted.
-  The [storage failure experiment](experiments/2026-12-storage-failures.md)
-  showed that mount ordering alone can allow unintended startup.
-  The [guarded profile](experiments/2026-12-storage-guard.md) prevented
-  execution under all four faults and recovered after restoration.
-  The [host case](recovery-qualification.md#storage-faults) repeats three
-  faults in both environments. Should we also automate detaching the
-  cache device (Q99.4b.2b.2b.2)?
-  Does the [independent state layout](recovery.md) preserve rescue
-  availability, evidence, credentials and installation across reimaging
-  and physical boot fallback (PLAT-4, OPS-4, SEC-5, PROC-2, REL-4)?
-- **Q4** Is there anything the agent must refuse to do even when fully
-  privileged? File requests refuse one thing so far, the removal of a
-  file-system root, as a guard against a mistyped path
-  ([ADR 0032](adr/0032-file-access.md)). No path is closed to a client.
-- **Q43** Startup notification: which CA the agent uses to verify the remote
-  service's certificate. ADR 0008 lists the files provisioning places on the
-  SUT, and none of them covers this. The system's trust store may be missing
-  in a recovery environment (PLAT-4). Needed by M9.
+Question numbers stay fixed. Look under [decisions needed](#decisions-needed)
+for choices and [pending qualification](#measurements-prototypes-and-qualification)
+for evidence still needed. [Resolved](#resolved) records decisions.
+The [roadmap](plan.md) tracks implementation and deployment checks.
+The [review after M3](review-2026-12-after-m3.md) gives the evidence
+behind Q56 through Q69.
 
-### Process execution
+### Decisions needed
 
-- **Q50** A stop request and a script on Windows. The command interpreter
-  ends the program it is running and then goes on with the script, until the
-  script ends or the grace period has passed
-  ([ADR 0014](adr/0014-stopping-a-process.md)). Is that acceptable, or should
-  the runner stop a script in another way, for example by ending the
-  interpreter first? Until this is settled a client that needs a script to
-  stop at once uses a grace period of zero.
-- **Q51** [Ubuntu measurements](experiments/2026-12-linux-process-tree.md)
-  show that a child changing process groups survives a stop, a deadline
-  and default cleanup after parent exit (PROC-5, PROC-6, PROC-11).
-  A [prototype with delegated cgroups](experiments/2026-12-linux-command-cgroups.md)
-  contained the children and preserved running work across agent restart
-  (Q51.1). [ADR 0051](adr/0051-linux-command-containment.md) settles selection and
-  admission. [Recovery measurements](experiments/2026-12-linux-cgroup-recovery.md)
-  support [ADR 0052](adr/0052-linux-cgroup-recovery.md).
-  The shipped service covers command trees across replacement under
-  both accounts (Q51.5b.3b). How will desktop and recovery launches
-  provide containment? The controlled permission check does not qualify
-  individual standalone installations or these launch environments.
-- **Q52** Stopping and the boot identity on Windows are measured on a hosted
-  Windows Server machine only. Still to confirm on a real machine: Windows 10
-  itself, programs with windows in an interactive desktop session, a standard
-  user reading the boot time, hibernation and fast startup
-  ([ADR 0014](adr/0014-stopping-a-process.md),
-  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)). Needed by M7,
-  together with Q47.
-- **Q44** Default script interpreter in a Linux recovery environment
-  (PLAT-4), where `bash` may not be installed
-  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)). Needed by M7.
-- **Q47** Detaching the runner on Windows
-  ([ADR 0025](adr/0025-detaching-the-runner.md)) is measured on a hosted
-  Windows Server machine only. Still to confirm on a real machine: Windows 10
-  itself, an agent that the operating system stops (service stop, logoff,
-  shutdown), and an agent in an interactive desktop session. Needed by M7.
-- **Q49** A script interpreter chosen by the client
-  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)) is not built.
-  The interpreter decides more than the program to start: PowerShell runs a
-  script file only when its name ends in `.ps1`. The field therefore has to
-  carry the program with its arguments and the file extension, or name one of
-  a fixed set of interpreters. Until this is settled a start request with
-  `interpreter` is refused as an unknown field.
+- **Q4 — Privileged operations.** Which additional safeguards, if any,
+  should apply even to a fully privileged agent? File access has no
+  configured path list. Removal refuses filesystem roots. The planned
+  in-place cleanup also refuses filesystem roots, linked roots and unsafe
+  traversal ([ADR 0032](adr/0032-file-access.md)).
+- **Q19 — Scope.** Which responsibilities should the [non-goals](#2-non-goals)
+  explicitly exclude? Review scheduling, provisioning, power control,
+  result parsing and management of cached test assets.
+- **Q20 — Distribution.** Which license and distribution model should
+  apply? Q87 settles the release artifacts only.
+- **Q43 — Startup notification trust.** Which CA should verify the remote
+  service in M9? The [provisioned credentials](adr/0008-mutual-tls.md)
+  do not cover that role. A recovery environment may lack a system
+  trust store (PLAT-4). [M9](plan.md#m9-startup-notification) also needs
+  a way to distinguish a retried notification from another agent start.
+- **Q44 — Recovery shell.** What should run Linux scripts in a recovery
+  environment without `bash` (PLAT-4, M7)? See
+  [script files](adr/0026-script-files.md).
+- **Q49 — Interpreter selection.** Should clients choose from a fixed set
+  or supply a program, arguments and script extension? PowerShell needs
+  a `.ps1` file. Start requests reject `interpreter` as an unknown field
+  ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)).
+- **Q50 — Stopping Windows scripts.** During graceful stop the interpreter
+  can continue the script after its current program exits. Is that
+  acceptable, or should the runner end the interpreter first? For an
+  immediate stop use zero grace. A caller can also run a program directly
+  with `argv` ([ADR 0014](adr/0014-stopping-a-process.md)).
+- **Q60 — Suspended time.** Should `timeout_seconds` count suspension
+  and hibernation? The [deadline clock](adr/0014-stopping-a-process.md)
+  may pause, depending on the OS. The framework's planned-disconnect
+  allowance (Q100) leaves this question open.
+- **Q62 — Privileged desktop tests.** How should a Linux desktop agent
+  support privileged operations under the device's sudo policy? PROC-8
+  needs the logged-in user's live session. Running the [headless
+  service](adr/0048-headless-linux-service.md) under that account alone
+  does not attach it to the desktop.
+- **Q66 — Supervised handover.** How can an idle switch transfer
+  [exclusive state ownership](adr/0049-state-ownership.md) and preserve
+  [automatic fallback](adr/0013-self-update.md)? Decide with Q34 before
+  M8. In the [systemd 255 experiment](experiments/2026-12-systemd-unit.md),
+  a `Type=simple` stand-in lost its successor or left it unsupervised.
+  With `Restart=always`, systemd could start another agent alongside it.
+  Ordinary restarts during jobs must still [preserve runners](adr/0040-unit-file-keeps-runners-alive.md).
+  Compare three alternatives.
+  - `Type=notify` with `MAINPID=` needs systemd-specific notification
+    and an intermediate process that exits. Without that step the
+    successor failed to stop cleanly.
+  - `Type=forking` needs a new startup mode and a PID file rewritten
+    by the successor. Orderly stop was demonstrated only as root.
+  - A systemd restart moves fallback into the fixed entry path. Hosts
+    without a service manager would still need agent-led handover.
+- **Q71 — Discovering log names.** Should the agent watch directories
+  for name changes or expand patterns less often than it reads content?
+  [Content polling](adr/0033-following-files.md) stays. At four scans
+  per second, a macOS observation approached a third of a core for
+  20,000 entries. The [hosted experiment](experiments/2026-12-perf.md)
+  measured 2.8–3.3% of a core for one match among 20,000 entries.
+  Measure scan cost and write and rename notification timing on Linux
+  and Windows, including writes while a file remains open. The Windows
+  notification delay was inferred from documentation.
 
-- **Q72** Runners under the unit file with `KillMode=process`
-  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)), beyond a system
-  unit that runs the agent as root. In the [Ubuntu ARM64 orderly reboot
-  measurement](experiments/2026-12-ubuntu-graceful.md), the agent ran as
-  an ordinary user under a transient system unit. Both runner and command
-  survived the unit stop. The runner recorded `exited` with code 143
-  during shutdown (Q88). Still open are operator control
-  after unit stop, a user unit, a desktop session
-  (PROC-8, Q62) and real hardware. Needed by M7.
-- **Q60** The deadline and a suspended machine. `timeout_seconds` runs on a
-  clock that may not advance while the system is suspended or hibernated,
-  differently on each operating system
-  ([ADR 0014](adr/0014-stopping-a-process.md)). Does the deadline count that
-  time?
-- **Q62** How should Linux desktop installations support tests that also
-  need privileged operations? Many test devices use a regular account
-  logged into a graphical desktop with passwordless `sudo`. UI tests need
-  access to that live session. PROC-8 places the agent inside the session
-  as the desktop user. Which privileged commands the account may run
-  depends on the device's sudo policy.
+### Measurements, prototypes and qualification
 
-  The [headless system service](adr/0048-headless-linux-service.md) is a
-  separate deployment. Setting its account to the desktop user alone
-  does not attach it to the graphical session.
-- **Q75** Short commands. A controller also runs preparation steps that are
-  not tests, such as creating a symbolic link. Decided: every command takes
-  the same path, a process directory, a detached runner and a record
-  (PROC-2). Several steps in one script are one runner and one record
-  (PROC-10). For PROC-12 the start request takes two options, and the
-  agent gets no second kind of command and no further endpoint:
-  - Start and lookup both accept `wait=finished` with the ordinary
-    `timeout` (PROC-9). Expiry returns the current process.
-  - Independently, `include_output=true` returns the first 64 KiB per
-    captured stream as base64 `data`, even while running. When `more` is
-    true, resume at the decoded length. Only the response is bounded.
-    Capture is unlimited and best effort (ADR 0005).
-
-  These query options can change on a retry with the same `request_id`.
-  Removal stays separate so a lost answer can be recovered
-  ([ADR 0043](adr/0043-wait-and-output-on-start.md)).
-  [Hosted measurements](experiments/2026-12-perf.md) cover Ubuntu and
-  Windows Server. PERF-1 still needs the same measurements on representative
-  machines. The hosted Windows image had real-time scanning disabled. A
-  start on Windows 10 that costs a large part of a second reopens the one
-  path.
-  [review-2026-12-simplicity.md](review-2026-12-simplicity.md), section 6,
-  holds the measurement and the reasons against a second kind of command.
-
-### Log and file access
-
-- **Q54** Following on Windows is measured on a hosted Windows Server machine
-  only. Still to confirm on Windows 10 itself: whether a file that is
-  removed while the agent holds it open keeps its name until the agent
-  closes it, which would delay a program that creates a new file under that
-  name by up to a quarter of a second
-  ([ADR 0033](adr/0033-following-files.md)). Needed by M7, together with
-  Q52.
-- **Q71** File notifications for names. Every look expands every pattern
-  and examines every file that matches, four times a second; one follower
-  of a pattern over a directory of 20,000 files was measured at a third of
-  a processor core on macOS. The [hosted experiment](experiments/2026-12-perf.md)
-  measured 2.8 to 3.3 percent of one core for one match among 20,000 entries.
-  [ADR 0033](adr/0033-following-files.md) rules notifications out for
-  content, partly because Windows reports a write to a file that a program
-  keeps open only later, which was taken from documentation and not
-  measured. Should the agent watch directories for names that appear and
-  change, or expand patterns less often than it reads files? To measure on
-  Linux and Windows first: the cost of a look there, and when each system
-  reports a write and a rename.
-### Update and compatibility
-- **Q34** Self-update details to validate in a prototype: the fixed entry
-  path that hands over to the current version even on a filesystem without
-  symbolic links, and handing over the listening port on Windows.
-
-- **Q66** The handover of [ADR 0013](adr/0013-self-update.md) under
-  something that restarts the agent. Measured with a stand-in for the agent
-  under systemd 255 ([experiment](experiments/2026-12-systemd-unit.md)):
-  under `Type=simple` the handover as designed never completes. When the
-  old agent exits, systemd ends the successor. With `Restart=always` it
-  then starts an agent of its own from the unit's command; with
-  `Restart=no` nothing serves afterwards. Where the successor is out of
-  systemd's reach (`KillMode=process`, or a scope of its own) it serves on,
-  unsupervised, and with `Restart=always` systemd starts a second agent
-  beside it, four times, until the unit counts as failed. What the
-  measurements leave open:
-  - **`Type=notify`, and the old agent names its successor** with
-    `MAINPID=` before it exits. Measured: systemd follows, with no restart.
-    The successor has to be started through a process that exits, so that
-    it is a child of systemd when it is named; otherwise systemd warns that
-    it cannot supervise it, and a later stop of the unit killed it with no
-    orderly stop. Costs: the notification protocol in the agent, which is a
-    datagram to a socket named in the environment and needs no library; a
-    unit of that type as a condition of deployment; the start through an
-    intermediate process; and an agent that is not under systemd has to
-    skip all of it.
-  - **`Type=forking` with a PID file** that the successor rewrites before
-    the old agent exits. Measured: systemd follows, and a later stop is
-    orderly. Costs: the agent has to be started by a command that exits,
-    which it has no mode for, and has to keep a PID file. Measured as root
-    only.
-  - **systemd performs the switch.** The old agent makes the new version
-    current and exits, and `Restart=always` starts it; measured as the
-    first row of the experiment, where systemd's own instance served a
-    quarter of a second after the exit. Costs: the old agent no longer
-    guards the new one, so the fallback of ADR 0013 moves into whatever the
-    unit starts (the fixed entry path of Q34). ADR 0013 rejected a switch
-    by the service manager because none is guaranteed, so the agent would
-    keep its own handover for that case and have two ways to update.
-    Ordinary service restarts can still happen during a job and require
-    [the shipped unit](adr/0040-unit-file-keeps-runners-alive.md) to
-    preserve runners.
-
-  Whichever is chosen: systemd does start a second agent beside a running
-  one. [ADR 0049](adr/0049-state-ownership.md) requires exclusive state
-  ownership. How does the update transfer it and allow fallback?
-  Not measured: the real handover and its fallback, a second handover in a
-  row, and the launcher
-  ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md))
-  on Windows. To settle together with Q34, before M8.
-
-### Scope
-- **Q19** What is explicitly out of scope (scheduling, provisioning, power
-  control, result parsing, managing cached test assets)?
-- **Q20** License and distribution model.
+- **Q34 — Update entry path.** Prototype boot-time version selection
+  through a fixed path without relying on symlinks. Check whether the
+  [running executable's directory](adr/0019-configuration.md) suffices.
+  Exercise real handover, fallback, consecutive switches and Windows
+  port transfer under the [launcher](adr/0006-windows-session-launcher-is-optional-component.md)
+  and exercise supervised handover under systemd (Q66, M8).
+- **Q47 — Windows runner detachment.** Repeat [hosted Windows Server
+  tests](adr/0025-detaching-the-runner.md) on Windows 10 hardware. Check
+  service stop, logoff, shutdown and interactive desktop launches.
+- **Q51 — Linux containment.** How will desktop and recovery launches
+  provide containment? [Escaping children](experiments/2026-12-linux-process-tree.md)
+  led to the [Q51.1 prototype](experiments/2026-12-linux-command-cgroups.md)
+  and settled [selection and admission](adr/0051-linux-command-containment.md).
+  [Runner-loss measurements](experiments/2026-12-linux-cgroup-recovery.md)
+  support [recovery](adr/0052-linux-cgroup-recovery.md). Service tests
+  cover both accounts (Q51.5b.3b). Controlled standalone refusal does
+  not qualify individual installations (PROC-5, PROC-6, PROC-11).
+- **Q52 — Windows stop and boot identity.** Extend Windows Server evidence
+  to Windows 10 hardware. Check [stopping GUI programs](adr/0014-stopping-a-process.md)
+  in a desktop session, [boot time](adr/0023-boot-identity-and-boot-mode.md)
+  under a standard account, hibernation and fast startup (M7, Q47).
+- **Q54 — Windows log rotation.** On Windows 10, does a removed file
+  retain its name until the agent closes its handle? That could delay
+  recreation by up to one polling interval (250 ms). Hosted Windows
+  Server results leave this open ([ADR 0033](adr/0033-following-files.md),
+  M7, Q52).
+- **Q72 — Service stop and shutdown.** How can operators control surviving
+  work after unit stop? Verify user units, desktop sessions and real
+  hardware (PROC-8, Q62). The [shipped system unit](adr/0048-headless-linux-service.md)
+  has coverage as root and an ordinary user. In a separate [ARM64
+  reboot](experiments/2026-12-ubuntu-graceful.md), the command survived
+  a transient unit stop and exited with code 143 during shutdown (Q88).
+- **Q75 — Short-command latency.** Every command takes one tracked path
+  (PROC-2, PROC-10, PROC-12). [Wait and inline output](adr/0043-wait-and-output-on-start.md)
+  are independent response options that can change on retry. Removal
+  stays separate for lost-reply recovery. Repeat the [hosted measurements](experiments/2026-12-perf.md)
+  on representative targets and review PERF-1 results with the owner
+  ([ADR 0044](adr/0044-performance-measurements.md), M4). Hosted Windows
+  had real-time scanning disabled. Reconsider the [single path](review-2026-12-simplicity.md)
+  if a Windows 10 start consumes a large fraction of a second.
+- **Q99 — Recovery across environments.** Only Q99.4b remains open.
+  [Serving-instance binding](adr/0053-serving-instance-identity.md)
+  protects new commands. Normal and rescue agents have [independent
+  state](recovery.md) (Q99.4a). The [storage experiment](experiments/2026-12-recovery-roots.md)
+  and [service runs](experiments/2026-12-rescue-service.md) verified
+  recovery across Ubuntu guests. [Mount ordering alone](experiments/2026-12-storage-failures.md)
+  could allow unintended startup. The [guard](experiments/2026-12-storage-guard.md)
+  blocked four faults and recovered after restoration. The [host case](recovery-qualification.md#storage-faults)
+  automates three in both environments.
+  - Detached-cache automation (Q99.4b.2b.2b.2) is deferred.
+  - Verify rescue availability, evidence, credentials and installation
+    across reimaging (Q99.4b.3) and physical boot fallback (Q99.4b.4)
+    for PLAT-4, OPS-4, SEC-5, PROC-2 and REL-4.
 
 ### Resolved
-- **Q100** [ADR 0056](adr/0056-expected-disconnects.md) assigns planned
-  disconnects to the framework. The parent coordinates device access
-  and the task controller authorizes a bounded outage before it starts.
-  Q60 remains open for the agent clock.
-- **Q87** [ADR 0054](adr/0054-python-client.md) settles the Python
-  interface, runtime support, mixed-version recovery and release artifacts
-  for Q35. The [implementation plan](plan.md#supported-python-client)
-  tracks delivery through an installed wheel. Q20 remains open
-  for licensing and wider distribution.
-- **Q67** Recovery and publication rules protect request identity
-  (Q67.1–3, ADR 0027). The runner verifies its selected release (Q67.4,
-  ADR 0009). Historical records and cursors exercise compatibility
-  (Q67.5a–b, ADRs 0021 and 0033). Q67.5c defines the deployment gate.
-  The first qualifying release is still to be recorded in M7.
-- **Q98** Support direct rollback to the immediately preceding controller
-  pin, including when the controller skipped published releases. Validate
-  the actual pin pair in both directions before rollout
-  ([ADR 0013](adr/0013-self-update.md)). Q67 covers state compatibility.
-- **Q97** The controller pins the exact agent release for tests. A reverted
-  pin authorizes a downgrade through the same update API. Keep the calls
-  needed to identify and switch supported versions compatible. Confirm the
-  pin before preparing the workspace ([ADR 0013](adr/0013-self-update.md)).
-- **Q96** Report OS and execution context in `GET /v1/agent`, including
-  `temp_dir` and `elevated`. Query `GET /v1/files/space` for the current
-  capacity and available space reported to the agent account for a
-  directory. Detailed inventory stays in the framework.
-  [ADR 0050](adr/0050-target-inspection.md) records the OPS-8 decision.
-  M7.23 reports startup observations when available. M7.24 queries
-  filesystem space on demand.
-- **Q95** Support repeated `include` and `exclude` patterns on
-  `GET /v1/files/archive`. Exclusions win and unmatched selectors are
-  allowed. Patterns use `/` and reject backslashes on every platform.
-  The controller verifies required artifacts. [ADR 0032](adr/0032-file-access.md)
-  records the FILE-4 decision. Implemented in M7.22.
-- **Q94** `GET /v1/follow` with `once=true&start=end` establishes a cursor
-  before a sub-case without transferring historical content. A supplied
-  cursor is incompatible with `start=end`. [ADR 0033](adr/0033-following-files.md)
-  records the decision for LOG-2 to LOG-4. Implemented in M7.21.
-- **Q93** The test framework owns application readiness, including
-  matching specific log messages. The client supplies process and stream
-  operations ([ADR 0021](adr/0021-repository-layout-and-client.md)).
-- **Q92** Compose occasional directory uploads in the framework using
-  mkdir and individual uploads. Defer native archive ingestion and a
-  supported tree upload helper ([ADR 0032](adr/0032-file-access.md)).
-- **Q91** `PUT /v1/files/content` accepts `create_parents=true` to create
-  missing parents in the upload request. The default requires an existing
-  parent. [ADR 0032](adr/0032-file-access.md) records the decision for
-  FILE-1. Implemented in M7.17.
-- **Q90** Use `mkdir(clean=True)` to create or empty in place and
-  `mkdir(exclusive=True)` to require a fresh final component. Both default
-  to false and cannot be true together. No separate empty operation.
-  [ADR 0032](adr/0032-file-access.md) records the decision for FILE-5.
-  M7.18 implements `exclusive`. The [M7.19 experiment](experiments/2026-12-directory-traversal.md)
-  leaves `clean` on hold pending Windows 10 mount and junction checks.
-- **Q89** Support both fresh directories and clearing a provisioned
-  directory while preserving its permissions (FILE-5). The controller
-  owns exclusive access during preparation ([ADR 0032](adr/0032-file-access.md)).
-- **Q88** A final outcome recorded during shutdown stands. Recovery
-  reports interruption when the runner is gone without a final outcome.
-  [ADR 0003](adr/0003-single-process-no-resume.md)
-- **Q35** Ship a small Python client for the HTTP protocol. Application
-  workflows stay in the controller.
-  [ADR 0021](adr/0021-repository-layout-and-client.md)
-- **Q86** Keep inline output on submission. Omit it on subsequent waits
-  and probes to avoid reading and sending discarded prefixes during long
-  commands. Verify the finished process before accepting final output.
-  [ADR 0045](adr/0045-first-controller.md)
-- **Q85** Follow frames carry at most 64 KiB of file data each. The
-  final frame can cross the 1 MiB threshold before the group ends.
-  [ADR 0033](adr/0033-following-files.md)
-- **Q84** File operations use and report paths cleaned lexically on the
-  target. The controller keeps the supplied spelling for resume.
-  [ADR 0032](adr/0032-file-access.md)
-- **Q83** A failed reply does not establish that an upload left the
-  destination unchanged. Repeat only with identical content and options
-  while controlling the destination.
-  [ADR 0032](adr/0032-file-access.md)
-- **Q82** Plain downloads read a live file. The caller supplies a stable
-  source when one revision is needed across the transfer.
-  [ADR 0032](adr/0032-file-access.md)
-- **Q81** Use process pages for occasional read-only investigation of a
-  lost submission reply. A miss leaves execution uncertain. Defer indexed
-  lookup and keep scans out of automatic recovery.
-  [ADR 0027](adr/0027-start-requests.md)
-- **Q80** Keep whole-file verification optional and separate from delivery
-  so a resumed read need only transfer the suffix.
-  [ADR 0032](adr/0032-file-access.md)
-- **Q79** Controllers enforce target continuity through external assignment
-  or a trusted connection binding. No persistent agent ID is required.
-  [ADR 0008](adr/0008-mutual-tls.md)
-- **Q78** Once the controller learns the process has finished, it collects
-  remaining application logs from the last committed cursor with
-  `once=true`. A configurable deadline (30 seconds by default) bounds
-  this step even if other writers keep producing data
-  ([ADR 0045](adr/0045-first-controller.md)).
-- **Q77** The Python controller starts a separate log segment on discovery,
-  resume or truncation. It journals the mapping and creates a numbered
-  file only when a cursor commits data for that segment
-  ([ADR 0045](adr/0045-first-controller.md)).
-- **Q76** Clients may request application heartbeats on captured output
-  and log streams. Only data advances the output offset. Unknown events
-  are skipped with their payload ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
-- **Q73** Each peer checks certificate validity against its own clock.
-  A wrong clock can prevent reconnection until corrected.
-  [ADR 0008](adr/0008-mutual-tls.md)
-- **Q74** If the agent cannot load its credentials together, it refuses
-  that handshake. The next handshake reads the files again.
-  [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)
-- **Q1** Connection direction: the agent listens. [ADR 0001](adr/0001-agent-listens-for-inbound-connections.md)
-- **Q2** Several clients: allowed, all with full access. [ADR 0007](adr/0007-every-authenticated-client-has-full-access.md)
-- **Q3** Authentication mechanism: mutual TLS. [ADR 0008](adr/0008-mutual-tls.md)
-- **Q5** Deliberate reboots follow REL-2. The agent never resumes work.
-  [ADR 0003](adr/0003-single-process-no-resume.md)
-- **Q6** Restart without a service: the host's startup mechanism does it.
-  [ADR 0003](adr/0003-single-process-no-resume.md)
-- **Q7** Evidence: best-effort capture on local disk. [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)
-- **Q8** Processes surviving an agent restart: they must (REL-4).
-  [ADR 0003](adr/0003-single-process-no-resume.md)
-- **Q9** Persistent volume: three separate locations. [ADR 0010](adr/0010-storage-layout.md)
-- **Q10** Windows desktop session: required (PROC-7), through an optional
-  launcher. [ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)
-- **Q12** Interrupt and timeout: graceful stop, then forced kill of the
-  tracked tree after a per-process grace period (PROC-5, PROC-6).
-- **Q22** Child processes when only the agent dies: left running.
-  [ADR 0003](adr/0003-single-process-no-resume.md)
-- **Q23** Output capture path: straight to files. [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)
-- **Q26** Developer mode listens on loopback only by default (SEC-3).
-  [ADR 0002](adr/0002-secure-by-default-with-developer-mode.md)
-- **Q27** Exit status after an agent restart: a per-process runner records it.
-  [ADR 0009](adr/0009-per-process-runner.md)
-- **Q14** Retention and tailing: client-requested cleanup with an age limit
-  as backstop (OPS-6); tailing handles rotation, missing files and globs
-  (LOG-4).
-- **Q16** Platform baseline: PLAT-1.
-- **Q17** Language: Go. [ADR 0011](adr/0011-implementation-language-go.md)
-- **Q28** Safe mode: networking is available; the launcher service is
-  registered to start there (PLAT-3).
-- **Q31** Persistent volume file system: one that both Windows and Linux can
-  write (for example NTFS). State normally goes on the operating system
-  volume. To retain it across reimaging, use [independent persistent
-  state directories](recovery.md).
-  [ADR 0010](adr/0010-storage-layout.md)
-- **Q32** Protocol: versioned HTTP API. [ADR 0012](adr/0012-http-api.md)
-- **Q11** Interactive input: not needed (non-goal).
-- **Q13** Concurrency: a few processes at once; no resource limits (non-goal).
-- **Q15** File access: FILE-2, FILE-3, FILE-4.
-- **Q18** Self-update: pushed by the host, idle-only switch, automatic fallback.
-  [ADR 0013](adr/0013-self-update.md)
-- **Q24** Running as another user: not needed (non-goal).
-- **Q25** Linux desktop session: the agent is started inside the session
-  (PROC-8).
-- **Q33** Recursive copy: pulling a tree to the remote system is required;
-  copying within the SUT is a non-goal (FILE-3).
-- **Q21** Startup notification details: CONN-3, CONN-5.
-- **Q29** Certificates: renewed by replacing files; clients check the chain,
-  not the host name (SEC-6, SEC-7). [ADR 0008](adr/0008-mutual-tls.md)
-- **Q36** Leftover child processes: stopped by default, kept on request
-  (PROC-11). [ADR 0018](adr/0018-leftover-child-processes.md)
-- **Q37** Configuration: one JSON file named on the command line; developer
-  mode is a command-line option (OPS-7).
-  [ADR 0019](adr/0019-configuration.md)
-- **Q38** The agent's own log: JSON lines in files under the state location,
-  rotated by starting new files (OPS-3). [ADR 0020](adr/0020-agent-log.md)
-- **Q39** Outside developer mode, starting without complete TLS credentials
-  is refused (SEC-8). [ADR 0019](adr/0019-configuration.md)
-- **Q40** Repository layout and module path: one module with a public client
-  package. [ADR 0021](adr/0021-repository-layout-and-client.md)
-- **Q41** Acceptance harness: a Go test package that starts its own agents;
-  hosted CI on every change. [ADR 0022](adr/0022-acceptance-harness.md)
-- **Q42** Boot identity and boot mode: the kernel session, reported from M2.
-  The Windows source is Q45.
-  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)
-- **Q46** Third-party libraries and cgo: robust libraries are welcome, each
-  one linked into the agent is listed and checked by a test, and shipped
-  binaries stay free of cgo. The command line is parsed with kong.
-  [ADR 0024](adr/0024-dependencies-and-cgo.md)
-- **Q30** Windows graceful stop: a break event on the runner's console and a
-  close message to windows, measured on a hosted Windows machine. What it
-  leaves open is Q50 and Q52.
-  [ADR 0014](adr/0014-stopping-a-process.md)
-- **Q45** Windows boot identity: the kernel's boot time minus its bias does
-  not change when the clock is set, shown by a test that sets the clock.
-  [ADR 0023](adr/0023-boot-identity-and-boot-mode.md)
-- **Q48** Reading file content: by the query parameter `offset`, like
-  captured output, and a plain read also honors a `Range` header with one
-  range, so that ordinary download tools can resume.
-  [ADR 0032](adr/0032-file-access.md)
-- **Q53** Polling by the runner and the agent: it stays. Log following
-  brought no file notifications, because they do not carry following on
-  their own on any target; the cost is a few `stat` calls a second per
-  running process and per followed file.
-  [ADR 0033](adr/0033-following-files.md)
-- **Q56** Developer mode and a browser on the same machine: a request with
-  an `Origin` header is refused and a JSON body must be declared as JSON, in
-  every mode; the `Host` header must name a loopback address or `localhost`
-  only in developer mode on a loopback address, because with mutual TLS the
-  agent does not know its own names (SEC-9).
-  [ADR 0034](adr/0034-requests-from-a-browser.md)
-- **Q59** A stop request after the command has exited: it does not shorten
-  the grace period of the leftover processes. They were asked to end when
-  the command exited and are ended by force no later than the stop would
-  end them. The process finishes as `exited` and keeps reporting the stop.
-  [ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)
-- **Q55** Gaps in following. A file that was emptied and written again is
-  noticed by comparing the last bytes delivered with the file at every
-  read, also on a resume, and is reported `truncated` or `lost`. A file
-  that held a followed name only between two looks, or only while a client
-  was away, cannot be noticed by the agent; a pattern that matches the
-  rotated names delivers it. A rotation that copies the log and truncates
-  it still delivers the content twice when a pattern matches the copy.
-  [ADR 0033](adr/0033-following-files.md)
-- **Q57** Replacing certificates: the agent reads the files in each
-  handshake, so a replaced file applies to connections opened from then on.
-  Open connections stay as they are. A client is cut off by replacing the
-  client CA and restarting the agent.
-  [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)
-- **Q58** The agent and its runners under a service manager. Under a
-  systemd unit with default settings a restart of the unit, a stop, and a
-  kill of the agent alone each end every runner and tracked command,
-  because systemd goes by the unit's control group. The unit file that the
-  project ships therefore carries `KillMode=process`; measured, runner and
-  command then survive all three. Under a unit without that line they do
-  not, and the agent does not warn of it. Stopping the agent's unit leaves
-  tracked processes running. Q72 tracks shutdown and deployment coverage.
-  [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md),
-  [experiment](experiments/2026-12-systemd-unit.md)
-- **Q61** A request handler that encounters a full disk returns 500
-  `disk_full` ([ADR 0012](adr/0012-http-api.md)). This includes a read
-  that cannot create the runner lock file or record a lost runner's
-  verdict. The agent keeps the request ID reserved and can settle the
-  process once space returns (ADR 0029).
-  A command can run without leaving a start or exit record. Tracked commands have
-  no capture limit. Test authors control output volume. Only the writer
-  sees a failed write, so the process record gives no truncation flag.
-  [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)
-- **Q63** An upload to a symbolic link, and what a replaced file keeps: the
-  upload replaces the link with the uploaded file, and the file that the
-  link led to is not touched; a link that leads to a directory is refused.
-  A replaced file keeps its owner and group as far as the agent's account
-  may set them, and loses its other hard links and its extended
-  attributes.
-  [ADR 0032](adr/0032-file-access.md)
-- **Q65** The follow cursor in a request body: not built. The cursor stays
-  a query parameter. One request follows at most 256 files, a cursor for
-  that many is a few kilobytes, the server accepts 1 MiB for a request line
-  with its headers, and nothing sits between a controller and the agent
-  that could set a lower limit. A cursor that names more files than one
-  request may follow is refused with `400 invalid_cursor`.
-  [ADR 0033](adr/0033-following-files.md)
-- **Q68** Ordinary Stage 2 cases run in the guest from a prebuilt bundle.
-  An external controller owns disruptive cases and retains their evidence
-  ([ADR 0022](adr/0022-acceptance-harness.md)).
-- **Q69** The order of the plan after M3: the contracts that are cheap to
-  change, then mutual TLS alone, a first controller, real machines with the
-  launcher, self-update, the startup notification, and release readiness.
-  Each is tested by the next before more is built on it.
-  [plan.md](plan.md)
-- **Q64** The list of processes: answered in pages of at most `limit`
-  processes, 100 unless the request says otherwise and 1000 at most,
-  oldest first. `next` in an answer is the process ID to send as `after`
-  for the following page. The agent looks at no more than 1,000 records
-  for one request. Pages fit in 16 MiB of encoded JSON unless one process
-  needs a page to itself. That page and individual process replies fit in
-  50 MiB. The API shows up to 64 KiB of diagnostic text and marks any
-  omitted middle. The full text stays on disk. A deferred match remains
-  after the continuation so the following page can return it. A new ID
-  sorts after every ID in the store, also after a restart with the clock
-  set back.
-  [ADR 0039](adr/0039-process-list-in-pages.md)
-- **Q70** HTTP/2: the agent speaks HTTP/1.1 only, under TLS as well, so
-  that developer mode and TLS speak one version.
-  [ADR 0037](adr/0037-http-1-1-only.md)
+
+These decisions define scope and behavior. Implementation and target
+qualification can still be pending. See the [roadmap](plan.md) for
+delivery and [OpenAPI](../api/openapi.yaml) for shipped operations.
+
+| ID | Decision | Reference |
+| --- | --- | --- |
+| **Q1** | The agent listens for inbound connections. | [ADR 0001](adr/0001-agent-listens-for-inbound-connections.md) |
+| **Q2** | All authenticated clients have full access, including to each other's work. | [ADR 0007](adr/0007-every-authenticated-client-has-full-access.md) |
+| **Q3** | Authenticate both peers with mutual TLS. | [ADR 0008](adr/0008-mutual-tls.md) |
+| **Q5** | Deliberate reboots follow REL-2. The agent never resumes commands. | [ADR 0003](adr/0003-single-process-no-resume.md) |
+| **Q6** | Without a service, the host's startup mechanism restarts the agent. | [ADR 0003](adr/0003-single-process-no-resume.md) |
+| **Q7** | Capture evidence on local disk on a best-effort basis. | [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md) |
+| **Q8** | Tracked commands must survive agent restart. | REL-4, [ADR 0003](adr/0003-single-process-no-resume.md) |
+| **Q9** | Configure binaries, configuration and state in separate locations. | OPS-5, [ADR 0010](adr/0010-storage-layout.md) |
+| **Q10** | Support elevated execution in a logged-in Windows desktop session. The optional launcher is planned in M7. | PROC-7, PRIV-1, [ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md) |
+| **Q11** | Exclude interactive input and remote terminals. | [Non-goals](#2-non-goals) |
+| **Q12** | Interrupts and deadlines use a graceful stop followed by forced termination within the tracking boundary after the configured grace period. | PROC-5, PROC-6, [ADR 0014](adr/0014-stopping-a-process.md) |
+| **Q13** | Support a few concurrent processes without per-process resource limits or priorities. | [Non-goals](#2-non-goals) |
+| **Q14** | Clients request cleanup, with an age limit as backstop. Log following handles rotation, missing files and globs. | OPS-6, LOG-4 |
+| **Q15** | Require resumable downloads, directory listing, recursive deletion and tree retrieval. Prefer support for a single archive. | FILE-2 to FILE-4 |
+| **Q16** | Target Windows 10 x86-64 and Ubuntu 24.04 x86-64 and ARM64. | PLAT-1 |
+| **Q17** | Build the agent, runner and Windows launcher in Go. | [ADR 0011](adr/0011-implementation-language-go.md) |
+| **Q18** | M8 calls for host-pushed releases, idle-only switches and automatic fallback. | [ADR 0013](adr/0013-self-update.md) |
+| **Q21** | M9 will report startup command results over HTTPS with the agent certificate. Trust remains open in Q43. | CONN-2, CONN-3, CONN-5 |
+| **Q22** | When only the agent dies, leave runners and commands running. | [ADR 0003](adr/0003-single-process-no-resume.md) |
+| **Q23** | Write captured output directly to files. | [ADR 0005](adr/0005-processes-write-output-directly-to-files.md) |
+| **Q24** | Exclude running commands as another user. | [Non-goals](#2-non-goals) |
+| **Q25** | Start the Linux agent inside the logged-in desktop session. Privileged access remains open in Q62. | PROC-8 |
+| **Q26** | Developer mode listens on loopback by default. | SEC-3, [ADR 0002](adr/0002-secure-by-default-with-developer-mode.md) |
+| **Q27** | The per-process runner records the outcome across agent restarts. | [ADR 0009](adr/0009-per-process-runner.md) |
+| **Q28** | M7 requires registering the Windows launcher service for safe mode with networking. | PLAT-3, [ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md) |
+| **Q29** | Renew by replacing files. Clients verify the certificate chain without host name matching. See Q79 for assignment. | SEC-6, SEC-7, [ADR 0008](adr/0008-mutual-tls.md) |
+| **Q30** | Windows graceful stop sends a console break and window close messages. Hosted results leave Q50 and Q52 open. | [ADR 0014](adr/0014-stopping-a-process.md) |
+| **Q31** | A shared persistent volume must be writable by both operating systems. State normally lives on the OS volume. For reimaging use [independent persistent state](recovery.md). | [ADR 0010](adr/0010-storage-layout.md) |
+| **Q32** | Use a versioned HTTP API. | [ADR 0012](adr/0012-http-api.md) |
+| **Q33** | Support pulling a tree to the controller. Copying within the target stays outside scope. | FILE-3, [Non-goals](#2-non-goals) |
+| **Q35** | Provide a small Python client for the protocol. Application workflows belong to controllers. | [ADR 0021](adr/0021-repository-layout-and-client.md) |
+| **Q36** | Stop tracked leftovers by default. Allow explicit retention on ordinary exit. | PROC-11, [ADR 0018](adr/0018-leftover-child-processes.md) |
+| **Q37** | Name one JSON configuration file on the command line. Select developer mode there too. | OPS-7, [ADR 0019](adr/0019-configuration.md) |
+| **Q38** | Rotate the agent's JSON Lines log by starting new files in the state location. | OPS-3, [ADR 0020](adr/0020-agent-log.md) |
+| **Q39** | Refuse startup outside developer mode without complete TLS credentials. | SEC-8, [ADR 0019](adr/0019-configuration.md) |
+| **Q40** | Keep one Go module with a public client package. | [ADR 0021](adr/0021-repository-layout-and-client.md) |
+| **Q41** | The Go acceptance suite starts its own agents. Run hosted CI on every change. | [ADR 0022](adr/0022-acceptance-harness.md) |
+| **Q42** | Report boot mode and identify a boot by kernel session. See Q45 for Windows. | [ADR 0023](adr/0023-boot-identity-and-boot-mode.md) |
+| **Q45** | Windows uses kernel boot time minus bias. Hosted clock-change tests verify stability. Q52 covers target checks. | [ADR 0023](adr/0023-boot-identity-and-boot-mode.md) |
+| **Q46** | Use established libraries, test the linked dependency list and ship without cgo. Use Kong for command-line parsing. | [ADR 0024](adr/0024-dependencies-and-cgo.md) |
+| **Q48** | Read files by `offset` like captured output. Plain file reads also accept a single HTTP range for download tools. | [ADR 0032](adr/0032-file-access.md) |
+| **Q53** | Keep runner and agent polling. Filesystem notifications alone cannot provide content following on all targets. Q71 concerns names. | [ADR 0033](adr/0033-following-files.md) |
+| **Q55** | Compare trailing bytes on every read and resume. Rewrites with identical trailing bytes and files present only between observations can go unseen. Matching rotated names helps, but copy-and-truncate can duplicate data. | [ADR 0033](adr/0033-following-files.md) |
+| **Q56** | Reject requests with `Origin` and require declared JSON for JSON bodies. Restrict `Host` to loopback or `localhost` in loopback developer mode only. | SEC-9, [ADR 0034](adr/0034-requests-from-a-browser.md) |
+| **Q57** | Load replacements on each new handshake. Existing connections persist. Replace the client CA and restart to cut clients off. | [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md) |
+| **Q58** | The shipped unit uses `KillMode=process` so runners survive unit stop, restart and agent death. Default group termination can kill them without warning. See Q72. | [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md), [experiment](experiments/2026-12-systemd-unit.md) |
+| **Q59** | A stop after natural exit leaves the original leftover grace period and `exited` outcome intact. Keep reporting the stop. | [ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md) |
+| **Q61** | Return 500 `disk_full` even for failed lock or verdict writes during reads. Retain request IDs for later settlement. Execution can lack start or exit records. Capture is uncapped and only the writer knows of lost bytes, so there is no truncation flag. | [ADR 0012](adr/0012-http-api.md), [ADR 0029](adr/0029-runner-lock-and-control-files.md), [ADR 0005](adr/0005-processes-write-output-directly-to-files.md) |
+| **Q63** | Upload replaces a symlink without changing its target. Refuse links to directories. Preserve owner and group where permitted. The replacement does not inherit other hard links or extended attributes. | [ADR 0032](adr/0032-file-access.md) |
+| **Q64** | Page oldest first by increasing ID, even after clock rollback. Pass the returned `next` value as `after`, including after short pages. Respect scan and byte limits without skipping deferred matches. Keep full diagnostics on disk. | [ADR 0039](adr/0039-process-list-in-pages.md) |
+| **Q65** | Keep cursors in the query. A typical 256-position cursor fits within the 1 MiB request line and header budget. Direct connections avoid smaller intermediary limits. Reject more than 256 positions with 400 `invalid_cursor`. | [ADR 0033](adr/0033-following-files.md) |
+| **Q67** | Protect request identity across publication and recovery (Q67.1–3). Verify the runner release (Q67.4) and compatibility with record and cursor fixtures (Q67.5a–b). The Q67.5c [first deployment gate](state-compatibility.md) remains pending in M7. | [ADR 0027](adr/0027-start-requests.md), [ADR 0009](adr/0009-per-process-runner.md), [ADR 0021](adr/0021-repository-layout-and-client.md), [ADR 0033](adr/0033-following-files.md) |
+| **Q68** | Run ordinary Stage 2 cases in the guest from a prebuilt bundle. The host controls disruptions and retains evidence. | [ADR 0022](adr/0022-acceptance-harness.md) |
+| **Q69** | Sequence client contracts, TLS, controller, target and launcher checks, self-update, notification and release readiness so each stage exercises earlier assumptions. | [Plan](plan.md) |
+| **Q70** | Use HTTP/1.1 only in both modes to keep transport behavior consistent. | [ADR 0037](adr/0037-http-1-1-only.md) |
+| **Q73** | Each peer uses its own clock for certificate validity. Clock errors can prevent reconnection. | [ADR 0008](adr/0008-mutual-tls.md) |
+| **Q74** | Fail the handshake if credential loading fails. Read the files again on the next handshake. | [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md) |
+| **Q76** | Offer heartbeats on captured output and logs. Only payload data advances output offsets. Skip unknown events with their payload. | [ADR 0046](adr/0046-live-stream-heartbeats.md) |
+| **Q77** | The example controller journals segments on discovery, resume or truncation. Create a numbered file only when a cursor commits data for the segment. | [ADR 0045](adr/0045-first-controller.md) |
+| **Q78** | After completion the example drains logs from the committed cursor with `once=true`. A configurable deadline (30 seconds by default) bounds collection despite ongoing writes. | [ADR 0045](adr/0045-first-controller.md) |
+| **Q79** | Controllers enforce target continuity through assignment or trusted connection binding. No persistent agent ID is required. Q99 covers serving lifetimes. | [ADR 0008](adr/0008-mutual-tls.md), [ADR 0053](adr/0053-serving-instance-identity.md) |
+| **Q80** | Keep whole-file verification optional and separate so resumed reads transfer only the suffix. | [ADR 0032](adr/0032-file-access.md) |
+| **Q81** | Use process pages only for occasional investigation of a lost reply. A miss leaves execution uncertain. Defer indexed lookup and exclude scans from automatic recovery. | [ADR 0027](adr/0027-start-requests.md) |
+| **Q82** | Downloads read live files. The caller keeps the source stable for a consistent revision. | [ADR 0032](adr/0032-file-access.md) |
+| **Q83** | A failed reply can follow publication. Retry only with identical bytes and options while controlling the destination. | [ADR 0032](adr/0032-file-access.md) |
+| **Q84** | The target cleans paths lexically and reports that spelling. Controllers retain the supplied spelling for resume. | [ADR 0032](adr/0032-file-access.md) |
+| **Q85** | A data frame carries at most 64 KiB. The final frame can cross the 1 MiB group threshold. | [ADR 0033](adr/0033-following-files.md) |
+| **Q86** | In default mode the example requests inline output on submission and omits it from waits and recovery probes. When either confirms completion, record the outcome before fetching both prefixes by ID. Verify process and request IDs, finished state, outcome and exit code before accepting output. | [ADR 0045](adr/0045-first-controller.md) |
+| **Q87** | The [installed Python wheel](plan.md#supported-python-client) implements Q35. Runtime support, version recovery and artifacts are settled. Licensing and wider distribution remain under Q20. | [ADR 0054](adr/0054-python-client.md) |
+| **Q88** | Preserve final outcomes recorded during shutdown. Report interruption when the runner is gone without a final outcome. | [ADR 0003](adr/0003-single-process-no-resume.md) |
+| **Q89** | Support fresh and permission-preserving workspaces. The controller owns exclusive access during preparation. In-place cleanup remains on hold. | FILE-5, [ADR 0032](adr/0032-file-access.md) |
+| **Q90** | Use mutually exclusive mkdir options, both off by default. M7.18 delivers `exclusive`. M7.20 `clean` remains blocked on safe traversal and Windows 10 junction and mount checks. | [ADR 0032](adr/0032-file-access.md), [M7.19](experiments/2026-12-directory-traversal.md) |
+| **Q91** | Upload requires an existing parent by default. Opt into creating parents with `create_parents=true` (M7.17). | FILE-1, [ADR 0032](adr/0032-file-access.md) |
+| **Q92** | Compose occasional directory uploads in the framework. Defer native archive ingestion and a supported tree upload helper. | [ADR 0032](adr/0032-file-access.md) |
+| **Q93** | The framework interprets readiness and matches log messages. The client supplies process and stream operations. | [ADR 0021](adr/0021-repository-layout-and-client.md) |
+| **Q94** | Use `once=true&start=end` without a cursor to establish log positions without historical data (M7.21). | [ADR 0033](adr/0033-following-files.md) |
+| **Q95** | Archive selectors allow repeated includes and excludes with slash separators. Reject backslashes. Exclusions win and unmatched patterns are valid. Verify required artifacts in the controller (M7.22). | FILE-4, [ADR 0032](adr/0032-file-access.md) |
+| **Q96** | Inspect available OS and execution context at startup (M7.23) and query directory capacity and account-available bytes on demand (M7.24). Detailed inventory stays in the framework. | OPS-8, [ADR 0050](adr/0050-target-inspection.md) |
+| **Q97** | Check the exact agent pin before workspace preparation. M8 must support downgrade through the same switch API and preserve identification and switching across supported versions. | [ADR 0013](adr/0013-self-update.md), [ADR 0054](adr/0054-python-client.md) |
+| **Q98** | M8 must support direct rollback to the preceding controller pin even after skipped releases. Validate both directions with the actual pair before rollout. See Q67 for state compatibility. | [ADR 0013](adr/0013-self-update.md) |
+| **Q100** | The framework parent coordinates device access. The task controller authorizes a bounded planned disconnect before it starts. Q60 remains open for the agent clock. | [ADR 0056](adr/0056-expected-disconnects.md) |

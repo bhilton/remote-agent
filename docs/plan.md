@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6b](#documentation-review). Review requirements, architecture
-overlap and testing strategy in [the design](design.md).
+**Next** — [DOC-6d](#documentation-review). Review historical assessments
+and retire superseded trackers and checklists.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -172,10 +172,9 @@ or launcher starts the agent determines how it can hand over control.
 
 - **Prototype first:** the handover under a systemd unit and under the
   launcher, and how to transfer exclusive state ownership during fallback
-  (Q34, Q66). Under a systemd unit a stand-in has been measured
-  ([experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md)):
-  the handover as designed does not complete there, and Q66 lists what
-  does.
+  (Q34, Q66). The [systemd experiment](experiments/2026-12-systemd-unit.md)
+  tested a stand-in. Verify real handover, fallback and a second switch
+  in succession before relying on the selected approach.
 - Version upload and storage, self-check role.
 - Switch to the pinned release between jobs. Test busy refusal in both
   directions for active or uncertain work, including a start racing the
@@ -368,10 +367,11 @@ identify the reader and the task or evidence it uniquely supports.
 Check references before moving or removing material.
 
 - [x] **DOC-6a** Consolidate roadmap status and remaining work.
-- [ ] **DOC-6b** Review requirements, architecture overlap and testing
+- [x] **DOC-6b** Review requirements, architecture overlap and testing
   strategy in `design.md`.
-- [ ] **DOC-6c** Reconcile open questions with decisions, implementation
-  and outstanding validation. Preserve stable question numbers.
+- [x] **DOC-6c** Reconcile [open questions](design.md#6-open-questions)
+  with decisions, implementation and outstanding validation. Preserve
+  stable question numbers.
 - [ ] **DOC-6d** Review historical assessments and retire superseded
   trackers and checklists.
 - [ ] **DOC-6e** Audit decision records and experiments. Preserve unique
