@@ -60,8 +60,9 @@ func TestFollowRetainsUnreadablePosition(t *testing.T) {
 		appendLocal(t, a, "tail")
 		restore()
 		live.untilData(2, "tail")
-		if len(live.events) != 2 || live.events[1] != "found 2 a.log 5" || live.data[1] != "" {
-			t.Errorf("recovered: %v %v", live.events, live.data)
+		live.requireEvents("found 1 b.log 8", "found 2 a.log 5")
+		if live.data[1] != "" {
+			t.Errorf("replayed data from b.log: %q", live.data[1])
 		}
 	})
 }

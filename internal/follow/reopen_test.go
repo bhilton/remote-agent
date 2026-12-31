@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -79,30 +80,38 @@ func TestPendingResumeAbandonsFailedDrain(t *testing.T) {
 	d.expect(f, `data 1 @0 "new"`)
 }
 
-// Immediate passes to drain another log must not repeatedly try a
-// blocked file. Make a premature retry visible by unblocking at flush.
+// A busy log must neither cause a retry on every pass nor starve retries.
+// Restore access after one batch and advance the clock after the second.
 func TestPendingResumeWaitsForPollDuringBusyPasses(t *testing.T) {
-	d := newLogDir(t)
-	d.write("app", "first")
-	f := d.follower(d.cursorAfter("*"), "*")
-	restore := d.blockResume("app")
-	d.write("busy", strings.Repeat("x", passBudget+1))
-	events := &kinds{}
-	flush := func() error {
-		if events.count(Cursor) == 1 {
-			restore()
+	synctest.Test(t, func(t *testing.T) {
+		d := newLogDir(t)
+		d.write("app", "first")
+		f := d.follower(d.cursorAfter("*"), "*")
+		restore := d.blockResume("app")
+		d.write("busy", strings.Repeat("x", 2*passBudget+1))
+		events := &kinds{}
+		const interval = 250 * time.Millisecond
+		flush := func() error {
+			switch events.count(Cursor) {
+			case 1:
+				restore()
+			case 2:
+				if events.count(Found) != 1 {
+					t.Fatalf("retried before the poll interval: %v", events.list)
+				}
+				time.Sleep(interval)
+			}
+			return nil
 		}
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	if err := f.Run(ctx, RunOptions{Once: true, Interval: time.Hour}, events.emit, flush); err != nil {
-		t.Fatal(err)
-	}
-	if events.count(Found) != 1 || events.count(Problem) != 1 || events.count(Cursor) != 2 {
-		t.Fatalf("want one pending file and two batches of the busy log, got %v", events.list)
-	}
-	d.expect(f, "found 2 app@5")
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		if err := f.Run(ctx, RunOptions{Once: true, Interval: interval}, events.emit, flush); err != nil {
+			t.Fatal(err)
+		}
+		if events.count(Found) != 2 || events.count(Problem) != 1 || events.count(Cursor) != 3 {
+			t.Fatalf("want recovery in the third batch, got %v", events.list)
+		}
+	})
 }
 
 func TestPendingResumeKeepsMatchingAliases(t *testing.T) {
