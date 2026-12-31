@@ -672,7 +672,8 @@ behind Q56 through Q69.
   concurrent tools locally and through the agent? Review the
   [proposal](adr/0057-workload-reference.md) and
   [acceptance criteria](workload-reference.md) before implementation.
-  Settle the manifest source and target prerequisites first.
+  The proposed first slice fetches a digest-pinned manifest and runtime
+  during preparation, then runs offline.
 
 ### Measurements, prototypes and qualification
 

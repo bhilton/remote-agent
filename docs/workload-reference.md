@@ -26,17 +26,22 @@ credentials with the framework.
 
 ## Q101.1 — Prepare a fresh workspace
 
-One bootstrap option gives the Go binary a manifest URL and
-the SHA-256 expected by the framework. Obtain the digest independently
-of the download. Keep workload selection outside the binary so a new
-plugin needs no rebuild. Use a small, versioned `workload.yaml` with
-one Python project, its entry point and pinned inputs for the selected
-OS and architecture. Include a way to obtain uv and Python on a bare
-target. Limit the example to one trusted source and bounded downloads.
+The framework supplies a manifest URL and an expected SHA-256 digest
+from its trusted workload selection. Pass both as arguments alongside
+an absolute path for a fresh workspace. Verify the exact downloaded
+bytes before interpreting `workload.yaml`. Never fetch the expected
+digest from the same response.
+
+Use a small, versioned manifest with one Python project, its entry point
+and a list of artifacts for the selected OS and architecture. Pin each
+artifact by relative URL, byte length and SHA-256. Download uv, Python,
+the plugin project and its locked wheel set during prepare. Neither uv
+nor the project is embedded in Go. Keep the environment private to
+the attempt. Limit the example to one trusted source and bounded downloads.
 Exclude arbitrary install hooks, shared environment mutation, resume
 and cache management.
 
-For that option, require HTTPS outside loopback tests. Reject credentials
+Require HTTPS outside loopback tests. Reject credentials
 in URLs, redirects and off-origin inputs. Check size and digest before
 using each artifact. Bound extracted bytes and file counts and reject
 paths or links that escape the workspace. Let uv handle Python project
@@ -66,7 +71,8 @@ settle a lost command response.
    and a different working directory, use the recorded interpreter to
    import the SDK and dependency and verify the expected plugin identity.
    No checkout, activated environment or inherited file handle is needed.
-3. Reject a wrong manifest digest, malformed or unsupported manifest,
+3. Reject a wrong manifest digest before parsing or requesting any
+   artifacts. Reject a malformed or unsupported manifest,
    unsupported target, escaping path, corrupt or oversized dependency
    and truncated response. No unverified program executes. No failure
    publishes readiness or launches the plugin.

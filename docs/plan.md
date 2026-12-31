@@ -5,7 +5,7 @@ target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
 **Next** — Review the [workload reference design](workload-reference.md)
-and settle how preparation obtains its inputs (Q101). Keep
+for preparation from a pinned external manifest (Q101). Keep
 [REPO-1b](#repository-review) queued for the repository review.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
@@ -41,7 +41,7 @@ The [nested trials](experiments/2026-12-nested-timeouts.md) used synthetic
 plugins. The [design and acceptance criteria](workload-reference.md)
 are proposed. No reference commands have shipped.
 
-- [ ] **Q101.1** Decide first how to bootstrap the target. Prove a fresh
+- [ ] **Q101.1** Review the proposed bootstrap first. Prove a fresh
   preparation can be used offline and failed preparation blocks execution.
 - [ ] **Q101.2** Exercise the SDK with concurrent tools, verified cleanup
   and owner loss on Linux and Windows.

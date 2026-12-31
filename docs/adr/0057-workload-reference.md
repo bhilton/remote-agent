@@ -27,6 +27,10 @@ runtime installation, operation results and verdicts out of the agent
 and the published client. Use the same executable and workspace layout
 locally and through the agent.
 
+- Give prepare a workload manifest URL and an independently supplied
+  SHA-256 digest. Use the verified manifest to fetch pinned inputs,
+  including uv and Python for the target. Only prepare requires access
+  to the source. Adding a workload needs no Go rebuild.
 - The framework owns an exclusive attempt directory and a finite budget.
   Submit prepare and run as separate commands. Require evidence of
   successful preparation and cleanup before run. Only files cross the
@@ -47,6 +51,14 @@ locally and through the agent.
 
 ## Alternatives considered
 
+- Embedding uv in the Go executable removes a bootstrap download. It
+  also ties the installer version to each platform build. This is
+  independent of where the manifest lives. The sample already needs
+  connectivity for the project and can exercise the same verified
+  download path for uv. Revisit embedding for restricted deployments.
+- Embedding the workload description couples workload updates to Go
+  builds. Preinstalling uv and Python would leave the bare-target
+  handoff untested.
 - Running each tool through the agent would require a separate path for
   standalone use and put controller authority inside the plugin.
 - Selective recovery after exec loss would require the parent to own
