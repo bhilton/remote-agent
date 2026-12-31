@@ -178,7 +178,9 @@ delivered so the client knows that bytes may be missing.
 appended to. For such a file, a client that keeps to the cursors receives
 every byte once and in order: through renames, through rotation by
 renaming, through a broken connection and through a restart of the agent.
-Where the agent can tell that this does not hold, it says so, with
+Order is per file identity. The agent can deliver bytes from a replacement
+between chunks of the old file so a large drain cannot starve other logs.
+Where the agent can tell that bytes may be missing, it says so, with
 `truncated`, `lost` or a read `error`. What it cannot tell is listed under the
 consequences. The one that a client has to act on is this: a file that held
 a followed name only between two looks, or only while the client was away,
@@ -193,6 +195,26 @@ client detect a stalled stream. Scheduling and I/O can delay a poll
 response never ends normally. By default `once=true` delivers what is there and
 ends normally, with a cursor; a client can so collect logs at intervals of
 its own choosing, and the same holds for what it receives.
+
+**One-shot collection at capacity.** If a drain frees slots, reconsider
+matches skipped at the limit before committing the group. Use the names
+and identities already observed. A replacement admitted at offset zero
+then survives a disconnect before its first data frame. A different file
+at the same path cannot account for the observed identity.
+
+Report a capacity gap before the first affected cursor. One warning
+covers an ongoing gap until all matches are accounted for. This includes
+a replacement that disappears and a drain that still occupies the last
+slot when the byte budget runs out. A later
+pass may recover the file, but a client could disconnect at this cursor.
+Deferring a warning across groups would leave no record of the risk.
+
+Allow one extra pass per one-shot request to read newly admitted files.
+Passes needed because of the byte budget do not spend this allowance.
+After it is spent, a further rotation alone cannot extend collection.
+Otherwise a succession of empty replacements could keep it running
+indefinitely. Continuous following and end checkpoints use their own
+discovery rules. See the [capacity measurements](../experiments/2026-12-follow-capacity.md).
 
 **Starting at the end (Q94, LOG-2 to LOG-4).** A controller can establish
 a position before triggering a sub-case in an application that appends

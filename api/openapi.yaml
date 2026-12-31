@@ -1005,7 +1005,9 @@ paths:
         Following is made for files that are only appended to. For such a
         file, a client that keeps to the cursors receives every byte once
         and in order, through renames, rotation by renaming and a broken
-        connection. Where the agent can tell that this does not hold, it
+        connection. Order is per file. Data from a replacement may arrive
+        before the old file finishes draining.
+        Where the agent can tell that this does not hold, it
         says so with `truncated`, `lost` or a read `error`. Resume checks the
         last 256 bytes before the cursor (all if fewer). Earlier changes alone
         go undetected.
@@ -1026,7 +1028,12 @@ paths:
         Without `once` the response never ends normally. It ends abnormally
         when the client closes it or the agent stops. With `once=true` the
         response ends normally with a cursor as its last frame. By default
-        it delivers everything that is there.
+        it delivers everything that is there. When draining frees a slot,
+        one-shot collection can admit a skipped match at offset zero
+        before sending the cursor. It allows one extra delivery pass for
+        this purpose. If a match skipped at the limit is still unaccounted
+        for at a cursor, an error reports the risk once per ongoing
+        capacity gap, even if a later group delivers the file.
 
 
         With `once=true&start=end`, record each matched file at its observed
@@ -1887,7 +1894,8 @@ components:
         If a replacement takes the path and the unreadable file has no
         matching name, a final path error reports that its position was
         dropped and remaining bytes may be lost.
-        Without a path, the request follows as many files as it may.
+        Without a path, the file limit prevented the agent from covering
+        all observed matches in this group.
         With `file`, a read failed. The agent retries from the delivered
         offset on the next pass. If the file is already ending after
         rotation or removal, the agent gives it up and omits it from the

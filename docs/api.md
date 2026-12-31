@@ -200,6 +200,11 @@ other files survives a retry. Pending positions count toward the
 gaps. Polling can miss transient files and some rewrites. See
 [observation limits](adr/0033-following-files.md).
 
+Order is per file. A replacement can deliver data before the old file
+finishes draining. With `once=true`, check every group for errors even
+when the response ends normally. A capacity warning means an observed
+file could not be covered at that cursor, even if it appears later.
+
 ## Planned interfaces
 
 [Self-update](plan.md#m8-self-update) and
