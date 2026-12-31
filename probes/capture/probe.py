@@ -93,6 +93,92 @@ def worker():
         time.sleep(0.05)
 
 
+def keeper():
+    """Keep the original stream open after the command exits."""
+    if os.fork():
+        wait((root / "kept").exists, "helper start")
+        return
+    (root / "kept").write_text(str(os.getpid()))
+    wait((root / "fill").exists, "after deletion")
+    if mode == "isolated":
+        with (bulk / "work.log").open("xb", buffering=0) as f:
+            n = write(f.fileno(), 8388608)
+    else:
+        n = write(1, 8388608)
+    (root / "counts").write_text(str(n))
+    (root / "filled").touch()
+    wait((root / "release").exists, "release")
+    os._exit(0)
+
+
+def after_delete(stack, api, instance, capture):
+    """Observe a live helper through unlink and independent capacity checks."""
+    assert mode in ("direct", "isolated", "discard")
+    code, p = api(
+        "processes",
+        dict(
+            request_id="kept",
+            expected_instance_id=instance,
+            timeout_seconds=5,
+            leftover_children="keep",
+            capture=capture,
+            argv=[
+                sys.executable,
+                "-B",
+                str(here / "probe.py"),
+                str(root),
+                "keeper",
+                mode,
+            ],
+        ),
+    )
+    assert code == 201, p
+    record = state / "processes" / p["id"]
+    path = "processes/" + p["id"]
+    wait((record / "cgroup.released").exists, "release")
+    assert api(path)[1]["cleanup"] == "released"
+    child = int((root / "kept").read_text())
+    pin = os.pidfd_open(child)
+    stack.callback(os.close, pin)
+    out = Path(f"/proc/{child}/fd/1")
+    if mode == "direct":
+        assert out.samefile(record / "stdout.log")
+    assert api(path, method="DELETE")[0] == 204
+    assert api(path)[0] == 404 and not record.exists()
+    if mode == "direct":
+        assert out.stat().st_nlink == 0
+    before = free(control)
+    (root / "fill").touch()
+    wait((root / "filled").exists, "late writes")
+    assert not select.select([pin], [], [], 0)[0]
+    result = dict(
+        mode=mode,
+        case="keep",
+        before=before,
+        after=free(control),
+        bulk=free(bulk),
+        written=int((root / "counts").read_text()),
+        ready=api("agent")[1]["process_cleanup_ready"],
+    )
+    code, reply = api(
+        "processes",
+        dict(
+            request_id="later",
+            expected_instance_id=instance,
+            argv=["/usr/bin/touch", str(root / "later")],
+            timeout_seconds=5,
+        ),
+    )
+    result["fresh"] = [code, reply.get("error", {}).get("code")]
+    if code == 201:
+        wait((root / "later").exists, "fresh command")
+    (root / "release").touch()
+    assert select.select([pin], [], [], 8)[0]
+    result["closed"] = free(control)
+    print(json.dumps(result), flush=True)
+    print("ok", case, mode, flush=True)
+
+
 def trial(stack):
     """Measure a client stop, loss of the runner or voluntary exit."""
     for target in (control, bulk):
@@ -166,6 +252,8 @@ def trial(stack):
         capture = dict(stdout="discard", stderr="discard")
     if mode in ("stderr", "summary"):
         capture = dict(stdout="discard")
+    if case == "keep":
+        return after_delete(stack, api, info["instance_id"], capture)
     pid = start(
         "work",
         [sys.executable, "-B", str(here / "probe.py"), str(root), "worker", mode],
@@ -274,9 +362,11 @@ if __name__ == "__main__":
     if not __debug__ or not os.geteuid():
         raise RuntimeError("use an ordinary account and enable assertions")
     assert mode in modes
-    if case == "worker":
+    if case == "keeper":
+        keeper()
+    elif case == "worker":
         worker()
     else:
-        assert case in ("stop", "loss", "exit")
+        assert case in ("stop", "loss", "exit", "keep")
         with contextlib.ExitStack() as stack:
             trial(stack)
