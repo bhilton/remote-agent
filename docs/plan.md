@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-7d](#documentation-review). Check rendered diagrams,
-examples and consistency across guides.
+**Next** — [REPO-1a](#repository-review). Review tooling, packaging
+and infrastructure for ongoing use.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -425,12 +425,8 @@ and use the guides, contracts and supporting evidence.
   the [README](../README.md) through deployment and client integration.
 - [x] **DOC-7c** Walk through development and maintenance tasks as a
   contributor and a maintainer.
-- [ ] **DOC-7d** Render diagrams, verify examples from their stated starting
+- [x] **DOC-7d** Render diagrams, verify examples from their stated starting
   points and recheck links, anchors and consistency across guides.
-
-Then review the remaining repository files in three passes. REPO-1a covers
-tooling, packaging and infrastructure. REPO-1b covers tests, examples,
-experiments and fixtures. REPO-1c covers production code and dependencies.
 
 ### Reviewed guides
 
@@ -448,3 +444,11 @@ DOC-5a covers [development and testing](../README.md#development).
 DOC-5b covers [dependency review](dependencies.md) and [releases](release.md).
 DOC-5c covers [coding-agent guidance](../AGENTS.md) and the shared
 [development workflow](development-workflow.md).
+
+## Repository review
+
+Check which tasks depend on each file before proposing a change or removal.
+
+- [ ] **REPO-1a** Tooling, packaging and infrastructure.
+- [ ] **REPO-1b** Tests, examples, experiments and fixtures.
+- [ ] **REPO-1c** Production code and dependencies.
