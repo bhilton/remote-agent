@@ -1,7 +1,7 @@
 # Staging test inputs through the HTTP API
 
 Development experiment on 2026-12-18 at `8c5b2c8` for FILE-1 and FILE-2.
-The [framework review](../framework-api-review.md) asks whether the number
+The [framework review](../review-2026-12-framework-api.md#conclusions-and-limitations) asks whether the number
 of files makes a different transfer strategy worthwhile. These measurements
 do not set a PERF-1 target under [ADR 0044](../adr/0044-performance-measurements.md).
 

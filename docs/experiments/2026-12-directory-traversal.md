@@ -1,7 +1,7 @@
 # Directory traversal before in-place cleanup
 
 M7.19, 2026-12-18. FILE-5, PLAT-1 and PLAT-2. See
-[ADR 0032](../adr/0032-file-access.md) and [Q90](../framework-api-review.md#directory-decision-q90).
+[ADR 0032](../adr/0032-file-access.md) and [Q90](../design.md#resolved).
 
 **Hold M7.20.** The Linux probe recognized both mount fixtures. A Windows
 junction and a mounted folder can present the same reparse tag. The

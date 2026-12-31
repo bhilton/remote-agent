@@ -1,123 +1,44 @@
-# Using the agent from a test framework
+# Framework API evaluation
 
-Reviewed revision `8c5b2c8` on 2026-12-18 against the [HTTP contract](../api/openapi.yaml)
-and [requirements](design.md). These are proposals for evaluation. No new
-requirement or endpoint is assumed.
+On 2026-12-18 the review tested revision `8c5b2c8` on macOS ARM64 in
+developer mode over loopback. Could a framework stage a suite, run a
+test, recover its evidence and retire the workspace using HTTP alone?
 
-The [review tracker](framework-api-review.md) records progress and open decisions.
+The trial completed that sequence in a fresh directory per attempt.
+Reusing a provisioned path raised a separate problem. Old inputs can
+change which cases run, and stale results can make a failed launch look
+successful. Recreating the directory can change who has access.
 
-**Start with one directory per test attempt.** Under a trusted parent assigned
-by the framework, the current API can stage a suite, run it, collect evidence
-and remove the tree. FILE-5 also requires support for a fixed path
-whose permissions must survive cleanup. A retry at the same path can destroy the only
-evidence from the first attempt.
+The observations below apply to the reviewed build. For current behavior
+see the [Python client](../python/README.md), [HTTP contract](../api/openapi.yaml)
+and [implementation and qualification status](plan.md#framework-api-changes-before-windows-10).
 
-## What “clean” needs to mean
+## Workspace preparation
 
-Consider a suite that reads every file under `input` and writes `results.xml`.
-Uploading today's inputs over yesterday's leaves removed cases in the suite.
-If the executable fails to start, yesterday's XML could even pass today's run.
-The framework should choose an explicit directory policy before staging.
+The manual exercise used a temporary state directory and a separate
+scratch tree.
 
-| Intent | Available operations | What the caller must account for |
-| --- | --- | --- |
-| Ensure a directory exists | `POST /v1/files/mkdir` creates missing parents too. | 200 preserves all content. 201 reports creation. A regular file in place of the directory is a conflict. |
-| Start fresh | Assign a unique attempt name and call mkdir. Stop on an unexpected existing directory. | A lost reply can leave an unclaimed directory. Choose another name or reconcile from the assignment record before reuse. |
-| Replace a disposable directory | `DELETE /v1/files?recursive=true` with the path, then mkdir. | The path disappears between calls. The new directory can have different permissions, ownership or ACLs. Delete also accepts regular files and links. |
-| Empty a directory in place | Shallow `GET /v1/files/list`, then recursively delete each immediate child. Check the final list before staging. | Preserves the directory itself. Costs one delete per child. Partial failure or concurrent writes can leave old inputs. |
-| Remove after collection | Delete with recursion explicitly enabled for a tree. Treat `file_not_found` as success only when absence is the goal and the target and path are known. | Ordinary delete rejects a nonempty directory. Keep failures such as `file_in_use` visible. Retrying after reassignment can erase new work. |
+| Exercise | Observed result |
+| --- | --- |
+| Repeat mkdir on an existing directory, then try ordinary deletion | A hidden file and nested directory survived mkdir. Delete returned 409. |
+| Delete the listed children, then compare with removing and recreating the parent | The parent retained mode `0700` after child removal. Recreation produced `0755` on this machine. |
+| Upload a script with explicit execute bits and run it in the chosen directory | The digest matched, the result appeared in the tar and repeating the same start returned the same process ID. |
+| Call mkdir, list and recursively delete a directory link | Mkdir returned 200. Listing exposed the target's entries. Deleting the link left the target intact. |
 
-**Creation does not reserve a name.** [MakeDirectory](../internal/files/content.go)
-checks existence before calling `MkdirAll`. Two callers can both observe
-absence and both succeed. Use the framework's assignment mechanism to
-exclude other writers. If independent clients must claim the same path,
-an exclusive create would need a defined way to resolve a lost success
-reply. A conflict alone would leave the winner unknown.
+Listing through a linked root and then deleting those entries could
+empty another workspace. Checking the parent first cannot prevent a
+concurrent substitution. The controller needs exclusive access under a
+trusted, stable parent throughout cleanup and staging. A lost creation
+reply followed by a conflict cannot establish who owns a directory.
 
-**A directory path can be a link.** [Stat and listing](../internal/files/info.go)
-follow the path used to open the directory. A listing reports links *inside*
-it as links. Listing a linked workspace and deleting its children can
-therefore empty another directory. Deleting the link itself removes only the
-link. Restrict cleanup to assigned descendants of a trusted, stable parent.
-Reject unexpected files and links when a directory is required. Inspect the
-entry in its parent where necessary. That check cannot protect against a
-concurrent substitution. The agent's filesystem root check does not protect
-a sibling run or a shared parent.
+[ADR 0032](adr/0032-file-access.md) records the workspace decision
+(Q89–Q90). Exclusive creation shipped in M7.18. In-place cleanup remains
+on hold pending [traversal checks](experiments/2026-12-directory-traversal.md).
+A missing directory can itself indicate failed provisioning when a test
+requires preconfigured permissions. That would be a reason to reconsider
+an existing-directory-only operation.
 
-The controller excludes other writers during preparation. The
-[Q90 decision](framework-api-review.md#directory-decision-q90)
-defines clean as creating a missing directory or emptying it in place.
-It cannot promise rollback or make a delayed retry safe.
-
-## Walk one attempt through the API
-
-1. **Select the target.** Read `GET /v1/agent` for OS, architecture and boot
-   information. Keep the target assignment and writable parent in framework
-   configuration. A boot ID can be empty and does not identify the assigned
-   machine (Q79). Build absolute paths using the target's rules. Use a
-   tracked command for any required disk space or tool check.
-2. **Stage inputs (FILE-1 to FILE-3).** Map a manifest of relative paths to
-   the attempt directory. Reject absolute names, parent traversal and names
-   that collide on the target before writing. Create leaf directories,
-   including empty ones. PUT each regular file to `/v1/files/content` and
-   compare the returned SHA-256 with the expected digest. Set `mode=0755`
-   for a new Unix executable. The default is `0644` and Windows ignores mode.
-   A lost reply can follow replacement. Repeat only identical bytes and
-   options while still controlling the path. Start nothing until the whole
-   manifest succeeds. Never restart cleanup as part of an upload retry.
-3. **Run and recover (PROC-1 to PROC-6, PROC-9 to PROC-12, REL-4).** Persist
-   the attempt path and a separate request ID for each command before
-   submission. Use an absolute executable path, `argv`, `cwd`, labels,
-   capture and a process timeout. A wait expiring leaves the command running.
-   A successful HTTP start can still yield `start_failed`. Save the outcome
-   before collecting output. After a disconnect, look up a known process ID.
-   Repeat an ambiguous start only with the same request and ID while the
-   intended target retains the record. An unsuccessful search cannot rule
-   out execution (Q81).
-4. **Check readiness and observe (LOG-1 to LOG-4).** Track a long-lived
-   helper separately. Check for early exit while probing the service under
-   a bounded deadline. A running process may still be initializing. Prefer
-   an attempt-specific log or marker. A fresh `/v1/follow` reads old content
-   too, so yesterday's “ready” can satisfy today's check. For a shared log,
-   consume `once=true` before launch and resume from its last cursor. That
-   costs a read of the history and cannot attribute other writers' lines.
-5. **Collect and retire (FILE-2 to FILE-4).** Stop helpers and wait for
-   writers to finish. Download a stable results tree with `/v1/files/archive`
-   or list recursively and resume individual large files by offset. Check
-   listing errors on each directory. A broken tar must restart. Neither
-   method snapshots live data. Record missing artifacts separately from the
-   process outcome. Retain the workspace on collection failure. Process
-   record removal and workspace deletion are separate operations.
-
-## Where to invest
-
-| Priority | Gap | Next evidence or decision |
-| --- | --- | --- |
-| First | The Python example transfers one file at a time, requires parents and omits upload mode. The HTTP and Go APIs already cover those primitives. | Exercise the workflow above in a controller trial. Include directory operations, mode and structured failures in the supported Python client discussion (Q87). Keep retention, retries and cleanup policy in the framework. |
-| Fixed paths (FILE-5) | No exclusive claim or operation to empty a directory while preserving its identity. | Implement the Q90 mkdir options and measure cleanup cost. Verify preservation of permissions under controller ownership. |
-| Deferred (Q92) | Directory uploads are uncommon. | Use individual uploads. The [staging trial](experiments/2026-12-framework-staging.md) records the tradeoffs for larger sets. |
-| Decided (Q94) | An initial follow transfers log history. | Implement the [one-shot end cursor](adr/0033-following-files.md) and verify appends between the baseline and resume. |
-
-FILE-2 assumes small uploads. FILE-3 requires pulling trees. Neither calls
-for resumable uploads or transactional publication of a suite. A private
-directory and a launch barrier suffice when the framework controls the only
-reader. A service watching a fixed path during staging would change that
-conclusion. Fetching workload assets and copying or moving files on the
-target are explicit [non-goals](design.md#2-non-goals).
-
-## Evidence and next checks
-
-A manual loopback exercise on macOS ARM64 used a temporary state directory
-and a separate scratch tree in developer mode. Repeating mkdir preserved a
-hidden file and nested directory. Ordinary delete returned 409. Deleting the
-listed children preserved the parent's `0700` mode. Removing and recreating
-it yielded `0755` on this machine. A script uploaded with explicit execute
-bits matched its digest, ran in the chosen directory and produced a result
-retrieved in the tar. Repeating the same start returned the same process ID.
-Mkdir on a directory link returned 200, listing through it returned the
-target's entries, and recursive delete of the link left the target intact.
-
-### Framework trial
+## Framework trial
 
 A temporary Python driver used HTTP directly against the same build on
 macOS ARM64. The [tree acceptance cases](../acceptance/file_tree_test.go)
@@ -139,22 +60,90 @@ stat instead of replaying delete. This exercises recovery after completed
 operations. It leaves failures before headers and operations still in flight
 untested.
 
-**Recommendation after the trial.** Use a fresh attempt directory and
-per-attempt logs wherever the workload permits. The trial needed no new
-endpoint. Q90 covers the fixed-path workflow. Include
-stale evidence and recovery in a repeatable framework test when building
-the supported client.
+The helper produced a marker and the dump was synthetic. These results
+do not establish application health, real dump performance or transfer
+cost over a remote connection. The [portable Go workflow](experiments/2026-12-framework-workflow.md)
+and [installed-wheel checks](plan.md#supported-python-client) are separate
+evidence.
 
-### Remaining checks
+## Compatibility trial
 
-On Windows, hold a child open without delete sharing, try a junction at
-the workspace boundary and check inherited permissions after recreation.
-Verify that incomplete cleanup blocks launch and unrelated data survives.
-The local trial used a marker-producing helper and synthetic data. It
-does not establish service health, real dump performance or deployment
-cost over a remote connection.
+The review also sent each proposed extension separately to `8c5b2c8`
+over the same developer-mode loopback setup. The scratch file retained
+its original bytes.
 
-See [ADR 0032](adr/0032-file-access.md) for file semantics,
-[ADR 0033](adr/0033-following-files.md) for cursor limits and
-[ADR 0021](adr/0021-repository-layout-and-client.md) for the
-client boundary.
+| Extension | Observed response |
+| --- | --- |
+| Q90 mkdir with `clean` or `exclusive` | 400 `invalid_request` for each |
+| Q91 PUT with `create_parents` | 400 `invalid_request` |
+| Q94 follow with `once=true&start=end` | 400 `invalid_request` |
+| Q95 archive with `include` or `exclude` | 400 `invalid_request` for each |
+| Q96 inspection | Agent info returned its seven existing fields. The space route returned 404 `not_found`. |
+
+A 400 response alone cannot identify a missing capability. Even an
+explicit false value for an unknown query parameter can break an older
+agent's request. Silently dropping a requested option can change its
+meaning. The framework checks the exact controller pin before preparing
+the workspace. [ADR 0054](adr/0054-python-client.md#version-checks-and-recovery)
+defines cross-version recovery. Release switching is [planned for M8](plan.md#m8-self-update).
+Revisit feature discovery if tests routinely need to run against
+different feature sets without first aligning versions.
+
+## Conclusions and limitations
+
+- **Staging (Q91–Q92).** A private attempt directory and waiting for the
+  entire manifest before launch suffice only while the framework controls
+  readers. A service watching a fixed path could see partial staging.
+  Matching bytes cannot establish the required permissions. A prior
+  stat cannot prevent a competing overwrite. Keep cleanup separate from
+  retries because publication can precede a failed reply.
+- **Bulk transfer.** The [staging experiment](experiments/2026-12-framework-staging.md#results)
+  compared individual uploads with tracked extraction. For 1,000 small
+  files without added delay, median times were 5.71 seconds with four
+  connections and 0.166 seconds with a trusted tar and system extractor.
+  Durability differed. The experiment measured no native ingestion API.
+  Reconsider one if real staging exceeds its budget without a suitable
+  extractor, or a client helper if callers duplicate traversal logic.
+- **Readiness (Q93–Q94).** The trial drained existing history before
+  launch. A full drain of a 1 GiB log transfers 1 GiB plus framing.
+  The [end cursor](adr/0033-following-files.md) avoids that transfer,
+  but a delayed line from a previous attempt can still match. Use an
+  attempt-specific signal and check for early exit alongside a bounded
+  readiness probe. A response from another instance cannot establish
+  readiness. A marker can race a helper's exit. Even exit zero
+  can mean setup failed if the helper must stay alive. A launcher that
+  hands work off can legitimately exit. When matching lines, join
+  fragments only within one stream and never across truncation.
+  An interrupted group without a committed cursor cannot authorize launch.
+- **Collection (Q95).** For a log tree and 30 known files elsewhere under
+  one root, a tar plus 30 GETs takes 31 requests. A filtered archive
+  takes one. This comparison counts requests only. Fetch large
+  dumps separately for resume. A required artifact can be missing after
+  a successful exit. Keep the outcome and collection status separate.
+- **Recovery (Q96–Q98).** A boot ID alone cannot establish target
+  assignment. For a lost start reply, the [replay contract](adr/0053-serving-instance-identity.md)
+  requires the original request, request ID and inspected instance ID on
+  the intended target while it retains the record. A failed search leaves
+  execution uncertain. For the planned update flow, a lost reply requires
+  reconciliation before any retry. The old version could mean a pending
+  handover, fallback or a request that never arrived. During rollout,
+  competing pins could cause repeated switches. If the serving agent
+  cannot provide the update API, recovery needs an independent path.
+
+### Limits of the evidence
+
+The review raised three compatibility checks worth distinguishing from
+the manual results.
+
+- **Links.** The trial listed through a linked root. The [listing
+  description](../api/openapi.yaml) discusses links inside a directory
+  without distinguishing the root. Compare those cases separately before
+  clarifying the contract.
+- **Archives.** A disappearing entry can be absent from a tar. An
+  unreadable selected entry can interrupt it. The [archive tests](../acceptance/archive_test.go)
+  exercise persistent read failures. That leaves disappearance during
+  traversal to check independently.
+- **Unix modes.** [Go](../client/files.go) omits a zero mode.
+  [Python](../python/tests/test_write.py) can send explicit `0000`, which
+  the [HTTP handler](../internal/server/files_test.go) applies. The
+  serialization and handler tests establish those behaviors separately.

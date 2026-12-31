@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6d](#documentation-review). Review historical assessments
-and retire superseded trackers and checklists.
+**Next** — [DOC-6d.2](#documentation-review). Review the post-M3 and
+simplicity assessments for unique findings and superseded recommendations.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -53,7 +53,8 @@ x86-64. Review results with the owner before setting targets
 
 #### Framework API changes before Windows 10
 
-The [review tracker](framework-api-review.md) records the decisions.
+See the [framework evaluation](review-2026-12-framework-api.md) for
+the trials and the [decision register](design.md#resolved) for Q89–Q98.
 Checkboxes here track implementation or the named experiment. Target
 qualification is separate.
 
@@ -65,17 +66,26 @@ qualification is separate.
   Windows tests used known junction targets.
 - [ ] **M7.20 — Empty in place** (Q89, Q90, FILE-5, ADR 0032). Depends
   on M7.18 and a safe traversal design from M7.19. Add `clean`. Reject
-  both options true before mutation. Verify 201 for missing and 200 for
-  existing directories. Remove hidden and nested content while keeping
-  root identity, ownership, permissions and ACLs. Refuse unsafe paths,
-  preserve external sentinels and report the first removal failure even
-  after partial progress. Verify no automatic replay after a lost reply.
+  both options true before creating parents or changing files.
+  - Expect 201 with missing parents, 200 with stale content and 200
+    again on the empty directory. Include hidden and nested files,
+    removable read-only files and empty child directories. Preserve root
+    identity, ownership, permissions and ACLs.
+  - Refuse unsafe paths and preserve external sentinels. Reject a regular
+    file as the cleanup root without changing its bytes.
+  - Block a child removal. Report the first failure even after partial
+    progress, keep launch blocked and retry after releasing the child.
+    If a reply is lost while cleanup may still be active, verify that
+    the controller neither stages inputs nor automatically replays cleanup.
+    An empty listing alone cannot prove completion.
 - [x] **M7.21** Log baselines at the observed end before freezing cursor
   fixtures (Q94, LOG-2 to LOG-4, ADR 0033).
 - [x] **M7.22** Filtered tar archives (Q95, FILE-3, FILE-4, ADR 0032).
 - [x] **M7.23** Startup context (Q96, OPS-8, PRIV-1,
-  [ADR 0050](adr/0050-target-inspection.md)). Verify service account and
-  recovery contexts separately.
+  [ADR 0050](adr/0050-target-inspection.md)). [Recovery checks](../acceptance/rescue_work_test.go)
+  cover the running Ubuntu release and root identity. Compare a service
+  account's reported user, elevation, working and temporary directories
+  with a tracked child as in the [startup case](../acceptance/agent_test.go).
 - [x] **M7.24** Account-available and total space for an existing
   directory (Q96, OPS-8). See the [full-volume fixture](experiments/2026-12-ubuntu-full-state.md).
 - [x] **M7.25** [Portable framework exercise](experiments/2026-12-framework-workflow.md)
@@ -110,11 +120,12 @@ confirm required evidence before cleanup.
 Build the [portable bundle](../acceptance/bundle/README.md) from a clean
 commit. Record the revision, executed cases, results and skips. Carry the
 same revision into the Windows 10 run. Check locked children, junctions,
-ACL preservation, case-sensitive archive selection, rotation with open
-handles, account and elevation under service and interactive launches,
-and volume reporting. Resolve any deferred M7.19 safety question before
-exercising clean on that platform. Hosted Windows results do not close
-the Windows 10 checks.
+effective access and ACL preservation, case-sensitive archive selection,
+rotation with open handles, account and elevation under service and
+interactive launches, and volume reporting. Check inherited permissions
+after recreation separately on a disposable directory. Resolve any
+deferred M7.19 safety question before exercising clean on that platform.
+Hosted Windows results do not close the Windows 10 checks.
 
 **Scope boundaries.** Q92 leaves occasional tree uploads to the framework
 and Q93 keeps message matching and readiness there. Q97 and Q98 inform
@@ -187,6 +198,10 @@ or launcher starts the agent determines how it can hand over control.
   (Q97, Q98, [ADR 0013](adr/0013-self-update.md)).
   Exercise each pin's Python client against the opposite agent for the
   [guaranteed recovery operations](adr/0054-python-client.md#version-checks-and-recovery).
+  Check configuration and cursor compatibility, an already matching pin,
+  a lost switch reply, failed self-check, fallback and restart after
+  success. Verify that the workspace stays untouched until the controller
+  confirms its pin. Reconcile uncertain switches before retrying.
 - Fixed entry path that starts the current version.
 - **Spike first:** handing over the listening port on Windows.
 
@@ -372,8 +387,11 @@ Check references before moving or removing material.
 - [x] **DOC-6c** Reconcile [open questions](design.md#6-open-questions)
   with decisions, implementation and outstanding validation. Preserve
   stable question numbers.
-- [ ] **DOC-6d** Review historical assessments and retire superseded
-  trackers and checklists.
+- [x] **DOC-6d.1** Consolidate the [framework trials](review-2026-12-framework-api.md)
+  and retire the implementation tracker.
+- [ ] **DOC-6d.2** Review the [post-M3](review-2026-12-after-m3.md) and
+  [simplicity](review-2026-12-simplicity.md) assessments. Retain unique
+  evidence and reasoning and retire superseded checklists.
 - [ ] **DOC-6e** Audit decision records and experiments. Preserve unique
   reasoning, measurements and reproduction steps.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
