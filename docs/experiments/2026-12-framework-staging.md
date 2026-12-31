@@ -1,9 +1,10 @@
 # Staging test inputs through the HTTP API
 
 Development experiment on 2026-12-18 at `8c5b2c8` for FILE-1 and FILE-2.
-The [framework review](../review-2026-12-framework-api.md#conclusions-and-limitations) asks whether the number
-of files makes a different transfer strategy worthwhile. These measurements
-do not set a PERF-1 target under [ADR 0044](../adr/0044-performance-measurements.md).
+The [framework review](../review-2026-12-framework-api.md#conclusions-and-limitations)
+asks when the number of files justifies a different transfer strategy.
+These measurements predate the supported Python client and set no PERF-1
+target under [ADR 0044](../adr/0044-performance-measurements.md).
 
 ## Method
 
@@ -66,8 +67,12 @@ Keep individual uploads for small sets and known changes. For large sets
 of small files, evaluate a framework-built archive in a fresh directory
 when the target provides a compatible extractor. Confirm the gain on
 representative machines with the actual network and scanning environment.
-A portable agent operation would need its own requirements for paths,
-links, permissions, failure recovery and scratch space.
+The framework chooses how to stage a tree (Q92 in the
+[plan](../plan.md#verify-the-combined-workflow)). The Python client
+supports [individual uploads](../../python/README.md#upload-a-file).
+Its [archive operation](../../python/README.md#collect-a-directory-archive)
+downloads results. The tar upload here relied on a separate extraction
+command on the target.
 
 ### Samples in milliseconds
 

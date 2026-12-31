@@ -26,11 +26,29 @@ Other Go packages and jobs run concurrently. Runner load, scheduling and
 the last job to finish can vary, so these sums cannot predict the change
 in elapsed workflow time.
 
+## What the six cases distinguish
+
+Each case prepares two requests bound to the inspected instance.
+One completes before the transition. The other has never been sent.
+
+| Transition | Replay of completed request | First submission of unsent request |
+| --- | --- | --- |
+| Restart or switch to recovery with retained state | Original process | Refused |
+| Recovery with independent state | Refused | Refused |
+| Replacement with empty state, same key or new key | Refused | Refused |
+| Live credential renewal | Original process | Runs on the same instance |
+
+The test counts executions with markers outside both state directories.
+It also verifies that each replacement accepts fresh work bound to its
+own identity. See the [controller cases](2026-12-controller-recovery-ci.md)
+for an actual disconnect while the submission is waiting.
+
 ## Repeat the measurement
 
 Use the same Go version and runner matrix as [CI](../../.github/workflows/ci.yml).
 Run the following from the repository root after building and unpacking
-the portable suite. Set `suite` to the path of the unpacked test executable.
+the [portable suite](../../acceptance/bundle/README.md) from the same clean
+revision. Set `suite` to the path of the unpacked test executable.
 
 ```sh
 CGO_ENABLED=0 go test -count=3 -v -run '^TestProcessTransition$' ./acceptance

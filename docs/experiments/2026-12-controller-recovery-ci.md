@@ -3,9 +3,8 @@
 The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/51403882645)
 at `ca1b748` on 2026-12-23 UTC measured about 17 seconds of added test
 execution across four parallel jobs. The two real HTTPS disconnect cases
-accounted for most of the cost. Keep both cases in the existing controller
-exercise. They verify different outcomes after the original command ran
-and its reply was lost.
+accounted for most of the cost. They verify different outcomes after
+the original command ran and its reply was lost.
 
 | Runner | Retained state | Independent state | 32 Python cases | Estimated addition per job |
 | --- | ---: | ---: | ---: | ---: |
@@ -35,21 +34,39 @@ exercise the Python CLI on one host without rebooting or reimaging it.
 
 ## Repeat the measurement
 
-Use the [CI runner matrix](../../.github/workflows/ci.yml) and the locked
-Python environment. From the repository root, run the HTTPS cases three
-times and read the two subtest durations from each pass.
+For a current measurement, use the [CI runner matrix](../../.github/workflows/ci.yml)
+and the [Python development prerequisites](../../python/README.md#development).
+Run from the repository root. The [integration test](../../acceptance/python_client_test.go)
+installs the wheel and runs the example CLI against real agents.
+The CLI owns the retry policy. Each client call makes one attempt.
 
 ```sh
-CGO_ENABLED=0 CONTROLLER_INTEGRATION=1 go test -v -count=3 \
-  -run '^TestController$/^submission-(retained|independent)$' ./acceptance
+CGO_ENABLED=0 PYTHON_CLIENT_INTEGRATION=1 go test -v -count=3 \
+  -run '^TestPythonClient$/^controller$/^submission-(retained|independent)$' ./acceptance
 ```
 
-Run the following command three times. After each invocation, verify
-32 passes and sum the `time` attributes of the `testcase` elements in
-the XML report. These include setup and teardown for each test. The
-report path is relative to the controller directory.
+Require three passes each for `submission-retained` and
+`submission-independent`. An empty selection or a skipped integration
+test can exit successfully. Use the two subtest medians to exclude
+wheel setup from the timing.
+
+Measure the workspace tests separately. The selector covered 32 cases
+at `ca1b748` and 40 at `ea19043`. Collect first to check the selection
+at the revision under test. Keep the reports outside the checkout.
 
 ```sh
-uv run --directory examples/controller --locked pytest -q --junitxml=timing.xml \
-  -k 'test_instance_refusal or test_invalid_submission_recovery or test_submission_failure or test_submission_interrupt'
+set -e
+out=$(mktemp -d)
+echo "$out"
+selector='test_instance_refusal or test_invalid_submission_recovery or test_submission_failure or test_submission_interrupt'
+uv run --directory examples/controller --locked pytest -q --collect-only -k "$selector"
+for run in 1 2 3; do
+  uv run --directory examples/controller --locked pytest -q -k "$selector" \
+    --junitxml="$out/timing-$run.xml"
+done
 ```
+
+Check that every collected case passed in each run. Sum the `time`
+attributes of the `testcase` elements in each report, including setup
+and teardown. Take the median of the three sums and record the revision
+and case count alongside it.
