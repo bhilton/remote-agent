@@ -52,6 +52,11 @@ func zeroGraceRun(t *testing.T) *run {
 	t.Helper()
 	request := standIn("exit:0")
 	request.GraceSeconds = seconds(0)
+	return stopRun(t, request)
+}
+
+func stopRun(t *testing.T, request process.Request) *run {
+	t.Helper()
 	dir := recorded(t, request)
 	record, err := dir.ReadRequest()
 	if err != nil {

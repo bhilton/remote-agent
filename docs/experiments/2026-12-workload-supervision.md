@@ -220,6 +220,32 @@ alone did not distinguish survival from death. A controller has no access to the
 observer's handles. The test does not establish that drain preceded
 the agent's response or cover a crash before assignment.
 
+### Denied job accounting
+
+At `9ad7994`, the runner could finish a stop while a child was still
+running. [Run 53029984864](https://github.com/bhilton/remote-agent/actions/runs/53029984864)
+exercised the client and timeout paths twice each on `windows-2022` and
+`windows-latest`. In all eight cases the child survived until teardown
+and the runner recorded no force. With the accounting change,
+[run 53030255756](https://github.com/bhilton/remote-agent/actions/runs/53030255756)
+passed all eight cases. Each recorded force, preserved exit code 21
+and emptied the job before teardown.
+
+To reproduce on Windows, run
+`go test -v -count=2 -run '^TestStopWithDeniedJobAccounting$' ./internal/runner`.
+To test the baseline, use the same tests with the runner implementation
+from `9ad7994`. The command exits with code 21 and leaves one child.
+The test supplies the exit to the stop path, suppresses console signals
+on the shared test console and uses a duplicate job handle with
+[termination rights only](https://learn.microsoft.com/en-us/windows/win32/procthread/job-object-security-and-access-rights).
+It checks for access denial during setup and uses the original handle
+to observe drain after force. The job uses `keep` so closing it cannot
+mask a missed termination.
+
+The experiment isolates a query failure. It does not measure how often
+a normal runner encounters one or exercise the separate member listing
+used to count leftovers on ordinary exit.
+
 ## Container admission
 
 The hosted workflow loaded the agent and a Python observer into a local

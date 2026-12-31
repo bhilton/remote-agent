@@ -48,7 +48,9 @@ agent is down.
 - Linux cgroup: use `cgroup.kill` on the command subtree and check
   `populated` in `cgroup.events` for completion.
 - Process group: send `SIGKILL` to the group.
-- Windows: terminate the job object.
+- Windows: terminate the job object. A failed accounting query cannot
+  establish that the job emptied. Keep checking within the existing wait
+  and escalate when grace expires without confirmation, even for `keep`.
 
 A grace period of zero skips the graceful request. After force the runner
 waits up to ten seconds for the tree to drain. If the command's wait
