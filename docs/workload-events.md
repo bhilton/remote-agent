@@ -101,7 +101,16 @@ understands the events, decides when to stop work and evaluates the result.
    snapshot, including when the stop response supplies it. A lost reply
    can leave work running. The example never resubmits. If completion
    remains unknown, preserve the last observation for external recovery.
-5. **Collect and evaluate.** After confirmed completion, allow a separate
+5. **Recheck cgroup cleanup.** If the first finished snapshot reports
+   unconfirmed cleanup, read the process by ID for up to
+   `reconciliation_seconds`. Start that budget when the framework first
+   observes completion or reaches the execution deadline, whichever comes
+   first. Retry only unconfirmed cleanup and
+   transient transport failures. Accept a terminal cleanup status only
+   for the same request, process, finished outcome and exit code. Ignore
+   late replies. Keep the first snapshot in `result.process` and report
+   the effective status in `result.cleanup`.
+6. **Collect and evaluate.** After confirmed completion, allow a separate
    `evidence_seconds` budget for events and the fixed artifact. Read from
    the beginning or drain from the live observer's last saved cursor.
    Require one event file, contiguous offsets and normal exhaustion.
@@ -112,7 +121,7 @@ understands the events, decides when to stop work and evaluates the result.
 `success` requires a finished, ordinary zero exit, no supervision error
 or controller expiry, a passing workload verdict and complete evidence.
 Unconfirmed cleanup prevents success. For cgroup containment the example
-requires explicit confirmation in the finished snapshot. A live observation
+requires `result.cleanup == "confirmed"`. A live observation
 error or incomplete callback delivery also prevents success.
 
 **Worker loss.** The example generates the request ID internally and returns

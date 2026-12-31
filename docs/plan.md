@@ -349,6 +349,8 @@ wheel for the consumer and [example controller](../examples/controller/README.md
 - Q87.5a.1 evaluates a [local workload](workload-events.md#local-workload-example)
   (ADR 0055). Q87.5a.2a runs it remotely, Q87.5a.2b.1 collects live and final
   evidence and Q87.5a.2b.2 isolates ordered callbacks from supervision.
+  Both collection modes [recheck delayed cgroup cleanup](experiments/2026-12-workload-supervision.md#framework-cleanup-reconciliation)
+  on the same process (PROC-2, PROC-6, PROC-11, QA-1).
   Q87.5a.2c simulates [planned disconnects](workload-events.md#planned-disconnects)
   with real acknowledgment writes (Q100, ADR 0056).
 - Q87.6a verifies operation coverage, concurrency and worker isolation.

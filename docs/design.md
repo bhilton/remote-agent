@@ -446,7 +446,9 @@ effort. Subprocesses can proceed without per-launch approval.
 
 The framework validates complete records, carries partial records across
 reconnects and delivers optional callbacks in order independently of
-supervision and evidence collection. Report delivery failures separately
+supervision and evidence collection. The framework can recheck cgroup
+cleanup after completion without changing the original process snapshot
+or deadline decision. Report delivery failures separately
 and finish callback work before returning ([ADR 0055](adr/0055-workload-example.md)).
 
 A live event alone cannot authorize a control write. For a

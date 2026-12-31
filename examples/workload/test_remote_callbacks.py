@@ -73,7 +73,7 @@ def client() -> MagicMock:
 def _run(
     client: MagicMock,
     local: Path,
-    callback: Callable[[WorkloadEvent], None],
+    callback: Callable[[WorkloadEvent], None] | None,
     window: LiveWindow,
 ) -> RemoteResult:
     return _run_prepared(
@@ -88,6 +88,36 @@ def _run(
         on_event=callback,
         window=window,
     )
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_delayed_cleanup(client: MagicMock, tmp_path: Path, live: bool) -> None:
+    """A later process read can confirm cleanup after a passing workload."""
+    facts = dict(
+        id="process",
+        request_id=REQUEST.request_id,
+        state="finished",
+        outcome="exited",
+        exit_code=0,
+    )
+    first = Mock(spec=Process, cleanup="unconfirmed", **facts)
+    client.processes.start.return_value = first
+    window = LiveWindow("fixture")
+    if live:
+        _follow(client)
+
+    def reread(process_id: str) -> Process:
+        assert not live or window.closed.is_set()
+        return Mock(spec=Process, cleanup="confirmed", **facts)
+
+    client.processes.get.side_effect = reread
+    result = _run(client, tmp_path, Mock() if live else None, window)
+    assert result.success
+    assert result.process is first and first.cleanup == "unconfirmed"
+    assert result.cleanup == "confirmed"
+    client.processes.start.assert_called_once_with(REQUEST)
+    client.processes.get.assert_called_once_with(first.id)
+    client.processes.stop.assert_not_called()
 
 
 def test_failed_follow(client: MagicMock, tmp_path: Path) -> None:
