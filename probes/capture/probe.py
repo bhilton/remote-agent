@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -179,6 +180,73 @@ def after_delete(stack, api, instance, capture):
     print("ok", case, mode, flush=True)
 
 
+def nested(index):
+    """Launch a tool that writes one MiB per stream, then stay available for stop."""
+    (root / f"ready{index}").touch()
+    wait((root / "go").exists, "paired start")
+    args = [sys.executable, "-B", __file__, root, "tool", mode]
+    if mode == "isolated":
+        with (bulk / f"tool{index}").open("xb", buffering=0) as log:
+            subprocess.run(args, stdout=log, stderr=log, check=True)
+    else:
+        subprocess.run(args, check=True)
+    (root / f"done{index}").touch()
+    time.sleep(15)
+
+
+def pair(api, start):
+    """Check independent space observations before two concurrent command bursts."""
+    assert mode in ("direct", "isolated")
+    location = control if mode == "direct" else bulk
+    ids = []
+    for i in range(2):
+        ids.append(
+            start(
+                f"work{i}",
+                [sys.executable, "-B", __file__, str(root), f"nested{i}", mode],
+                {} if mode == "direct" else dict(stdout="discard", stderr="discard"),
+            )
+        )
+        wait((root / f"ready{i}").exists, "ready")
+    before = []
+    for _ in ids:
+        code, space = api(
+            "files/space?" + urllib.parse.urlencode(dict(path=str(location)))
+        )
+        assert code == 200, space
+        before.append(space["available_bytes"])
+    assert min(before) >= 2097152
+    (root / "go").touch()
+    for i in range(2):
+        wait((root / f"done{i}").exists, "tool")
+    sizes = []
+    for i, pid in enumerate(ids):
+        if mode == "direct":
+            sizes.append(
+                sum(
+                    (state / "processes" / pid / n).stat().st_size
+                    for n in ["stdout.log", "stderr.log"]
+                )
+            )
+        else:
+            sizes.append((bulk / f"tool{i}").stat().st_size)
+    snapshot = dict(
+        case="pair",
+        mode=mode,
+        before=before,
+        sizes=sizes,
+        control=free(control),
+        bulk=free(bulk),
+    )
+    stops = [api("processes/" + pid + "/stop", method="POST") for pid in ids]
+    snapshot["stops"] = [[c, b.get("error", {}).get("code")] for c, b in stops]
+    for pid in ids:
+        wait((state / "processes" / pid / "cgroup.confirmed").exists, "drain")
+    snapshot["outcomes"] = [api("processes/" + pid)[1]["outcome"] for pid in ids]
+    print(json.dumps(snapshot), flush=True)
+    print("ok", case, mode, flush=True)
+
+
 def trial(stack):
     """Measure a client stop, loss of the runner or voluntary exit."""
     for target in (control, bulk):
@@ -242,6 +310,8 @@ def trial(stack):
         assert status == 201, proc
         return proc["id"]
 
+    if case == "pair":
+        return pair(api, start)
     if mode == "retained":
         for i in range(7):
             rid = start(f"prev{i}", ["/usr/bin/head", "-c", "524288", "/dev/zero"], {})
@@ -362,11 +432,16 @@ if __name__ == "__main__":
     if not __debug__ or not os.geteuid():
         raise RuntimeError("use an ordinary account and enable assertions")
     assert mode in modes
-    if case == "keeper":
+    if case == "tool":
+        write(1, 1048576)
+        write(2, 1048576)
+    elif case in ("nested0", "nested1"):
+        nested(case[-1])
+    elif case == "keeper":
         keeper()
     elif case == "worker":
         worker()
     else:
-        assert case in ("stop", "loss", "exit", "keep")
+        assert case in ("stop", "loss", "exit", "keep", "pair")
         with contextlib.ExitStack() as stack:
             trial(stack)
