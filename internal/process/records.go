@@ -73,8 +73,7 @@ const (
 	eventStarted = "started"
 	// eventStopping is recorded when the runner begins to stop the process.
 	eventStopping = "stopping"
-	// eventKilled is recorded when the runner ends what is left of the
-	// process tree by force.
+	// eventKilled records the runner's decision to escalate.
 	eventKilled   = "killed"
 	eventFinished = "finished"
 )
@@ -154,8 +153,7 @@ type Event struct {
 	Outcome  string `json:"outcome,omitempty"`
 	ExitCode *int64 `json:"exit_code,omitempty"`
 	Detail   string `json:"detail,omitempty"`
-	// LeftoverStopped is the number of processes the command left behind
-	// when it exited and that the runner stopped (ADR 0018).
+	// LeftoverStopped is the best-effort count before cleanup (ADR 0031).
 	LeftoverStopped int `json:"leftover_children_stopped,omitempty"`
 }
 
@@ -183,15 +181,16 @@ func Stopping(at time.Time, reason string) Event {
 	return Event{Format: formatVersion, Event: eventStopping, Time: at, Reason: reason}
 }
 
-// Killed returns the event a runner records when it ends what is left of
-// the process tree by force.
+// Killed returns the escalation event. Record it before requesting force
+// so recovery can skip a second grace period after a crash (ADR 0052).
+// The runner still requests force if the write fails.
 func Killed(at time.Time) Event {
 	return Event{Format: formatVersion, Event: eventKilled, Time: at}
 }
 
 // Stopped returns the event a runner records when a stop has run its
 // course. The outcome follows from the reason of the stop. exitCode is nil
-// when the command had to be killed, or was never started.
+// when the runner cannot attribute a status to the command (ADR 0014).
 func Stopped(at time.Time, reason string, exitCode *int64) Event {
 	outcome := OutcomeStopped
 	if reason == StopTimeout {

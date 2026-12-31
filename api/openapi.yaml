@@ -368,21 +368,20 @@ paths:
         learns of the end by waiting for the process.
 
 
-        The process is first asked to end: the command and everything it
-        started receive the termination signal, or on Windows a console
-        break event and a close message to their windows. What is still
-        running after the `grace_seconds` of the process is ended by force.
-        With a grace period of zero nothing is asked and everything is ended
-        by force at once. The process finishes with the outcome `stopped`.
-        Its `stop` field says whether force was needed.
+        The runner requests graceful termination of the tracked tree,
+        using a termination signal or, on Windows, a console break event
+        and window close messages. After `grace_seconds` it escalates to
+        force for remaining work. Zero grace skips the graceful request.
+        When the runner handles the stop the outcome is `stopped` even
+        if the command exits voluntarily. Check `exit_code` separately
+        from `stop.forced`.
 
 
         A request that arrives after the command has ended by itself, while
         the processes it left behind are being stopped, is recorded and
-        changes nothing else. Those processes were asked to end when the
-        command ended and are ended by force when the grace period that
-        began then is over. The process finishes with the outcome `exited`
-        and reports the stop.
+        changes nothing else. Cleanup keeps the grace period that began
+        at command exit. The outcome remains `exited` and the reported
+        stop can reflect escalation during that cleanup.
 
 
         The request is safe to repeat. The first request stands, and a later
@@ -1443,11 +1442,9 @@ components:
           maximum: 86400
           default: 10
           description: >
-            How long the process has to end after it was asked to, before
-            what is left is ended by force. It applies to a stop request, to
-            the deadline and to processes that the command leaves behind.
-            With zero nothing is asked and everything is ended by force at
-            once.
+            How long the runner allows for graceful termination before
+            escalating to force. Applies to a stop request, a deadline
+            and leftover cleanup. Zero skips the graceful request.
         leftover_children:
           $ref: "#/components/schemas/LeftoverChildren"
     LeftoverChildren:
@@ -1630,9 +1627,11 @@ components:
           type: integer
           minimum: 0
           description: >
-            How many processes the command left behind when it ended and
-            that were stopped for that reason. It is zero while the process
-            has not finished, and when the leftover processes are kept.
+            The runner's best-effort count of tracked processes remaining
+            before cleanup after ordinary command exit. Reported with
+            `outcome: exited` and `leftover_children: stop`, otherwise zero.
+            This count cannot establish how many processes were terminated
+            or whether cleanup succeeded.
         interrupt_reason:
           type: string
           enum: [reboot, runner_lost]
@@ -1667,9 +1666,12 @@ components:
         forced:
           type: boolean
           description: >
-            True when processes were ended by force, because they were still
-            running after the grace period or the grace period was zero.
-            Processes that the command left behind count.
+            True when the available process history records the runner's
+            decision to use force on the tracked tree, including during
+            leftover cleanup. The runner records this before requesting
+            force. False means no such record is visible in this response.
+            A write can fail. Neither value establishes whether force was
+            delivered, caused an exit or cleared the tree.
     CapturedOutput:
       type: object
       description: >

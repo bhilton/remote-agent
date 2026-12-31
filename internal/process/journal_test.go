@@ -40,7 +40,24 @@ func journalStart() Event {
 	return Started(startedAt, 4312, 4300)
 }
 
-func startWithShortWrite(t *testing.T, dir Dir, cut int) *Journal {
+func TestStopWithoutVisibleEscalationAfterWriteFailure(t *testing.T) {
+	_, dir := created(t, Request{Argv: []string{"prog"}})
+	appendEvents(t, dir, journalStart(), Stopping(stopAt, StopClient))
+	j := openShortJournal(t, dir, 0)
+	if err := j.Append(Killed(killAt)); err != io.ErrShortWrite {
+		t.Fatalf("writing escalation returned %v, want short write", err)
+	}
+	if err := j.Append(Stopped(finishedAt, StopClient, nil)); err != nil {
+		t.Fatal(err)
+	}
+	p := load(t, dir)
+	want := Stop{Reason: StopClient, RequestedAt: stopAt, Forced: false}
+	if p.Outcome != OutcomeStopped || p.Stop == nil || *p.Stop != want {
+		t.Fatalf("got %q and stop %+v, want stopped with %+v", p.Outcome, p.Stop, want)
+	}
+}
+
+func openShortJournal(t *testing.T, dir Dir, cut int) *Journal {
 	t.Helper()
 	j, err := OpenJournal(dir)
 	if err != nil {
@@ -48,6 +65,12 @@ func startWithShortWrite(t *testing.T, dir Dir, cut int) *Journal {
 	}
 	t.Cleanup(func() { j.Close() })
 	j.file = &shortJournal{journalFile: j.file, cut: cut}
+	return j
+}
+
+func startWithShortWrite(t *testing.T, dir Dir, cut int) *Journal {
+	t.Helper()
+	j := openShortJournal(t, dir, cut)
 	if err := j.Append(journalStart()); err != io.ErrShortWrite {
 		t.Fatalf("start: %v", err)
 	}

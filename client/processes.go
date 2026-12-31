@@ -135,10 +135,9 @@ type StartRequest struct {
 	// from its start. A process that is still running then is stopped and
 	// finishes with OutcomeTimedOut. Zero means no deadline.
 	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
-	// GraceSeconds is how long the process has to end after it was asked
-	// to, before what is left is ended by force. Nil means the agent's
-	// default of 10 seconds. Zero ends everything by force at once; Seconds
-	// makes the pointer.
+	// GraceSeconds is how long the runner allows for graceful termination
+	// before escalating to force. Nil uses the default of 10 seconds.
+	// Seconds(0) skips the graceful request.
 	GraceSeconds *int64 `json:"grace_seconds,omitempty"`
 	// LeftoverChildren is LeftoverStop or LeftoverKeep. Empty means
 	// LeftoverStop.
@@ -206,8 +205,10 @@ type Process struct {
 	// the moment a client asks for the stop or the deadline passes, and
 	// stays set on the finished process. It is nil otherwise.
 	Stop *Stop `json:"stop"`
-	// LeftoverChildrenStopped is how many processes the command left behind
-	// when it ended and that were stopped for that reason.
+	// LeftoverChildrenStopped is the runner's best-effort count of tracked
+	// processes before cleanup after ordinary exit. It is zero unless
+	// Outcome is OutcomeExited and LeftoverChildren is LeftoverStop.
+	// The count cannot establish whether cleanup succeeded.
 	LeftoverChildrenStopped int `json:"leftover_children_stopped"`
 	// InterruptReason says why the outcome is OutcomeInterrupted:
 	// InterruptReboot or InterruptRunnerLost. It is empty otherwise.
@@ -223,9 +224,10 @@ type Stop struct {
 	Reason string `json:"reason"`
 	// RequestedAt is when the stop was asked for or the deadline passed.
 	RequestedAt time.Time `json:"requested_at"`
-	// Forced is true when processes were ended by force, because they were
-	// still running after the grace period or the grace period was zero.
-	// Processes that the command left behind count.
+	// Forced reports whether this observation includes the runner's
+	// decision to escalate to force, including during leftover cleanup.
+	// The decision precedes the OS call and its recording can fail.
+	// Neither value proves how a process exited or that the tree is gone.
 	Forced bool `json:"forced"`
 }
 
@@ -412,12 +414,13 @@ func (c *Client) Process(ctx context.Context, id string, opts ProcessOptions) (*
 // (POST /v1/processes/{id}/stop) and returns the process as it is then. It
 // does not wait for the process to end: call Process with Wait for that.
 //
-// The process is first asked to end, and what is still running after its
-// grace period is ended by force. It finishes with OutcomeStopped, unless
-// its command had already ended by itself: then it finishes with
-// OutcomeExited once what the command left behind is gone, and reports the
-// stop. The call is safe to repeat. requested is false when the process had
-// already finished, in which case it keeps the outcome it had.
+// When the runner handles the stop, the outcome is OutcomeStopped even
+// if the command exits voluntarily. The runner escalates to force if
+// the tree remains after the grace period. A late request
+// during leftover cleanup preserves OutcomeExited and the original grace
+// period. Check the outcome and cleanup separately from Stop.Forced.
+// The call is safe to repeat. If the process had already finished,
+// requested is false and the recorded outcome stands.
 func (c *Client) StopProcess(ctx context.Context, id string) (p *Process, requested bool, err error) {
 	var stopped Process
 	status, err := c.doJSON(ctx, http.MethodPost, "/v1/processes/"+url.PathEscape(id)+"/stop", nil, nil, &stopped)

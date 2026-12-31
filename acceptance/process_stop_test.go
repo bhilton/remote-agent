@@ -146,7 +146,11 @@ func TestStopAfterTheCommandHasEnded(t *testing.T) {
 		t.Fatalf("right after the request: state %q with stop %+v, want running with the stop on record for the reason client", stopping.State, stopping.Stop)
 	}
 
-	// The program ends by itself within the grace period, as it may.
+	// The runner has counted the child, but only the final outcome
+	// publishes that count. A late stop leaves the original grace intact.
+	if stopping.LeftoverChildrenStopped != 0 || stopping.Stop.Forced {
+		t.Fatalf("during grace: leftover count %d, forced %t", stopping.LeftoverChildrenStopped, stopping.Stop.Forced)
+	}
 	release.open()
 	finished := waitFinished(t, agent, started.ID)
 	requireExited(t, finished, 4)

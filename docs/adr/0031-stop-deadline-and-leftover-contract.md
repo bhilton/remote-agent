@@ -44,9 +44,8 @@ body is left out or is an empty JSON object.
   change it.
 - A request that arrives after the command has ended by itself, while its
   leftover processes are being stopped, is recorded and starts nothing. The
-  leftover processes were asked to end when the command ended, and they are
-  ended by force when the grace period that began then is over. That is
-  never later than the request would have ended them.
+  original grace period continues from command exit. The late request
+  cannot restart or shorten it.
 
 **Outcomes.** `stopped` for a stop request and `timed_out` for a passed
 deadline. Keep the command's own `exit_code` even if
@@ -66,15 +65,39 @@ command has ended is no stop.
   `leftover_children`, as they apply, defaults included.
 - `stop`, from the moment a stop is asked for or the deadline passes, and
   from then on for as long as the process is known: `reason` (`client` or
-  `timeout`), `requested_at` and `forced`. `forced` is true when anything
-  was ended by force, leftover processes included. `stop` says that a stop
-  was asked for. `outcome` says how the process ended, and only `stopped`
-  and `timed_out` mean that the stop ended it.
-- `leftover_children_stopped`: how many processes were left behind when the
-  command ended and were stopped for that reason.
+  `timeout`), `requested_at` and `forced`. When `stop` is present, `forced`
+  reports whether the available history records the runner's decision
+  to escalate. It can be true while the command still runs or alongside
+  its own exit code. Escalation during leftover cleanup alone creates
+  no `stop`, but can appear with a late stop and `outcome: exited`.
+- `leftover_children_stopped` gives the best-effort count the runner uses
+  to decide whether to clean up after ordinary exit. It is zero without
+  an `exited` outcome or when `leftover_children` is `keep`. Membership
+  can change during enumeration. A populated group can count as one if
+  enumeration fails, and a failed Windows job query can yield zero.
 - `interrupt_reason`: see [ADR 0029](0029-runner-lock-and-control-files.md).
 
+### Published contract errata
+
+These clarifications apply from v0.1.0. Both fields describe evidence
+available to the runner. Neither certifies a termination or a drained
+tree. The wire fields, stored events and client decoding stay unchanged
+under [ADR 0012](0012-http-api.md). See the [Linux process-tree observations](../experiments/2026-12-linux-process-tree.md).
+
+The runner writes `killed` before requesting force. A failed write can
+leave `forced` false despite escalation. A visible event can survive a
+runner crash before the OS call. Linux [recovery](0052-linux-cgroup-recovery.md)
+uses recorded escalation to avoid repeating grace and verifies drain
+independently. Its own actions do not set `stop.forced`.
+
 ## Alternatives considered
+- **Record escalation only after a successful force request.** A crash
+  between the request and the write could cause recovery to repeat
+  grace. Success also cannot distinguish an empty tree from a process
+  killed by the request.
+- **Add a second escalation flag.** It would duplicate the same evidence.
+  Recording the OS result separately would add a write without resolving
+  which processes exited voluntarily.
 - **`DELETE /v1/processes/{id}` as the stop.** It reads as removing the
   process, which is a different request
   ([ADR 0030](0030-removing-processes.md)).

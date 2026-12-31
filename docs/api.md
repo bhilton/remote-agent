@@ -106,6 +106,15 @@ command can also have an exit code. An `interrupted` command may have
 produced effects even without a recorded start. Check
 [cleanup](architecture.md#stopping-and-cleanup) before reusing resources.
 
+**Stop reporting errata (v0.1.0 onward).** When `stop` is present,
+`stop.forced` reports recorded runner escalation, including during
+leftover cleanup. The runner can record that decision before a command
+exits voluntarily. A failed write can also hide escalation.
+`leftover_children_stopped` is a best-effort count taken before cleanup
+after ordinary exit. Do not use either field to count successful kills
+or decide that a workspace is safe to reuse. See
+[ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md#published-contract-errata).
+
 ### 4. Collect captured output
 
 ```http

@@ -23,6 +23,31 @@ func (t lateExitTree) kill() error {
 
 func (lateExitTree) alive() bool { return false }
 
+// The tree empties on its own while the force request fails.
+type failingTree struct {
+	processTree
+	dir    process.Dir
+	atKill *process.Process
+}
+
+func (tree *failingTree) kill() error {
+	p, err := tree.dir.Load()
+	if err != nil {
+		return err
+	}
+	tree.atKill = p
+	return os.ErrPermission
+}
+
+func (tree *failingTree) count() int {
+	if tree.atKill != nil {
+		return 0
+	}
+	return 3
+}
+
+func (*failingTree) alive() bool { return false }
+
 func zeroGraceRun(t *testing.T) *run {
 	t.Helper()
 	request := standIn("exit:0")
@@ -44,6 +69,52 @@ func standInCommand(steps string) *exec.Cmd {
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), commandVar+"="+steps, "GORACE=atexit_sleep_ms=0")
 	return cmd
+}
+
+func TestStopRecordsEscalationBeforeFailedForce(t *testing.T) {
+	r := zeroGraceRun(t)
+	cmd := standInCommand("exit:21")
+	exited := make(chan exit, 1)
+	exited <- exit{err: cmd.Run()}
+	if cmd.ProcessState == nil {
+		t.Fatal("missing command status")
+	}
+	r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
+	tree := &failingTree{dir: r.dir}
+	r.record(r.stop(process.StopClient, now(), cmd, exited, tree))
+	if p := tree.atKill; p == nil || p.State != process.StateRunning || p.Stop == nil || !p.Stop.Forced {
+		t.Fatalf("want recorded escalation before force, got %+v", p)
+	}
+	p, err := r.dir.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireStopped(t, p, process.OutcomeStopped, process.StopClient, true)
+	if p.ExitCode == nil || *p.ExitCode != 21 {
+		t.Errorf("exit code %s, want 21", describe(p.ExitCode))
+	}
+}
+
+func TestFailedCleanupKeepsInitialCountWithoutStop(t *testing.T) {
+	r := zeroGraceRun(t)
+	cmd := standInCommand("exit:0")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
+	tree := &failingTree{dir: r.dir}
+	r.record(r.afterExit(cmd, exit{}, tree))
+	if tree.atKill == nil || tree.atKill.Stop != nil {
+		t.Fatalf("want cleanup without a stop, got %+v", tree.atKill)
+	}
+	p, err := r.dir.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireExited(t, p, 0)
+	if p.LeftoverStopped != 3 || p.Stop != nil {
+		t.Errorf("got %d leftovers and stop %+v, want three and no stop", p.LeftoverStopped, p.Stop)
+	}
 }
 
 func TestStopKeepsLateVoluntaryExit(t *testing.T) {

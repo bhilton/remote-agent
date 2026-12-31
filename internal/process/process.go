@@ -26,8 +26,8 @@ type Process struct {
 	// Stop describes the stop that was asked of the process. It is nil
 	// when nobody asked for one and the deadline did not pass.
 	Stop *Stop
-	// LeftoverStopped is the number of processes the command left behind
-	// when it exited and that the runner stopped.
+	// LeftoverStopped is the runner's best-effort count before cleanup
+	// after ordinary exit. It is zero when leftovers are kept.
 	LeftoverStopped int
 	// BootID is the boot identity of the system when the request was
 	// accepted, or empty when the record holds none.
@@ -58,8 +58,8 @@ type Process struct {
 	Stdout *Output
 	Stderr *Output
 
-	// killed is true when the runner recorded that it ended something by
-	// force. It becomes Stop.Forced once the events are read.
+	// killed remembers recorded escalation until completeStop can match
+	// it to a stop, including a late request.
 	killed bool
 }
 
@@ -72,8 +72,8 @@ type Stop struct {
 	Reason string
 	// RequestedAt is when the client asked, or when the deadline passed.
 	RequestedAt time.Time
-	// Forced is true when anything of the process tree was ended by force,
-	// leftover processes included.
+	// Forced reports a recorded decision to escalate, including during
+	// leftover cleanup. Neither value proves whether force took effect.
 	Forced bool
 }
 
@@ -138,7 +138,7 @@ func (p *Process) applyVerdict(d Dir) error {
 }
 
 // completeStop reports a stop that a client asked for and that no runner
-// took up, and says whether force was used.
+// took up, and reports any recorded escalation.
 //
 // The request counts for a finished process too. A runner does not take a
 // request up once the command has exited by itself, which includes the time
@@ -211,10 +211,8 @@ func (p *Process) apply(event Event) {
 	case eventStopping:
 		p.Stop = &Stop{Reason: event.Reason, RequestedAt: event.Time}
 	case eventKilled:
-		// The stop that this belongs to may not be known yet: leftover
-		// processes of a command that exited by itself are killed without a
-		// "stopping" event, and a stop request for such a process is read
-		// after the events. completeStop puts the two together.
+		// Cleanup can escalate without a "stopping" event. Only a late
+		// request would give that process a stop.
 		p.killed = true
 	case eventFinished:
 		p.finish(event.Outcome, event.Detail, event.Time)
