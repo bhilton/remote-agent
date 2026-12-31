@@ -4,8 +4,14 @@ All 36 isolated runs of [TestIndependentRecovery](../../acceptance/independent_r
 passed in the [hosted measurement](https://github.com/bhilton/remote-agent/actions/runs/51499332680)
 at `194d7ff` on 2026-12-24 UTC. The case runs serially to keep the
 same listening address across five agent starts. It exercises configured
-normal and recovery modes on one host. Real boots, persistent mounts
-and reimaging remain separate qualification work (Q99.4b).
+normal and recovery modes on one host. A damaged normal request index
+blocks new normal commands. Recovery can still read accessible files
+and run separately authorized work with its own healthy index. Damage
+to the recovery index blocks new recovery commands too.
+
+For Q99.4b, separate guest runs exercised [shared storage](2026-12-recovery-roots.md)
+and the [recovery service](2026-12-rescue-service.md). Reimaging and
+physical boot fallback remain open in [Q99](../design.md#6-open-questions).
 
 | Runner | Ordinary | Race | Portable | Estimated addition per job |
 | --- | ---: | ---: | ---: | ---: |
@@ -25,8 +31,9 @@ sum across jobs cannot predict elapsed workflow time.
 
 Use the [CI matrix](../../.github/workflows/ci.yml) and set `suite` to the
 executable in the unpacked [portable suite](../../acceptance/bundle/README.md).
-Run from the repository root and read the three top-level PASS durations
-for each command.
+Use the same clean revision for the bundle and source tests. Run from
+the repository root. Require three named passes for each command and
+take the median of the three top-level durations.
 
 ```sh
 CGO_ENABLED=0 go test -count=3 -v -run '^TestIndependentRecovery$' ./acceptance

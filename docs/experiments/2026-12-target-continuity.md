@@ -1,15 +1,16 @@
 # Target and execution environment continuity (Q79.1)
 
+This experiment predates [serving-instance binding](../adr/0053-serving-instance-identity.md).
 A command intended for the normal OS first ran in recovery even with
 the same address, certificate, key and state directory. The first
 submission never reached the normal agent. The retry reached a real
 agent configured for recovery with no record of the request, so it
 accepted the command.
 
-A retained request protects against a second execution. It cannot
-constrain where the first execution happens. This matters on machines
-that can automatically boot into recovery while the controller is
-disconnected.
+A retained request could prevent a second execution in the same state
+directory. It could not constrain where the first execution happened.
+This matters on machines that can automatically boot into recovery
+while the controller is disconnected.
 
 ## What ran
 
@@ -28,8 +29,8 @@ records alone would miss a duplicate.
 
 ## Lost submission reply
 
-The probe called the Python example's [submission loop](../../examples/controller/processes.py)
-with its [TLS configuration](../../examples/controller/controller.py).
+The probe called the Python example's [submission loop](https://github.com/bhilton/remote-agent/blob/edf7cae2dd14af4a3acdfd1be5f8c689ed6aab7b/examples/controller/processes.py)
+with its [TLS configuration](https://github.com/bhilton/remote-agent/blob/edf7cae2dd14af4a3acdfd1be5f8c689ed6aab7b/examples/controller/controller.py).
 A wrapper intercepted the first waiting POST. After reading a completed
 201 response, it withheld the reply from the loop and paused for the
 transition. It then raised `ConnectionResetError`. The loop submitted
@@ -77,7 +78,7 @@ HTTP status. The table above uses the instrumented runs.
 ## Credentials and renewal
 
 The harness separately made fresh `GET /v1/agent` requests using
-[the rehearsal's certificate check](../../acceptance/rehearsal_test.go).
+[the rehearsal's certificate check](https://github.com/bhilton/remote-agent/blob/edf7cae2dd14af4a3acdfd1be5f8c689ed6aab7b/acceptance/rehearsal_test.go).
 It compared the leaf against the fingerprint obtained at issuance,
 in addition to verifying the certificate chain. This check was
 independent of the Python retries.
@@ -120,11 +121,27 @@ move a network address between physical machines or exercise scheduler
 policy. Both configurations could run the same harmless helper. No
 disk management commands were used.
 
-[ADR 0008](../adr/0008-mutual-tls.md) places assignment with provisioning
-and orchestration. [ADR 0045](../adr/0045-first-controller.md) relies on
-a stable target with retained state. The experiment leaves open how
-to bind a submission to its intended environment through acceptance
-and how to recover when the normal request index is incomplete.
+## How to handle a lost reply today
+
+Provisioning and orchestration establish target assignment
+([ADR 0008](../adr/0008-mutual-tls.md)). Verify the intended environment
+before binding a new command to its inspected `instance_id`. Keep
+`expected_instance_id`, the request ID and the body unchanged on replay.
+A replacement can return the original process from retained state.
+Its refusal of a stale start says nothing about an earlier attempt.
+
+The [Python client](../../python/README.md#recover-a-lost-response)
+makes one attempt per call. The [example controller](../adr/0045-first-controller.md)
+decides when to retry. **If authorization has expired, observe only.**
+A retry can start an unsent command on the original instance, even
+after certificate renewal. Removal or expiry of the record can also
+allow a second execution there.
+
+See the [transition cases](2026-12-command-transition-ci.md) and
+[lost HTTPS replies](2026-12-controller-recovery-ci.md) for current
+regression coverage. If the normal index is damaged,
+[independent recovery](../recovery.md) can collect accessible evidence.
+Its own process index cannot establish the normal command's outcome.
 
 ## Repeat
 

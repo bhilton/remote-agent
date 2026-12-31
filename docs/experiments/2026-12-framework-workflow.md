@@ -11,7 +11,8 @@ neither Go on its search path nor a checkout in the test directory.
 Both bundles came from clean revision
 `44cc2b4d8c9bef8824a4282995fec7d32a77e1d5`. The host and guest
 SHA-256 values for the Linux archive agreed before extraction. The
-Windows archive contains the same revision in `revision.txt`.
+Windows archive contains the same revision in `revision.txt`. Its checksum
+documents the build. Only the Ubuntu bundle ran in this experiment.
 
 | Target | Archive SHA-256 |
 | --- | --- |
@@ -40,9 +41,25 @@ The retained application log still held both runs.
 | `TestSystemdLifecycle` | Service installation was disabled for this ordinary run. |
 | `TestUploadKeepsTheGroupOfAReplacedFile`, `TestUploadToALinkKeepsTheGroupOfTheFileItLedTo` | The guest account belonged to only one group. |
 
+## Check the current workflow
+
+The [Go acceptance case](../../acceptance/framework_test.go) checks the
+development version, request index, containment availability and cleanup
+readiness before staging. It binds the command to the inspected serving
+instance. The framework interprets the readiness line (Q93). The portable
+Linux case uses process groups. Verify [delegated containment](../../acceptance/bundle/README.md#linux-delegated-cgroup-tests)
+and the [installed Python wheel](../../python/README.md#run-checks) separately.
+
+All four hosted runners include this case in the
+[portable checks](../../acceptance/bundle/check.sh). To repeat it, run the
+unpacked suite with `-test.v -test.run='^TestFrameworkWorkflow$'`.
+Match the reported revision to the build and require passes for both
+`TestFrameworkWorkflow/dev` and `TestFrameworkWorkflow/tls`.
+
 ## Windows 10 follow-up
 
-Run the Windows x86-64 bundle from the revision above on Windows 10.
-Check both transport results and record the [machine-specific checks](../plan.md#verify-the-combined-workflow).
+For a current comparison, build Linux ARM64 and Windows x86-64 bundles
+from the same clean revision. Run the case on Ubuntu ARM64 and Windows 10
+and record the [machine-specific checks](../plan.md#verify-the-combined-workflow).
 The in-place clean variant remains pending until the Windows traversal
 checks establish safe behavior and M7.20 implements it.
