@@ -4,6 +4,10 @@ The Go executor writes and verifies 8 MiB of deterministic data. The
 Python framework checks its exit, [events and artifact](../../docs/workload-events.md#example-format)
 independently. Try it [locally](#run-locally) or [through an agent](#run-through-an-agent).
 
+## Set up the controller
+
+For the remote example, start with a checkout matching the published
+agent and wheel (for example, tag `v0.1.39`).
 On a Unix controller with Go and uv, open a fresh Bash shell at the
 repository root. Keep this shell open and stop if setup fails. Choose
 a temporary directory on an executable volume outside the checkout.
@@ -59,10 +63,11 @@ error. Use a fresh directory and attempt ID for each new run.
 
 ## Run through an agent
 
+First [set up the controller](#set-up-the-controller) to define `$work`
+and `$example`. You can skip the local run.
 The [published wheel](../../python/README.md#install) supplies `remote_agent`.
 The checkout supplies `framework`, `remote`, the description and executor
-source. Use a checkout matching the release. Only the controller needs
-Python and client credentials.
+source. Only the controller needs Python and client credentials.
 
 1. [Deploy the agent](../../docs/operations.md) and verify the assignment,
    account, privileges and state volume. Keep the assignment stable.
@@ -72,12 +77,12 @@ Python and client credentials.
 3. Install the wheel into an external environment. Invoke its interpreter
    directly so the uv workspace cannot substitute the development client.
    Cross-build the executor for the **target**. This example uses Ubuntu
-   ARM64 and release `0.1.9`. Substitute your release and target.
+   ARM64 and release `0.1.39`. Substitute your release and target.
 
 ```bash
 uv venv --python 3.14 "$work/venv"
 python="$work/venv/bin/python"
-uv pip install --python "$python" "$work/remote_agent_client-0.1.9-py3-none-any.whl"
+uv pip install --python "$python" "$work/remote_agent_client-0.1.39-py3-none-any.whl"
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$work/executor-linux-arm64" ./examples/workload/executor
 ```
 
@@ -103,7 +108,7 @@ def report(event: WorkloadEvent) -> None:
         print(event.phase, event.payload.completed)
 
 
-pin = "0.1.9"
+pin = "0.1.39"
 if remote_agent.__version__ != pin:
     raise RuntimeError("Unexpected client version")
 
@@ -145,6 +150,13 @@ with Client(
     if not result.success:
         raise SystemExit(1)
 ```
+
+**Worker loss.** The printed attempt ID identifies the workload files.
+`run_remote()` generates a separate request ID for the agent. If the
+worker dies before returning it, you may be unable to tell whether the
+command ran. Rerunning the script creates new work.
+For [recovery after worker loss](../../docs/workload-events.md#remote-execution),
+have the framework [save the request before submission](../../python/README.md#preserve-command-identity).
 
 First collect after exit. Set `PYTHONPATH` for this invocation to load the
 example modules from the checkout. The script creates a new description,

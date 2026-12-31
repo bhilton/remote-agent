@@ -13,7 +13,8 @@ skip to [Verify a release in Actions](#verify-a-release-in-actions).
 Use uv, an authenticated GitHub CLI with `gh release verify-asset`, and
 access to Python and wheel downloads. No checkout, Go toolchain or
 workspace lockfile is needed. Choose one stable [release](release.md)
-for both components. The commands use `v0.1.3`. Stop on any failure.
+for both components. For example, tag `v0.1.39` supplies version `0.1.39`.
+Substitute your chosen version throughout. Stop on any failure.
 
 ## Get the files
 
@@ -29,7 +30,7 @@ case "$(uname -m)" in
   aarch64) binary=remote-agent-linux-arm64 ;;
   *) echo "Unsupported architecture"; exit 1 ;;
 esac
-version=0.1.3
+version=0.1.39
 repo=bhilton/remote-agent
 wheel="remote_agent_client-$version-py3-none-any.whl"
 gh release download "v$version" -R "$repo" -p "$binary" -p "$wheel"
@@ -49,7 +50,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $work = uv run --no-project --python 3.14 python -c 'import tempfile; print(tempfile.mkdtemp())'
 Set-Location -LiteralPath $work
-$version = '0.1.3'
+$version = '0.1.39'
 $repo = 'bhilton/remote-agent'
 $binary = 'remote-agent-windows-amd64.exe'
 $wheel = "remote_agent_client-$version-py3-none-any.whl"
@@ -195,7 +196,7 @@ Run [Verify installation](../.github/workflows/verify-installation.yml)
 from `main` with an explicit stable tag.
 
 ```bash
-gh workflow run verify-installation.yml -R bhilton/remote-agent --ref main -f tag=v0.1.3
+gh workflow run verify-installation.yml -R bhilton/remote-agent --ref main -f tag=v0.1.39
 ```
 
 Check all three job summaries. The workflow tests a published binary
