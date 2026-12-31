@@ -667,6 +667,13 @@ behind Q56 through Q69.
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
 
+- **Q101 — Prepared workload reference.** How should a single deployed
+  Go executable obtain a trusted workload and runtime, then isolate
+  concurrent tools locally and through the agent? Review the
+  [proposal](adr/0057-workload-reference.md) and
+  [acceptance criteria](workload-reference.md) before implementation.
+  Settle the manifest source and target prerequisites first.
+
 ### Measurements, prototypes and qualification
 
 - **Q34 — Update entry path.** Prototype boot-time version selection

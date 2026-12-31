@@ -4,8 +4,9 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [REPO-1b](#repository-review). Review tests, examples,
-experiments and fixtures for ongoing use.
+**Next** — Review the [workload reference design](workload-reference.md)
+and settle how preparation obtains its inputs (Q101). Keep
+[REPO-1b](#repository-review) queued for the repository review.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -33,6 +34,20 @@ on Linux and Windows. Update the relevant milestone when work lands and
 advance **Next**. Keep measurements with their [experiments](experiments/).
 
 ## Remaining work
+
+### Workload reference
+
+The [nested trials](experiments/2026-12-nested-timeouts.md) used synthetic
+plugins. The [design and acceptance criteria](workload-reference.md)
+are proposed. No reference commands have shipped.
+
+- [ ] **Q101.1** Decide first how to bootstrap the target. Prove a fresh
+  preparation can be used offline and failed preparation blocks execution.
+- [ ] **Q101.2** Exercise the SDK with concurrent tools, verified cleanup
+  and owner loss on Linux and Windows.
+- [ ] **Q101.3** Qualify standalone and agent-managed execution, including
+  ambiguous submissions and outer cleanup (PROC-2, PROC-5, PROC-6,
+  PROC-11, LOG-2, FILE-1, QA-1).
 
 ### M4. Performance
 
