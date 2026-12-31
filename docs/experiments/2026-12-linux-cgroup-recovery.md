@@ -11,17 +11,18 @@ why [recovery](../adr/0052-linux-cgroup-recovery.md) needs evidence of
 ownership before execution, a recorded exit to authorize retention and
 a separate check for surviving work. This tests feasibility for PROC-2,
 PROC-5, PROC-6, PROC-11, REL-4, PRIV-1, OPS-2 and OPS-6. The controller
-performed recovery. The serving agent did not enforce a cleanup gate.
+performed recovery. Neither historical build enforced a cleanup gate.
 
 ## Repeating the measurement
 
 Use a disposable Ubuntu 24.04.5 ARM64 guest. This run used Lima plain
 mode, kernel 6.8.0-147-generic, systemd 255, cgroup v2 and Python 3.12.3.
-Build `./cmd/remote-agent` at
+Build the unmodified control from `./cmd/remote-agent` at
 `cd1e2463f4e974562ecc07a7347838311daa8d31` with Go 1.27.5,
 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`.
 
-Run a controller in a fresh transient service for each account with
+Reconstruct the temporary controller separately. Run it in a fresh
+transient service for each account with
 `Delegate=yes`, a 180-second runtime limit and a three-second service
 stop timeout. Keep the controller outside the command groups. Launch
 the agent as its subprocess with a private state directory, loopback
@@ -48,8 +49,9 @@ authority.
 
 ### Temporary instrumentation
 
-Build again with a scratch Go overlay. Leave the agent, tracker,
-journal format and API unchanged. Select one fault or pause per
+For the second build, reconstruct a scratch Go overlay at the same
+revision. Leave the agent, tracker, journal format and API unchanged.
+Select one fault or pause per
 command through its test environment.
 
 1. In [cgroup startup](../../internal/runner/cgroup_linux.go), before
@@ -70,8 +72,8 @@ command through its test environment.
 
 ## Observations
 
-Each row gave the same result for both accounts. Population is the
-independent observation before controller cleanup.
+Each pause in the instrumented build gave the same result for both
+accounts. The controller observed population independently before cleanup.
 
 | Runner killed at | Outcome | Populated |
 | --- | --- | --- |
@@ -111,8 +113,8 @@ the original `keep` request nor a stop file settles the retention question.
 
 ### Recovery and path reuse
 
-Take an exclusive nonblocking flock on `runner.lock` for abandoned
-work. Reopen only the expected test leaf under the original private
+For abandoned work, have the controller take an exclusive nonblocking
+flock on `runner.lock`. Reopen only the expected test leaf under the original private
 service, with O_DIRECTORY and O_NOFOLLOW. Compare the boot ID and
 the opened directory's device and inode with the saved values. For
 populated abandoned groups open `cgroup.kill` relative to that descriptor,
@@ -139,8 +141,28 @@ across mounts or boots, or make name-based directory removal atomic.
 The test used trusted ancestors, one kernel and one architecture.
 It did not simulate a machine crash, a hostile workload, an unreadable
 ownership store or concurrent replacement during removal. It tested
-client stops, not a separate deadline fault matrix. A production
-implementation must validate the original hierarchy, serialize recovery
-with launch and deletion, and decline destructive action on uncertainty.
-Automatic collection, admission, release switching and crash-safe
-retention handoff remain implementation and acceptance work.
+client stops and omitted a separate deadline fault matrix.
+
+Under [ADR 0052](../adr/0052-linux-cgroup-recovery.md), the runner now
+publishes ownership before execution. The agent coordinates automatic
+recovery with launch and deletion. Before signaling abandoned work it
+takes the original runner lock, verifies the boot, delegation and group
+identity and rereads the records. An intact empty journal can precede
+the start event. If required evidence is missing or damaged, the agent
+withholds signals. It checks for drain independently and retries
+unresolved cleanup.
+
+A `keep` request alone grants no release. For surviving children the
+agent verifies ordinary exit with `keep` and persists release before
+deletion or expiry can discard the evidence. It leaves released children
+alone and collects their group once empty
+([TestCgroupRetention](../../acceptance/cgroup_linux_test.go)).
+
+Deleting a finished process while its history is still needed returns 409
+`cleanup_unconfirmed`. While abandoned work may remain,
+`process_cleanup_ready` is false. Admission rechecks and refuses otherwise
+valid fresh starts with 503 `cleanup_unconfirmed` without reserving IDs
+([TestCgroupRecovery](../../acceptance/cgroup_recovery_linux_test.go)).
+Verified empty groups permit new work even while the process still
+reports `cleanup: unconfirmed` or directory removal is pending.
+Release switching remains [planned for M8](../plan.md#m8-self-update).

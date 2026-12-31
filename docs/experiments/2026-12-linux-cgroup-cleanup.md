@@ -8,10 +8,18 @@ Representative hardware and production targets remain open in M4.
 
 A controller can receive the outcome before cleanup is confirmed.
 In the sequential series, 524 of 800 ordinary and 529 of 800 root
-responses from B reported `unconfirmed` despite a successful exit.
+responses from the Q51.4d.1 prototype (B) reported `unconfirmed`
+despite a successful exit.
 Every command eventually had a `confirmed` marker. No command groups
 or owners remained at the end of any block. A controller that needs
 cleanup evidence must allow for a later observation.
+
+Under [ADR 0052](../adr/0052-linux-cgroup-recovery.md), a verified
+empty group permits new work while its marker is pending. Unsafe
+history deletion returns 409 `cleanup_unconfirmed`. If abandoned work
+might remain, [admission](2026-12-linux-cgroup-admission.md) returns
+503 `cleanup_unconfirmed` for otherwise eligible new starts. See the
+[recovery tests](../../acceptance/cgroup_recovery_linux_test.go).
 
 ## Measurements
 
@@ -50,9 +58,11 @@ to end-to-end latency, which can overlap with marker publication.
 ## Method
 
 Compare the parent revision `4a7ea8c823d28070ebc66820857a91075b7078fc`
-(A) with the Q51.4d.1 agent (B). The measured build predates the final
-validation of conflicting release records. These commands never use
-release. Build both with Go 1.27.5 and
+(A) with the Q51.4d.1 prototype (B). B predates the final validation
+of conflicting release records. The timed commands never use release.
+Only A is pinned. Repeating the experiment requires reconstructing
+the candidate, controller, timers and injected fault.
+Build both with Go 1.27.5 and
 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o <output> ./cmd/remote-agent`.
 Use the [ownership experiment](2026-12-linux-cgroup-ownership.md)
 environment on disposable Ubuntu 24.04.5 ARM64 with kernel 6.8.0-147,
@@ -64,6 +74,12 @@ disable expiry and verify startup readiness. Start each block with
 fresh state and one loopback mutual TLS connection. Send sequential
 `POST /v1/processes?wait=finished` requests for
 `{"argv":["/usr/bin/true"]}`. Verify HTTP 201, `exited` and zero exit code.
+
+That body is historical. For a new command today, set
+`expected_instance_id` to the `instance_id` inspected on `GET /v1/agent`
+when constructing the request. Repeat a retained request with its
+original request ID and body across restarts
+([ADR 0053](../adr/0053-serving-instance-identity.md)).
 
 Run two separate series. In each, repeat A B B A four times, discarding
 ten warm-ups and measuring 100 commands per block. That gives 800

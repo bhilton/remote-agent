@@ -1,9 +1,9 @@
 # Cost of recording Linux command ownership (Q51.4b)
 
 On 2026-12-22 UTC, publishing [ownership](../adr/0052-linux-cgroup-recovery.md)
-before execution took about 1 ms at the median on a disposable Ubuntu
-ARM64 VM. The median of paired changes in short-command latency was
-1.26–1.53 ms. The second measurement includes publication. Do not
+before execution in the Q51.4b prototype took about 1 ms at the median
+on a disposable Ubuntu ARM64 VM. The median of paired changes in
+short-command latency was 1.26–1.53 ms. This includes publication. Do not
 add these costs together. The runner's exit wakes waiting clients
 before the agent reconciles ownership, so the client timing need
 not include all cleanup work.
@@ -26,6 +26,15 @@ overhead on this machine may differ substantially from a test farm.
 Use these results as local evidence for M4. Production targets remain open.
 
 ## Method
+
+Only the baseline is pinned. Repeating the comparison requires
+reconstructing the candidate, controller, timers and injected faults.
+The bare `argv` body below was valid in these builds.
+
+For new commands today, copy the inspected agent's `instance_id` from
+`GET /v1/agent` into `expected_instance_id` at construction. Replay a
+retained request with its original ID and body, even after restart
+([ADR 0053](../adr/0053-serving-instance-identity.md)).
 
 1. Build the baseline at `9448d49312b649bf270e507450c882d8b0131d07`
    and the Q51.4b agent with Go 1.27.5, `CGO_ENABLED=0 GOOS=linux
@@ -74,4 +83,10 @@ released group. After the abandoned helpers exited voluntarily, expiry
 succeeded. Restart with process groups and age expiry disabled. Release
 the remaining child and check that the empty group, its nested directory
 and the independent ownership file disappear on the one-minute pass.
-Both accounts passed. The agent did not signal abandoned work.
+Both accounts passed. The Q51.4b agent did not signal abandoned work.
+
+Under [ADR 0052](../adr/0052-linux-cgroup-recovery.md), recovery now
+checks ownership and the records under the original runner lock before
+signaling verified abandoned work. It leaves released children alone.
+See the [recovery tests](../../acceptance/cgroup_recovery_linux_test.go)
+and [retention test](../../acceptance/cgroup_linux_test.go).

@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.3b](#documentation-review). Audit the Linux containment,
-systemd and Ubuntu qualification reports.
+**Next** — [DOC-6e.3b.2](#documentation-review). Audit the systemd and
+Ubuntu qualification reports.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -300,6 +300,8 @@ service delegation and reporting.
 - Q51.5a established [delegated CI](experiments/2026-12-linux-delegated-ci.md)
   for root and ordinary accounts. Q51.5b.1 covers descendants, Q51.5b.2a
   controller recovery and Q51.5b.2b standalone refusal and management.
+  [Startup and admission probes](experiments/2026-12-cgroup-startup.md)
+  reproduced both failure symptoms seen during qualification.
   Q51.5b.3a and Q51.5b.3b verify service replacement with active commands,
   replay, concurrent trees, independent stops and cleanup under both accounts.
 
@@ -400,8 +402,10 @@ and link the evidence to the decisions it informs.
 - [x] **DOC-6e.3a** Audit the 13 defect and platform reports covering
   Windows behavior, stop publication, runner exit, request recovery,
   journal writes, log following and directory traversal.
-- [ ] **DOC-6e.3b** Audit the 18 Linux containment, systemd and Ubuntu
-  qualification reports.
+- [x] **DOC-6e.3b.1** Audit the eight Linux containment reports covering
+  process groups, command cgroups, recovery, costs and hosted CI.
+- [ ] **DOC-6e.3b.2** Audit the ten systemd and Ubuntu qualification
+  reports.
 - [ ] **DOC-6e.3c** Audit the 10 target continuity, recovery, storage
   and framework integration reports.
 - [ ] **DOC-6e.3d** Audit the nine Python client, performance and

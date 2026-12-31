@@ -1,7 +1,7 @@
 # Linux cgroup startup and admission observations
 
 On 22 December 2026 we investigated two failures in the hosted Ubuntu
-24.04 ARM64 tests for Q51 (ADRs 0051 and 0052).
+24.04 ARM64 tests for Q51.
 
 * In [the first pull request run](https://github.com/bhilton/remote-agent/actions/runs/51173701264),
   the root service started an agent for `TestCgroupLifecycle/graceful`.
@@ -50,6 +50,13 @@ read by [cgroup.events](https://github.com/torvalds/linux/blob/v7.0/kernel/cgrou
 The kernel [documents the gap during removal](https://github.com/torvalds/linux/blob/v7.0/kernel/cgroup/cgroup.c#L5855-L5873).
 This also explains how the subsequent directory removal can succeed.
 
+Under [ADR 0051](../adr/0051-linux-command-containment.md), the
+[probe](../../internal/runner/containment_linux.go) now reads population
+immediately after verifying SIGKILL exit and every 1 ms while populated.
+It uses the time remaining in the original five-second probe deadline.
+Cancellation, timeout, a read error or failure to remove the empty group
+fails the check. Only the population read repeats during this wait.
+
 The [agent](../../internal/agent/agent.go) retains the failed capability
 check until restart. Diagnostics remain available while new commands are
 refused with `containment_unavailable`.
@@ -60,7 +67,18 @@ During command group removal, [inspection](../../internal/cgroup/group_linux.go)
 can still open and verify the group directory while its events file is
 unavailable. At `63e131a`, [readiness](https://github.com/bhilton/remote-agent/blob/63e131a/internal/cgroup/readiness_linux.go#L90-L95) immediately
 repeated the inspection once. Both reads can fall within this interval.
-A missing events file alone cannot establish that the group is gone.
+Only absence of the group under its verified parent proves removal.
+
+Under [ADR 0052](../adr/0052-linux-cgroup-recovery.md), the
+[status and admission check](../../internal/cgroup/readiness_linux.go)
+retries only `ENODEV` or `ENOENT` opening or reading `cgroup.events` in a
+verified group. It reassesses the same owner immediately, then at 1 ms
+intervals. All owners in one assessment share a 10 ms deadline starting
+with the first delayed retry. Each retry refreshes runner lock and
+completion evidence and verifies delegation and group identity on
+inspection. Readable population follows the usual admission rules.
+Unresolved errors block new work.
+
 The [tracker](../../internal/tracker/readiness_linux.go) rechecks on subsequent
 requests, so this failure can clear without restarting the agent.
 
@@ -152,10 +170,14 @@ These measurements cannot establish a tail latency bound or a speedup.
 
 ### Routine test cost
 
-The stress loops and HTTP comparisons ran in temporary workflows.
-The seven new standalone regression tests use virtual time for the waits.
+The diagnostic loops, instrumented runs and HTTP comparisons used
+temporary workflows. Routine Linux coverage includes four
+[probe tests](../../internal/runner/probe_wait_linux_test.go) and three
+[assessment tests](../../internal/cgroup/transition_linux_test.go).
+Their waits use virtual time.
 On the local Ubuntu ARM64 VM, three batches of 100 repetitions took
 6–8 ms per batch for the runner tests and 13–16 ms for the cgroup tests
-using prebuilt binaries. The existing delegated ownership test also
+using prebuilt binaries. The
+[delegated ownership test](../../internal/cgroup/owner_linux_test.go) also
 exercises two delayed retries per account, each requesting 1 ms of sleep.
 These measurements exclude compilation and workflow setup.
