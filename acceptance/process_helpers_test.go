@@ -356,10 +356,7 @@ func stopProcess(t *testing.T, agent *Agent, id string) *client.Process {
 	return p
 }
 
-// killRunner ends the runner of a process at once, as a crash of the runner
-// would. The runner is the process that started the command, and the helper
-// program wrote its ID to pidFile in a ppid step.
-func killRunner(t *testing.T, pidFile string) {
+func readPID(t *testing.T, pidFile string) int {
 	t.Helper()
 	content, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -369,7 +366,13 @@ func killRunner(t *testing.T, pidFile string) {
 	if err != nil {
 		t.Fatalf("%s holds %q, which is not a process ID", pidFile, content)
 	}
-	runner, err := os.FindProcess(pid)
+	return pid
+}
+
+// killRunner simulates a crash using the PID from the helper's ppid step.
+func killRunner(t *testing.T, pidFile string) {
+	t.Helper()
+	runner, err := os.FindProcess(readPID(t, pidFile))
 	if err != nil {
 		t.Fatalf("finding the runner: %v", err)
 	}

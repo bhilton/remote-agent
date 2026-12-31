@@ -192,16 +192,13 @@ func TestRunnerLostWhileTheCommandRuns(t *testing.T) {
 	f := newFixture(t)
 	gate := f.gate()
 	request := standIn(gate.await())
-	// Nothing is captured, so that the command, which outlives its runner
-	// here, holds no file in the temporary directory.
+	// A command that outlives its runner must not hold a captured file open.
 	request.Capture = process.Capture{Stdout: process.CaptureDiscard, Stderr: process.CaptureDiscard}
 	p := f.start(request)
 	command := f.waitRunning(p.ID).PID
-	// The command outlives its runner, so nothing the tracker knows says
-	// when it is gone. It must be before the test returns: the gate is in a
-	// temporary directory, and a command that had not seen the gate open
-	// before the directory was removed would wait for it to the end of its
-	// lifetime, long after the tests.
+	// The interrupted outcome cannot establish that the command is gone.
+	// Wait before removing the temporary directory or a surviving command
+	// could miss the gate opening and wait until its timeout.
 	t.Cleanup(func() {
 		gate.open()
 		if !testproc.WaitGone(command, testTimeout) {

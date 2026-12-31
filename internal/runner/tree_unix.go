@@ -29,7 +29,7 @@ func prepareTree(cmd *exec.Cmd) {
 }
 
 // newTree returns the tree of a command that was started after prepareTree.
-func newTree(cmd *exec.Cmd) (*tree, error) {
+func newTree(cmd *exec.Cmd, _ bool) (*tree, error) {
 	return &tree{group: cmd.Process.Pid}, nil
 }
 

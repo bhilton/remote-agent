@@ -136,6 +136,16 @@ func requireInterrupted(t *testing.T, p *client.Process, reason string) {
 	}
 }
 
+// These recovery cases need the command to write a marker after runner
+// loss. Windows closes the job on runner exit, so ask to keep its members.
+// The Unix process group cases still exercise the default policy.
+func survivorPolicy() string {
+	if runtime.GOOS == "windows" {
+		return client.LeftoverKeep
+	}
+	return ""
+}
+
 // When the runner of a process is lost, nothing can record how the command
 // ended. The agent that started the runner notices and reports the process
 // as interrupted to a waiting client.
@@ -148,6 +158,7 @@ func TestProcessWhoseRunnerIsLostIsInterrupted(t *testing.T) {
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
 		ExpectedInstanceID: agent.InstanceID,
+		LeftoverChildren:   survivorPolicy(),
 		Argv:               steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
 	awaitFile(t, runnerPID)
@@ -210,6 +221,7 @@ func TestRunnerLostWhileTheAgentIsDown(t *testing.T) {
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{
 		ExpectedInstanceID: agent.InstanceID,
+		LeftoverChildren:   survivorPolicy(),
 		Argv:               steps("ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
 	awaitFile(t, runnerPID)
@@ -256,6 +268,7 @@ func TestProcessIsInterruptedByAReboot(t *testing.T) {
 	}
 	started := startProcess(t, agent, client.StartRequest{
 		ExpectedInstanceID: agent.InstanceID,
+		LeftoverChildren:   survivorPolicy(),
 		Argv:               steps("line:before", "ppid:"+runnerPID, "await:"+hold.path, "mark:"+done),
 	})
 	awaitFile(t, runnerPID)

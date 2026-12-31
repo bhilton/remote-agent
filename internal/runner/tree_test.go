@@ -82,7 +82,7 @@ func countAfterExit(scratch string, leaves int) (counted int, err error) {
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
-	tree, err := newTree(cmd)
+	tree, err := newTree(cmd, false)
 	if err != nil {
 		return 0, err
 	}

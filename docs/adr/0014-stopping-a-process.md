@@ -23,9 +23,13 @@ agent is down.
   own process group. Only processes that remain in the group are tracked.
 - Windows: the runner creates the command suspended, puts it into a job
   object of its own and then lets it run, so that the command starts nothing
-  outside the job. A process cannot leave the job. The job is not set to end
-  its processes when the runner closes it, because leftover processes can be
-  kept ([ADR 0018](0018-leftover-child-processes.md)).
+  outside the job. A process cannot leave the job. For the default
+  `leftover_children: stop`, set `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+  before assignment. Fail the launch if the limit cannot be set. Keep
+  the only job handle private to the runner so that even abrupt runner
+  loss closes the last handle and Windows terminates assigned processes.
+  Leave the limit off for `keep` so that a normal close can release
+  helpers ([ADR 0018](0018-leftover-child-processes.md)).
 
 **Graceful stop request.**
 - Linux cgroup: send `SIGTERM` to members, guarding against PID reuse.
@@ -74,6 +78,11 @@ its status matches without independent evidence of earlier exit, omit
 the code. This avoids reporting a runner-supplied code as the command's.
 
 ## Measurements
+In the [runner loss experiments](../experiments/2026-12-workload-supervision.md#windows-job-lifetime)
+on Windows Server 2022 and 2025, the command and child both exited
+after runner loss with the limit enabled. An extra job handle delayed
+termination until it closed.
+
 Measured by the tests of `internal/runner` on a hosted Windows Server
 machine, where every process is in a job object that nothing may leave:
 
@@ -99,11 +108,16 @@ machine, where every process is in a job object that nothing may leave:
   and the group's ID). It spares the runner from receiving the event, but it
   disables Ctrl+C in the command and does not reach a process that the
   command puts into another group.
-- **Ending the job when the runner closes it** (`KILL_ON_JOB_CLOSE`). It
-  would end the tree even when the runner crashes, but also the processes
-  that a request asks to keep.
+- **One job policy for all commands.** Always killing on close prevents
+  intentional retention. Never killing on close leaves even ordinary
+  commands running after a runner crash.
 
 ## Consequences
+- Windows job closure is a backstop. The runner still handles stops and
+  deadlines under either policy. Abrupt runner loss allows no graceful
+  request. A crash before assignment can leave a suspended process, and
+  with `keep` a running command can outlive its runner. An interruption
+  record cannot establish that all processes are gone.
 - The runner records escalation before force so [recovery](0052-linux-cgroup-recovery.md)
   can skip a second grace period. The event cannot establish cause of exit.
 - Programs that ignore both Windows requests can require escalation
