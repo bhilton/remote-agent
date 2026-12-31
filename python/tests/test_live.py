@@ -39,6 +39,15 @@ def _chunk(data: bytes) -> bytes:
     return f"{len(data):x}\r\n".encode() + data + b"\r\n"
 
 
+def test_padded_length(client: Client, send: MagicMock) -> None:
+    """A fixed-length live response can have HTTP whitespace around its length."""
+    send.return_value = http_response(
+        200, _DATA, _TYPE + f"Content-Length: {len(_DATA)} \t", method="GET"
+    )
+    with client.processes.follow_stdout("p") as stream:
+        assert list(stream) == [OutputData(0, b"ab")]
+
+
 def test_events(client: Client, send: MagicMock) -> None:
     """Deliver complete binary events even with every byte in a separate chunk."""
     body = (

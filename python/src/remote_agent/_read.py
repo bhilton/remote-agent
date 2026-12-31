@@ -36,8 +36,9 @@ def _validate_binary(response: BaseHTTPResponse, media_type: str) -> None:
 
 
 def _length(response: BaseHTTPResponse) -> int:
+    # Parsers may leave HTTP padding intact. Only space and tab are allowed.
     # urllib3 joins repeated values with commas, including equal lengths.
-    value = response.headers.get("Content-Length", "")
+    value = response.headers.get("Content-Length", "").strip(" \t")
     if not value.isascii() or not value.isdecimal():
         raise ProtocolError("invalid content length")
     try:

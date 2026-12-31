@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from conftest import http_response
 from urllib3 import HTTPResponse, exceptions
 
 import remote_agent
@@ -100,6 +101,25 @@ def test_status(client: Client, send: MagicMock, status: int) -> None:
 
 
 @pytest.mark.parametrize(
+    ("length", "body"), [("1 ", b"x"), ("1\t", b"x"), ("\t001 \t", b"x"), ("0\t", b"")]
+)
+def test_length_whitespace(
+    client: Client, send: MagicMock, length: str, body: bytes
+) -> None:
+    """HTTP parsers can preserve trailing whitespace in a valid field."""
+    send.return_value = http_response(
+        200,
+        body,
+        f"Content-Type: application/octet-stream\r\nContent-Length:{length}",
+        method="GET",
+    )
+    with client.processes.stdout("p", offset=3) as stream:
+        assert stream.end_offset == 3 + len(body)
+        assert b"".join(stream) == body
+    assert send.return_value.closed
+
+
+@pytest.mark.parametrize(
     ("header", "value"),
     [
         ("Content-Type", None),
@@ -111,10 +131,20 @@ def test_status(client: Client, send: MagicMock, status: int) -> None:
         ("Content-Range", "bytes 1-1/2"),
         ("Content-Length", None),
         ("Content-Length", ""),
+        ("Content-Length", " \t "),
+        ("Content-Length", "1 0"),
+        ("Content-Length", "1\t0"),
+        ("Content-Length", "1.0"),
+        ("Content-Length", "\u00a01"),
+        ("Content-Length", "1\v"),
+        ("Content-Length", "1\f"),
+        ("Content-Length", "1\r"),
+        ("Content-Length", "1\n"),
         ("Content-Length", "+1"),
         ("Content-Length", "1_0"),
         ("Content-Length", "\u0661"),
         ("Content-Length", "1, 1"),
+        ("Content-Length", "1, 2"),
         ("Content-Length", str(_MAX + 1)),
         ("Content-Length", str(_MAX)),
         pytest.param("Content-Length", "9" * 5000, id="integer-conversion-limit"),
@@ -135,6 +165,15 @@ def test_invalid_headers(
     assert reply.closed and reply.tell() == 0
 
 
+def test_padded_length_overflow(client: Client, send: MagicMock) -> None:
+    """The parsed length still has to fit at the requested offset."""
+    reply = _reply(b"x", **{"Content-Length": " \t1 "})
+    send.return_value = reply
+    with pytest.raises(ProtocolError, match="end offset exceeds int64"):
+        client.processes.stdout("p", offset=_MAX)
+    assert reply.closed and reply.tell() == 0
+
+
 def test_conflict(client: Client, send: MagicMock) -> None:
     """urllib3 can reject conflicting lengths before returning the response."""
     send.side_effect = exceptions.InvalidHeader("conflicting lengths")
@@ -144,9 +183,12 @@ def test_conflict(client: Client, send: MagicMock) -> None:
 
 
 @pytest.mark.parametrize("remaining", [b"c", b"cdefg"])
-def test_disconnect(client: Client, send: MagicMock, remaining: bytes) -> None:
+@pytest.mark.parametrize("length", ["5", " \t5 "])
+def test_disconnect(
+    client: Client, send: MagicMock, remaining: bytes, length: str
+) -> None:
     """Keep the observed end even if a later attempt is shorter or longer."""
-    broken = _reply(b"ab", **{"Content-Length": "5"})
+    broken = _reply(b"ab", **{"Content-Length": length})
     send.side_effect = [broken, _reply(remaining)]
     with client.processes.stdout("p") as first:
         assert first.end_offset == 5
