@@ -27,18 +27,11 @@ func (f *Follower) look(send func(Event) error, retry bool) (renamed bool, err e
 	f.pending = f.pending[:0]
 	for _, p := range positions {
 		previous := p.Path
-		if retry {
+		if retry || p.checkRotation(names) {
 			if err := f.resumeFile(send, &p, names); err != nil {
 				return false, err
 			}
 		} else {
-			// A matching name can disappear again before the next open.
-			// Remember it now using only this pass's identity observations.
-			if at, ok := names[p.Path]; !ok || at != p.id {
-				if paths := namesOf(p.id, names); len(paths) != 0 {
-					p.Path, p.hint = paths[0], ""
-				}
-			}
 			f.pending = append(f.pending, p)
 		}
 		renamed = renamed || p.Path != previous
@@ -49,6 +42,20 @@ func (f *Follower) look(send func(Event) error, retry bool) (renamed bool, err e
 		}
 	}
 	return renamed, f.discover(send, names)
+}
+
+// checkRotation remembers matching renames between retries. A replacement
+// can disappear before the next retry, so drain now if no alias remains.
+func (p *pending) checkRotation(names map[string]files.Identity) bool {
+	at, taken := names[p.Path]
+	if taken && at == p.id {
+		return false
+	}
+	if paths := namesOf(p.id, names); len(paths) != 0 {
+		p.Path, p.hint = paths[0], ""
+		return false
+	}
+	return taken
 }
 
 // matching returns the regular files that match a pattern, with their
