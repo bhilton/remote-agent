@@ -46,7 +46,20 @@ func TestFollowOnceAtCapacity(t *testing.T) {
 		if !slices.Contains(got.events, "found 257 000.log 0") {
 			t.Fatal("first cursor did not include the replacement at zero")
 		}
-		reconnected := collectOnce(t, agent, paths, got.cursor)
+		first := got.cursor
+		got.untilData(257, "hello world")
+		if err := got.read(); !errors.Is(err, io.EOF) {
+			t.Fatalf("one-shot end: %v", err)
+		}
+		if len(got.data) != 1 {
+			t.Fatalf("unexpected replay: %v", got.data)
+		}
+		// Hide the replacement from discovery. Only a position in the
+		// first cursor can recover it under its new name.
+		if err := os.Rename(path, path+".2"); err != nil {
+			t.Fatal(err)
+		}
+		reconnected := collectOnce(t, agent, paths, first)
 		if len(reconnected.data) != 1 {
 			t.Fatalf("resumed from first cursor: %v", reconnected.data)
 		}
@@ -54,13 +67,6 @@ func TestFollowOnceAtCapacity(t *testing.T) {
 			if data != "hello world" || !slices.Contains(reconnected.events, fmt.Sprintf("found %d 000.log 0", number)) {
 				t.Fatalf("resumed file %d delivered %q", number, data)
 			}
-		}
-		got.untilData(257, "hello world")
-		if err := got.read(); !errors.Is(err, io.EOF) {
-			t.Fatalf("one-shot end: %v", err)
-		}
-		if len(got.data) != 1 {
-			t.Fatalf("unexpected replay: %v", got.data)
 		}
 	})
 }

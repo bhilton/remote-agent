@@ -19,17 +19,16 @@ const limitKey = ""
 // it finds the files of the cursor, notices followed files that have lost
 // or changed their name, and starts to follow files that are new.
 // A pending rename changes the cursor without a numbered rename event.
-func (f *Follower) look(send func(Event) error, retry bool) (renamed bool, err error) {
+func (f *Follower) look(send func(Event) error, retry bool, names map[string]files.Identity) (renamed bool, skipped []string, err error) {
 	// A draining file and its replacement can share a path in the cursor.
 	// Both need to see who holds that name, in either order.
-	names := f.matching()
 	positions := f.pending
 	f.pending = f.pending[:0]
 	for _, p := range positions {
 		previous := p.Path
 		if retry || p.checkRotation(names) {
 			if err := f.resumeFile(send, &p, names); err != nil {
-				return false, err
+				return false, nil, err
 			}
 		} else {
 			f.pending = append(f.pending, p)
@@ -38,10 +37,11 @@ func (f *Follower) look(send func(Event) error, retry bool) (renamed bool, err e
 	}
 	for _, file := range f.files {
 		if err := f.checkName(send, file, names); err != nil {
-			return false, err
+			return false, nil, err
 		}
 	}
-	return renamed, f.discover(send, names)
+	skipped, err = f.discover(send, names)
+	return renamed, skipped, err
 }
 
 // checkRotation remembers matching renames between retries. A replacement
@@ -133,30 +133,84 @@ func (f *Follower) checkName(send func(Event) error, file *followed, names map[s
 
 // discover starts to follow new files. Discard known names before sorting
 // so an ordinary quiet pass has nothing left to sort.
-func (f *Follower) discover(send func(Event) error, names map[string]files.Identity) error {
+func (f *Follower) discover(send func(Event) error, names map[string]files.Identity) ([]string, error) {
 	for _, file := range f.files {
 		if id, ok := names[file.path]; ok && id == file.id {
 			delete(names, file.path)
 		}
 	}
-	for _, path := range sortedKeys(names) {
+	paths := sortedKeys(names)
+	for i, path := range paths {
 		if f.holds(names[path]) {
 			// A second name of a file that is followed already.
 			continue
 		}
 		if len(f.files)+len(f.pending) >= MaxFiles {
-			return f.reportLimit(send)
+			return paths[i:], nil
 		}
 		if err := f.start(send, path); err != nil {
+			return nil, err
+		}
+	}
+	delete(f.problems, limitKey)
+	return nil, nil
+}
+
+// reconsider uses slots released by a drain before committing the cursor.
+// Only the identity seen at discovery accounts for a skipped match.
+func (f *Follower) reconsider(send func(Event) error, paths []string, names map[string]files.Identity) error {
+	// An observed alias may still cover a failed open. Keep at most
+	// MaxFiles failures, however many paths matched.
+	type failure struct {
+		path string
+		err  error
+	}
+	missed := make(map[files.Identity]failure)
+	limited := false
+	for _, path := range paths {
+		id := names[path]
+		if f.holds(id) {
+			continue
+		}
+		if len(f.files)+len(f.pending) >= MaxFiles {
+			limited = true
+			break
+		}
+		file, held, err := openCandidate(path)
+		if err != nil || file == nil || held.Identity != id {
+			if file != nil {
+				_ = file.Close()
+			}
+			if previous, ok := missed[id]; !ok && len(missed) >= MaxFiles {
+				limited = true
+			} else if previous.err == nil {
+				missed[id] = failure{path, err}
+			}
+			continue
+		}
+		delete(missed, id)
+		delete(f.problems, path)
+		if err := f.follow(send, &followed{path: path, id: id, delivery: newDelivery(file, 0)}); err != nil {
 			return err
 		}
+	}
+	for _, miss := range missed {
+		if miss.err == nil {
+			// The name vanished or changed identity during the drain.
+			limited = true
+		} else if err := f.report(send, miss.path, problemText(miss.err)); err != nil {
+			return err
+		}
+	}
+	if limited {
+		return f.reportLimit(send)
 	}
 	delete(f.problems, limitKey)
 	return nil
 }
 
 func (f *Follower) reportLimit(send func(Event) error) error {
-	return f.report(send, limitKey, fmt.Sprintf("%d files are followed, which is as many as one request may; the others that match are not followed", MaxFiles))
+	return f.report(send, limitKey, fmt.Sprintf("the limit of %d files prevented following all matches", MaxFiles))
 }
 
 // start opens the file at path and follows it from its start. A file that

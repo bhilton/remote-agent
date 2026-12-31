@@ -111,21 +111,42 @@ func (f *Follower) Close() {
 // caller runs the next pass at once. An error of emit ends the pass and is
 // returned.
 func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error) {
-	return f.pass(emit, true)
+	return f.pass(emit, true, nil)
 }
 
-func (f *Follower) pass(emit func(Event) error, retry bool) (progress, more bool, err error) {
+// extraPass is nil for continuous following. A one-shot run can spend
+// one extra pass reading files admitted after the drain (ADR 0033).
+func (f *Follower) pass(emit func(Event) error, retry bool, extraPass *bool) (progress, more bool, err error) {
 	send := func(event Event) error {
 		progress = true
 		return emit(event)
 	}
-	renamed, err := f.look(send, retry)
+	names := f.matching()
+	renamed, skipped, err := f.look(send, retry, names)
+	if err == nil && len(skipped) > 0 && extraPass == nil {
+		err = f.reportLimit(send)
+	}
 	if err != nil {
 		return progress, false, err
 	}
 	beforeRead := len(f.files)
 	if more, err = f.read(send); err != nil {
 		return progress, false, err
+	}
+	if len(skipped) > 0 && extraPass != nil {
+		afterRead := len(f.files)
+		if more || *extraPass {
+			err = f.reconsider(send, skipped, names)
+		} else {
+			err = f.reportLimit(send)
+		}
+		if err != nil {
+			return progress, false, err
+		}
+		if !more && len(f.files) > afterRead {
+			*extraPass = false
+			more = true
+		}
 	}
 	// A failed drain can drop a file without a new event when its
 	// read error has already been reported. Send the new position set.

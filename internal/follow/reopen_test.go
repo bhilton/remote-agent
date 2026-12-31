@@ -70,7 +70,7 @@ func checkFailedDrain(t *testing.T, retry bool) {
 				t.Fatalf("unexpected event %+v", e)
 			}
 			return nil
-		}, retry)
+		}, retry, nil)
 		if err != nil || more || message == "" {
 			t.Fatalf("want a path error, got %q, more %v, error %v", message, more, err)
 		}
