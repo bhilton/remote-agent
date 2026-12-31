@@ -6,7 +6,7 @@ The host built a Linux ARM64 portable bundle from
 `a69e1c36d55661702051af78a560245d64f8163e`. The guest verified the
 archive checksum and reported the same revision.
 
-The case installed a private copy of the [unit](../../deploy/systemd/remote-agent.service)
+The case installed a private copy of the unit from the measured revision
 per event with a single start command override for the bundled binary
 and isolated configuration. It checked the loaded unit, root account,
 kill mode and restart policy. The controller ran inside the guest,
@@ -46,7 +46,20 @@ The shipped start command and boot target were checked separately.
 The case does not establish startup across a reboot, access to a desktop
 session or operation from a persistent volume.
 
-To repeat, follow the [portable suite instructions](../../acceptance/bundle/README.md#linux-service-restart-case)
-on a disposable Ubuntu machine. Check the reported revision and all
-three subtest results. Run `TestShippedSystemdUnit` separately without
-privileges to check the installation directives.
+## Check the current service
+
+Both measured revisions used `KillMode=process` without delegation.
+The [shipped unit](../../deploy/systemd/remote-agent.service) also sets
+`Delegate=yes` for [command containment](../adr/0051-linux-command-containment.md).
+The timings above cover only the three root cases at those revisions.
+
+Follow the [portable suite instructions](../../acceptance/bundle/README.md#linux-service-restart-case)
+on a disposable Ubuntu machine. Check the reported revision and require
+the full checklist there, including all three events under both root and
+an ordinary account, child survival, replay, sibling and stop checks,
+and the root placement failure case. Check installation directives
+separately from the checkout without privileges.
+
+```sh
+go test -count=1 -v -run '^TestShippedSystemdUnit$' ./acceptance
+```

@@ -83,19 +83,23 @@ did not exercise account quotas.
 
 To repeat only these cases, use the empty mount below and select
 `-test.run '^(TestFullStateVolume|TestFilesystemSpace|TestFilesystemSpaceErrors)$'`
-on the first suite invocation. Stop before filling the upload destination.
+on the first suite invocation. Omit the lines from `dd` through the
+check for `pad`, keeping the closing parenthesis for cleanup.
 
 ## Repeat
 
-Follow the [ARM64 setup](2026-12-ubuntu-arm64-bundle.md#repeat-the-run)
-through bundle extraction. Run this in the disposable guest with
-`suite` pointing to the extracted directory. Only mounting and
-unmounting need root. Use a fresh mount and keep temporary files on
-the main volume. Check the named tests ran without skips.
+Follow the [ARM64 setup](2026-12-ubuntu-arm64-bundle.md#prepare-the-guest)
+through bundle extraction. In a fresh Bash session as the same ordinary
+user on the disposable guest, paste the printed `suite=...` assignment.
+Keep temporary files on the main volume. Only mounting and unmounting
+need root. The subshell runs the cleanup trap as soon as the tests
+finish or a command fails.
 
 ```bash
+(
 set -eu
-d=$(mktemp -d)
+test -x "$suite/acceptance.test"
+d=$(mktemp -d /var/tmp/state.XXXXXXXX)
 sudo -n mount -t tmpfs -o size=4M,nr_inodes=48,nodev,nosuid,noexec,mode=0700,uid=$(id -u) tmpfs "$d"
 trap 'sudo -n umount "$d" && rmdir "$d"' EXIT
 test "$(findmnt -n -o FSTYPE -M "$d")" = tmpfs
@@ -106,4 +110,9 @@ dd if=/dev/zero of="$d/pad" bs=1M count=4 status=none
 REMOTE_AGENT_FULL_DISK="$d" "$suite/acceptance.test" \
     -test.run '^TestFullDiskUpload$' -test.v -test.timeout=2m
 test "$(ls -A "$d")" = pad
+)
 ```
+
+Check the exit status, the suite revision against the host build and
+each named test for a pass without skips. Confirm the mount was removed
+before stopping the guest from the host with `limactl stop "$vm"`.

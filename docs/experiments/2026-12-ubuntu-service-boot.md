@@ -41,9 +41,14 @@ or result for a hard reset, desktop login or another architecture.
 
 ## Repeat
 
+The measured unit did not set `Delegate=yes`. Today's
+[boot check](../../acceptance/ubuntu_service_install_test.go) requires
+that setting on the enabled service. A new run checks the unit from
+the supplied bundle. The recorded result covers only the revision above.
+
 **This case enables a root service and reboots the guest.** Use an
 exclusively assigned disposable guest. Prevent concurrent management,
-rollback and reassignment. Follow the [rehearsal setup](2026-12-ubuntu-rehearsal.md#repeat)
+rollback and reassignment. [Prepare the host](2026-12-ubuntu-rehearsal.md#prepare-the-host)
 through bundle extraction from a clean checkout. The guest also needs
 noninteractive root shell access via sudo, a persistent system journal,
 Python 3, `ss` and `lslocks`. Keep the evidence file outside the checkout.
@@ -55,8 +60,9 @@ go test -count=1 -v -timeout=10m -run '^TestUbuntuServiceBoot$' ./acceptance \
     -reboot-bundle "$out/bundle" -reboot-evidence "$out/boot.jsonl"
 ```
 
-Check for a complete measurement, a passed verdict and successful
-cleanup. Keep the host journal private. Never retry an ambiguous
+Verify that `TestUbuntuServiceBoot` passed and the private host journal
+shows the expected revision, `simulated` false, a complete measurement,
+a passed verdict and successful cleanup. Never retry an ambiguous
 submission, launch or reboot. If continuity is uncertain the enabled
 service and credentials may remain. Verify the assignment independently
 before further guest operations.

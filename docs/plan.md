@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.3b.2](#documentation-review). Audit the systemd and
-Ubuntu qualification reports.
+**Next** — [DOC-6e.3c](#documentation-review). Audit the target continuity,
+recovery, storage and framework integration reports.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -404,7 +404,7 @@ and link the evidence to the decisions it informs.
   journal writes, log following and directory traversal.
 - [x] **DOC-6e.3b.1** Audit the eight Linux containment reports covering
   process groups, command cgroups, recovery, costs and hosted CI.
-- [ ] **DOC-6e.3b.2** Audit the ten systemd and Ubuntu qualification
+- [x] **DOC-6e.3b.2** Audit the ten systemd and Ubuntu qualification
   reports.
 - [ ] **DOC-6e.3c** Audit the 10 target continuity, recovery, storage
   and framework integration reports.
