@@ -1,0 +1,23 @@
+name: Disposable containment experiment
+on:
+  push:
+    branches: [experiment/nested-containment]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -v -count=5 ./probes/windows
