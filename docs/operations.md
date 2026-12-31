@@ -69,8 +69,14 @@ channel. The names match the examples below.
 
 ```mermaid
 flowchart TB
-    c["Controller · Python client<br/>Identity: client.crt + client.key<br/>Trust: agent-ca.crt"]
-    a["Target · Agent<br/>Identity: agent.crt + agent.key<br/>Trust: client-ca.crt"]
+    subgraph controller["Controller"]
+        c["Python client<br/>client.crt<br/>client.key"]
+        at["agent-ca.crt"] -->|trust| c
+    end
+    subgraph target["Target"]
+        a["Agent<br/>agent.crt<br/>agent.key"]
+        ct["client-ca.crt"] -->|trust| a
+    end
     c <-->|mutual TLS| a
     a -->|runs as agent account| cmd["Commands"]
 ```
