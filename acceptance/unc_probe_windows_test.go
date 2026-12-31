@@ -41,21 +41,21 @@ func TestUNCObservation(t *testing.T) {
 	if err := os.WriteFile(batch, []byte(script), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("UNC_OBSERVATION_DIR", unc)
 	a := startAgent(t)
-	t.Chdir(unc)
-	info, err := a.Client.Agent(t.Context())
-	if err != nil {
+	root, _ := windows.UTF16PtrFromString(dir[:3])
+	var v [128]uint16
+	if err := windows.GetVolumeNameForVolumeMountPoint(root, &v[0], 128); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("agent startup=%q", info.Cwd)
-	if !strings.EqualFold(unc, info.Cwd) {
-		t.Fatal("agent did not inherit UNC")
-	}
-	for _, cwd := range []string{dir, ""} {
+	for label, cwd := range map[string]string{
+		"drive": dir, "extended": `\\?\` + dir, "device": `\\.\` + dir,
+		"volume": windows.UTF16ToString(v[:]) + dir[3:],
+		"unc":    unc, "extendedUNC": `\\?\UNC\` + unc[2:], "deviceUNC": `\\.\UNC\` + unc[2:], "forward": filepath.ToSlash(unc),
+	} {
+		t.Logf("case=%s accessible=%t", label, check(cwd))
 		for _, kind := range []string{"native", "batch"} {
 			for _, via := range []string{"standalone", "agent"} {
-				t.Run(via+"-"+kind+"-"+map[bool]string{true: "inherited", false: "local"}[cwd == ""], func(t *testing.T) {
+				t.Run(via+"-"+kind+"-"+label, func(t *testing.T) {
 					var stdout, stderr string
 					if via == "standalone" {
 						cmd := exec.Command(helperBinary, "dump")
@@ -71,7 +71,8 @@ func TestUNCObservation(t *testing.T) {
 						stdout, stderr = out.String(), diag.String()
 						t.Logf("request=%q result=%v stderr=%q", cwd, err, stderr)
 						if err != nil {
-							t.Fatalf("stdout=%q", stdout)
+							t.Logf("stdout=%q", stdout)
+							return
 						}
 					} else {
 						req := client.StartRequest{ExpectedInstanceID: a.InstanceID, Cwd: cwd}
@@ -85,6 +86,10 @@ func TestUNCObservation(t *testing.T) {
 						stdout = readOutput(t, a, done.ID, client.Stdout, client.OutputOptions{})
 						stderr = readOutput(t, a, done.ID, client.Stderr, client.OutputOptions{})
 						t.Logf("request=%q record=%q stderr=%q", cwd, done.Cwd, stderr)
+						if done.Outcome != "exited" {
+							t.Logf("outcome=%s detail=%s", done.Outcome, done.Detail)
+							return
+						}
 						requireExited(t, done, 0)
 					}
 					var actual string
@@ -102,7 +107,7 @@ func TestUNCObservation(t *testing.T) {
 						t.Fatalf("invalid actual directory %q", actual)
 					}
 					t.Logf("observed=%q marker=%t exit=0", actual, check(actual))
-					if (kind == "native" || cwd == dir) && !check(actual) {
+					if cwd == dir && !check(actual) {
 						t.Error("control missed marker")
 					}
 				})

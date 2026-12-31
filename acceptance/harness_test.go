@@ -123,7 +123,6 @@ func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string,
 		args = append(args, "--dev")
 	}
 	a.cmd = exec.Command(executable, args...)
-	a.cmd.Dir = os.Getenv("UNC_OBSERVATION_DIR")
 	a.cmd.Env = env
 	a.cmd.Stderr = a.stderr
 	previous, err := readListenFile(t, filepath.Join(stateDir, "agent", "listen.json"))
