@@ -1,5 +1,9 @@
 # Orderly reboot with a running Ubuntu ARM64 command
 
+Both runs recovered exit 143. The [Q88 rerun](#q88-rerun) passed because
+recovery must preserve a recorded final outcome. Both runs predate
+delegation on the transient agent unit.
+
 ## M7.9 measurement
 
 On 2026-12-16 the host ran `TestUbuntuGracefulReboot` once on Ubuntu
@@ -73,15 +77,16 @@ no interruption reason. The controller marked the reason `not_applicable`,
 stopped the recovery unit and removed the credentials and run directory.
 
 The [orderly reboot case](../adr/0047-disruptive-reboot-controller.md)
-checks which outcomes are plausible for the gated helper. Separate
-simulated reboot checks compare the public API results before and after
+accepts interruption or an exit of 143 or 137 without an interruption
+reason. This restriction applies only to the gated helper in this case.
+Simulated reboot checks compare the public API results before and after
 recovery for known exits of 0, 5 and 143. The real run did not exercise
 exit 137 or establish which signal ended the command.
 
 ## Repeat
 
-Follow the [rehearsal instructions](2026-12-ubuntu-rehearsal.md#repeat)
-through bundle extraction. Use an exclusively assigned disposable guest.
+[Prepare the host](2026-12-ubuntu-rehearsal.md#prepare-the-host)
+with an exclusively assigned disposable guest.
 The test reboots it. Prevent other management, rollback or reassignment.
 Require Python 3 for the monotonic clock, an active `multi-user.target`,
 a persistent system journal and noninteractive sudo permission to query
@@ -94,7 +99,7 @@ go test -count=1 -v -timeout=10m -run '^TestUbuntuGracefulReboot$' ./acceptance 
 ```
 
 Use a fresh private evidence file outside the checkout. Check that the
-case ran with `simulated` false. Inspect the measurement, verdict and
-cleanup separately. A complete measurement can fail the test. Never retry
-an uncertain reboot or launch. Verify assignment before inspecting any
-retained guest files.
+case ran with `simulated` false. Require a complete measurement, a
+passing verdict and successful cleanup. A complete measurement can
+fail the test. Never retry an uncertain reboot or launch. Verify
+assignment before inspecting any retained guest files.

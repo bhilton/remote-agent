@@ -32,6 +32,14 @@ portable run.
 
 ## Repeat the run
 
+The counts above apply to the recorded revision. Today's
+[portable Linux TLS cases](../../acceptance/modes_test.go) select process
+groups so they can run without delegation. Check
+[delegated cgroups](../../acceptance/bundle/README.md#linux-delegated-cgroup-tests)
+separately.
+
+### Prepare the guest
+
 These commands use Bash on the host, GNU timeout and Lima's generated
 SSH configuration. Lima is a local choice. A different environment can
 deliver the [same bundle](../../acceptance/bundle/README.md) to an
@@ -66,11 +74,8 @@ timeout 30s "${guest[@]}" 'set -eu
 cat "$out/guest.txt"
 ```
 
-Use a private directory on the guest disk. Compare the archive hashes
-before extraction. Keep stdout and stderr on the host and take the
-status directly from the bounded SSH command. A pipeline can hide a
-failure. The host allows extra time for extraction and reporting.
-A transport failure or host timeout leaves the run unverified.
+Continue in the same host shell. Use a private directory on the guest
+disk and compare the archive hashes before extraction.
 
 ```bash
 dir=$(timeout 30s "${guest[@]}" 'mktemp -d /var/tmp/suite.XXXXXXXX')
@@ -78,11 +83,28 @@ shasum -a 256 "$out/suite.tar.gz" >"$out/host.sha256"
 timeout 60s "${guest[@]}" "cat > $dir/bundle.tar.gz && sha256sum $dir/bundle.tar.gz" \
     <"$out/suite.tar.gz" >"$out/guest.sha256"
 test "$(cut -d' ' -f1 "$out/host.sha256")" = "$(cut -d' ' -f1 "$out/guest.sha256")"
+timeout 60s "${guest[@]}" "set -eu
+    mkdir $dir/suite
+    tar -xzf $dir/bundle.tar.gz -C $dir/suite"
+printf 'suite=%s/suite\n' "$dir"
+```
+
+For the [full-volume tests](2026-12-ubuntu-full-state.md#repeat), stop
+here with the guest running. The printed assignment gives the path
+inside the guest.
+
+### Run the ordinary suite
+
+Continue on the host. Clear the guest's optional test settings so
+the run cannot inherit a request to fill storage or install a service.
+Capture the SSH exit status directly because a pipeline can hide a
+failure. A transport failure or host timeout leaves the run unverified.
+
+```bash
 rc=0
 timeout -k 10s 12m "${guest[@]}" "set -eu
-    unset REMOTE_AGENT_FULL_DISK
-    mkdir $dir/suite
-    tar -xzf $dir/bundle.tar.gz -C $dir/suite
+    unset REMOTE_AGENT_FULL_DISK REMOTE_AGENT_STATE_TMPFS REMOTE_AGENT_SYSTEMD
+    unset REMOTE_AGENT_CGROUP REMOTE_AGENT_NO_DELEGATION
     exec $dir/suite/acceptance.test -test.v -test.timeout=10m" \
     >"$out/stdout.log" 2>"$out/stderr.log" || rc=$?
 echo "$rc" >"$out/status"
@@ -96,7 +118,7 @@ tail -1 "$out/stdout.log"
 
 Check the named passes in both modes and account for every skip.
 The suite used default infrastructure waits and no test filters.
-A successful agent restart exercises REL-4. No workload was disrupted
-by a guest reboot. External assignment, independent event confirmation,
-REL-2 and evidence retention across guest loss still require a real
-[host-controlled case](../adr/0047-disruptive-reboot-controller.md).
+A successful agent restart exercises REL-4 on the same boot. See the
+[forced reboot](2026-12-ubuntu-rel2.md) for REL-2 and the
+[non-return case](2026-12-ubuntu-nonreturn.md) for evidence retained
+by the [host controller](../adr/0047-disruptive-reboot-controller.md).

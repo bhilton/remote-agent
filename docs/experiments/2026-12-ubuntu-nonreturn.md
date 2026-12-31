@@ -49,8 +49,8 @@ journal checksum was unchanged.
 
 ## Repeat
 
-Use the [rehearsal prerequisites and bundle build](2026-12-ubuntu-rehearsal.md#repeat)
-through extraction. Use an exclusively assigned disposable guest.
+[Prepare the host](2026-12-ubuntu-rehearsal.md#prepare-the-host)
+with an exclusively assigned disposable guest.
 **A forced stop can lose guest data.** Prevent concurrent management,
 automatic startup, cloning, rollback and reassignment. Save a private
 copy of the trusted SSH public key outside the checkout before the run.
@@ -68,8 +68,11 @@ go test -count=1 -v -timeout=4m -run '^TestUbuntuNonReturn$' ./acceptance \
 
 Check that the named case ran, `simulated` is false and the journal
 ends in a result. Verify assignment, revision, workload, probe, single
-stop intent, status sequence, elapsed time and separate findings.
-Never repeat an uncertain stop. Restore separately as above. Match the
+stop intent, status sequence and elapsed time. Expect `controller` to be
+`passed`, `rel_2` to be `inconclusive` and `process` to be `unverified`.
+Never repeat an uncertain stop. Leave the guest offline until the host
+has finalized its verdict and closed the journal. Follow the
+[separate restoration](#separate-restoration) procedure. Match the
 saved key fingerprint to the journal and use that key to authenticate
 the returning guest. If assignment or marker verification fails, leave
 the guest files untouched and report what remains.

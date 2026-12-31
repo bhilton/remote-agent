@@ -6,7 +6,8 @@ Can the host establish a new kernel session on the same disposable
 guest after interrupting a controlled workload? This measures the
 environment needed by [ADR 0047](../adr/0047-disruptive-reboot-controller.md)
 (QA-1, PLAT-1, REL-2). There is no remote-agent process in this experiment.
-Only the later agent case can evaluate REL-2.
+The [forced reboot with an agent](2026-12-ubuntu-rel2.md) evaluated
+REL-2 for a running command on this guest.
 
 ## Run contract
 
@@ -71,6 +72,8 @@ One run passed on the [M7.5 guest](2026-12-ubuntu-arm64-bundle.md)
 with Lima 2.3.1, Ubuntu 24.04.5 and systemd 255. The helper came from
 a clean build of `56daedb6e8588d5635132712b3a26349ecfcabad`. Its SHA-256
 was `08ccc0ec3d51b38b9ff8f0b952877c22ceae8da3382c64e3ec9ba1ffef942e23`.
+That revision identifies the helper only. The controller revision for
+this measurement is unknown.
 The host used the default allowances. Times below are relative to the
 host starting the restart command, rounded from the journal.
 
@@ -103,8 +106,10 @@ requires Lima or permission to start a transient system service.
 
 ## Repeat
 
-Build the bundle in a clean checkout with the repository Go version.
-Start the dedicated guest as described in the M7.5 report. Confirm its
+Use the current controller and build the helper from the same clean
+checkout with the repository Go version. Start the dedicated guest as
+described in the [M7.5 guest setup](2026-12-ubuntu-arm64-bundle.md#prepare-the-guest).
+Stop after inspecting the guest, before transferring the suite. Confirm its
 assignment and trusted SSH key before running the following on the host.
 Replace the example name with the disposable guest's name.
 
@@ -115,6 +120,11 @@ echo "$out"
 git rev-parse HEAD >"$out/revision"
 go run ./acceptance/bundle -target linux/arm64 -o "$out/bundle.tar.gz"
 tar -xzf "$out/bundle.tar.gz" -C "$out" testprog
+```
+
+The next command forces one restart and can lose guest data.
+
+```sh
 go run ./experiments/reboot run -instance disposable-ubuntu \
     -helper "$out/testprog" -evidence "$out/run.jsonl"
 ```

@@ -8,6 +8,19 @@
   records the decision about runners. Q66 and Q72 in [design.md](../design.md)
   list what remains open.
 
+**How to use these results.** Experiment A explains why the
+[shipped service](../adr/0048-headless-linux-service.md) uses
+`KillMode=process` to preserve runners across agent restarts.
+The runner does not request a systemd scope. The service delegates
+a subtree for [command containment](../adr/0051-linux-command-containment.md).
+See the [service lifecycle tests](2026-12-ubuntu-systemd.md) for the
+checks against the shipped unit.
+
+Experiment B tested supervision with a stand-in. It did not transfer
+exclusive ownership of agent state or demonstrate fallback. The
+[release switch design](../adr/0013-self-update.md) requires an idle
+agent even when ordinary service restarts can preserve running work.
+
 ## 1. Why
 
 The review after M3 ranked two bets highest and marked both "not measured"
@@ -340,6 +353,10 @@ What the rows show:
 
 ## 7. Not measured
 
+These limits apply to the four experiments here. Separate ARM64 runs
+covered [orderly shutdown](2026-12-ubuntu-graceful.md) and
+[unattended service startup](2026-12-ubuntu-service-boot.md).
+
 - A user unit, where a user manager and not the system manager runs the
   agent.
 - A desktop session (PROC-8): an agent started inside a graphical login, the
@@ -366,12 +383,14 @@ What the rows show:
 
 ## 8. Running it again
 
-Use a disposable Linux machine with systemd. For the 18 restart rows
+The experiment program is only available in Git history. Use a separate
+checkout on a disposable Linux machine with systemd. For the 18 restart rows
 with default settings, `KillMode=process` and `KillMode=mixed`, build at
-commit `85dc9b4`. The program installs a temporary unit under
+commit `85dc9b4`. This revision contains the smaller restart experiment
+and a later agent than the one measured. The program installs a temporary unit under
 `/run/systemd/system` as root.
 
-```
+```sh
 go build -o remote-agent ./cmd/remote-agent
 go build -o systemd-experiment ./experiments/systemd
 sudo ./systemd-experiment run -agent ./remote-agent -report report.md -logs logs

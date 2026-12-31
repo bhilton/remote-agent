@@ -31,12 +31,15 @@ run directory. The process and reason findings both passed.
 
 This run covers abrupt interruption on this guest. It cannot establish
 durability under every loss of power, graceful shutdown behavior,
-automatic service startup or results on other targets.
+automatic service startup or results on other targets. The measured
+transient units predate cgroup delegation. The forced case requires
+interruption of this gated command. An [orderly shutdown](2026-12-ubuntu-graceful.md)
+can give the runner time to record an exit.
 
 ## Repeat
 
-Use the [rehearsal prerequisites and bundle build](2026-12-ubuntu-rehearsal.md#repeat)
-through extraction. Use an exclusively assigned disposable guest.
+[Prepare the host](2026-12-ubuntu-rehearsal.md#prepare-the-host)
+with an exclusively assigned disposable guest.
 A forced restart can lose guest data. Prevent other management, cloning,
 rollback or reassignment during the run. Replace the example instance
 name with the assigned guest. Run on the host with a fresh evidence path.
@@ -53,7 +56,7 @@ classification is `passed`. The default helper lifetime is ten minutes.
 It must still cover the full recovery allowance (five minutes by default)
 at the probe. Allow time for preparation and cleanup in Go's test timeout.
 
-Never repeat an uncertain restart automatically. If the guest does
+Never repeat an uncertain restart or agent launch. If the guest does
 not return or assignment is uncertain, inspect host evidence first.
 Reestablish assignment independently before any guest operation.
 The journal identifies the directory and units that may remain.
