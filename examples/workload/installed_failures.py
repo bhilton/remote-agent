@@ -2,6 +2,7 @@
 
 import json
 import sys
+from concurrent.futures import Future
 from dataclasses import asdict
 from pathlib import Path
 from threading import Event
@@ -167,6 +168,84 @@ def _deadline(client: Client, root: Path, steps: list[str]) -> None:
     assert result.workload_verdict == "indeterminate"
 
 
+def _matching_ids(client: Client, request_id: str) -> list[str]:
+    # A page can be empty even when it has a continuation.
+    matches: list[str] = []
+    after = None
+    while True:
+        page = client.processes.list(limit=2, after=after)
+        matches.extend(p.id for p in page.processes if p.request_id == request_id)
+        after = page.next
+        if after is None:
+            return matches
+
+
+def _delayed_start(client: Client, root: Path, steps: list[str]) -> None:
+    info = client.inspect()
+    assert info.instance_id and info.process_containment
+    marker = root / "late-start"
+    request = StartRequest(
+        request_id=new_request_id(),
+        expected_instance_id=info.instance_id,
+        timeout_seconds=3,
+        argv=(*steps, f"mark:{marker}"),
+    )
+    start = client.processes.start
+    release = Event()
+    completed: Future[None] = Future()
+
+    def hold(original: StartRequest) -> Process:
+        try:
+            if not release.wait(30):
+                raise TimeoutError("start was never released")
+            process = start(original)
+        except Exception as exc:
+            completed.set_exception(exc)
+            raise RemoteAgentError(str(exc)) from exc
+        completed.set_result(None)
+        return process
+
+    with patch.object(client.processes, "start", side_effect=hold) as submit:
+        try:
+            result = _run_prepared(
+                client,
+                Workload("fixture", 3, 10),
+                request,
+                root / "late-output",
+                root / "late-saved",
+                expected_containment=info.process_containment,
+                reconciliation_seconds=0.1,
+                evidence_seconds=30,
+                on_event=None,
+            )
+            assert result.request_id == request.request_id
+            assert result.deadline_expired and result.error, result
+            assert result.process is None and result.cleanup is None
+            assert result.exit_code is None
+            assert not result.success and not result.evidence_complete
+            assert result.workload_verdict == "indeterminate"
+            original = asdict(result)
+            submit.assert_called_once_with(request)
+            assert not completed.done()
+            assert not _matching_ids(client, result.request_id)
+            assert not marker.exists()
+        finally:
+            release.set()
+            if submit.called:
+                completed.result(timeout=30)
+
+        # A retry could return the retained record without another marker.
+        # Recover using only the ID that survived the controller deadline.
+        (process_id,) = _matching_ids(client, result.request_id)
+        final = client.processes.wait(process_id)
+        assert final.id == process_id and final.request_id == result.request_id
+        assert final.state == "finished" and final.outcome == "exited"
+        assert final.exit_code == 0 and final.stop is None
+        assert marker.read_bytes() == b"run\n"
+        submit.assert_called_once_with(request)
+        assert asdict(result) == original
+
+
 def _timeout(url: str, credentials: Path, binary: Path, root: Path) -> None:
     root.mkdir()
     work = Workload("timeout", 8 * 1024 * 1024, 1)
@@ -216,6 +295,7 @@ def main() -> None:
     with installed_client(url, Path(credentials)) as client:
         _evidence(client, Path(scratch), steps)
         _deadline(client, Path(scratch), steps)
+        _delayed_start(client, Path(scratch), steps)
     _timeout(
         url,
         Path(credentials),

@@ -202,7 +202,9 @@ executor's exit code is in the process snapshot.
   Never adopt a directory after a lost creation reply.
 - **Submission outcome unknown.** Preserve the request ID and last snapshot
   if available. [Observe the original work](../../python/README.md#recover-a-lost-response)
-  before authorizing another attempt. Rerunning the script submits new work.
+  by request ID. The first submission can arrive after a lookup miss.
+  [Account for outstanding starts](../../docs/operations.md#before-you-repair-or-retry)
+  before reusing the resources. Rerunning the script submits new work.
 - **Verdict passed but success is false.** Check `deadline_expired`, `error`,
   `live_error`, `callbacks`, the process outcome and `result.cleanup`.
   The framework preserves the first finished snapshot in `result.process`.

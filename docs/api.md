@@ -143,6 +143,8 @@ first time if the original submission never arrived.
 
 A listing can change during pagination and cannot verify the request
 body. A missing record or a later refusal cannot rule out earlier execution.
+An outstanding submission can also arrive after the scan. A lookup miss
+does not authorize a retry or conflicting work.
 Even a start returning 500 can follow acceptance. A 404 during a start
 with a wait or output read can mean the finished record was removed.
 
