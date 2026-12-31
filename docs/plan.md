@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [REPO-1a](#repository-review). Review tooling, packaging
-and infrastructure for ongoing use.
+**Next** — [REPO-1b](#repository-review). Review tests, examples,
+experiments and fixtures for ongoing use.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -449,6 +449,7 @@ DOC-5c covers [coding-agent guidance](../AGENTS.md) and the shared
 
 Check which tasks depend on each file before proposing a change or removal.
 
-- [ ] **REPO-1a** Tooling, packaging and infrastructure.
-- [ ] **REPO-1b** Tests, examples, experiments and fixtures.
+- [x] **REPO-1a** Tooling, packaging and infrastructure.
+- [ ] **REPO-1b** Tests, examples, experiments and fixtures, including
+  the portable suite, installation helpers and fixture `.gitattributes`.
 - [ ] **REPO-1c** Production code and dependencies.
