@@ -296,4 +296,5 @@ The observer found zero free blocks after the pidfd signaled. Lookup returned 20
 `timed_out` and forced escalation both before and after freeing the
 reserve. The probe does not establish that every full volume allows a
 final record. See [full state recovery](2026-12-ubuntu-full-state.md)
-for failure to record the outcome itself.
+for failure to record the outcome itself. The [cgroup trials](2026-12-cgroup-full-state.md)
+separate that failure from blocked force and release after runner exit.

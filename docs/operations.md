@@ -605,6 +605,14 @@ A missing start record cannot rule out execution, and even a recorded exit
 can accompany [lost output](experiments/2026-12-ubuntu-full-state.md#measurement).
 Record any gaps in the evidence.
 
+On Linux with cgroup containment, [a full state volume](experiments/2026-12-cgroup-full-state.md)
+can also block forced cleanup after runner loss. The original deadline
+cannot protect the device once the runner is gone. Even after lookup
+returns `interrupted`, check `cleanup` and
+[admission readiness](#unconfirmed-cleanup) again. Restore both free
+blocks and inodes. Leave the agent's records intact so it can retry.
+Verify any intentionally released helpers and device health separately.
+
 ### When to switch to rescue
 
 If local repair is unsafe or the state cannot be trusted, mark the
