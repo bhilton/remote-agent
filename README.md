@@ -128,7 +128,9 @@ from source.
 
 - [Go client](client/client.go), [HTTP integration guide](docs/api.md) and
   [OpenAPI contract](api/openapi.yaml)
-- [Project requirements](docs/design.md), [roadmap](docs/plan.md) and
-  [architecture decisions](docs/adr/)
+- [Requirements and decisions by topic](docs/design.md) and
+  [decision records by number](docs/adr/)
+- [Roadmap](docs/plan.md), [evidence by milestone](docs/plan.md#completed-work-and-evidence)
+  and [all experiment reports](docs/experiments/)
 - [Dependency maintenance](docs/dependencies.md) and
-  [engineering experiments](docs/experiments/)
+  [coding agent workflow](docs/development-workflow.md)
