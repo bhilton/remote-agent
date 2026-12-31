@@ -492,6 +492,9 @@ Settled so far:
   an open file is reported once and retried on the next pass unless the
   file is ending after rotation or removal
   ([ADR 0033](adr/0033-following-files.md)).
+  Ordering is per file. One-shot collection uses slots freed by draining
+  before committing the cursor, with at most one extra delivery pass for
+  capacity. Report skipped identities still unaccounted for at that cursor.
 
 [Command supervision and recovery](architecture.md) explains how the
 agent implements these decisions. The [HTTP integration guide](api.md)

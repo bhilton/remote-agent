@@ -754,10 +754,15 @@ required files and reviewing these events.
 
 Within a response, track `LogFound` and `LogRenamed` by file number.
 `LogData` carries raw bytes, offset and the last announced path. Two
-files may share a name during rotation. `LogRotated` and `LogRemoved`
-give final offsets. Review `LogLost`, `LogTruncated` and `LogError` for
-gaps. After a numbered error, reading may resume or the file may be
-retired silently.
+files may share a name during rotation. Order is per file. Data from
+the replacement can arrive before the old file finishes draining.
+`LogRotated` and `LogRemoved` give final offsets. Review `LogLost`,
+`LogTruncated` and `LogError` for gaps. After a numbered error, reading
+may resume or the file may be retired silently.
+
+A `LogError` without a path means the file limit prevented the agent
+from accounting for every match at that cursor. Keep this warning even
+if a later batch in the same collection delivers more files.
 
 A `LogError` with a path and no file number can mean that the agent
 found a saved file but could not reopen it or verify its previous bytes.

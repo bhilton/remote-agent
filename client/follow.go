@@ -93,7 +93,8 @@ type FollowEvent struct {
 
 // FollowBatch is a group of events with the cursor that stands after them.
 type FollowBatch struct {
-	// Events are the events, in the order the agent sent them. A batch that
+	// Events are in send order. Data from different files can interleave,
+	// including a rotated file and its replacement. A batch that
 	// only tells that the agent is still there has none.
 	Events []FollowEvent
 	// Cursor is where to go on after these events: pass it as
