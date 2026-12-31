@@ -4,7 +4,7 @@ The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/5253537560
 on 2026-12-29 UTC tested the installed wheel at `10fd0f5` (Q87.5.2.1,
 LOG-2 to LOG-4, [ADR 0054](../adr/0054-python-client.md)). The
 [measurement workflow and consumer](https://github.com/bhilton/remote-agent/commit/abb996a50194fedfd2c7425f2bc45ff35d6bec80)
-run separately from normal CI.
+ran separately from normal CI.
 
 ## Backlog throughput
 
@@ -23,7 +23,11 @@ by one pattern, so discovery and cursor generation cover the full set.
 
 These warm loopback results include agent reads, TLS and client decoding.
 Network transit and durable storage of evidence can limit throughput in
-deployment. The measurements cover finite drains only.
+deployment. The measurements cover finite drains only. For
+[final collection](../../python/README.md#finish-log-collection),
+resume from the last committed cursor and read to normal exhaustion.
+Check [known gaps](../../python/README.md#account-for-known-gaps)
+even if a later pass succeeds.
 
 ## Peak allocations and CI cost
 
@@ -42,6 +46,6 @@ Retaining all batches would make memory grow with the backlog.
 
 The last column is the median of ten executions of the new acceptance
 case in fresh directories. It includes fixture writes, baselines,
-rotation, early close, resume, truncation and cursor rejection. Regular
-CI runs it once inside the existing file consumer. The timing excludes
+rotation, early close, resume, truncation and cursor rejection. The
+case runs once per file consumer invocation. The timing excludes
 shared setup such as building the wheel and starting the agent.

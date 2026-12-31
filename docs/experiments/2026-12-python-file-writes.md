@@ -7,14 +7,15 @@ of the installed-wheel upload case (Q87.4d, FILE-1, FILE-2,
 `9be9a03` with a separate [measurement workflow and
 consumer](https://github.com/bhilton/remote-agent/commit/484cd726f0288d79ca81bfa19bdb1c35bbc5dc0a).
 
-The consumer opened a freshly written source file and called
-`agent.files.write` with its size. Each call included reading the source,
+The consumer opened a freshly written source file before timing
+[`agent.files.write`](../../python/README.md#upload-a-file) with the
+known size. Each call included reading the source,
 mutual TLS transport over loopback, hashing on both ends, flushing and
 replacing the destination, and verifying the reply. Rates are medians
 of three replacements after one warm-up per size. A separate upload
 measured peak Python allocations with `tracemalloc`. The consumer checked
-each returned digest against the known input and requested a separate
-target checksum after each set, outside the timings.
+each returned digest against the known input after stopping the timer.
+It also requested a separate target checksum after each set.
 
 | Runner | Python | 8 MiB (MiB/s) | 128 MiB (MiB/s) | Peak bytes, 8 MiB | Peak bytes, 128 MiB | Upload case (ms) |
 |---|---|---:|---:|---:|---:|---:|
@@ -31,5 +32,5 @@ These samples cannot establish a throughput target for a remote device.
 
 The last column gives the median of ten repetitions of the added CI
 case, including creation, replacement, a short source and readback.
-It shares the existing wheel, interpreter and agent. Only the small
-case runs in ordinary CI.
+It shared the existing wheel, interpreter and agent. The current file
+consumer runs the small functional case once per invocation.

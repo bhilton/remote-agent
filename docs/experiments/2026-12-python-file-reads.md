@@ -1,7 +1,7 @@
 # Python file reads over loopback HTTPS
 
-On 2026-12-28 we checked whether a larger file increased Python memory
-use and how much the new installed-wheel case added to CI (Q87.4c,
+On 2026-12-28 we measured peak traced Python allocations during file
+reads and timed the installed-wheel resume case in isolation (Q87.4c,
 FILE-1, FILE-2, [ADR 0054](../adr/0054-python-client.md)).
 The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/52409715260)
 used client commit `c3f6560` with a separate
@@ -24,10 +24,13 @@ resume case in the existing consumer, including file setup and checks.
 
 Peak traced allocations stayed near 214 KiB as file size grew sixteenfold.
 This excludes native buffers, agent memory and any data retained by a
-caller. The case reuses the existing client and adds no CI job or wheel
-build. Its timing excludes interpreter startup and installation.
+caller. The resume case reused the existing client. Its timing excludes
+interpreter startup and installation.
 
 The three 128 MiB reads on windows-latest ranged from 351 to 900 MiB/s.
 These small samples use freshly written files and exclude destination
 writes, hashing during timing and network distance. They cannot predict
-throughput on a test farm or establish a performance target.
+throughput on a test farm or establish a performance target. For a
+[resumable download](../../python/README.md#resume-a-file-download),
+keep the source stable and verify the completed file against the
+original size and digest.

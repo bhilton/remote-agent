@@ -4,14 +4,15 @@ The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/5245949359
 on 2026-12-29 UTC exercised the installed wheel from `55bfdf6` against
 the agent on the same runner (Q87.4e, FILE-4, [ADR 0054](../adr/0054-python-client.md)).
 The [measurement workflow and consumer](https://github.com/bhilton/remote-agent/commit/ab0caab8f497fba430c94996ebe4442a22298122)
-run separately from ordinary CI.
+ran separately from ordinary CI.
 
 For each tree the consumer first saved an archive to disk and checked
 the member names, sizes and contents. It then timed three complete
-downloads, counting bytes through HTTP completion and checking the
-total against the first download. The table gives medians. Rates use
-source bytes, excluding tar overhead. The small tree holds 1,024 files
-of 1 KiB each. Its elapsed time includes traversing and opening the files.
+downloads, counting bytes through HTTP completion. After each timing
+it compared the count with the saved archive size. Rates use
+the median duration and source bytes, excluding tar overhead from the
+byte count. The small tree holds 1,024 files of 1 KiB each. Its median
+elapsed time includes traversing and opening the files.
 
 | Runner | Python | 8 MiB (MiB/s) | 128 MiB (MiB/s) | Small tree (ms) | Peak bytes, 8 MiB | Peak bytes, 128 MiB | Peak bytes, small tree | Archive case (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -29,6 +30,8 @@ measures Python allocations during streaming and excludes native
 buffers, agent memory and any storage a caller uses to retain the tar.
 The timed reads used warm files and discarded chunks. These results
 cannot predict network or destination disk throughput on a test device.
+See [archive collection](../../python/README.md#collect-a-directory-archive)
+for saving and checking an archive before publishing it.
 
 The last column measures the added installed-wheel case inside the
 existing process, sharing its agent and connection pool. It includes
