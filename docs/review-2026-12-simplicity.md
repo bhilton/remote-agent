@@ -3,39 +3,38 @@
 - **Date:** 2026-12-12
 - **Reviewed:** commit `bed9491` (M0 to M3 built, the list in pages from M4,
   everything else design only)
-- **Status:** findings and proposals. Nothing here is a decision. A proposal
-  that is taken up becomes an ADR, a change to a requirement in `design.md`,
-  or a change to `plan.md`.
-- **Decided since:** see "Decisions taken" below. The sections after it
-  describe the design as it was when reviewed.
+
+The [justified mechanisms](#3-what-was-examined-and-found-justified) and
+[findings](#4-findings) describe `bed9491`. Line counts describe that
+revision and potential savings are estimates. See the [design](design.md)
+for current requirements and the [plan](plan.md) for outstanding work.
 
 ## Decisions taken
 
-All on 2026-12-12, by the owner. "Not built" means the decision is accepted
-as design and the code, the API description and the record it changes are
-as they were; they change together in the slice that builds it.
+On 2026-12-12 the owner made REL-4 mandatory ([§5](#5-requirements)),
+kept one command path ([§6](#6-short-commands)) and adopted the working
+rules in [§2](#2-summary) and [§7](#7-records-and-working-method).
+The table distinguishes the owner's choices from the reviewers' proposals.
 
-| Recommendation | Decision | Where it is recorded | State |
-|---|---|---|---|
-| 1 | REL-4 is a "must". | `design.md`, ADR 0003 | Done |
-| 2 (S1) | Remove the stall guard and the limit on open connections. | [ADR 0042](adr/0042-connections-have-an-idle-limit-only.md), which supersedes ADR 0035 | Built |
-| 3 (S17) | The shipped unit file carries `KillMode=process`; no scope per runner. | [ADR 0040](adr/0040-unit-file-keeps-runners-alive.md), which supersedes ADR 0036 | Done; M7 builds the unit file and its case |
-| 4 (S18) | Decided otherwise than recommended: renewal only. A replaced file applies to new connections, and a client is cut off by replacing the client CA and restarting the agent. A second opinion found that closing connections does not remove a hostile client that had full access. | [ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md), which supersedes ADR 0038 | Done; M5 builds it |
-| 5 (S21) | Formats may change freely until the first deployed version. The fixtures moved from M4 to a step of M7. | ADR 0021 (amended), `plan.md` | Done |
-| 6 (S2) | A start request that names a program without a directory and sets a variable the lookup reads (`PATH`, and `PATHEXT` on Windows, names compared as the operating system compares them) is refused as `invalid_request`, with a message that says to give a full path or use a script. The runner's own lookup goes. | ADR 0027 (amended), `api/openapi.yaml` | Built |
-| 7, in part (S5, S12) | The two log size settings become constants and the start time leaves log file names; the agent's own error text is shown to the client. | ADR 0020 and ADR 0012 (amended), `api/openapi.yaml` | Built |
-| 7, in part (S10, S11) | The `sha256` parameter on upload goes; the name pattern on listings goes. A request that still sends either is refused as any parameter the endpoint does not list is, with `invalid_request`. | ADR 0032 (amended), `api/openapi.yaml` | Built |
-| 7, in part (S3, S9) | Kept: the `Range` header and `boot_mode` stay as they are. | Here | Done |
-| 7, in part (S14, S15) | A followed file whose read fails is reported once and tried again on the next pass, in place of being parked; a file that is already ending is given up. The cursor keeps only the checksum of the last delivered bytes; the checksum of the first bytes and the branch for a cursor without the other one go. | ADR 0033 (amended), `api/openapi.yaml` | Built |
-| 7, in part (S6) | Kept: the count of leftover processes stays. A yes or no would need the same check of each member on Windows to be right, the cheap test on Linux also counts a process that has exited and was not collected, and the number is evidence that a command left processes behind. The [hosted Linux scan measurements](experiments/2026-12-perf.md) are provisional. | Here | Done |
-| 7, in part (S13) | Decided by the owner, against the recommendation to keep writing through: an upload to a symbolic link replaces the link, because that is what a user expects of an upload to a path. The new file keeps the permission bits and owner of the file the link led to; a link that leads to nothing is replaced by a new file; a link that leads to a directory is refused. | ADR 0032 (amended), Q63 in `design.md`, `api/openapi.yaml` | Built |
-| 8 (S20) | Decided otherwise than recommended, toward less: the cursor stays a query parameter and no request body is added. Nothing sits between a controller and the agent, and a cursor for 256 files is a few kilobytes against a limit of 1 MiB. The item left M4. A cursor that names more files than one request may follow is refused. | Q65 in `design.md` (resolved), ADR 0033 | Built |
-| 3, the rest (S23) | The handover, rights and scope experiments and the D-Bus module are removed from the repository. The restart experiment and its workflow stay until the acceptance case of ADR 0040 runs the agent under the shipped unit file, and go then. The experiment document keeps every table and names the commit that holds the program. | ADR 0040 (amended), `plan.md` | Built. M7 retires the restart experiment and workflow when the case runs. |
-| 10 | Adopted as a working rule: a mechanism is built for a requirement, a promised contract, or a measured failure of one; a behaviour that a review reproduced with nothing broken is a question for the owner. A slice names the requirement IDs it serves. | "How we work" in the project instructions; the slice skill | Done |
-| 9 | Two rules for what is written from now on: a record only for a decision that had a real alternative, amended in place when the decision changes; a standing rule in the project instructions only for a trap, in a sentence, with a pointer to the record. Existing records stay as they are. Not taken: moving the resolved questions out of `design.md` (question numbers are cited 123 times and that list is their index), and a checklist for M7 (the plan already has it). | "How we work" in the project instructions | Done |
-| 2, the rest | Kept: the agent speaks HTTP/1.1 only after the stall guard and the connection limit are gone. The reason becomes that developer mode and TLS speak one protocol, so what the suite tests is what runs. ADR 0037 is amended in place with that reason in the slice that removes the two mechanisms. | [ADR 0037](adr/0037-http-1-1-only.md) (amended) | Done |
-| Section 9 | A defect by reading, to be reproduced by a test first: a process whose runner is gone is given the outcome `interrupted` with `runner_lost` in every state, also when no start was recorded. `start_failed` is then written only by a runner that tried to start the command and could not. The detail for a process without a recorded start says that the command was most likely not started. | ADR 0029 (amended), `api/openapi.yaml` | Built. The agent itself still writes `start_failed` in one case, when it could not start the runner at all (ADR 0027): no runner existed, so it is certain that the command did not run. |
-| 11 | One path for every command. Decided beyond the recommendation: the start request takes an option to wait for the end and an option to return the captured output, so that a short command takes one request (PROC-12, new). The record is removed with a second request. A helper in the client alone was not chosen, because the first controller is written in its own language. A trivial command is measured on Windows and Linux with the PERF-1 targets; a start on Windows 10 that costs a large part of a second reopens the one path. | PROC-12 and Q75 in `design.md`, M4 in `plan.md` | Options built (ADR 0043). [Hosted baseline](experiments/2026-12-perf.md) recorded. Representative runs still open |
+| Finding | Owner decision and rationale |
+|---|---|
+| S1 | Remove the stall guard and connection cap ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md), superseding 0035). Keep [HTTP/1.1 only](adr/0037-http-1-1-only.md) so developer mode and TLS exercise the same protocol. |
+| S2 | Refuse a bare program name with a lookup override (`PATH`, also `PATHEXT` on Windows). Compare names as the OS does. Return `invalid_request` and suggest a full path or script. This avoids a second lookup implementation and silent selection of a different program (ADR 0027). |
+| S3, S9 | Keep `Range` and `boot_mode`. The review identified download tools' native resume support and reporting the boot environment as the behaviours at stake. |
+| S5, S12 | Fix the log size and file count limits, use sequence-only filenames (ADR 0020) and return the agent's error text to the client (ADR 0012). |
+| S6 | Keep exact leftover counts as evidence. A boolean still requires checking each Windows member, and the cheap Linux check counts unreaped processes. The [hosted Linux scan measurements](experiments/2026-12-perf.md) are provisional. |
+| S10, S11 | Remove upload `sha256` and the listing name pattern. Reject either as an unknown parameter with `invalid_request` (ADR 0032). |
+| S13 | The reviewer recommended writing through a symlink. The owner chose replacement because an upload specifies the path to replace. Preserve the target's permission bits by default and owner and group where permitted. Replace dangling links and refuse links to directories (Q63, ADR 0032). |
+| S14, S15 | Report a read error once and retry next pass unless the file is already ending. Keep the checksum of the last delivered bytes and drop the prefix checksum and fallback for cursors lacking the tail checksum (ADR 0033). |
+| S17, S23 | Ship `KillMode=process` without per-runner scopes ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md), superseding 0036). Retire the handover, rights and scope programs and D-Bus dependency. The restart experiment and workflow were to remain only until acceptance covered the shipped unit. The [experiment report](experiments/2026-12-systemd-unit.md) preserves the tables and source revision. |
+| S18 | The review recommended closing all connections on a client CA change. The owner chose renewal on new handshakes. Replace the client CA and restart to cut existing connections. Closing sockets cannot undo actions by a client with full access ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md), superseding 0038). |
+| S20 | Keep the query and omit the proposed POST body. Controllers connect directly and typical cursors for 256 files occupy only a few kilobytes of the 1 MiB budget. Reject excess positions (Q65, ADR 0033). |
+| S21 | Allow format changes until first deployment, when retained state creates a compatibility obligation. Move fixture qualification from M4 to the [M7 deployment gate](state-compatibility.md) (ADR 0021). |
+
+The reviewers recommended leaving S7 alone because removing 70 lines would
+reverse Q59, retaining S8 for possible use in Q75 and revisiting S16 only
+during nearby changes. These were suggestions. S19 raised the supervised
+handover issue tracked in [Q66](design.md#6-open-questions).
 
 ## 1. Why and how
 
@@ -104,64 +103,35 @@ found by several readers; section 4 merges them into 26 items.
 
 ## 2. Summary
 
-**The core holds, and it is close to minimal.** The reader who saw only the
-requirements arrived at the same shape: one runner per command that is its
-parent and outlives the agent, a file lock as the test of whether a runner
-lives, records on disk as the only truth, a stop request as a file the
-runner polls, output written straight to files, and following by polling
-with a file known by its identity. In four places the built design is
-lighter than that baseline (section 8). No reader proposed a different
-architecture.
+**Working rule adopted after review.** Name the requirement IDs each
+slice serves. Build for a requirement, a promised contract or a measured
+or reproduced failure of either. If a reviewer reproduces behaviour that
+breaks neither, ask the owner whether the requirement should change.
+Wait for that change before building.
 
-**The excess is at the edges, and it has four sources.**
+The requirements-only design agreed with the main architecture. In four
+places the implementation was simpler ([§8](#8-the-baseline-against-what-was-built)).
+The reviewers traced excess complexity to four sources.
 
-1. **Defences against a client that the requirements trust.** The stall
-   guard, the limit on open connections and the HTTP/1.1-only rule that
-   protects both are the largest item: 461 lines of code, about 1,200 lines
-   of tests, three settings and four standing rules, with no requirement
-   behind them. Three of the five readers found this independently, in four
-   findings, and every refutation failed.
-2. **Mechanisms that came from the project's own earlier review.** The
-   connection limits (F11), the runner's own program lookup (F4) and the
-   stop bookkeeping (F3) each answer a finding that a reviewer reproduced.
-   A reproduced behaviour was taken as a reason to build, although in each
-   case no requirement was broken. The earlier review also proposed the
-   fixtures per released version and the limits on connections. A review
-   that looks for what could go wrong produces mechanisms unless each one is
-   held against a requirement.
-3. **Decisions for milestones that are not built, made in more detail than
-   the evidence supports.** The systemd scope over D-Bus (ADR 0036) and the
-   selective closing of connections after a replaced client CA (ADR 0038)
-   both have a simpler form that meets the requirement as written, and for
-   the first the experiment already measured that the simpler form works.
-4. **Contracts frozen before anyone consumes them.** Records that change
-   only by adding fields, a request encoding that never changes, a cursor
-   that only grows, and fixtures per released version, with no release, no
-   tag and no deployed agent.
+1. Defending against trusted clients. Three readers independently challenged
+   the connection machinery in four findings. They counted 461 lines of
+   code, about 1,200 test lines, three settings and four standing rules.
+2. Treating earlier findings as requirements. Stop bookkeeping (F3), program
+   lookup (F4) and connection limits (F11) followed the post-M3 review.
+3. Specifying mechanisms before testing simpler options. The systemd
+   experiment already supported the unit setting over D-Bus scopes.
+   Selective disconnection depended on a contested reading of SEC-6.
+4. Freezing record, request and cursor formats before any deployment.
 
-**What taking every surviving finding would remove:** roughly 1,600 of
+The estimated upper bound on savings was roughly 1,600 of
 11,000 lines of shipped code, about 2,500 lines of tests, 5 of 12 settings,
 about 2,000 lines of experiment code, one planned dependency, and about
-eight of the standing "do not" rules in the project instructions. That is
-an upper bound. Section 10 recommends taking a part of it.
-
-**One requirement carries the largest block of the design.** REL-4, that a
-tracked process keeps running when only the agent restarts, is a "should".
-The runner role, detaching, the lock, control files, the verdict, settling
-on read, ADR 0036 and the version retention planned for self-update all
-follow from it. Every reader named it. Given REL-4, the readers found the
-built form near minimal; the question is whether the owner wants REL-4, and
-that is section 5.
-
-**The record-keeping is heavy for the size of the project** (section 7):
-39 records and about 3,100 lines against about 11,000 lines of shipped code,
-one rule typically written in four places, and 74 question numbers.
+eight standing rules. The owner accepted only a subset.
 
 ## 3. What was examined and found justified
 
-Each of these is heavy, and every reader who looked at it concluded that it
-has to be. They are listed so that they are not raised again without new
-evidence.
+The reviewers found these mechanisms justified. Revisit them only with
+new evidence. Section 9 explains the correction to the boot identity rationale.
 
 | Mechanism | Why it stays |
 |---|---|
@@ -173,7 +143,7 @@ evidence.
 | The follow cursor and resume | LOG-3, which is a "should". Near the lightest resume that survives an agent restart. |
 | Opening client-named files with every sharing right on Windows | LOG-4. A file opened the plain way cannot be rotated by its owner; a test reproduces it. |
 | Upload by temporary file, flush and rename, with the owner of the replaced file kept | FILE-1 on a machine that hangs. Writing in place truncates first, and PRIV-1 makes root the usual account, so a replaced file would change owner. |
-| Boot identity | REL-2. It decides an outcome, not only a reason: a process still `accepted` when the machine went down is reported interrupted, and without the identity it would read `start_failed` for a command that may have run. |
+| Boot identity | REL-2. At review, a reboot meant `interrupted` for a process still `accepted`. Without evidence of reboot the same record could yield `start_failed` even if the command ran. See §9 for the correction. |
 | Agent log as a set of files ordered by a sequence number | OPS-3 with OPS-1. Rename rotation fails on Windows while a file is read, and ordering by time deleted the wrong files after the clock was set back (F5). |
 | Refusing requests with an `Origin` header; the `Host` check in developer mode | SEC-9 as written. `Host` is the only check that sees DNS rebinding. |
 | The list of processes in pages, with the bound of 1,000 records per request | Measured: 62 µs a record, and a filter does not reduce the work. Reading until a page is full makes every filtered request read the whole store. |
@@ -236,19 +206,16 @@ are non-test lines unless said otherwise.
 
 ## 5. Requirements
 
-**REL-4 is a "should" and carries the largest block of the design.** Without
-it the agent is the parent of every command, and a restart of the agent
-reports its processes as interrupted. The runner role, `internal/detach`,
-the lock, control files, the verdict, settling on read and their tests go
-with it: one reader counted about 600 lines of code and 1,500 lines of
-tests for the parts that exist only for it, and that leaves out ADR 0036 and
-the open questions Q47, Q58, Q66, Q67 and Q72. Two things argue for keeping
-it. It is built, tested and near minimal for what it does. And PROC-6 says a
-deadline holds while the agent is not running, which needs something that
-outlives the agent in any case. The proposal is not to drop it but to have
-the owner own it: confirm that an agent restart while a test runs happens in
-practice, and then write REL-4 as a "must" so that the design no longer
-rests on a preference.
+**REL-4 was a preference at review.** Without it, the agent could parent
+every command and report interruption on restart. One reader attributed
+about 600 lines of code and 1,500 test lines to the runner, detachment,
+lock, control files, verdict and settlement on read. That excluded ADR 0036
+and the questions then open (Q47, Q58, Q66, Q67 and Q72). Readers found
+the tested design close to minimal. PROC-6 also needed something to
+enforce deadlines while the agent was down. Every reader identified the
+dependency, which also affected version retention during self-update.
+The owner made survival across ordinary agent restarts a requirement
+(ADR 0003).
 
 **Requirements that were written from a decision cannot test that
 decision.** The second sentence of SEC-6 was added in the same commit as
@@ -270,8 +237,8 @@ replacement, owners or links; the upload path decided all three by itself
 notification can run the same command as a tracked process. The time limit,
 the output cap and the failure report are extra surface for M9.
 
-**PERF-1 still has no targets**, so no limit in the design can be held to a
-number. The earlier review said the same.
+**PERF-1 had no targets at review**, so the reviewers could not
+judge limits against a target. The earlier review said the same.
 
 ## 6. Short commands
 
@@ -279,7 +246,7 @@ The owner asked during this review: a controller also runs preparation
 commands that are not tests, such as creating a symbolic link. Does each of
 them start a full runner, and is a second kind of command worth supporting?
 
-**What one trivial command costs today.** Every start takes the same path: a
+**Cost at the reviewed revision.** Every start takes the same path: a
 process directory with six files (seven with a script), three or four
 flushes to disk, and a detached runner, which is the agent binary started a
 second time (12.4 MB resident on macOS when last measured). No polling
@@ -318,12 +285,17 @@ process start and six small files.
 - Not a file operation per preparation step. The non-goals send such work to
   the operating system's tools.
 
-**What would change this answer:** a measurement on Windows 10 that shows a
-start costing a large part of a second. That measurement belongs to M7 and
-to the PERF-1 targets. This is Q75 in `design.md`.
+**Owner decision (PROC-12).** A Go helper alone would not help the
+first controller written in Python. Keep one tracked path and offer
+independent wait and inline output options on start. Keep removal separate
+so the caller can recover after a lost reply ([ADR 0043](adr/0043-wait-and-output-on-start.md)).
+The rejected systemd scope design (S17) would have added a D-Bus round
+trip to every command.
 
-S17 bears on this as well: ADR 0036 would add a D-Bus round trip and a scope
-unit to every command, trivial ones included.
+**Open measurement (Q75).** Repeat the [hosted baseline](experiments/2026-12-perf.md)
+on representative targets for PERF-1. Hosted Windows had real-time scanning
+disabled. Reconsider the single path if a Windows 10 start takes a large
+fraction of a second.
 
 ## 7. Records and working method
 
@@ -349,6 +321,13 @@ unit to every command, trivial ones included.
   user or from a failure in use. The first controller (M6) is the cheapest
   test of which of them matter.
 
+**Owner decision.** Reserve ADRs for decisions with real alternatives,
+amend them in place when the decision changes and keep standing rules
+to one sentence about a trap with a pointer to the record. Keep existing
+records. The owner declined to move resolved questions because the list
+indexed 123 references, and declined another M7 checklist because the plan
+already served that purpose.
+
 ## 8. The baseline against what was built
 
 The baseline is the design of a reader who saw only the requirements. It is
@@ -371,70 +350,31 @@ socket between agent and runner.
 - Nobody forces captured output to disk; the baseline does so once a second.
 - The agent keeps no cache of records; the baseline rebuilds one at start.
 
-**What the baseline left out on purpose, and the built design has:** a boot
-identity (kept, section 3), record format versions (S21), limits on
-connections (S1), systemd scopes (S17), a check per connection when a CA is
-replaced (S18), and a lighter kind of command, which neither has.
+The baseline omitted boot identity, format versions (S21) and connection
+limits (S1). It also omitted two planned mechanisms, systemd scopes (S17)
+and selective connection checks (S18). Neither design had a separate path
+for short commands.
 
-**Where the baseline was naive:** it would have had the two silent losses in
-following that the earlier review reproduced (F6, F7), and it reports every
-lost runner as interrupted without telling a reboot from a lost runner,
-which misreports a process that was accepted but not yet recorded as
-started.
+The baseline would have missed rewrites F6 and F7. It also reported every
+lost runner as interrupted without distinguishing reboot from runner loss.
+The reviewers initially questioned that outcome for a missing start record.
+The ordering of the writes explains why interruption is appropriate.
 
-## 9. Seen in passing
+## 9. Lost runner before the start record
 
-Nothing is open here. The one item was a defect and is fixed.
-
-**Fixed since the review.** The runner starts the command and then records
+**Failure at review.** The runner starts the command and then records
 that it started (`internal/runner/runner.go`, `outcome`). A runner that is
 killed between the two, with no reboot, leaves the state `accepted`. The
 agent gave such a process the outcome `start_failed`, which says that the
 command did not run, although it may have. The agent did so in two places:
 when it found a process without a runner, and when a runner it had started
 ended without recording an outcome. Tests that place an `accepted` process
-without a runner in the store showed both. A process whose runner is gone
-is now `interrupted` with `runner_lost` whether or not a start is on record
-(`internal/tracker/settle.go`, `verdictForLostRunner`;
-[ADR 0029](adr/0029-runner-lock-and-control-files.md)).
+without a runner in the store showed both.
 
-## 10. Recommendations
-
-In order of what they free up. Each is a proposal, and each needs the
-owner's answer before anything changes.
-
-1. **Decide REL-4** (section 5). Recommended: keep it and make it a "must".
-   Everything else in the process design follows from this answer.
-2. **Remove the stall guard and the connection limit (S1) before M5.**
-   Mutual TLS is built on top of the server, and ADR 0037 and ADR 0038 both
-   lean on these two. Removing them afterwards costs more. ADR 0035 would be
-   superseded; whether HTTP/1.1 only stays is then a small separate
-   question.
-3. **Replace ADR 0036 with a unit file that carries `KillMode=process`
-   (S17)**, and remove the stand-in experiments and the D-Bus module (S23).
-4. **Simplify ADR 0038 to "a changed client CA closes every connection"
-   (S18).** It meets SEC-6 as written.
-5. **Suspend the compatibility rules until the first deployed version
-   (S21)** and take the fixture item out of M4.
-6. **Settle the program lookup (S2).** Recommended: refuse a bare program
-   name together with `PATH` in `env`. It is explicit, it is a few lines,
-   and no request can run another program than its environment names.
-7. **One cleanup slice for the small removals that stand:** S3, S5, S9,
-   S10, S11, S12, S14, S15. Leave S7 (it reverses a recent fix for 70
-   lines), S8 (labels may be wanted for Q75) and S16 (take them when the
-   code near them changes). Decide S6 and S13 separately; each removes a
-   behaviour a client could see.
-8. **Make M4 smaller:** the cursor moves into a `POST` body and the query
-   form goes (S20). With recommendation 5, what is left of M4 is that, the
-   error code for a full disk, and the PERF-1 targets.
-9. **Lighten the records** (section 7): one place for each rule, the
-   resolved questions out of `design.md`, one M7 checklist for the
-   "not measured on a real machine" questions, and a record only for a
-   decision that had a real alternative.
-10. **Adopt the yardstick as a working rule.** A mechanism is built when it
-    has a requirement ID or a measured failure of a requirement. A behaviour
-    that a reviewer reproduced, with no requirement broken, becomes a
-    question for the owner, not a slice.
-11. **Short commands (Q75):** keep one path, add the client helper when the
-    first controller needs it, and measure a start on Windows 10 with the
-    PERF-1 targets.
+**Resolution.** Preserve any recorded final outcome. Otherwise a missing
+runner on the same boot means `interrupted` with `runner_lost`, even
+without a recorded start. Boot identity helps explain the interruption.
+See `verdictForLostRunner` in `internal/tracker/settle.go` and
+[ADR 0029](adr/0029-runner-lock-and-control-files.md). A runner that
+cannot launch the command can report `start_failed`. The agent can also
+report it when it could not launch the runner at all (ADR 0027).

@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6d.2](#documentation-review). Review the post-M3 and
-simplicity assessments for unique findings and superseded recommendations.
+**Next** — [DOC-6e](#documentation-review). Audit decision records and
+experiments for unique reasoning, measurements and reproduction steps.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -389,9 +389,8 @@ Check references before moving or removing material.
   stable question numbers.
 - [x] **DOC-6d.1** Consolidate the [framework trials](review-2026-12-framework-api.md)
   and retire the implementation tracker.
-- [ ] **DOC-6d.2** Review the [post-M3](review-2026-12-after-m3.md) and
-  [simplicity](review-2026-12-simplicity.md) assessments. Retain unique
-  evidence and reasoning and retire superseded checklists.
+- [x] **DOC-6d.2** Consolidate the [post-M3](review-2026-12-after-m3.md)
+  and [simplicity](review-2026-12-simplicity.md) findings and decisions.
 - [ ] **DOC-6e** Audit decision records and experiments. Preserve unique
   reasoning, measurements and reproduction steps.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
