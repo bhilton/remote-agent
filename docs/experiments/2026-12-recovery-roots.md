@@ -2,8 +2,8 @@
 
 Two disposable Lima guests completed two round trips from Ubuntu 24.04
 to Ubuntu 26.04 and back. Both could read and write the same ext4 cache.
-The normal guest had no block device for the rescue root. Use this storage
-fixture for the next experiment
+The normal guest had no block device for the rescue root. This handoff
+provided the storage fixture for the [service runs](2026-12-rescue-service.md)
 (PLAT-4, OPS-4, [ADR 0053](../adr/0053-serving-instance-identity.md)).
 
 ## What changed across boots
@@ -81,11 +81,13 @@ assignment and per-run markers. A cloned filesystem can carry the same ID.
 
 ## Recommendation and limits
 
-Use two prepared guests with an exclusive cache handoff for Q99.4b.2.
-This avoids moving Lima's internal disk files and gives each guest its
-own SSH pin. Record both assignments explicitly. Require automatic service
-startup with the expected mount, mutual TLS and the pinned build. Include
-a missing-cache case. Keep the host's evidence and bounded observations
+The [Q99.4b.2 qualification](../recovery-qualification.md) uses two
+prepared guests with an exclusive cache handoff. This avoids moving
+Lima's internal disk files and gives each guest its own SSH pin.
+Record both assignments explicitly. The [storage guard](2026-12-storage-guard.md)
+checks mount selection at startup. A matching UUID cannot establish
+machine assignment or authenticate cache contents.
+Keep the host's evidence and bounded observations
 separate from restoration ([ADR 0047](../adr/0047-disruptive-reboot-controller.md)).
 
 Neither layout exposed the normal disk for imaging from rescue.
@@ -99,9 +101,9 @@ or a disposable physical target if Lima cannot provide that handoff.
 Leave firmware fallback and deployment qualification to Q99.4b.4.
 
 The probe did not test agent behavior, credential survival, service
-readiness, reimaging or a firmware-selected boot. The cache used its own virtual
-disk. Production storage permissions
-and isolation still need independent verification.
+readiness, reimaging or a firmware-selected boot. The cache used its
+own virtual disk. Production storage permissions and isolation still
+need independent verification.
 
 ## Repeat the storage probe
 

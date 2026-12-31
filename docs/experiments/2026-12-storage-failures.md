@@ -1,11 +1,17 @@
 # Persistent storage failures at service startup (Q99.4b.2b.1)
 
+**Unguarded baseline on disposable guests.** The configuration below
+deliberately omitted the storage verifier. For deployment, follow the
+[persistent Ubuntu profile](../operations.md#ubuntu-with-persistent-state).
+Use a separate disposable pair for the [current fault tests](../recovery-qualification.md#storage-faults).
+
 A populated directory on the OS disk and a substitute filesystem both
-produced a running agent with a complete request index. A read-only
-cache allowed execution and repeated failures opening the lock. The
-[deployment decision](../adr/0048-headless-linux-service.md#verify-persistent-storage-before-execution-q994b2b)
-requires verification before execution. This experiment measures the
-baseline. Q99.4b.2b.2 will qualify the safeguard.
+produced a running agent with a complete request index. On a read-only
+cache the executable started but the agent repeatedly failed to open
+its lock. No commands were submitted during faults. These observations
+explain the [deployment decision](../adr/0048-headless-linux-service.md#verify-persistent-storage-before-execution-q994b2b)
+to verify storage before execution. See the [guarded results](2026-12-storage-guard.md)
+for Q99.4b.2b.2.
 
 ## Fixture
 
@@ -17,17 +23,17 @@ The guests shared an exclusive 1 GiB ext4 cache and a separate 768 MiB
 ext4 substitute with a different UUID. The two roles had distinct
 directories on each disk.
 
-Use the [preparation procedure](../recovery-qualification.md#prepare-once)
-with a second blank raw disk, formatting disabled in Lima. Independently
-identify both new disks before creating the two filesystems once.
-Keep the expected identities off the cache. Check the guest SSH key,
-root and attachment on each visit. Require both guests stopped and both
-disks unused before changing attachments or handing off to the other OS.
+Lima formatting was disabled. Each blank raw disk was identified
+independently and formatted once. The host kept expected identities
+off the cache and checked the SSH key, root and attachment on each
+visit. Changes to attachments and handoffs required both guests
+stopped and both disks unused.
 
-Build `./cmd/remote-agent` at `7e65a11` for `linux/arm64` with
-`CGO_ENABLED=0`. Install the [shipped unit](../../deploy/systemd/remote-agent.service)
-on each OS and enable it for the next boot. Use the following drop-in,
-substituting `recovery` for `normal` on 26.04.
+The fixture used `./cmd/remote-agent` built at `7e65a11` for `linux/arm64`
+with `CGO_ENABLED=0`. Each OS enabled the [shipped unit](../../deploy/systemd/remote-agent.service)
+with this experimental drop-in, using `recovery` in place of `normal`
+on 26.04. The baseline used `defaults` without the `nofail` option in
+the [current setup](../recovery-qualification.md#prepare-once).
 
 ```ini
 [Unit]
@@ -37,37 +43,37 @@ ExecStart=
 ExecStart=/srv/cache/normal/remote-agent serve --config /srv/cache/normal/agent.json
 ```
 
-Before mounting, populate that directory on the OS disk. Do the same
-on each filesystem separately. Give each copy the same executable,
-private disposable server credentials, client CA, role-specific
-`boot_mode`, loopback listener and relative `state_dir` of `state`.
-Start with no state on the substitutes and put a distinct backing
-marker beside each copy. A missing binary or invalid credentials
-would mask unintended startup. Keep the client key outside those
-directories. Use pinned SSH to invoke a root-only client that sends
-mutual TLS requests over guest loopback.
+The underlying OS directory and each filesystem held separate working
+copies of the same executable, private disposable server credentials,
+client CA and configuration. Each role had its own `boot_mode`, a
+loopback listener and a relative `state_dir` of `state`. The substitutes
+started without state. A distinct marker identified each backing store.
+A missing binary or invalid credentials would mask unintended startup.
+The client key stayed outside those directories. The host used pinned
+SSH to invoke a root-only client over guest loopback with mutual TLS.
 
 ## Procedure
 
-1. Boot with an fstab entry for the expected UUID at `/srv/cache`
-   using `ext4 defaults 0 2`. Inspect the agent. Bind a fresh request
-   to its instance, append a unique value to an OS-local witness and
-   print the value. Save the process ID, exit status and output.
-2. Stop the service, confirm the main process is gone and the service
-   cgroup empty or absent. Change only the indicated fstab entry or
-   virtual disk assignment. Sync and stop the guest before modifying
-   any attachments.
-3. Record host intent and observations outside the guest. Check the
-   kernel boot ID, mount source, UUID, options, marker, effective
-   service dependencies, main process and current boot journal.
-   For a live agent, match the executable path and digest, lock holder
-   and listening PID to the service. Read `GET /v1/agent` and inspect
-   the new state files. Send no commands during a fault.
-4. Record the fault result before restoration. Return to the expected
-   disk and default entry on a separate boot after **each** fault.
-   Verify automatic startup and readiness. Retrieve the original result
-   and stdout by process ID, check one execution in the witness, then
-   run a fresh command and verify its result and execution count.
+1. Each guest booted with the expected UUID at `/srv/cache` using
+   `ext4 defaults 0 2`. The host inspected the agent and bound a fresh
+   request to its instance. The command appended a unique value to an
+   OS-local witness and printed it. The host saved the process ID,
+   exit status and output.
+2. After stopping the service, the host confirmed the main process was
+   gone and the service cgroup empty or absent. Only the selected fstab
+   entry or virtual disk assignment changed. The guest synced and
+   stopped before any attachment change.
+3. The host retained intent and observations outside the guest.
+   Checks covered kernel boot ID, mount source, UUID, options, marker,
+   effective service dependencies, main process and current boot journal.
+   For a live agent the host matched the executable path and digest,
+   lock holder and listening PID to the service, read `GET /v1/agent`
+   and inspected the new state files.
+4. The host recorded the fault result before restoration. A separate
+   boot after **each** fault restored the expected disk and default entry.
+   The host verified automatic startup and readiness, retrieved the
+   original result and stdout by process ID and checked the witness for
+   one execution. It then verified a fresh command and its execution count.
 
 The order in each guest was missing declaration, substitute volume,
 read-only cache and absent device. Each fault was exercised once per
@@ -104,19 +110,20 @@ sorted paths and SHA-256 hashes of regular state files matched across
 two samples, after stopping the healthy service and during the fault.
 The read-only mount prevented state writes but allowed the binary to run.
 
-**Detached device.** Keep the default entry and both guests stopped.
-Remove only the expected cache from the guest's Lima `additionalDisks`
-list for one boot. Keep formatting disabled. Bound `limactl start`
-with `--timeout=125s`. Save the host result before any restoration.
+**Detached device.** With both guests stopped, the host removed only
+the expected cache from the guest's Lima `additionalDisks` list for one
+boot. The default entry remained in place and formatting stayed disabled.
+The host ran `limactl start` with `--timeout=125s` and saved the result
+before restoration.
 
-To retain evidence without SSH, enable an independent observation
-service on the OS disk before detaching. Use `DefaultDependencies=no`,
+An independent observation service on the OS disk retained evidence
+without SSH. It was enabled before detachment with `DefaultDependencies=no`,
 `After=systemd-remount-fs.service systemd-journald.socket`,
-`IgnoreOnIsolate=yes` and `WantedBy=sysinit.target`. Write the kernel
+`IgnoreOnIsolate=yes` and `WantedBy=sysinit.target`. It wrote the kernel
 boot ID, device inventory, fstab and queued jobs to a boot-specific
-file under `/root`. Sync, wait 106 seconds, then record the inventory,
-mount, service state, targets and current-boot journal and sync again.
-Keep the observer independent of the agent and its mount.
+file under `/root`. It synced, waited 106 seconds, then recorded the
+inventory, mount, service state, targets and current-boot journal and
+synced again. It depended on neither the agent nor its mount.
 
 Neither guest returned SSH in 125 seconds. The live host verdict
 was inconclusive in both cases. Lima still showed the guest running
