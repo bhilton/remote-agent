@@ -20,7 +20,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test -v -count=5 ./probes/windows
+      - name: Baseline and mechanism controls
+        env:
+          PROBE_CLOSE: "0"
+        run: |
+          Copy-Item probes/loss_windows_test.go.txt acceptance/loss_windows_test.go
+          go test -v -count=3 -run '^(TestProbeOwnerLoss|TestProcessWhoseRunnerIsLostIsInterrupted|TestProcessOutlivesTheAgent|TestLeftoverProcessesAreKeptOnRequest)$' ./acceptance
+      - name: Conditional close on real runner loss
+        env:
+          PROBE_CLOSE: "1"
+        run: |
+          git apply probes/runner.patch
+          if ($LASTEXITCODE) { exit 1 }
+          go test -v -count=3 -run '^(TestProbeOwnerLoss|TestProcessOutlivesTheAgent|TestLeftoverProcessesAreKeptOnRequest|TestLeftoverProcessesAreStopped|TestDeadlineStopsTheCommand|TestStopReachesWhatTheCommandStarted)$' ./acceptance ./internal/runner
   container:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -70,8 +82,8 @@ jobs:
           done
           identity() { kubectl get pod second -o jsonpath='{.metadata.uid}/{.status.containerStatuses[0].restartCount}'; }
           uid=$(identity)
-          before=$(kubectl exec second -- cat count)
           kubectl delete pod first --wait=true --timeout=60s
+          before=$(kubectl exec second -- cat count)
           sleep 1
           after=$(kubectl exec second -- cat count)
           echo "second before $before after $after"

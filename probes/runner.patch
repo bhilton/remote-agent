@@ -1,0 +1,51 @@
+--- a/internal/runner/command.go
++++ b/internal/runner/command.go
+@@ -42,12 +42,12 @@
+ 	return cmd, tree, err
+ }
+ 
+-func launchDefault(cmd *exec.Cmd, _ *run) (processTree, error) {
++func launchDefault(cmd *exec.Cmd, r *run) (processTree, error) {
+ 	prepareTree(cmd)
+ 	if err := cmd.Start(); err != nil {
+ 		return nil, err
+ 	}
+-	tree, err := newTree(cmd)
++	tree, err := newJobTree(cmd, !r.request.KeepsLeftovers())
+ 	if err != nil {
+ 		return nil, fmt.Errorf("the command was started but could not be tracked: %w", err)
+ 	}
+--- a/internal/runner/tree_windows.go
++++ b/internal/runner/tree_windows.go
+@@ -33,16 +33,27 @@
+ // newTree puts a command that was started after prepareTree into a job
+ // object of its own and lets it run. A command that cannot be put there is
+ // ended: it could not be stopped later.
+-//
+-// The job is not set to end its processes when its last handle is closed.
+-// The runner closes the handle when it exits, and processes that a request
+-// asks to keep must outlive that.
+ func newTree(cmd *exec.Cmd) (*tree, error) {
++	return newJobTree(cmd, false)
++}
++
++// Configure before assignment. Kept helpers must survive a normal close.
++func newJobTree(cmd *exec.Cmd, killOnClose bool) (*tree, error) {
+ 	job, err := windows.CreateJobObject(nil, nil)
+ 	if err != nil {
+ 		abandon(cmd)
+ 		return nil, fmt.Errorf("creating a job object: %w", err)
+ 	}
++	if killOnClose {
++		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
++		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
++		set := windows.NewLazySystemDLL("kernel32.dll").NewProc("SetInformationJobObject")
++		if ok, _, err := set.Call(uintptr(job), windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits)); ok == 0 {
++			abandon(cmd)
++			_ = windows.CloseHandle(job)
++			return nil, fmt.Errorf("setting kill on close: %w", err)
++		}
++	}
+ 	pid := uint32(cmd.Process.Pid)
+ 	command, err := assignToJob(job, pid)
+ 	if err != nil {

@@ -1,0 +1,83 @@
+//go:build windows && !acceptance_bundle
+
+package acceptance
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+
+	"github.com/bhilton/remote-agent/client"
+	"golang.org/x/sys/windows"
+)
+
+// TestProbeOwnerLoss observes the command and child independently of the
+// interrupted record, which cannot say whether either process survived.
+func TestProbeOwnerLoss(t *testing.T) {
+	covers(t, "PROC-11", "ADR 0014", "ADR 0018")
+	treatment := os.Getenv("PROBE_CLOSE")
+	if treatment != "0" && treatment != "1" {
+		t.Fatal("set PROBE_CLOSE to 0 or 1")
+	}
+	for _, policy := range []string{client.LeftoverStop, client.LeftoverKeep} {
+		t.Run(policy, func(t *testing.T) {
+			agent := startAgent(t)
+			dir := t.TempDir()
+			runner, command, child := filepath.Join(dir, "runner"), filepath.Join(dir, "command"), filepath.Join(dir, "child")
+			commandDone, childDone := command+".done", child+".done"
+			gate := newGate(t)
+			started := startProcess(t, agent, client.StartRequest{
+				ExpectedInstanceID: agent.InstanceID,
+				LeftoverChildren:   policy,
+				Argv:               steps("ppid:"+runner, "pid:"+command, "spawn:pid:"+child+"|await:"+gate.path+"|mark:"+childDone, "await:"+gate.path, "mark:"+commandDone),
+			})
+			// The last marker also establishes that the command wrote both
+			// earlier PID files before any process can be terminated.
+			awaitFile(t, child)
+			var handles []windows.Handle
+			t.Cleanup(func() {
+				gate.open()
+				for _, h := range handles {
+					if event, err := windows.WaitForSingleObject(h, 5000); err != nil || event != windows.WAIT_OBJECT_0 {
+						t.Errorf("waiting after release: event %d, error %v", event, err)
+					}
+					windows.CloseHandle(h)
+				}
+			})
+			for _, name := range []string{command, child} {
+				data, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pid, err := strconv.ParseUint(string(data), 10, 32)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+				if err != nil {
+					t.Fatal(err)
+				}
+				handles = append(handles, h)
+				if event, err := windows.WaitForSingleObject(h, 0); err != nil || event != uint32(windows.WAIT_TIMEOUT) {
+					t.Fatalf("before runner loss %s: event %d, error %v", name, event, err)
+				}
+			}
+			killRunner(t, runner)
+			requireInterrupted(t, waitFinished(t, agent, started.ID), client.InterruptRunnerLost)
+			if treatment == "1" && policy == client.LeftoverStop {
+				for _, h := range handles {
+					if event, err := windows.WaitForSingleObject(h, 5000); err != nil || event != windows.WAIT_OBJECT_0 {
+						t.Fatalf("after runner loss: event %d, error %v", event, err)
+					}
+				}
+				t.Log("command and child exited before release")
+			} else {
+				gate.open()
+				awaitFile(t, commandDone)
+				awaitFile(t, childDone)
+				t.Log("command and child both answered after release")
+			}
+		})
+	}
+}

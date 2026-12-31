@@ -208,6 +208,8 @@ def beat():
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Requires enabled assertions")
     {"pod": pod, "beat": beat, "disk": disk, "writer": write_output, "sample": sample}[
         sys.argv[1]
     ]()
