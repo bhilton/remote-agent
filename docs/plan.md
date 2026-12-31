@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.3](#documentation-review). Audit the experiment reports
-and link their evidence to the decisions they inform.
+**Next** — [DOC-6e.3b](#documentation-review). Audit the Linux containment,
+systemd and Ubuntu qualification reports.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -379,7 +379,9 @@ DOC-6 covers requirements and history. The final audit follows DOC-6e.
 Start from the 131 tracked Markdown paths at `ef2e883`, including hidden
 instructions, nested READMEs and the `CLAUDE.md` symlink. For each file,
 identify the reader and the task or evidence it uniquely supports.
-Check references before moving or removing material.
+Check references before moving or removing material. For experiment
+reports, preserve the measurements, reasoning and reproduction steps
+and link the evidence to the decisions it informs.
 
 - [x] **DOC-6a** Consolidate roadmap status and remaining work.
 - [x] **DOC-6b** Review requirements, architecture overlap and testing
@@ -395,9 +397,15 @@ Check references before moving or removing material.
   template and superseded records.
 - [x] **DOC-6e.2** Audit ADRs 0021, 0022, 0045, 0047 and 0054–0056 for
   controller, client, repository and acceptance decisions.
-- [ ] **DOC-6e.3** Audit experiment reports. Preserve unique reasoning,
-  measurements and reproduction steps and link them to the decisions
-  they inform.
+- [x] **DOC-6e.3a** Audit the 13 defect and platform reports covering
+  Windows behavior, stop publication, runner exit, request recovery,
+  journal writes, log following and directory traversal.
+- [ ] **DOC-6e.3b** Audit the 18 Linux containment, systemd and Ubuntu
+  qualification reports.
+- [ ] **DOC-6e.3c** Audit the 10 target continuity, recovery, storage
+  and framework integration reports.
+- [ ] **DOC-6e.3d** Audit the nine Python client, performance and
+  installation reports.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
   files. Verify links, anchors, diagrams and examples from their stated
   starting points. Walk through the result as an operator, framework

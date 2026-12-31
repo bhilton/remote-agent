@@ -1,6 +1,6 @@
 # A partial journal append can hide a later outcome
 
-At `a6a3fd1` on macOS, a failed append to `runner.ndjson` can prevent
+At `a6a3fd1` on macOS, a failed append to `runner.ndjson` could prevent
 a subsequent successfully flushed exit event from reaching a controller.
 The probes used disposable state and Go overlays.
 
@@ -53,8 +53,12 @@ a cut at EOF without a subsequent append.
 
 With [boundary tracking](../adr/0004-evidence-is-best-effort-on-disk.md)
 on the same open handle, the real 14-byte short write left the fragment
-on disk and the subsequent exit was readable. The writer does not repair
-files seeded with damage before opening.
+on disk and the subsequent exit was readable. The
+[writer](../../internal/process/journal.go) prefixes the next event with
+`!\n` in the same write. The `!` invalidates even a complete object
+missing only its newline. The newline separates the next event.
+Only the original writer tracks the fragment. The runner never reopens
+a damaged journal to continue appending.
 
 The controller probe repeated all five cases with exit codes 0 and 6.
 For these runs a temporary file wrapper returned the actual byte count
@@ -64,8 +68,16 @@ interruption verdict appeared. Across 100 ordinary exit appends,
 `testing.AllocsPerRun` reported three allocations per append both at
 `a6a3fd1` and with the fix.
 
-[Journal tests](../../internal/process/journal_test.go) exercise each cut
-on the same writer, including a second failure during recovery.
-[Linux tests](../../internal/process/retention_linux_test.go) check that
-a readable exit cannot authorize action on a populated cgroup with a
-damaged journal ([ADR 0052](../adr/0052-linux-cgroup-recovery.md)).
+In the [journal tests](../../internal/process/journal_test.go),
+`TestJournalWriteBoundaries` exercises each cut on the same writer,
+including a second failure during recovery. `TestJournalUnterminatedStart`
+shows why metadata visible before the next append can disappear once
+the writer isolates an unterminated object. `TestJournalSyncError`
+checks that a failed sync after a complete line leaves the boundary
+intact. A visible exit can precede sync and gives no guarantee of
+survival across power loss.
+
+On Linux, [`TestRecoveryAfterJournalWriteError`](../../internal/process/retention_linux_test.go)
+checks that a reader can recover the exit while the damaged journal
+cannot authorize release or termination of a populated cgroup
+([ADR 0052](../adr/0052-linux-cgroup-recovery.md)).

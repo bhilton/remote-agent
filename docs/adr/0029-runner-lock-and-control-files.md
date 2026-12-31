@@ -88,9 +88,13 @@ once and leaves the process unsettled.
 
 **Asking the runner to act.** The agent writes one file per request into the
 `control` directory of the process, complete under a temporary name and then
-renamed. A stop request is `control/stop.json` and holds the time of the
-request. The first request stands. The runner checks
-before launch and polls every 250 ms while supervising the command.
+renamed. On Windows, readers share delete access because the
+[new name can be visible](../experiments/2026-12-stop-publication.md)
+while the rename handle is still open.
+
+The first request stands. `control/stop.json` records its time. The
+runner checks before launch and polls every 250 ms while supervising
+the command.
 After natural exit it ignores stops and deadlines during leftover cleanup
 ([ADR 0031](0031-stop-deadline-and-leftover-contract.md)).
 

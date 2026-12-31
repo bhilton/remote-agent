@@ -1,11 +1,21 @@
 # Temporary failures when resuming a log cursor
 
 At `c1041b7`, reconnecting to the same append-only file during a temporary
-open failure can report `lost` and discard a recoverable position. The
+open failure reported `lost` and discarded a recoverable position. The
 [file event contract](../../api/openapi.yaml) describes `lost` as a file
 that cannot be found or no longer contains the delivered bytes. Neither
-condition held in these observations (LOG-3, LOG-4,
-[ADR 0033](../adr/0033-following-files.md)).
+condition held in these observations (LOG-3, LOG-4).
+
+Under [ADR 0033](../adr/0033-following-files.md), if the saved identity
+remains visible but temporarily unreadable, the agent reports a path
+error and keeps the position pending in the cursor.
+[TestFollowRetainsUnreadablePosition](../../acceptance/follow_reopen_test.go)
+checks recovery across restart while another file advances. If a
+replacement takes the name and no matching alias remains, the agent
+tries to drain the original immediately.
+[TestPendingResumeAbandonsFailedDrain](../../internal/follow/reopen_test.go)
+checks that a failed drain produces a distinct path error and releases
+the position.
 
 ## Temporary read denial
 

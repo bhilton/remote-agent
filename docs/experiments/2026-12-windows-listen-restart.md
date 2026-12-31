@@ -63,7 +63,16 @@ the API.
 | 48 | 4796 | 50023 | 50587 |
 | 96 | 7384 | 56711 | 57880 |
 
-The [regression case](../../acceptance/listen_check_test.go) controls the
-order of publication so routine runs do not depend on PID allocation.
+Under [ADR 0022](../adr/0022-acceptance-harness.md#starting-agents),
+the harness reads the previous record before launch. It waits for the
+launched PID and a change in PID, address or start time, then checks
+`started_at` against the first successful API response. If all fields
+repeat, it times out.
+
+[TestListenFileWithReusedPID](../../acceptance/listen_check_test.go)
+holds the stale record through the first poll, then publishes a wrong
+PID before the replacement. This reproduces the selection problem
+without depending on PID allocation.
+
 On Ubuntu ARM64, the shipped systemd unit passed restart, stop followed
 by start, and automatic recovery after killing the main process.

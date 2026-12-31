@@ -3,11 +3,12 @@
 M7.19, 2026-12-18. FILE-5, PLAT-1 and PLAT-2. See
 [ADR 0032](../adr/0032-file-access.md) and [Q90](../design.md#resolved).
 
-**Hold M7.20.** The Linux probe recognized both mount fixtures. A Windows
-junction and a mounted folder can present the same reparse tag. The
-probe stops at either. Removing a junction while protecting a mounted
-volume still needs evidence on Windows 10. Continue with M7.21.
-The agent rejects `clean` throughout this experiment.
+**M7.20 remains on hold.** Safe traversal and Windows 10 junction and
+mount checks remain prerequisites for in-place cleanup. The hosted
+Windows Server probes removed only junctions with known targets.
+[TestRefusedDirectoryOptions](../../acceptance/file_tree_test.go)
+checks that `POST /v1/files/mkdir` rejects `clean` even when false
+with 400 `invalid_request` and creates no directories.
 
 ## What was tested
 
@@ -56,9 +57,16 @@ empty mount directories. The privileged mount fixture has not run on x86-64.
 
 ### Reproduction
 
-Run `go test -count=1 -v ./internal/files -run '^TestTraversal'` on each
-target for the ordinary cases. For the mount case, build from the checkout
-root. Adjust `GOARCH` for x86-64.
+From the checkout root, run the ordinary traversal cases and the
+junction decoder tests on each target. A skipped mount test provides
+no evidence about that fixture.
+
+```sh
+go test -count=1 -v ./internal/files -run '^Test(Traversal|MountSubstitute|ChildJunctionTarget)'
+```
+
+For the Linux mount case, build from the checkout root. Adjust `GOARCH`
+for x86-64.
 
 ```sh
 build=$(mktemp -d)

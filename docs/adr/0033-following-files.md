@@ -70,7 +70,8 @@ compares the names with the identities.
 - It was renamed to a name that matches no pattern, and nothing took its
   name: it is still followed. A rotation that creates the new file a moment
   after the rename looks like this for an instant. This rule also applies
-  when resuming from a cursor during that interval.
+  when resuming from a cursor during the
+  [rename gap](../experiments/2026-12-follow-rename-gap.md).
 
 A pending rotation ends when the agent reports `rotated`. If a pass
 observes the same file under a matching name before then, the agent keeps

@@ -11,9 +11,12 @@ the original process.
 
 The probe ran on macOS ARM64 with Go 1.27.5 and `CGO_ENABLED=0`. It used
 a temporary Go test overlay in the [acceptance suite](../../acceptance/process_request_test.go).
-Run each row independently in developer mode and with mutual TLS using
-`bothModes`. Use disposable state. Altering retained requests on a real
-target can cause the very operation under investigation to run again.
+At `16de2d0`, format 2 simulated an unsupported format in `request.json`
+and `runner.ndjson`. Both files now use format 2.
+To reproduce at that revision, run each row independently in developer
+mode and with mutual TLS using `bothModes`. Use disposable state.
+Altering retained requests on a real target can cause the operation
+under investigation to run again.
 
 1. Start the agent with `mode.start(t, inConfigDir(dir))` in a fresh
    configuration directory. Keep a fresh marker path outside its state.
@@ -55,16 +58,36 @@ exercise a live runner, a reboot or a real version rollback.
 
 ## Why the retry starts another command
 
-[Recovery](../../internal/tracker/tracker.go) reserves each request ID
-before reading the journal. A journal error therefore leaves the ID
-reserved. A request read error skips that reservation. A missing request
-looks like an interrupted creation because [the store](../../internal/process/store.go)
-writes the request last. A missing ID looks like an anonymous request
-because the writer omits empty IDs.
+At `16de2d0`, recovery reserved each request ID before reading the
+journal. A journal error left the reservation intact. A request read
+error skipped it. A missing request looked like an interrupted creation
+because the store wrote the request last. A missing ID looked anonymous
+because the writer omitted empty IDs.
 
-[Start](../../internal/tracker/start.go) rereads the request only for an
-ID already in the index. That explains both the refusal before restart
-and the duplicate after an in-place repair. If a duplicate has already
-run, restoring the first request can leave two directories claiming the
-same ID. Recovery currently keeps the last mapping it reads. The result
-of the repair experiment applies only before a duplicate has run.
+The agent reread the request on retry only for an indexed ID. That
+explains both the refusal before restart and the duplicate after an
+in-place repair. Repair after a duplicate could leave two directories
+claiming one ID. At that revision the last mapping read won. Both
+repair rows preceded any duplicate.
+
+## Current recovery
+
+Under [ADR 0027](../adr/0027-start-requests.md), the
+[store](../../internal/process/store.go) publishes a prepared directory
+by rename. A missing published request indicates damage.
+[Format 2](../../internal/process/records.go) requires an explicit
+`request_id` string, empty for anonymous work. Unresolved identities
+block all new starts until repair and a complete startup rebuild.
+New starts and claims on duplicate IDs receive 503 `request_index_incomplete`.
+[`TestDuplicateRecovery`](../../internal/tracker/recovery_test.go)
+checks protection of every claimant.
+
+[`TestIncompleteRequestRecovery`](../../acceptance/process_recovery_test.go)
+checks both transports. With a request missing at startup, the agent
+recovers an unrelated live repeat and refuses new work even after the
+file is restored. After restart the original retry returns the first
+process with one marker line. The retry retains its original
+`expected_instance_id`. [Start](../../internal/tracker/start.go) resolves
+unambiguous repeats and conflicts, then checks index completeness before
+checking the serving instance for new work
+([ADR 0053](../adr/0053-serving-instance-identity.md)).

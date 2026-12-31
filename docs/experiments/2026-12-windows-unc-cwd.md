@@ -34,14 +34,15 @@ was defaulting to the Windows directory. The first script command
 already saw `C:\Windows`. All commands exited zero, including the
 standalone controls. The warning did not change the script's exit code.
 
-The [API](../../api/openapi.yaml) describes an absolute working directory
-and inheritance when omitted. The process record describes the request.
-It cannot verify the directory the program used. Windows
+At `45f9522`, the API allowed an absolute working directory and
+inheritance when omitted. The process record described the request
+and could not verify the directory the program used. Windows
 [CreateProcessW](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw)
 accepts UNC current directories. The fallback occurs in the system
 command interpreter selected for scripts by [ADR 0017](../adr/0017-commands-as-script-or-argument-list.md).
-The experiment covers ordinary UNC paths on the two hosted images.
-It does not establish behavior on Windows 10 or with other interpreters.
+These first probes covered ordinary UNC paths on the two hosted images.
+The results here and below leave Windows 10 and other interpreters
+unverified.
 
 ## Extended paths
 
@@ -59,3 +60,17 @@ zero, both through the agent and outside it.
 | Volume GUID (`\\?\Volume{…}\`) | Marker absent |
 | UNC with backslashes or forward slashes | Marker absent |
 | Extended UNC (`\\?\UNC\`) or device UNC (`\\.\UNC\`) | Marker absent |
+
+## Current script behavior
+
+For PROC-10, the [API](../../api/openapi.yaml) follows
+[ADR 0017](../adr/0017-commands-as-script-or-argument-list.md#decision)
+and requires an ordinary absolute drive-letter directory for Windows scripts.
+[TestScriptWorkingDirectory](../../internal/runner/platform_windows_test.go)
+checks the path spellings.
+[TestWindowsScriptWorkingDirectory](../../acceptance/process_script_windows_test.go)
+checks that explicit UNC and extended drive paths yield
+[`start_failed`](../adr/0027-start-requests.md) without running the script.
+When the loopback share is accessible, it also checks the same failure
+for inherited UNC, a successful drive override and a native `argv`
+program running in the requested UNC directory.

@@ -81,12 +81,16 @@ establish a certificate rejection.
 
 ## Validate the acceptance case
 
-The [controller case](../../acceptance/controller_test.go) checks for
-exit 2, empty stdout, an uncertain submission with reconciliation advice,
-a nonempty request ID and the expected serving instance. It checks the
-final diagnostic because a connection loss on an earlier attempt can
-precede an HTTP response. The final reason must be a TLS failure or a
-submission recovery timeout caused by a failed connection.
+The agent's unknown-authority logs establish rejection in the probes.
+The [untrusted-client case](../../acceptance/controller_test.go) checks
+how the controller reports uncertainty under
+[ADR 0054](../adr/0054-python-client.md#communication-failures-q873c1).
+It requires exit 2, empty stdout, an uncertain submission with
+reconciliation advice, a nonempty request ID and the expected serving
+instance. It checks the final diagnostic because an earlier attempt
+can lose the connection before a later attempt receives an HTTP response.
+The final reason must be a TLS failure or a submission recovery timeout
+caused by a failed connection.
 
 Before restoring trusted credentials, the case checks that no marker
 appeared and the process IDs are unchanged. It then runs a trusted
