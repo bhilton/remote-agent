@@ -228,7 +228,11 @@ func TestCursorGenerations(t *testing.T) {
 // An older reader can ignore any additional fields.
 func TestWriteVersionOneCursors(t *testing.T) {
 	for _, want := range [][]position{{}, baselinePositions("unix"), baselinePositions("windows")} {
-		text := (&Follower{resume: want}).Cursor()
+		var f Follower
+		for _, p := range want {
+			f.pending = append(f.pending, pending{position: p})
+		}
+		text := f.Cursor()
 		packed, err := base64.RawURLEncoding.DecodeString(text)
 		if err != nil {
 			t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 // RunOptions say how a Follower runs.
 type RunOptions struct {
 	// Interval is the pause between two passes while there is nothing to
-	// deliver.
+	// deliver. It also spaces retries of pending positions during busy passes.
 	Interval time.Duration
 	// KeepAlive is the longest time without an event. When it has passed,
 	// the cursor is sent again, so that a client can tell a quiet log from
@@ -41,8 +41,13 @@ func (f *Follower) Run(ctx context.Context, opts RunOptions, emit func(Event) er
 		}
 		return sendCursor()
 	}
+	var nextRetry time.Time
 	for {
-		progress, more, err := f.Pass(emit)
+		retry := len(f.pending) > 0 && !time.Now().Before(nextRetry)
+		if retry {
+			nextRetry = time.Now().Add(opts.Interval)
+		}
+		progress, more, err := f.pass(emit, retry)
 		if err != nil {
 			return err
 		}

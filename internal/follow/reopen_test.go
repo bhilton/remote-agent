@@ -1,0 +1,167 @@
+package follow
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func cursorPositions(t *testing.T, cursor string) []position {
+	t.Helper()
+	positions, err := decodeCursor(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return positions
+}
+
+func TestPendingResumeDuringRenameGap(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app", "first")
+	saved := d.cursorAfter("app")
+	d.rename("app", "archive")
+	d.append("archive", "tail")
+	restore := d.blockResume("archive")
+	f := d.follower(saved, "app")
+	d.expect(f, "error app")
+	if progress, more, err := f.Pass(func(Event) error { return nil }); progress || more || err != nil {
+		t.Fatalf("repeated failure: progress %v, more %v, error %v", progress, more, err)
+	}
+
+	// A cached location outside the pattern cannot replace the logical
+	// name in a cursor. New filters positions by the requested pattern.
+	cursor := f.Cursor()
+	if got, want := cursorPositions(t, cursor), cursorPositions(t, saved); !slices.Equal(got, want) {
+		t.Fatalf("pending positions %v, want %v", got, want)
+	}
+	restore()
+	for _, reader := range []*Follower{f, d.follower(cursor, "app")} {
+		d.expect(reader, "found 1 app@5", `data 1 @5 "tail"`)
+	}
+}
+
+func TestPendingResumeAbandonsFailedDrain(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app", "first")
+	f := d.follower(d.cursorAfter("app"), "app")
+	d.rename("app", "archive")
+	restore := d.blockResume("archive")
+	pass := func() string {
+		t.Helper()
+		var message string
+		_, more, err := f.Pass(func(e Event) error {
+			if e.Kind == Problem && e.Path == d.path("app") && e.File == 0 && message == "" {
+				message = e.Message
+			} else if e.Kind != Cursor && e.Kind != Found {
+				t.Fatalf("unexpected event %+v", e)
+			}
+			return nil
+		})
+		if err != nil || more || message == "" {
+			t.Fatalf("want a path error, got %q, more %v, error %v", message, more, err)
+		}
+		return message
+	}
+	denied := pass()
+	d.write("app", "")
+	if pass() == denied {
+		t.Fatalf("abandonment repeated the temporary error %q", denied)
+	}
+	if got := cursorPositions(t, f.Cursor()); len(got) != 1 || got[0].Offset != 0 || got[0].Path != d.path("app") {
+		t.Fatalf("want only the replacement in the cursor, got %v", got)
+	}
+	restore()
+	d.append("app", "new")
+	d.expect(f, `data 1 @0 "new"`)
+}
+
+// Immediate passes to drain another log must not repeatedly try a
+// blocked file. Make a premature retry visible by unblocking at flush.
+func TestPendingResumeWaitsForPollDuringBusyPasses(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app", "first")
+	f := d.follower(d.cursorAfter("*"), "*")
+	restore := d.blockResume("app")
+	d.write("busy", strings.Repeat("x", passBudget+1))
+	events := &kinds{}
+	flush := func() error {
+		if events.count(Cursor) == 1 {
+			restore()
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := f.Run(ctx, RunOptions{Once: true, Interval: time.Hour}, events.emit, flush); err != nil {
+		t.Fatal(err)
+	}
+	if events.count(Found) != 1 || events.count(Problem) != 1 || events.count(Cursor) != 2 {
+		t.Fatalf("want one pending file and two batches of the busy log, got %v", events.list)
+	}
+	d.expect(f, "found 2 app@5")
+}
+
+func TestPendingResumeKeepsMatchingAliases(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "first")
+	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	d.rename("app.log", "a.log")
+	if err := os.Link(d.path("a.log"), d.path("b.log")); err != nil {
+		t.Skipf("hard links cannot be made here: %v", err)
+	}
+	d.append("a.log", "tail")
+	restore := d.blockResume("a.log")
+	d.write("app.log", "new")
+	d.expect(f, "error app.log", "found 1 app.log@0", `data 1 @0 "new"`)
+	d.expect(f)
+	restore()
+	d.expect(f, "found 2 a.log@5", `data 2 @5 "tail"`)
+	d.expect(f)
+}
+
+func TestPendingResumeRechecksContent(t *testing.T) {
+	for _, tc := range []struct {
+		content string
+		want    []string
+	}{
+		{"x", []string{"found 1 app@5", "truncated 1", `data 1 @0 "x"`}},
+		{"second", []string{"lost app@5", "found 1 app@0", `data 1 @0 "second"`}},
+	} {
+		t.Run(tc.content, func(t *testing.T) {
+			d := newLogDir(t)
+			d.write("app", "first")
+			f := d.follower(d.cursorAfter("app"), "app")
+			restore := d.blockResume("app")
+			d.expect(f, "error app")
+			restore()
+			d.write("app", tc.content)
+			d.expect(f, tc.want...)
+		})
+	}
+}
+
+func TestPendingResumeReservesSlot(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app", "first")
+	saved := d.cursorAfter("*")
+	restore := d.blockResume("app")
+	for i := range MaxFiles {
+		d.write(fmt.Sprintf("%04d", i), "")
+	}
+	f := d.follower(saved, "*")
+	events := &kinds{}
+	if _, _, err := f.Pass(events.emit); err != nil {
+		t.Fatal(err)
+	}
+	got := cursorPositions(t, f.Cursor())
+	if len(got) != MaxFiles || !slices.Contains(got, cursorPositions(t, saved)[0]) || events.count(Found) != MaxFiles-1 || events.count(Problem) != 2 {
+		t.Fatalf("positions %d, found %d, problems %d", len(got), events.count(Found), events.count(Problem))
+	}
+	d.expect(f)
+	restore()
+	d.expect(f, fmt.Sprintf("found %d app@5", MaxFiles))
+}
