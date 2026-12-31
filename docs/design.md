@@ -1,6 +1,8 @@
 # remote-agent design
 
-> Living document. Settled decisions link to their ADRs in `adr/`.
+> Requirements include planned capabilities. See the [roadmap](plan.md)
+> for implementation and qualification status and [OpenAPI](../api/openapi.yaml)
+> for shipped endpoints.
 > In requirements, **must** is required, **should** is strongly preferred and
 > **may** is optional.
 
@@ -239,628 +241,352 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
 - **QA-1** An acceptance suite must cover every promised contract.
 
 ## 4. Architecture
-Settled so far:
-- One long-running agent process, no supervisor daemon
-  ([ADR 0003](adr/0003-single-process-no-resume.md)).
-- Each tracked process is started by its own small runner, which waits for it,
-  enforces its deadline, carries out interrupts and writes the outcome to disk
-  ([ADR 0009](adr/0009-per-process-runner.md)).
-- Tracked commands write stdout and stderr straight to files. Capture is
-  best effort. The agent reports the size of each captured file and cannot
-  tell whether the command lost output
-  ([ADR 0005](adr/0005-processes-write-output-directly-to-files.md)).
-- Process state lives in records on disk, not only in the agent's memory.
-- Binaries, configuration and state are in three separate locations
-  ([ADR 0010](adr/0010-storage-layout.md)).
-- Connections use mutual TLS. Each peer checks the other chain's validity
-  period against its own clock. The Go client loads credentials with
-  `client.TLSConfig` ([ADR 0008](adr/0008-mutual-tls.md)).
-  Both peers reject a malformed CA bundle in full. They share
-  `internal/tlsfiles`, the only package outside the standard library the
-  client imports ([ADR 0021](adr/0021-repository-layout-and-client.md)).
-  The agent takes three PEM paths from `tls.certificate`, `tls.private_key`
-  and `tls.client_ca` ([ADR 0019](adr/0019-configuration.md)).
-- The agent reads its certificate files in each handshake, so a replaced
-  file applies to every connection opened from then on. A load failure or
-  mismatched key ends that handshake without a retry. Open connections
-  stay as they are, and the agent offers no TLS session resumption. A
-  client is cut off by replacing the client CA and restarting the agent
-  ([ADR 0041](adr/0041-replaced-certificates-apply-to-new-connections.md)).
-- A connection with no request in progress is closed after a time, and the
-  headers of a request have ten seconds to arrive. Nothing else limits a
-  connection: the agent does not end a transfer that stands still, and it
-  does not limit how many connections are open
-  ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md)).
-- The protocol is a versioned HTTP API with JSON bodies. Files and logs are
-  plain byte streams addressed by offset. The agent logs request failures
-  classified as `disk_full` or `internal` and returns the error text to the client
-  ([ADR 0012](adr/0012-http-api.md)).
-- The agent speaks HTTP/1.1 only, under TLS as well, so developer mode and
-  TLS speak one version and what the acceptance suite shows in one holds in
-  the other ([ADR 0037](adr/0037-http-1-1-only.md)).
-- On Windows, an optional launcher service starts the agent in the user's
-  desktop session. The working assumption is that provisioning sets up
-  automatic logon and the system service starts the agent elevated
-  ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
-- Settings come from one JSON file named on the command line. Developer mode
-  is a command-line option ([ADR 0019](adr/0019-configuration.md)). The
-  settings are explained in [configuration.md](configuration.md).
-- Only one agent may serve a state location. Before opening its log or
-  accessing process records it must lock `agent/agent.lock` exclusively
-  or fail startup. Runners remain independent of this lock (PROC-2,
-  REL-4, [ADR 0049](adr/0049-state-ownership.md)).
-- The agent logs JSON lines to `agent-<sequence>.log` in the state location.
-  It keeps ten files and rotates at 10 MiB
-  ([ADR 0020](adr/0020-agent-log.md)).
-- The agent refuses a request that a browser sends for a web page: any
-  request with an `Origin` header, a JSON body that is not declared as JSON,
-  and, in developer mode on a loopback address, a request addressed to
-  another host name
-  ([ADR 0034](adr/0034-requests-from-a-browser.md)).
-- The code is one Go module with a public client package
-  ([ADR 0021](adr/0021-repository-layout-and-client.md)).
-- A boot is identified by its kernel session
-  ([ADR 0023](adr/0023-boot-identity-and-boot-mode.md)).
-- Third-party libraries are used when they are robust, and everything that
-  ships is built without cgo. Dependency updates are reviewed before merge.
-  CI checks the agent and client for reachable known Go vulnerabilities
-  on each target. Daily scans cover all Go packages and their tests
-  ([ADR 0024](adr/0024-dependencies-and-cgo.md)).
-- The agent starts each runner detached: in a session of its own on Unix, and
-  on Windows with a console of its own and outside the agent's job object
-  where that job permits it
-  ([ADR 0025](adr/0025-detaching-the-runner.md)).
-- Under systemd, the unit file that the project ships carries
-  `Delegate=yes` for command cgroups and `KillMode=process`, so that
-  a stop or restart of the unit signals the agent only and leaves runners and their commands running
-  ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
-  The case installs a uniquely named copy with a test-only `ExecStart`
-  drop-in, adding only `User` and `Group` for the ordinary account.
-  It checks the shipped start command separately
-  ([ADR 0048](adr/0048-headless-linux-service.md)).
-- A script file is UTF-8, with line ends for the command interpreter on
-  Windows, where the runner also switches its console to UTF-8
-  ([ADR 0026](adr/0026-script-files.md)).
-- On Unix, a supplied `cwd` determines the initial `PWD` unless `env`
-  overrides it (PROC-1, [ADR 0027](adr/0027-start-requests.md)).
-- A start request is recorded before anything runs, is refused when it holds
-  a field the agent does not know, and is safe to repeat with a `request_id`
-  while the intended target retains the process record. A readable
-  `request.json` reserves the ID across restarts even if other records
-  cannot be read. In that case an identical retry returns 500 `internal`
-  and different content still returns 409 `request_id_reused`
-  ([ADR 0027](adr/0027-start-requests.md)).
-- **Q67.2.** Publish a prepared process by renaming its sibling
-  `<id>.creating` directory to `<id>`. Every stored request explicitly
-  records its ID or anonymity. Retain known IDs even when other request
-  fields cannot be decoded ([ADR 0027](adr/0027-start-requests.md#publishing-a-request-q672)).
-- **Q67.3.** If recovery cannot account for every
-  published request identity, refuse all new commands, including anonymous
-  starts, with 503 `request_index_incomplete` until repair and restart.
-  Report `request_index_complete` in agent information. Preserve affected
-  records against deletion and expiry. Keep diagnostics,
-  management of readable processes and unambiguous repeats available
-  ([ADR 0027](adr/0027-start-requests.md#incomplete-request-recovery-q671)).
-- **Q67.4.** Publish the selected release in `request.json` and require
-  the runner to verify it before executing. Keep attribution internal
-  and independent of request identity and liveness (PROC-2, REL-4, OPS-2,
-  [ADR 0009](adr/0009-per-process-runner.md#runner-release-q674)).
-- **Q67.5a.** Check retained process records and request fingerprints
-  against real producer fixtures. Preserve field and event semantics
-  across release changes (PROC-2, REL-2, REL-4, OPS-2,
-  [ADR 0021](adr/0021-repository-layout-and-client.md#process-compatibility-q675a)).
-- **Q67.5c.** Before the first deployment that retains state across
-  versions, [qualify the release](state-compatibility.md) and freeze
-  process records, stored requests and follow cursors. Keep fixtures from
-  every deployed revision (PROC-2, REL-2, REL-4, LOG-2 to LOG-4, OPS-2,
-  [ADR 0021](adr/0021-repository-layout-and-client.md)).
-- Flush process events synchronously, including the final outcome, to
-  reduce the risk of losing a result on reboot (REL-1, REL-2,
-  [ADR 0004](adr/0004-evidence-is-best-effort-on-disk.md)). A readable
-  outcome alone does not prove the flush succeeded. Isolate a partial
-  journal write from later events so the controller can recover the
-  outcome while damaged evidence still blocks Linux cgroup recovery
-  actions (PROC-2, [ADR 0052](adr/0052-linux-cgroup-recovery.md)).
-- Captured output is read and followed by byte offset. The agent wakes
-  waiting requests when a runner it started ends
-  ([ADR 0028](adr/0028-output-by-offset.md)).
-- Clients choose a quiet interval per request for live output and log
-  following (LOG-1 to LOG-3, PROC-4). The agent sends framed output when
-  heartbeats are requested and repeats the cursor for quiet logs. Clients
-  allow for scheduling delays when choosing their own read timeouts
-  ([ADR 0046](adr/0046-live-stream-heartbeats.md)).
-- **Q51.3b** ([ADR 0051](adr/0051-linux-command-containment.md)).
-  On Linux, `processes.containment` defaults to `cgroup` in normal mode
-  and `process_group` with `--dev`. Explicit configuration wins. Warn
-  when using process groups. Never downgrade on failure. Keep job objects
-  on Windows and process groups on macOS ([ADR 0014](adr/0014-stopping-a-process.md)).
-  Check cgroup readiness with a bounded helper in a private group.
-  After forced exit, verify drain within the same probe deadline.
-  Report `process_containment` and `process_containment_available` at
-  `GET /v1/agent`. A failed startup check blocks new execution with
-  503 `containment_unavailable` until repair and restart. Preserve
-  diagnostics, process management, retained retries and the precedence
-  of incomplete request recovery. After acceptance, a placement failure
-  known to precede execution yields `start_failed` and retains the ID.
-- **Q51.4a** [Linux cgroup recovery](adr/0052-linux-cgroup-recovery.md)
-  requires independent ownership evidence before execution. Preserve
-  children only on recorded ordinary exit with `keep`. Reconcile abandoned
-  groups even with expiry disabled. Report cleanup separately from the
-  process outcome. Protect unresolved history, refuse new execution and
-  block release switches while abandoned work might remain. Preserve
-  diagnostics, replay and management. Clear the refusal automatically
-  once safe. Released children and empty directories awaiting removal
-  do not prevent a switch.
-- **Q51.4b** The runner publishes independent ownership and marks the
-  process before cgroup execution. The agent commits release under the
-  runner lock and collects verified empty groups, even with age expiry
-  disabled. Deletion returns 409 `cleanup_unconfirmed` while ownership
-  is unresolved (PROC-11, REL-4, OPS-6, ADR 0052).
-- **Q51.4c** Recover verified abandoned Linux groups after runner loss,
-  including inherited runners without a client read. Preserve outcomes
-  and uncertain evidence. Resume graceful termination and forced retries
-  across agent restarts using durable progress in the ownership record
-  (PROC-2, PROC-5, PROC-6, PROC-9, PROC-11, REL-4, OPS-6, ADR 0052).
-- **Q51.4d.1** Report `cleanup` separately on finished processes with
-  Linux cgroup ownership. Retain confirmed drain or intentional release
-  with process history. An unconfirmed disposition may resolve after
-  the outcome. Waiting for an outcome never waits for cleanup (PROC-2,
-  PROC-9, PROC-11, REL-4, OPS-6, ADR 0052).
-- **Q51.4d.2** Report `process_cleanup_ready` on each agent query and
-  recheck before accepting new work. Refuse new execution with 503
-  `cleanup_unconfirmed` while abandoned Linux cgroup work might remain.
-  Briefly recheck disappearing events files during concurrent removal.
-  Require verified absence or fresh evidence that permits admission.
-  Allow concurrent healthy commands, retained repeats and management
-  (PROC-2, PROC-9, PROC-11, REL-4, OPS-2, OPS-6, OPS-8, ADR 0052).
-- **Q51.5a** Require delegated probe, ownership, runner and portable
-  cgroup cases in both Ubuntu CI jobs under an ordinary account and
-  root. Verify execution and teardown for each account (QA-1, PLAT-1,
-  PRIV-1, PROC-5, PROC-6, PROC-11, REL-4, ADRs 0051 and 0052).
-- **Q51.5b.1** Verify graceful, forced and zero-grace stops, deadlines,
-  default cleanup and intentional retention with children in the original
-  process group, a new group and a new session. Exercise escalation when
-  only one child ignores SIGTERM (PROC-5, PROC-6, PROC-11, ADR 0051).
-- **Q51.5b.2a** Exercise all three arrangements through the controller.
-  Verify stop, deadline, default cleanup, retention and runner loss
-  while unrelated work survives. Replay a live request across agent
-  restart and check cleanup separately from the command outcome
-  (PROC-2, PROC-5, PROC-6, PROC-9, PROC-11, REL-4, OPS-8, ADRs 0051 and 0052).
-- **Q51.5b.2b** Require standalone checks under an ordinary account
-  denied cgroup creation on both Ubuntu architectures. Verify refusal
-  of new work, continued management and explicit process group selection
-  (OPS-1, OPS-7, OPS-8, PRIV-1, PROC-2, PROC-5, REL-4, ADR 0051).
-- **Q51.5b.3a** Verify that a tracked command survives restart, deliberate
-  stop and start, and automatic crash recovery under the shipped root
-  service and the documented ordinary-account override
-  (REL-4, PRIV-1, OPS-1, PROC-2, ADRs 0040 and 0048).
-- **Q51.5b.3b** Verify surviving descendants across process groups and
-  sessions, request replay, admission alongside inherited work, independent
-  stops and confirmed cleanup under both service accounts (PROC-2, PROC-3,
-  PROC-5, REL-4, PRIV-1, OPS-8, ADRs 0048, 0051 and 0052).
-- **Q99.1** Report a fresh `instance_id` for each serving lifetime through
-  `GET /v1/agent`. The ID stays fixed across credential renewal and
-  reconnects (OPS-8, [ADR 0053](adr/0053-serving-instance-identity.md)).
-- **Q99.2a** Bind every new command to the serving instance inspected
-  by the controller. Preserve the ID across retries. Recover retained
-  requests before checking the instance for new work
-  (OPS-8, PROC-2, REL-4, [ADR 0053](adr/0053-serving-instance-identity.md)).
-- **Q99.2b** Exercise both an accepted request and one that never reached
-  the agent at the same HTTPS address across restarts, configured recovery,
-  independent state and credential changes. Count executions outside both
-  state directories because neither agent can report the other's history
-  when state is separate (PROC-2, REL-4, SEC-5, SEC-6, PLAT-4, OPS-8,
-  [ADR 0053](adr/0053-serving-instance-identity.md)).
-- **Q99.4a** Give normal and recovery agents independent persistent
-  state directories. Each checks its own request index. After exclusive
-  handoff, collect accessible logs and output through the file API.
-  Reconcile outcomes through the original process API. Keep unresolved
-  work uncertain and authorize rescue commands separately
-  ([recovery procedure](recovery.md), PROC-2, REL-4, PLAT-4, OPS-4, SEC-5,
-  [ADR 0053](adr/0053-serving-instance-identity.md)).
-- A runner holds a lock for as long as it lives. The agent tells a living
-  runner from a lost one by that lock, and gives every process without a
-  runner its outcome. The agent asks a runner to act by writing a file
-  ([ADR 0029](adr/0029-runner-lock-and-control-files.md)).
-  [Restart tests](experiments/2026-12-runner-exit.md) verify lock
-  release before starting a replacement that must report runner loss.
-- A finished process is removed on request, and by an age limit of 30 days
-  as the backstop ([ADR 0030](adr/0030-removing-processes.md)).
-- A start request sets the deadline, the grace period and what happens to
-  leftover processes; a stop request has no parameters
-  ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md)).
-- Files are named by absolute paths. Removal refuses filesystem roots.
-  The Q90 cleanup contract also refuses linked roots and unsafe traversal.
-  Content is read by offset like captured output, and also by a `Range`
-  header. An upload uses a short temporary name in the destination
-  directory that avoids the requested name or a dangling link’s missing
-  target. A single rename publishes the file. A directory is delivered
-  as one tar stream. The controller owns exclusive access to the
-  workspace during preparation. The agent keeps no persistent workspace
-  locks or leases
-  ([ADR 0032](adr/0032-file-access.md)).
-- Several files are followed in one request by looking at them at a fixed
-  interval, without operating system file notifications. A file is known by
-  its identity on disk, and the cursor that the client holds carries all the
-  state. Resume checks up to 256 bytes immediately before the cursor
-  position. Version 1 cursors survive idle upgrades and rollbacks on
-  the same machine. Additional fields must be safe to ignore and to lose
-  when an older agent issues a fresh cursor. If a known identity cannot
-  be opened or verified on resume, its pending position counts toward
-  the 256-file limit and travels with each cursor. Continuous following
-  retries pending positions at the polling interval. A read failure on
-  an open file is reported once and retried on the next pass unless the
-  file is ending after rotation or removal
-  ([ADR 0033](adr/0033-following-files.md)).
-  Ordering is per file. One-shot collection uses slots freed by draining
-  before committing the cursor, with at most one extra delivery pass for
-  capacity. Report skipped identities still unaccounted for at that cursor.
 
-[Command supervision and recovery](architecture.md) explains how the
-agent implements these decisions. The [HTTP integration guide](api.md)
-shows how to run a command, recover a lost reply and resume streams.
-[OpenAPI](../api/openapi.yaml) defines the shipped contract.
+The [supervision guide](architecture.md) follows a command from submission
+through recovery. The [HTTP guide](api.md) shows the exchanges.
+[OpenAPI](../api/openapi.yaml) defines the shipped wire contract.
 
-Provisioning and orchestration assign the target. Controllers must ensure
-the same target handles retries and resumes, stopping if the assignment
-is uncertain. CA trust alone allows another agent to answer (ADR 0008).
+### Agent, runner and persistent state
 
-The [first controller](adr/0045-first-controller.md) exercises tracked
-commands over mutual TLS from Python independently of the Go client
-(SEC-1, SEC-5, SEC-7, PROC-1, PROC-2, PROC-3, PROC-9, PROC-12).
-Live mode follows captured bytes by offset and application logs by
-committed cursor (PROC-4, LOG-1 to LOG-4). A follow group carries less
-than 1 MiB plus 64 KiB of file data, excluding JSON lines (ADR 0033).
-The controller reports collection failures separately from the remote outcome.
+A [single agent](adr/0003-single-process-no-resume.md) serves requests.
+Each command has a [dedicated runner](adr/0009-per-process-runner.md)
+that starts it, enforces its deadline, handles stops and records the
+outcome. [Detaching the runner](adr/0025-detaching-the-runner.md) lets
+the agent restart without ending the command (REL-4).
 
-Standalone transfers stream one regular file at a time (FILE-1, FILE-2).
-Uploads verify SHA-256. The caller reserves the destination because
-an upload error can follow a successful replacement (ADR 0032).
-File metadata reports paths cleaned using the target's rules (ADR 0032).
-A plain read fixes the byte range at open.
-Callers keep the source stable for a consistent download (ADR 0032).
-Downloads resume by offset with saved source metadata and optional
-SHA-256 verification (ADR 0045). A separate checksum
-reads the entire source without progress messages. If unavailable, the
-controller retains the download for explicit verification on resume.
+Three independent observations govern recovery.
 
-Both command modes recover across agent restarts (REL-4). Retry a
-transiently failed submission with the same request ID and expected
-instance within a finite budget. Report recovery only after validating
-the returned request ID, process ID and state. If a retry is refused,
-warn that an earlier attempt may have executed (Q99.3, ADR 0045).
-Once identified, recover the process by ID and captured output by offset.
-Keep previously saved output on invalid framing. A well-framed but shorter
-snapshot can supply partial evidence and cannot establish completeness.
-In default mode, omit output on subsequent waits and retrieve
-both prefixes after recording completion. If the combined lookup returns
-HTTP 500 with code `internal`, verify the finished process again before
-reading the streams separately (Q86, ADR 0045). Report both streams’
-completeness with the known outcome.
-An interrupted outcome is final (REL-2, ADR 0029).
-The example consumes the published HTTP contract. Record any gap under Open
-questions before building on the affected operation.
+| Observation | What it establishes |
+| --- | --- |
+| [Agent lock](adr/0049-state-ownership.md) | One agent owns a state location. Acquire it before opening logs or process records or fail startup. Runners never inherit it. |
+| [Runner lock](adr/0029-runner-lock-and-control-files.md) | A runner holds its lock for its lifetime. The agent must acquire it before settling abandoned work. A PID cannot establish liveness. |
+| [Process records](adr/0004-evidence-is-best-effort-on-disk.md) | After reboot, preserve any recorded final outcome, including one written during shutdown. If the runner is gone without one, report interruption even if the start record is missing. Never rerun automatically (REL-2). |
+
+Flush process events synchronously. A readable outcome alone cannot prove
+the flush succeeded. Isolate partial journal writes so later outcomes
+remain recoverable. Damaged evidence can still prevent safe cleanup.
+[Retention](adr/0030-removing-processes.md) allows explicit removal and
+defaults to a 30-day backstop, subject to recovery protections.
+
+Keep [binaries, configuration and state](adr/0010-storage-layout.md)
+separate. The agent takes a [JSON configuration](adr/0019-configuration.md)
+and selects developer mode on the command line. See the
+[configuration reference](configuration.md) for settings and the
+[rotating agent log](adr/0020-agent-log.md) for diagnostics.
+
+Normal and rescue installations use independent persistent state and
+request indexes. After exclusive handoff, rescue can collect accessible
+evidence through the file API. Reconcile outcomes with the original
+process API. Leave unresolved work uncertain and authorize rescue
+commands separately ([recovery procedure](recovery.md), OPS-4, SEC-5).
+
+### Command execution, containment and recovery
+
+**Submission.** Reject unknown request fields. [Publish the prepared
+directory](adr/0027-start-requests.md#publishing-a-request-q672) by rename
+before execution, recording the request ID or explicit anonymity. Only
+the runner checks the [selected release](adr/0009-per-process-runner.md#runner-release-q674)
+against its build. This internal attribution determines neither request
+identity nor liveness. See [script encoding](adr/0026-script-files.md)
+and [start requests](adr/0027-start-requests.md) for interpreter, working
+directory and environment rules.
+
+**Replay.** Resolve a retained request before applying new-command checks.
+The same ID and request recover the original process while the intended
+target retains the record. Different content returns `request_id_reused`.
+Reserve readable IDs even when other fields are damaged. If the request
+matches but the process cannot be read, return `internal` without
+executing it again (PROC-2).
+
+**Admission.** These conditions block every new command, including anonymous
+starts. Diagnostics, management of readable processes and unambiguous
+repeats remain available. Incomplete request recovery takes precedence.
+
+| Condition | Refusal | When execution can resume |
+| --- | --- | --- |
+| [Published identities cannot all be accounted for](adr/0027-start-requests.md#incomplete-request-recovery-q671) | `503 request_index_incomplete` | Repair and restart. Protect unresolved records against deletion and expiry. |
+| [Linux cgroup startup probe failed](adr/0051-linux-command-containment.md) | `503 containment_unavailable` | Repair and restart. Never fall back to weaker containment. |
+| [Abandoned Linux work may remain](adr/0052-linux-cgroup-recovery.md) | `503 cleanup_unconfirmed` | Automatically after verified cleanup or intentional release. Recheck at admission even after a positive readiness response. |
+
+**Containment.** Linux defaults to cgroups in normal mode and process
+groups in developer mode. Explicit configuration wins. Warn on process
+groups because descendants can escape them. Windows uses job objects
+and macOS uses process groups ([ADR 0014](adr/0014-stopping-a-process.md)).
+The shipped systemd unit delegates cgroups and signals only the agent
+on unit stop ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md)).
+The [Windows desktop launcher](adr/0006-windows-session-launcher-is-optional-component.md)
+is planned under M7.
+
+**Cleanup.** The runner records independent ownership before cgroup
+execution. A placement failure known to precede execution yields
+`start_failed` and retains the accepted ID. The start request sets
+[deadlines, grace and leftover policy](adr/0031-stop-deadline-and-leftover-contract.md).
+Only recorded ordinary exit with `keep` permits intentional release.
+Commit release under the runner lock.
+
+Report cleanup separately from the command outcome. Waiters can learn
+the outcome while cleanup is still uncertain. Recover verified abandoned
+groups across restarts even without a client read or age sweep. Protect
+unresolved history and refuse deletion with `409 cleanup_unconfirmed`.
+Healthy concurrent commands can continue. Under the [idle switch
+policy](adr/0013-self-update.md), possible abandoned work blocks a
+switch, but released children and empty directories awaiting removal
+do not.
+
+### Transport, trust and target identity
+
+Use [HTTP/1.1](adr/0037-http-1-1-only.md) in both modes. The
+[versioned API](adr/0012-http-api.md) uses JSON for control and streams
+for data. Apply [browser protections](adr/0034-requests-from-a-browser.md)
+even in developer mode. [Header and idle limits](adr/0042-connections-have-an-idle-limit-only.md)
+allow long waits and transfers. The agent imposes no whole-request
+timeout, stalled-transfer cutoff or open-connection cap.
+
+With [mutual TLS](adr/0008-mutual-tls.md), each peer checks the other
+chain against its own clock. The agent reads credentials on each
+handshake and disables session resumption. A credential load failure
+ends that handshake. [Replacement](adr/0041-replaced-certificates-apply-to-new-connections.md)
+affects new connections. To cut off existing clients as well, replace
+the client CA and restart the agent.
+
+The framework must establish that the assigned target still owns the
+address before retrying or resuming. Another trusted agent could answer.
+Stop if assignment is uncertain. A [boot ID](adr/0023-boot-identity-and-boot-mode.md)
+identifies a kernel session. An [instance ID](adr/0053-serving-instance-identity.md)
+identifies one serving lifetime across reconnects and credential renewal.
+Bind a command to the inspected instance at construction. Never refresh
+that ID during replay. A refusal cannot rule out execution of an earlier
+attempt.
+
+### Files, captured output and log following
+
+The controller keeps exclusive access to the workspace throughout
+cleanup and staging. It stops writers and keeps all other work out.
+The agent holds no persistent workspace lease. [File operations](adr/0032-file-access.md)
+use absolute target paths and refuse root removal. The planned in-place
+cleanup also refuses linked roots and unsafe traversal. Stage uploads beside
+the destination without exposing unfinished bytes through the requested
+name or a dangling link. Publish with one rename. Failure can follow
+publication, so the caller owns retry decisions.
+
+[Captured output](adr/0005-processes-write-output-directly-to-files.md)
+goes directly to files. File size cannot prove that capture was complete.
+Choose the recovery position by stream type.
+
+| Stream | Recovery rule |
+| --- | --- |
+| [Captured output](adr/0028-output-by-offset.md) | Output can grow. Resume each stream from the number of payload bytes retained. For framed output, count only complete data frames. |
+| Regular file | A finite read fixes its range at open. Keep the source stable, check the absolute end before appending and resume from the bytes retained. |
+| Directory archive | Keep the source stable, consume the tar stream to completion and verify required members. Restart interrupted collection from the beginning. |
+| [Application logs](adr/0033-following-files.md) | Save each opaque cursor with its complete batch, including file changes and errors. Ordering is per file. Resume from the last committed cursor. |
+
+Log following polls by file identity. A name present only between polls
+can go unseen. Compare up to 256 preceding bytes in the same read that
+asks for new data, including on resume. Pending positions for identities
+that cannot be opened or verified count toward
+the 256-file limit and travel with the cursor. Continuous following
+retries them at the polling interval. One-shot collection can reuse
+drained slots in at most one extra delivery pass and reports skipped
+identities still unaccounted for at the committed cursor.
+
+[Heartbeats](adr/0046-live-stream-heartbeats.md) frame live output or
+repeat a quiet log cursor. Allow for scheduling delays in read timeouts.
 
 ### Supported Python client
 
-The [Python client](../python/README.md) supports typed, synchronous
-inspection over mutual TLS, explicit version checks and structured
-errors. Identification requires version, OS and architecture. Missing
-readiness observations remain unknown. The client streams live output
-and follows logs with byte offsets and opaque cursors ([ADR 0054](adr/0054-python-client.md)).
-Threads may share a client within a worker process. Inspection and stop
-remain available during waits and open streams. Losing a worker leaves
-its remote commands tracked and sibling clients able to continue their
-own work and manage those commands (CONN-4). The caller
-controls connection reuse, timeouts and retries. An explicit replay
-keeps the immutable request and its inspected instance ID.
-The client distinguishes transient communication failures from malformed
-replies and HTTP errors, even when an error body is interrupted. The
-caller decides whether replay is safe (PROC-2, REL-4, ADR 0054).
+The [typed synchronous client](../python/README.md) exposes the agent
+contract over mutual TLS. [ADR 0054](adr/0054-python-client.md) defines
+the interface and compatibility guarantees. Threads in a worker can
+share one client. Inspection and stop remain available during waits and
+open streams. Losing a worker leaves its commands tracked and accessible
+to sibling clients.
 
-The client submits commands, looks them up and waits once per call,
-optionally returning captured bytes (PROC-2, PROC-9, PROC-12). A wait
-may return an unfinished process. Applications manage local subprocess
-timeouts. A controller can independently bound the workload on its own
-clock, request a stop of the tracked process and escalate externally
-if necessary (PROC-5, PROC-6). It may observe structured events in
-append-only files asynchronously (LOG-2, LOG-3). Event delivery can
-lag execution, so operation watchdogs based on it are best effort.
-Applications can proceed without controller approval of each subprocess.
+- **Version and identity.** The framework checks a fresh inspection against
+  an explicit exact pin before preparing a workspace and after a transition.
+  The client never gates calls implicitly. Missing readiness information
+  stays unknown. Across the actual previous and new controller pins,
+  preserve [identification, diagnostics, stop and evidence reads](adr/0054-python-client.md#version-checks-and-recovery)
+  in both directions, even across skipped releases. M8 adds idle release
+  switching. Do not assume general interoperability during a mismatch.
+- **Control.** The caller controls reuse, timeouts and explicit retries.
+  Distinguish transient communication failures from HTTP errors and
+  malformed replies. A wait may return unfinished work. A stop returns
+  a snapshot. Observe the outcome before removal. Continue paged lists
+  from the returned position even after an empty page.
+- **Evidence.** Preserve the verified process and healthy stream if the
+  other capture is invalid (`InvalidOutput`). Contradictory capture modes
+  remain protocol errors. Cancel a blocked reader independently of the
+  command. Reject incomplete log baselines. Settle pending writes before
+  draining from the saved cursor. Only normal exhaustion confirms the
+  drain completed.
+- **Transfers.** Stream finite reads with bounded memory. Verify the size
+  and SHA-256 of an upload against the bytes sent. A checksum can take
+  a full file read without progress messages. Its request can have a
+  longer timeout without changing concurrent operations.
 
-For planned loss of connectivity, the framework coordinates active tasks
-and reserves the device against new work. The task controller registers
-a bounded allowance before acknowledging the transition through a file.
-Keep the task deadline active and verify recovery according to the
-requested transition. Restoring ordinary monitoring does not by itself
-permit new work. Verify recovery for the reserved attempt and transition
-independently of the task verdict (Q100, FILE-1, LOG-2, REL-4, ADR 0056).
+### Framework and workload responsibilities
 
-List one page per call, continuing from the returned position even
-when filters leave a page empty. A stop request returns a snapshot.
-Observe the final outcome separately before explicitly removing a
-record and its captured output (PROC-2, PROC-5, OPS-6, ADR 0054).
+The [example controller](../examples/controller/README.md) owns retry
+budgets, local publication and evidence storage. It validates request
+and process identity on recovery. Once identified, recover by process
+ID and byte offset. Keep the outcome separate from each stream's
+completeness. [ADR 0045](adr/0045-first-controller.md) describes default
+and live collection, including recovery from a lost reply.
 
-Decode captured stdout and stderr independently (PROC-2, PROC-3, PROC-12).
-Report missing or malformed file observations as `InvalidOutput` with
-any valid size. Preserve the verified process and healthy sibling stream.
-Capture mode contradictions remain protocol errors (ADR 0054).
+The [workload example](workload-events.md) keeps event semantics outside
+the agent. Applications manage subprocess timeouts. The controller bounds
+the task on its own clock and can request a stop or escalate externally.
+Append-only events may lag execution, so event-based watchdogs are best
+effort. Subprocesses can proceed without per-launch approval.
 
-Read a finite snapshot of either captured stream from a byte offset
-with bounded memory (PROC-3, PROC-12). Validate raw framing before
-delivering bytes and expose the absolute end offset. The controller
-can then distinguish how much output it observed from how much it
-saved before a disconnect. Recovery is explicit.
+The framework validates complete records, carries partial records across
+reconnects and delivers optional callbacks in order independently of
+supervision and evidence collection. Report delivery failures separately
+and finish callback work before returning ([ADR 0055](adr/0055-workload-example.md)).
 
-Follow captured stdout and stderr as separate streams of complete binary
-data and heartbeat events (PROC-4, LOG-1, LOG-3, ADRs 0046 and 0054).
-Resume from the bytes retained. A controller may interrupt a blocked
-reader independently of the remote command and other client operations.
-
-Record log positions before work with `Client.logs.baseline`. Reject
-incomplete baselines. Collect application logs with `Client.logs.collect`
-in complete cursor groups, including file changes and errors. Save each
-cursor with the evidence retained and resume explicitly. Only normal
-exhaustion confirms the drain finished (LOG-2 to LOG-4, ADRs 0033 and 0054).
-
-Use `Client.logs.follow` for continuous observation, including files that
-appear after the request opens. Receive complete cursor batches even
-when quiet. Observation runs independently of command control. Cancel
-and settle pending evidence writes before draining bytes from the last
-saved cursor (LOG-2 to LOG-4, CONN-4, ADRs 0033, 0046 and 0054).
-
-The example controller reads typed output events and log batches through
-the installed client. Only its coordinator writes evidence and advances
-resume positions. Discard messages from replaced readers so a blocked
-request cannot delay the final drain or write late evidence (PROC-4,
-LOG-1 to LOG-4, ADRs 0045 and 0054).
-
-The [workload example](workload-events.md) checks that an independent
-executor and framework agree on event order, outcomes and artifacts.
-Keep workload semantics in the example. Verify local evidence before
-testing remote delivery. Use the installed wheel to deploy the executor
-after checking the agent version, supervise execution on the controller clock and
-reconcile process outcome independently of collected evidence (QA-1,
-SEC-5, PROC-2, PROC-5, PROC-6, FILE-1, FILE-5, LOG-2 to LOG-4, ADR 0055).
-
-The workload collector follows a single append-only event file and
-drains it from the last saved batch. Validate each completed record
-against the workload lifecycle before reporting it. Preserve partial
-records across reconnects and distinguish live delivery from final
-collection. Optional framework callbacks run in sequence independently
-of process supervision and evidence collection. Report delivery failures
-separately and finish all callback work before returning. A live event
-alone cannot authorize a control write (LOG-2 to LOG-4, FILE-1, CONN-4,
-QA-1, ADRs 0055 and 0056).
-
-Qualify live recovery separately for a lost connection and replacement
-of the serving agent. Keep the controller running. Verify progress
-during agent downtime and delivery after reconnection while the same
-command is still running (LOG-3, REL-4, PROC-2, QA-1).
-
-Qualify failure reporting through the installed client. Verify that the
-executor can time out with no controller connected and that the controller
-can stop a live attempt on its own deadline. Preserve the process exit
-code independently of the verdict. Incomplete evidence cannot establish
-success or erase an explicit operation failure (PROC-2, PROC-5, PROC-6,
-QA-1, ADR 0055).
-
-Use the installed client for standalone transfers (FILE-1, FILE-2,
-ADRs 0045 and 0054). Keep recovery and local publication in the
-controller. Allow a request-specific read timeout for `files.checksum`
-because hashing can take longer than an ordinary read without sending
-any data. Concurrent requests keep their own timeouts.
-
-Use `Client.files.write` for one verified upload of bytes or a known
-length from a binary reader (FILE-1, FILE-2, ADR 0054). Check the size
-and SHA-256 in the reply against the bytes sent. The caller controls
-the destination and any retry because publication can precede failure.
-
-Use `Client.files.archive` to stream selected directory contents as raw
-tar bytes (FILE-4, ADRs 0032 and 0054). Keep the source stable, consume
-the response to completion and verify required members. Restart an
-interrupted collection from the beginning.
-
-Use `Client.files.read` to stream a finite range from an explicit byte
-offset through the same `ReadStream` as captured output (FILE-1, FILE-2,
-ADR 0054). Check the absolute end before appending to a partial download.
-The caller keeps the source stable and resumes from bytes retained.
-
-Use `Client.files` to inspect a target path, query directory space and
-compute a file checksum (FILE-1, OPS-8, ADR 0054). The target interprets
-path strings. Keep the agent's returned spelling and timestamp precision
-in immutable results. Create directories with optional exclusive
-creation, list entries with per-directory traversal errors, and remove
-paths with explicit recursion and missing-path handling (FILE-1, FILE-3,
-FILE-5, ADR 0054). A broken listing yields no result.
-
-The framework checks the exact agent pin before preparing a workspace.
-Inspection, operational diagnostics and the M8 release switch must work
-across supported pin pairs. The controller deployment includes the
-matching wheel and separate binaries for all target platforms.
-[Release assembly](release.md) checks the version, clean source revision,
-target coverage and file digests together (OPS-2, QA-1, ADR 0054).
-Qualify a private copy against an independently supplied checksum digest
-and pin. Check the installed package before starting work, the serving
-version and platform on every start and the results of the required
-integration cases (QA-1, OPS-2, ADR 0054).
-Hosted CI qualifies one assembly across the development test matrix.
-Each job verifies the expected native target and the Python minor version
-inside the installed wheel environment (QA-1, OPS-2, ADR 0054).
-For each push to main, derive one version from the tested commit.
-After `check` succeeds, publish the six qualified files under an
-immutable tag at that commit (OPS-2, QA-1, ADR 0054). Publication
-alone does not qualify a pin for deployment with retained state.
-Rehearse a [clean installation](installation.md) from published files
-on a disposable host without a checkout. Use temporary evaluation
-credentials, verify the serving instance and readiness, then demonstrate
-command output and recovery of a retained submission after a lost reply
-(OPS-1, OPS-2, OPS-8, PROC-2, SEC-4, SEC-5, SEC-7, SEC-8, QA-1, ADR 0054).
-
-Repeat the installation manually on hosted Linux x86-64, Linux ARM64
-and Windows x86-64 runners. Record the selected release and the source
-revision of the examples separately. Verify both directions of mutual
-TLS, the launched identity and platform-specific teardown (PLAT-1,
-SEC-5, SEC-7, OPS-1, OPS-8, QA-1, ADR 0054).
-
-The [example controller](../examples/controller/README.md) uses the
-client's inspection, command operations, finite output
-and HTTPS setup. Its CLI requires
-a serving instance ID and reports the complete inspection document from
-the same request. The example owns its recovery budgets, verification
-policy and evidence storage.
+A live event alone cannot authorize a control write. For a
+[planned disconnect](adr/0056-expected-disconnects.md), coordinate active
+tasks, reserve the device against new work and register a bounded allowance
+before acknowledging through a file. Keep the task deadline active.
+Verify recovery for that attempt and transition independently of the
+task verdict before releasing the device. Resuming ordinary monitoring
+alone is insufficient.
 
 ## 5. Testing strategy
-The acceptance suite is written in Go and tests the agent only through its
-public contract: the
-API, the startup notification and the files it promises to leave on disk
-([ADR 0015](adr/0015-acceptance-testing.md)).
 
-**Stage 1: single host.** One command, `go test ./acceptance/...`, builds the
-agent, starts it on the same machine with a temporary state location, and runs
-the suite against it ([ADR 0022](adr/0022-acceptance-harness.md)). It runs
-natively on each operating system, on a developer machine and in hosted CI:
-on Linux and Windows for every change. On macOS it runs on the developer's
-machine, and hosted CI builds and vets that target.
+QA-1 requires acceptance coverage for every promised contract. Test the
+agent through its public API and documented files. The [plan](plan.md)
+tracks what has been demonstrated and what still needs qualification.
 
-On Linux and macOS, run `make check` during development and `make all`
-to include race detection and installed-wheel integration. Both accept
-uncommitted changes. Release assembly tests run separately from a clean
-checkout (QA-1, PLAT-2, [ADR 0022](adr/0022-acceptance-harness.md)).
+### Single-host acceptance (Stage 1)
 
-The CI job `check` requires all development, assembly, qualification
-and shipped-code vulnerability checks to succeed (QA-1, OPS-2,
-[ADR 0022](adr/0022-acceptance-harness.md)). Queue pushes to main so
-a newer commit cannot displace a waiting release candidate.
+The [Go suite](adr/0015-acceptance-testing.md) builds and runs a real
+agent against temporary state. Exercise process control, output, log
+rotation and resume, file operations and recovery after agent loss.
+Use separate test CAs. Run representative transport-sensitive cases in
+both modes and mode-specific cases where they apply. Simulated boot
+changes require developer mode ([harness design](adr/0022-acceptance-harness.md)).
 
-Run representative cases in both developer mode and mutual TLS when
-the transport can affect the result. Exercise additional variants of
-the same exchange once, and keep cases that require a particular mode
-in that mode ([ADR 0022](adr/0022-acceptance-harness.md)).
+- Verify a restart from a changed listen record belonging to the launched
+  process and a start time matching the API. PIDs can be reused. Confirm
+  [runner lock release](experiments/2026-12-runner-exit.md) before testing
+  recovery from runner loss.
+- At the same HTTPS address, exercise both an accepted request and one
+  that never arrived. Cover restart, credential renewal, configured
+  recovery and independent state. Count executions outside both state
+  directories because neither index can describe the other's history
+  ([ADR 0053](adr/0053-serving-instance-identity.md)).
+- Exercise the installed wheel with an independent consumer and the
+  examples. Verify concurrent control, worker isolation and recovery
+  after both connection loss and agent replacement. Check progress
+  during downtime and delivery after reconnection while the command
+  still runs. Verify local workload evidence before remote collection,
+  independent executor and controller deadlines, and abnormal exits.
+  Incomplete evidence can neither establish success nor erase an
+  explicit failure ([workload qualification](workload-events.md#qualification-against-a-real-agent)).
 
-For restarts in the single-host suite, check that the listen record
-changed and belongs to the launched process. Verify its start time
-against the API. A PID can be reused ([ADR 0022](adr/0022-acceptance-harness.md)).
+### Hosted CI and release qualification
 
-Stage 1 covers the following contracts.
-- process start, tracking, capture, deadlines and stopping;
-- following logs, including rotation, late-appearing files and globs;
-- file operations, including resumed downloads;
-- killing and restarting the agent while a process runs (REL-4);
-- reboot handling, by restarting the agent with a different boot identity
-  (a setting available only in developer mode);
-- mutual TLS, with separate throwaway agent and client CAs;
-- self-update and fallback, using two test builds, one of them broken on
-  purpose;
-- the startup notification, received by a small listener inside the suite.
+[CI](../.github/workflows/ci.yml) runs native tests on Ubuntu x86-64 and
+ARM64 and on Windows x86-64. It builds and vets macOS ARM64. Run macOS
+tests locally. See [development commands](../README.md#development) and
+[dependency checks](adr/0024-dependencies-and-cgo.md).
 
-**Stage 2: virtual machines.** Ordinary cases run inside the guest,
-including cases that restart only the agent. A per-target bundle supplies
-the suite, agent, helper and matching contract documents from one
-revision so the guest needs no development toolchain. The builder checks
-imports and dependencies in a clean checkout. The compiled suite checks
-the unpacked files beside it before running ordinary cases. Python and
-performance exercises run separately. An external controller
-owns cases that can stop or suspend the test process. It keeps evidence
-outside the guest and determines the result
-([ADR 0022](adr/0022-acceptance-harness.md)). Stage 2 adds real reboots,
-hard hangs, hibernation, Windows safe mode and the Windows launcher
-with a desktop session.
+On both Ubuntu architectures, test [delegated containment](adr/0051-linux-command-containment.md)
+as root and an ordinary user. Cover children in the original group, a
+new group and a new session. Exercise graceful and forced stops, zero
+grace, deadlines, cleanup, intentional retention and runner loss while
+unrelated commands survive. Verify refusal and continued management
+without delegation and explicit process group selection.
 
-Linux bundles also carry the shipped systemd unit from the same revision.
-The guest runs the same root and ordinary-account REL-4 cases as CI when
-`REMOTE_AGENT_SYSTEMD=1` is set. Ordinary runs skip this privileged case
-([ADR 0048](adr/0048-headless-linux-service.md)).
+Test the [shipped service](adr/0048-headless-linux-service.md) under both
+accounts without supplying delegation or restart policy in the fixture.
+Verify command trees, replay, concurrent admission, independent stops
+and cleanup across restart, stop and start, and automatic crash recovery.
+Check for survivors before teardown ([delegated CI evidence](experiments/2026-12-linux-delegated-ci.md)).
 
-The separate Ubuntu service boot case checks REL-3 and OPS-1 with the
-shipped unit enabled. After an orderly reboot the external controller
-observes automatic startup without launching an agent. It verifies the
-owner of the state lock, a completed command and its output, a safe repeat
-with one execution and new work (PROC-2, REL-2,
-[ADR 0048](adr/0048-headless-linux-service.md)). The controller retains
-evidence outside the guest.
+Qualify one assembly of the agent binaries and wheel across the matrix.
+Verify each private copy against the expected digest, revision and pin,
+including the native target, Python version and serving identity.
+The required `check` combines development, assembly, qualification and
+shipped-code vulnerability checks. Queue main pushes and verify
+[publication](release.md#publish-from-main) separately. The immutable
+release must contain the six qualified files at the tested commit.
 
-Only a confirmed event and observed compliance pass a disruptive case.
-A confirmed event and observed contract violation fail it. Report a known
-environment problem that prevents evaluation as an infrastructure error.
-If the evidence is insufficient, report the case as inconclusive.
-Loss of contact alone cannot establish the event. Save the starting
-state off the guest before disruption and record observations as they
-arrive. Each case defines its event evidence and any extra diagnostics.
+### Guest qualification (Stage 2)
 
-The guest non-return case (QA-1, PLAT-1) checks whether the external
-controller retains evidence and ends its recovery attempts within budget
-after one opt-in forced stop of the assigned disposable Ubuntu VM.
-The host leaves the guest offline and repeatedly checks for Lima's
-`Stopped` state through the recovery deadline. Require at least two
-confirmations and a fresh confirmation after any temporary observation
-failure. The [Ubuntu experiment](experiments/2026-12-ubuntu-nonreturn.md)
-uses `-recovery-timeout=30s` for the
-stop and all observations together.
-A passing controller result leaves the process outcome unverified and
-REL-2 inconclusive. Finalize the verdict and close the journal before
-restoring the guest and cleaning up the run. Report restoration separately
-([ADR 0022](adr/0022-acceptance-harness.md)).
+Run ordinary cases inside the guest from a [portable bundle](../acceptance/bundle/README.md)
+built from one clean revision, including the agent, helper, suite,
+contract and Linux unit where applicable. Verify the bundle before use.
+Privileged service cases are opt-in. Run Python and performance exercises
+separately. A host controller owns disruptions that can stop the guest
+test process. It records initial state and subsequent observations
+outside the guest and confirms assignment and the event independently
+of the agent. Loss of contact alone proves neither.
 
-Stage 2 bounds infrastructure waits and lets them vary with the target.
-Pace retries within a configurable recovery budget. Preserve the timing
-of the contract under test and the Stage 1 defaults.
-Both stages accept the same optional duration flags for agent startup,
-shutdown, requests, process observation and helper synchronization
-([ADR 0022](adr/0022-acceptance-harness.md)). Nested waits share the
-remaining time so retries cannot extend the operation. Leave time for
-cleanup and report bounded evidence when an observation expires.
+| Evidence | Verdict |
+| --- | --- |
+| Confirmed event and observed compliance | Pass |
+| Confirmed event and observed violation | Fail |
+| Known environment problem prevents evaluation | Infrastructure error |
+| Insufficient evidence | Inconclusive |
 
-The host-side Go reboot case checks REL-2 and boot identity from one
-independently confirmed full reboot. It requires continuity of the
-assignment, appends JSON Lines evidence outside the guest and uses a
-single recovery deadline from the disruption request onward
-(`-recovery-timeout`, default 5m, with a 10s default per API request).
-Scripted HTTPS and environmental observations test the controller's
-decisions independently of real VM runs
-([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
+Both stages bound infrastructure waits. Nested operations and retries
+share the remaining budget. Allow for slow guests without extending
+command deadlines. For disruption, start one recovery budget at the
+request, preserve time for cleanup and never repeat an ambiguous action.
+Finalize the verdict before separate restoration. In the
+[non-return case](experiments/2026-12-ubuntu-nonreturn.md), the controller
+can pass its evidence check while the process remains unverified and
+REL-2 inconclusive.
 
 The [Ubuntu reboot experiment](experiments/2026-12-ubuntu-reboot.md)
-checks the environmental prerequisites separately. The host verifies
-the guest assignment, probes a controlled workload and observes a kernel
-change independently of the agent. A successful experiment leaves the
-agent outcome and HTTPS assignment checks for the disruptive case.
+checks environmental prerequisites. Scripted observations and rehearsal
+test controller decisions and preparation. For a [real reboot](adr/0047-disruptive-reboot-controller.md),
+confirm the original assignment, changed kernel session and original
+process through a newly authenticated connection. Distinguish forced
+restart from orderly shutdown. The forced case requires interruption
+of its gated command. The orderly case also permits exit 143 or 137
+for its helper. That expectation never limits which recorded outcomes
+the agent preserves (REL-2).
 
-The [host rehearsal](adr/0047-disruptive-reboot-controller.md) exercises
-the controller through workload preparation on an assigned Ubuntu guest.
-Each HTTPS connection verifies the provisioned agent certificate as well
-as its chain. After an independent liveness check, the controller releases
-the workload and verifies normal completion. This case tests assignment
-and submission without interrupting the guest.
+Verify unattended service startup without launching a recovery agent.
+Check state ownership, retained output, safe replay and new work.
+[Two-guest qualification](recovery-qualification.md) exercises normal
+and rescue boots, persistent storage, exclusive handoff, evidence and
+repair. It does not establish successful reimaging or physical fallback.
 
-The separate opt-in Ubuntu case checks REL-2 across one forced guest
-restart. It syncs provisioning before launch and leaves process durability
-to the agent. The host confirms the original assignment, persistent run
-marker and changed kernel session before starting one recovery agent on
-the original state. It checks the original process and boot identities
-over a new pinned connection ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
+### Deployment qualification
 
-The opt-in [two-guest qualification](adr/0047-disruptive-reboot-controller.md)
-checks unattended [service startup](adr/0048-headless-linux-service.md),
-persistent cache identity, exclusive handoff, evidence retrieval and
-repair across normal and rescue boots (Q99.4b.2a, PLAT-4, OPS-4, OPS-5,
-REL-3, REL-4, PROC-2, SEC-5, QA-1). It does not reimage either guest.
+Rehearse [clean installation](installation.md) from published files on
+disposable hosts without a checkout. Record the release and example
+revision separately. Verify both directions of mutual TLS with evaluation
+credentials, platform, identity, readiness, command output, recovery
+after a lost reply and teardown. Hosted Windows results cannot qualify
+Windows 10. Review [representative measurements](adr/0044-performance-measurements.md)
+before setting performance targets.
 
-Simulated reboot cases verify that the API preserves recorded outcomes
-and reports interruption for unfinished work without a runner (Q88).
-The forced restart case requires interruption. The Ubuntu orderly reboot
-case also accepts `exited` with code 143 or 137 for its gated helper.
-This test expectation imposes no restriction on the exit codes the agent
-preserves for other workloads.
+Publication alone cannot qualify a deployment with retained state.
+Before the first such deployment, freeze stored requests, process records
+and follow cursors under the [compatibility checklist](state-compatibility.md).
+Keep [real producer fixtures](adr/0021-repository-layout-and-client.md#process-compatibility-q675a)
+from every deployed revision. Test fingerprints, field and event meanings
+and cursor resume independently of the current writer. Version 1 cursors
+must survive idle changes on the same machine. New fields must tolerate
+being ignored and lost when an older agent reissues the cursor.
 
-The Ubuntu orderly reboot measurement (Q72, REL-2, QA-1, PLAT-1)
-uses the same external controller and a single guest `systemctl reboot`
-request over SSH. Require persistent journaling before disruption. Verify
-that PID 1 stopped `multi-user.target` after the final workload probe in
-the original boot, separately from confirming the new kernel session.
-Report measurement completeness separately from the process, reason and
-boot identity findings. A complete measurement that reveals a REL-2
-violation fails the Go test ([ADR 0047](adr/0047-disruptive-reboot-controller.md)).
+### Planned coverage
+
+- [M7](plan.md#m7-real-machines-and-the-launcher) includes remaining
+  target checks for hard hangs, hibernation, Windows safe mode and the
+  interactive launcher, and safe in-place cleanup.
+- [M8](plan.md#m8-self-update) requires idle upgrades and rollbacks,
+  busy refusal and automatic fallback with a deliberately broken build.
+  Test actual controller pins in both directions, including skipped
+  releases, before rollout.
+- [M9](plan.md#m9-startup-notification) requires a test listener for the
+  startup command result and notification. Distinguish a retried delivery
+  from another start in the same boot.
 
 ## 6. Open questions
 Question numbers are stable. Answered questions move to "Resolved" below.
