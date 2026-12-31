@@ -1392,6 +1392,10 @@ components:
           description: >
             The working directory, as an absolute path. Without it the
             process runs in the working directory of the agent.
+            On Windows, `script` requires an absolute drive-letter path
+            such as `C:\tests`, including when inherited. UNC, device and
+            volume GUID paths cause `start_failed` before the shell starts,
+            with no exit code. This restriction does not apply to `argv`.
             On Unix the agent derives PWD from a supplied cwd unless env
             explicitly sets PWD, including to an empty string. The shell or
             program may change it after launch.

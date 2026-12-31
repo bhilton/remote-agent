@@ -18,6 +18,39 @@ import (
 	"github.com/bhilton/remote-agent/internal/process"
 )
 
+// Check the original spelling without requiring any of these paths to exist.
+func TestScriptWorkingDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		cwd   string
+		valid bool
+	}{
+		{`A:\`, true},
+		{`z:/`, true},
+		{`C:/work\tests`, true},
+		{`\\server\share`, false},
+		{`//server/share`, false},
+		{`\/server\share`, false},
+		{`\\?\UNC\server\share`, false},
+		{`\\?\C:\work`, false},
+		{`//?/C:/work`, false},
+		{`\\.\C:\work`, false},
+		{`\\?\Volume{00000000-0000-0000-0000-000000000000}\`, false},
+		{`1:\work`, false},
+		{`C:`, false},
+		{`C:work`, false},
+		{`\work`, false},
+	} {
+		cmd, err := command(`C:\state`, &process.RequestRecord{ScriptFile: "script.bat", Cwd: tc.cwd})
+		if tc.valid {
+			if err != nil || cmd == nil {
+				t.Errorf("cwd %q: want script command, got %v, %v", tc.cwd, cmd, err)
+			}
+		} else if cmd != nil || err == nil || !strings.Contains(err.Error(), "drive-letter") {
+			t.Errorf("cwd %q: want drive-letter error and no command, got %v, %v", tc.cwd, cmd, err)
+		}
+	}
+}
+
 // crashCode is an exit code as a crash reports it: an access violation.
 const crashCode = 0xC0000005
 
