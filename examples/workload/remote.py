@@ -20,10 +20,11 @@ from remote_agent import AgentInfo, Client, Process, StartRequest, new_request_i
 
 @dataclass(frozen=True)
 class RemoteResult(Result):
-    """Keep the last observation even if execution or collection was incomplete."""
+    """Keep the execution snapshot separate from later cleanup confirmation."""
 
     request_id: str
     process: Process | None
+    cleanup: str | None
     deadline_expired: bool
     error: str | None
     success: bool
@@ -173,7 +174,15 @@ def _run_prepared(
                 if observer.live_error is not None:
                     live_error = str(observer.live_error)
             process = observed.process
+            cleanup = process.cleanup if process else None
             if process and process.state == "finished":
+                if (
+                    expected_containment == "cgroup"
+                    and observed.cleanup_until is not None
+                ):
+                    cleanup = supervision.reconcile_cleanup(
+                        client, request, process, observed.cleanup_until
+                    )
                 result = evidence.collect(
                     client,
                     work,
@@ -202,8 +211,8 @@ def _run_prepared(
         and process.state == "finished"
         and process.outcome == "exited"
         and process.exit_code == 0
-        and process.cleanup != "unconfirmed"
-        and (expected_containment != "cgroup" or process.cleanup == "confirmed")
+        and cleanup != "unconfirmed"
+        and (expected_containment != "cgroup" or cleanup == "confirmed")
         and not observed.deadline_expired
         and observed.error is None
         and result.workload_verdict == "passed"
@@ -217,6 +226,7 @@ def _run_prepared(
         result.evidence_complete,
         request.request_id,
         process,
+        cleanup,
         observed.deadline_expired,
         observed.error,
         success,

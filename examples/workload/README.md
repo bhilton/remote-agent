@@ -143,7 +143,8 @@ with Client(
     process = result.process
     if process is not None:
         print("Process", process.id, process.state, process.outcome, process.exit_code)
-        print("Cleanup", process.cleanup)
+        print("Initial cleanup", process.cleanup)
+        print("Cleanup", result.cleanup)
     print("Errors", result.error, result.live_error)
     print("Callbacks", result.callbacks)
     print(result.workload_verdict, result.evidence_complete, result.success)
@@ -203,8 +204,10 @@ executor's exit code is in the process snapshot.
   if available. [Observe the original work](../../python/README.md#recover-a-lost-response)
   before authorizing another attempt. Rerunning the script submits new work.
 - **Verdict passed but success is false.** Check `deadline_expired`, `error`,
-  `live_error`, `callbacks` and the process outcome and cleanup. For delayed
-  cgroup confirmation, look up the same process again on the verified target.
+  `live_error`, `callbacks`, the process outcome and `result.cleanup`.
+  The framework preserves the first finished snapshot in `result.process`.
+  If cgroup cleanup is still unconfirmed after bounded follow-up reads,
+  look up the same process on the verified target before reusing it.
   Keep the original result even if cleanup later succeeds.
 
 The caller manages retained files and process records. See the

@@ -1,12 +1,18 @@
 """Supervise one remote attempt on the controller's clock."""
 
 from dataclasses import dataclass
-from queue import Empty, Queue
+from queue import Empty, Queue, SimpleQueue
 from threading import Event, Thread
 from time import monotonic
 
 from callbacks import LiveWindow
-from remote_agent import Client, Process, RemoteAgentError, StartRequest
+from remote_agent import (
+    Client,
+    Process,
+    RemoteAgentError,
+    StartRequest,
+    TransientTransportError,
+)
 
 
 @dataclass(frozen=True)
@@ -16,6 +22,7 @@ class Observation:
     process: Process | None
     deadline_expired: bool
     error: str | None
+    cleanup_until: float | None = None
 
 
 def supervise(
@@ -99,9 +106,63 @@ def supervise(
                 else:
                     process = reply
                     if process.state == "finished":
-                        return Observation(process, monotonic() >= deadline, None)
+                        now = monotonic()
+                        # Closing a live observer must not restart reconciliation.
+                        cleanup_until = (
+                            min(now, deadline) + reconciliation_seconds
+                            if process.cleanup == "unconfirmed"
+                            else None
+                        )
+                        return Observation(
+                            process, now >= deadline, None, cleanup_until
+                        )
         return Observation(process, True, error or "completion unknown")
     finally:
         if window is not None:
             window.close()
+        done.set()
+
+
+def reconcile_cleanup(
+    client: Client, request: StartRequest, first: Process, until: float
+) -> str | None:
+    """Recheck cgroup cleanup without revising the first finished snapshot."""
+    if first.request_id != request.request_id or monotonic() >= until:
+        return first.cleanup
+    reply: SimpleQueue[str | None] = SimpleQueue()
+    done = Event()
+
+    def read() -> None:
+        while not done.is_set() and monotonic() < until:
+            try:
+                current = client.processes.get(first.id)
+            except TransientTransportError:
+                pass
+            except RemoteAgentError:
+                break
+            else:
+                if (
+                    current.id != first.id
+                    or current.request_id != first.request_id
+                    or current.state != "finished"
+                    or current.outcome != first.outcome
+                    or current.exit_code != first.exit_code
+                ):
+                    break
+                if current.cleanup in ("confirmed", "released"):
+                    reply.put(current.cleanup)
+                    return
+                if current.cleanup != "unconfirmed":
+                    break
+            done.wait(0.1)
+        reply.put(first.cleanup)
+
+    # A blocked GET may outlive the budget. Only the caller accepts replies.
+    Thread(target=read, daemon=True).start()
+    try:
+        cleanup = reply.get(timeout=max(0, until - monotonic()))
+        return cleanup if monotonic() < until else first.cleanup
+    except Empty:
+        return first.cleanup
+    finally:
         done.set()

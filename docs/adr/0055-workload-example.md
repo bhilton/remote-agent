@@ -43,6 +43,11 @@ Use the [remote workflow](../workload-events.md#remote-execution) for
 readiness, submission and bounded evidence collection. Reuse final
 collection for both modes.
 
+Cgroup release can follow command completion (PROC-2, PROC-6, PROC-11,
+QA-1, ADR 0052). Preserve the first finished snapshot and reconcile only
+cleanup by reading the same process. Bound these reads independently of
+evidence collection so a stalled agent cannot consume the evidence budget.
+
 ### Live evidence (Q87.5a.2b.1)
 
 Give [live collection and final drain](../workload-events.md#live-evidence-collection)

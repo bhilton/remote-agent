@@ -116,8 +116,8 @@ callbacks. The real Go executor wrote and verified 4 KiB per attempt.
 | Repeat | 20/20 | 13/20 | 20/20 |
 
 The [example explicitly requires confirmation](../../examples/workload/README.md#interpret-results).
-It evaluates the first finished snapshot even if evidence collection
-takes longer. Preserve that observation. Recheck the same process on
+The measured revision evaluated the first finished snapshot even when
+evidence collection took longer. Preserve that observation. Recheck the same process on
 the verified assignment before making a scheduling decision. A pending
 marker alone gives no reason to repeat a successful operation. This
 agrees with the [earlier timing study](2026-12-linux-cgroup-cleanup.md).
@@ -129,6 +129,29 @@ named `executor`, the test CA certificate `ca.crt`, `client.crt` and
 interpreter with `PYTHONPATH=examples/workload` and run
 `probes/attempts.py <directory> <https-loopback-url> <guest-workspace>`.
 Use a fresh guest workspace and remove the temporary credentials afterward.
+
+### Framework cleanup reconciliation
+
+We repeated the HTTPS probe on the same ARM64 guest with the agent,
+executor and installed wheel built from `2bbba36`. Only the example
+framework changed between the baseline and the two follow-up series.
+Each series alternated ten final-only attempts and ten with callbacks.
+All 60 attempts exited zero with passing verdicts and complete evidence.
+The independent lookup after return confirmed cleanup in every case.
+
+| Framework | Initially unconfirmed, final-only | Initially unconfirmed, live | Remote success |
+| --- | --- | --- | --- |
+| Baseline | 7/10 | 9/10 | 4/20 |
+| Bounded reads | 7/10 | 7/10 | 20/20 |
+| Repeat | 10/10 | 8/10 | 20/20 |
+
+For the follow-up series, run the same probe with the updated framework
+on `PYTHONPATH`. After the independent lookup, assert
+`result.success and result.cleanup == after.cleanup == "confirmed"`.
+Count initial observations using `result.process.cleanup`. The 32
+delayed confirmations show why both values matter. This probe exercises
+ordinary release timing. Scripted tests cover blocked reads, identity
+conflicts and replies outside the budget.
 
 ## A start still in flight
 
