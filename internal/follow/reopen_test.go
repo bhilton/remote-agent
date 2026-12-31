@@ -132,6 +132,30 @@ func TestPendingResumeKeepsMatchingAliases(t *testing.T) {
 	d.expect(f)
 }
 
+// After seeing a.log, the replacement at app.log no longer determines
+// whether to drain the unreadable file. Its last matching name is vacant.
+func TestPendingResumeGapAfterMatchingRename(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "first")
+	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	d.rename("app.log", "a.log")
+	restore := d.blockResume("a.log")
+	d.write("app.log", "new")
+	d.expect(f, "error app.log", "found 1 app.log@0", `data 1 @0 "new"`)
+	reconnected := d.follower(f.Cursor(), "*.log")
+
+	restore()
+	d.rename("a.log", "archive")
+	restore = d.blockResume("archive")
+	d.expect(f)
+	d.expect(reconnected, "error a.log", "found 1 app.log@3")
+	restore()
+	d.append("archive", "tail")
+	for _, reader := range []*Follower{f, reconnected} {
+		d.expect(reader, "found 2 a.log@5", `data 2 @5 "tail"`)
+	}
+}
+
 func TestPendingResumeRechecksContent(t *testing.T) {
 	for _, tc := range []struct {
 		content string

@@ -33,5 +33,9 @@ func (d *logDir) blockResume(name string) func() {
 		if err := windows.UnlockFileEx(handle, 0, 1, 0, &offset); err != nil {
 			d.t.Fatal(err)
 		}
+		// The open handle also prevents a rename after the lock is gone.
+		if err := file.Close(); err != nil {
+			d.t.Fatal(err)
+		}
 	}
 }

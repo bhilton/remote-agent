@@ -9,7 +9,7 @@ import (
 )
 
 // A pending position reserves its identity until the delivered bytes can
-// be verified. Only the original position travels in the cursor.
+// be verified. Only the position travels in the cursor.
 type pending struct {
 	position
 	id      files.Identity
@@ -40,9 +40,16 @@ func (f *Follower) resumeFile(send func(Event) error, p pending, names map[strin
 	}
 	changed := message != p.problem
 	p.problem = message
+	// A later rename gap belongs to the last matching name. Searching
+	// the old directory or draining against its replacement can lose the file.
+	previousPath := p.Path
+	p.Path = path
+	if matching {
+		p.hint = ""
+	}
 	f.pending = append(f.pending, p)
 	if changed {
-		return send(Event{Kind: Problem, Path: p.Path, Message: message})
+		return send(Event{Kind: Problem, Path: previousPath, Message: message})
 	}
 	return nil
 }
