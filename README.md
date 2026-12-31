@@ -109,9 +109,11 @@ and uv with Python 3.14 or 3.15. The race detector in `make race` and
 | `make all` | Run `check`, the Go race detector and `integration`. |
 | `make check-release` | Separately test the [release](docs/release.md) and installation scripts from a clean Git checkout. |
 
-Both `make check` and `make all` work with uncommitted changes. On macOS,
-`make test-go GOFLAGS=-short` skips cases that listen on every interface
-and can trigger a firewall prompt.
+Run `make check` while editing and `make all` before opening a code PR.
+Both work with uncommitted changes. For release or installation tooling,
+also run `make check-release` from a clean checkout of your change.
+On macOS, `make test-go GOFLAGS=-short` skips cases that listen on every
+interface and can trigger a firewall prompt.
 
 Windows developers can run `go test ./...` and the direct uv commands
 for the [client](python/README.md#run-checks),
@@ -119,7 +121,8 @@ for the [client](python/README.md#run-checks),
 [workload](examples/workload/README.md#checks) without Make.
 Run the three projects' checks one at a time because uv updates a shared
 workspace environment. The client guide includes the PowerShell command
-for the installed-wheel test.
+for the installed-wheel test. Check the CI results for Go formatting,
+module consistency, vet, fix suggestions and race detection.
 
 Use the [portable acceptance suite](acceptance/bundle/README.md) to test
 a target without Go or a checkout. For changes to retained process records

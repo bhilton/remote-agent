@@ -315,11 +315,10 @@ uv run --locked mypy .
 uv run --locked pytest
 ```
 
-For the native integration exercise set `PYTHON_CLIENT_INTEGRATION=1` in the
-environment and run `go test -count=1 -run '^TestPythonClient$' ../../acceptance`.
-The harness installs the wheel in a fresh environment for both the client
-and the example. It builds the agent and a test command and provisions
-temporary credentials. Set `UV_PYTHON` to select the interpreter for all steps.
+For integration, return to the repository root and follow the
+[installed-wheel checks](../../python/README.md#run-checks). Confirm the
+`controller` subtest passes with the same installed wheel as the client
+consumer. Set `UV_PYTHON` to select the interpreter for all steps.
 
 On Linux and macOS, run [`make all` from the repository root](../../README.md#development)
 for the full development checks, or `make integration` for the installed

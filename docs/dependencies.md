@@ -116,9 +116,25 @@ the old token after verifying success. After a transfer, confirm the
 destination allows the action, container image and token. Check the
 environment restriction and issue a token for the new owner.
 
-After changing the policy, run `renovate-config-validator --strict` from
-the repository root. The recommended preset normally ignores examples,
-so the configuration excludes that preset rule.
+### Validate a policy change
+
+From the repository root, run `renovate-config-validator --strict` with
+the Renovate version in the [workflow](../.github/workflows/renovate.yml).
+The recommended preset normally ignores examples, so the configuration
+excludes that preset rule.
+
+To use npm without adding a project dependency, set `version` to the
+numeric tag between `renovate:` and `@sha256:` in `renovate-image`.
+Use a Node.js version supported by that package and npm with
+`--allow-scripts` support. In a POSIX shell, run
+
+```sh
+npm exec --allow-scripts=re2 --package="renovate@${version:?}" -- renovate-config-validator --strict
+```
+
+Check that the validator reads `renovate.json` and reports success.
+If it warns that RE2 is unavailable, resolve the native module installation
+before relying on regex validation. This check needs no Renovate token.
 
 ## Verify a Renovate run
 
