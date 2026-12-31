@@ -357,7 +357,9 @@ wheel for the consumer and [example controller](../examples/controller/README.md
   with real acknowledgment writes (Q100, ADR 0056).
 - Q87.6a verifies operation coverage, concurrency and worker isolation.
   Q87.6b and Q87.6c exercise [recovery and failure reporting](workload-events.md#qualification-against-a-real-agent)
-  against real agents (QA-1).
+  against real agents (QA-1). The installed workload example also exercises
+  read-only recovery after a first submission outlasts the controller
+  deadline and reconciliation (PROC-2, PROC-6).
 
 The Q87.4 and Q87.5 reports link to temporary measurement workflows.
 Each runner used one Python version, so the results cannot isolate the

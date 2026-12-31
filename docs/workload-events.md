@@ -124,6 +124,13 @@ Unconfirmed cleanup prevents success. For cgroup containment the example
 requires `result.cleanup == "confirmed"`. A live observation
 error or incomplete callback delivery also prevents success.
 
+**Unknown submission.** A blocked start can still reach the agent after
+both controller budgets expire. The agent's execution timeout applies
+when the command starts. On the verified target, use the saved request ID
+to [observe without replay](api.md#recover-a-lost-reply). Keep the original
+deadline verdict even if a later lookup shows exit zero. A lookup miss
+leaves the assignment [unresolved](operations.md#before-you-repair-or-retry).
+
 **Worker loss.** The example generates the request ID internally and returns
 it in the result. A killed worker may never report it. Its cursor also lives
 only in memory. For a framework that must survive worker loss,
@@ -196,6 +203,7 @@ recovery even when the final drain could retrieve all the same bytes.
 | Agent restart | Restart only the agent. Look up the original process ID and resume following. Verify a single execution and ordered results. |
 | Local timeout | The executor reports a timed-out operation even if the controller is disconnected. |
 | Overall deadline | The controller can request a stop while following and observe the final process outcome independently. |
+| Delayed first submission | Preserve the request ID and expired deadline when the process is unknown. After an initial lookup miss, recover the single late execution using reads alone. |
 | Executor crash | Preserve the abnormal process outcome and identify the missing terminal record. |
 | Incomplete evidence | Detect a sequence gap or partial final line even when the process exits successfully. |
 
@@ -206,6 +214,15 @@ A fresh client collects the timeout records after the executor exits.
 For the controller deadline, advance only the supervisor's clock after
 live progress and a process lookup. Check the stored client stop reason
 because the agent also has a timer.
+
+For the delayed submission, hold the first public `start()` call before
+sending it. Let supervision and reconciliation expire. Check that no
+matching record or marker exists, then release that same call. Ignore its
+reply for recovery. Scan every unfiltered page for the saved request
+ID, wait on the unique match and verify one marker, a zero exit and no
+stop. The original result remains indeterminate. The
+[split-body probe](experiments/2026-12-workload-supervision.md#a-start-still-in-flight)
+exercises the corresponding delay during HTTP delivery.
 
 For abnormal termination, check the exact exit code and the missing
 terminal event independently. For exit zero, change only the terminal

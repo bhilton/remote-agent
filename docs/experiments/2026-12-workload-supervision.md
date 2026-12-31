@@ -173,6 +173,23 @@ same state. No marker appeared. This control does not cancel accepted
 work. It shows why an old attempt's ability to submit commands matters
 even if no work is visible at one instant.
 
+### Recovering a late start
+
+We repeated the split-body probe on macOS at `211a2bc`. The supervisor
+returned after 1.205 seconds. The list was empty and cleanup was ready.
+The held request then executed once. A replacement refused the separate
+unaccepted request with `agent_instance_changed`.
+
+The [installed-wheel case](../workload-events.md#qualification-against-a-real-agent)
+holds the call before HTTPS transmission so the test can use the public
+client on every platform. Run it from the repository root with
+`PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -run '^TestPythonClient$/^workload$/^failures$' ./acceptance`.
+To check coverage in an isolated copy, we discarded the returned request
+ID whenever the process was unknown. The existing failure suite passed.
+The delayed case rejected the missing ID before attempting recovery.
+With the ID restored, stopping at the first page missed the late command
+and failed the unique-match check.
+
 ## Windows job lifetime
 
 At `6e94e9e` run `go test -v -count=5 ./probes/windows` on each Windows

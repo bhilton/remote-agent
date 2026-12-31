@@ -486,6 +486,18 @@ on the same agent instance can then **run the command again**.
    without `next`, even across empty pages. A match alone cannot verify
    the original request body. A miss or later refusal cannot rule out
    earlier execution.
+4. **Account for starts still in flight.** A command can first reach the
+   agent after the controller returns, even if a full scan found no match
+   and the agent reported `process_cleanup_ready: true`. Before assigning
+   conflicting work, prevent further submissions by the old controller,
+   account for requests already sent and reconcile accepted work and its
+   effects.
+
+   On a persistent target, a verified replacement agent rejects new starts
+   bound to the previous instance ([ADR 0053](adr/0053-serving-instance-identity.md)).
+   Already accepted work can continue across replacement. Check retained records
+   and device health separately. For a disposable environment, verify
+   reclamation with its owner before reassigning shared resources.
 
 For a [lost reply](../python/README.md#recover-a-lost-response), preserve
 the original request and instance on replay. Never substitute a fresh
