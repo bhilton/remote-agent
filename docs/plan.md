@@ -236,7 +236,9 @@ Until it exists a controller learns of a restart by asking the agent.
   PROC-11), [boot identity](adr/0023-boot-identity-and-boot-mode.md) (Q45),
   restart recovery and retention. Windows uses
   [conditional job termination](adr/0014-stopping-a-process.md) on runner
-  loss. Windows 10 qualification remains open under Q52.
+  loss. A [failed job accounting query](experiments/2026-12-workload-supervision.md#denied-job-accounting)
+  keeps stop and timeout escalation active (PROC-5, PROC-6).
+  Windows 10 qualification remains open under Q52.
 - **M3** delivers resumable transfers, archives and [log following](adr/0033-following-files.md).
 - **M4 contracts** include [paged lists](adr/0039-process-list-in-pages.md) (Q64),
   [disk errors](adr/0012-http-api.md), [uncapped capture](adr/0005-processes-write-output-directly-to-files.md)

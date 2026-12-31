@@ -338,7 +338,9 @@ func processExited(process windows.Handle) bool {
 func (t *tree) alive() bool {
 	var accounting jobAccounting
 	if err := t.query(windows.JobObjectBasicAccountingInformation, unsafe.Pointer(&accounting), unsafe.Sizeof(accounting)); err != nil {
-		return false
+		// A query can fail even when termination is allowed. Treating
+		// that as drain skips force and can strand children with keep.
+		return true
 	}
 	return accounting.ActiveProcesses > 0
 }

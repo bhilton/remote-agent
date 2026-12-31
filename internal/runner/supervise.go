@@ -179,7 +179,7 @@ func (r *run) kill(tree processTree) {
 		fmt.Fprintf(r.log, "runner: killing the process tree: %v\n", err)
 	}
 	if !waitGone(tree, killWait) {
-		fmt.Fprintf(r.log, "runner: part of the process tree was still there %s after it was killed\n", killWait)
+		fmt.Fprintf(r.log, "runner: could not confirm the process tree emptied within %s after requesting force\n", killWait)
 	}
 }
 
