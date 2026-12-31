@@ -5,10 +5,8 @@
 
 ## Context
 In developer mode the agent serves without authentication
-([ADR 0002](0002-secure-by-default-with-developer-mode.md)). That record
-treats the loopback address as enough: only programs on the same machine can
-connect. A browser is such a program, and it connects on behalf of any page
-it has open.
+([ADR 0002](0002-secure-by-default-with-developer-mode.md)). Even a loopback
+listener is reachable by a local browser acting on behalf of a remote page.
 
 A browser limits what a page may send to another origin, but it does not
 stop everything:
@@ -69,9 +67,10 @@ The third check does not apply:
 
 - **with mutual TLS.** The agent does not know the names it is reached by,
   and clients check the certificate chain, not the name (ADR 0008).
-- **in developer mode with `developer.allow_non_loopback`.** Other machines
-  address the agent by names it does not know. That setting already states
-  that anyone who can reach the port can use the agent.
+- **in developer mode on a non-loopback listener.** Other machines
+  address the agent by names it does not know. Enabling
+  `developer.allow_non_loopback` permits that bind. A listener actually
+  bound to loopback still checks `Host`.
 
 ## Alternatives considered
 - **Compare `Origin` with `Host` and accept a match.** This is the usual

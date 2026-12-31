@@ -28,9 +28,10 @@ rights. Go's `os.Open` asks for two of them.
 **Paths.** Every file operation takes one query parameter `path`, an absolute
 path in the form of the agent's operating system. A relative path is refused
 with status 400, because the agent's working directory means nothing to a
-client. There is no configured list of allowed or forbidden paths. Removing or
-emptying a filesystem root is refused because a mistyped workspace path
-could otherwise erase a volume.
+client. There is no configured list of allowed or forbidden paths. The agent
+refuses removal when the cleaned path is its own parent, such as `/` or
+a drive root. This lexical check cannot identify a mounted volume below
+that root.
 
 Before access, the agent cleans the path lexically using the target's
 rules (Q84). It removes redundant separators and `.`, processes `..` before
@@ -48,25 +49,33 @@ persistent workspace locks or leases. A directory creation result establishes
 what happened at creation time and grants no ongoing ownership.
 
 **Directory creation (Q90, FILE-5).** `POST /v1/files/mkdir` creates
-missing parents. Its optional JSON object accepts two booleans, `clean`
-and `exclusive`, both false by default. Reject both true with 400
-`invalid_request` before changing the filesystem. A successful request
+missing parents. The shipped API accepts only the boolean `exclusive` in
+the optional JSON object. It defaults to false. A successful request
 returns directory metadata and status 201 for creation or 200 for reuse.
 
-- With neither option, keep existing contents. An omitted body and `{}`
+- With `exclusive` false, keep existing contents. An omitted body and `{}`
   both select this behavior.
-- With `exclusive`, create the final component in one exclusive filesystem
+- With `exclusive` true, create the final component in one exclusive filesystem
   operation. Any existing entry there, including a dangling link, causes
   409 `already_exists`. A preceding existence check cannot decide which
   concurrent creator wins. After a lost response, a conflict alone cannot
   establish who created the directory.
-- With `clean`, create a missing directory normally or empty an existing
-  one in place, including hidden entries and nested trees. Preserve the
-  directory object, owner, group, permission bits and access control list.
-  Timestamps can change. Refuse a regular file with 409 `not_a_directory`.
-  Refuse filesystem roots and linked roots. Remove child links without
-  traversing their targets. Refuse unsafe redirections and mount crossings
-  before entering them.
+
+**In-place cleanup (accepted, on hold for M7.20).** The shipped API
+rejects `clean` even when false. Safe traversal and Windows 10 junction
+and mount checks remain prerequisites
+([M7.19](../experiments/2026-12-directory-traversal.md)).
+The accepted design adds a boolean `clean`, false by default. Reject
+both options true with 400 `invalid_request` before changing the
+filesystem.
+
+With `clean`, create a missing directory normally or empty an existing
+one in place, including hidden entries and nested trees. Preserve the
+directory object, owner, group, permission bits and access control list.
+Timestamps can change. Refuse a regular file with 409 `not_a_directory`.
+Refuse filesystem roots and linked roots. Remove child links without
+traversing their targets. Refuse unsafe redirections and mount crossings
+before entering them.
 
 Parent creation and partial removal can survive failure. Stop on the first
 cleanup error and report it. A controller may retry a confirmed failure
@@ -84,10 +93,10 @@ The caller must keep the source stable across reads and retries when
 the download must represent one revision.
 
 With `follow=true` the response stays open and carries bytes as they are
-appended; it never ends normally, and it ends abnormally when the file is
-truncated, renamed, replaced or removed. This is the same contract as
-captured output, with one difference: a file has no end that the agent can
-know, so a followed read has no normal end.
+appended. A file has no known end, so the response never ends normally.
+It breaks on detected truncation or rewrite, or when the path no longer
+names the open file. To follow rotation use
+[`/v1/follow`](0033-following-files.md).
 
 **The `Range` header.** A plain read also honors `Range` with one range of
 bytes, and answers with status 206 and `Content-Range`. Every answer of a
@@ -338,13 +347,12 @@ file can still rename and remove it while the agent delivers it.
   listing.
 
 ## Consequences
-- Process output and files are read alike, and one client call resumes
-  both.
+- File downloads and captured output both support resume by byte offset.
 - A client can make the agent read, replace or remove anything the agent's
   account can. That was already true through commands; it is now also true
   without one. Q4 stays open.
-- The agent refuses to remove a root. Everything below it can still be
-  removed in one request.
+- Recursive removal can cross mount points below the requested path.
+  Check the workspace layout before removing a tree.
 - An upload needs room for the new content beside the old, and the right to
   create a file in the directory. A file cannot be replaced in a directory
   where the account may write the file but not create one.

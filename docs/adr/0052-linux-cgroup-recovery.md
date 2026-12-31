@@ -194,10 +194,11 @@ reconciliation establishes safety. Healthy concurrent commands do not
 trigger it. Keep this recoverable condition separate from the startup
 probe in ADR 0051.
 
-Return busy for release switches with active runners, managed work or
-uncertain liveness. Intentionally released children and confirmed empty
-groups do not block a switch. Preserve the ability to reclaim them
-across supported upgrades and rollbacks (ADR 0013).
+For [planned release switches](0013-self-update.md), return busy with
+active runners, managed work or uncertain liveness. Intentionally
+released children and confirmed empty groups do not block a switch.
+Preserve the ability to reclaim their groups across supported upgrades
+and rollbacks.
 
 ## Alternatives considered
 
@@ -217,8 +218,9 @@ across supported upgrades and rollbacks (ADR 0013).
 ## Consequences
 
 If both agent and runner disappear, recovery waits for the next agent.
-Unverifiable ownership can require operator repair. The independent
-record needs a compatibility policy before deployment. Deletion returns
+Unverifiable ownership can require operator repair. The
+[deployment gate](../state-compatibility.md#linux-cgroup-ownership)
+requires verifying compatibility of ownership records. Deletion returns
 409 `cleanup_unconfirmed` while withdrawal is unsafe.
 A status observation cannot reserve a future start.
 Runner loss immediately after a check is possible.

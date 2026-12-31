@@ -35,15 +35,15 @@ written to the file, and its truncation. A file opened the usual way cannot
 be renamed.
 
 ## Decision
-**Following is polling.** While a client follows, the agent looks at the
-patterns and the files at a fixed interval. Nothing is watched when nobody
-follows, so an idle agent does nothing (PERF-1). No notification library is
-added.
+**Following is polling.** The agent checks patterns and files only
+while a client follows. There is no idle watcher (PERF-1) or notification
+library.
 
-- `GET /v1/follow` looks four times a second.
-- A followed read of one file (`follow=true` on file content and on
-  captured output) looks ten times a second.
-- The runner keeps looking for a control file four times a second.
+- `GET /v1/follow` pauses 250 ms between passes when caught up. It
+  continues immediately when the delivery budget leaves more to read.
+- Single-file content and captured output use a 100 ms polling interval
+  with `follow=true`.
+- The runner polls for a control file every 250 ms.
 
 **One request, many files.** `GET /v1/follow` takes `path` up to 64 times.
 Each is an absolute path whose elements may hold the wildcards `*`, `?` and
@@ -56,11 +56,12 @@ open and knows it by the identity the file system gives it: device and inode
 on Unix, volume serial number and file index on Windows. At every look it
 compares the names with the identities.
 
-- The file has another name that matches a pattern: `renamed`, and it is
-  still followed.
-- Its name now belongs to another file: the old file is delivered to its
-  end and reported `rotated`; the new one is `found` and delivered from its
-  start.
+- If the tracked name still identifies the file, ignore extra aliases.
+  If that name changes or disappears but another matching name identifies
+  the file, report `renamed` and continue from the same offset.
+- If a replacement takes the name and the linked original has no matching
+  name, drain the original and report `rotated`. Follow the replacement
+  from its start with a separate `found` event.
 - It no longer holds what was delivered: `truncated`, and it is delivered
   again from offset zero. That is a file that has become shorter, and also
   one that was emptied and written again to its old length or past it,
@@ -165,36 +166,33 @@ After a broken response it asks again with it, and the agent goes on after
 that group. This also holds across a restart of the agent, because the
 agent keeps nothing.
 
-With a cursor, the agent finds each file again by its identity: under its
-old name, or under another name in the same directory, which covers a
-rotation while the client was away. Resume compares the same bytes as a
+On resume, look for the saved identity at its recorded path and then
+under other matching names, even in other directories. If the file is
+missing from those paths, also search its recorded directory for a
+rename outside the patterns. Resume compares the same bytes as a
 live read. This can detect a reused identity or a rewrite even when the
 new log begins with the same header. A shorter file is reported
 `truncated` and delivery starts over at zero. If the file cannot be found
 or its checksum differs, the agent reports `lost` with the offset already
 delivered so the client knows that bytes may be missing.
 
-**What a client can rely on.** Following is made for files that are only
-appended to. For such a file, a client that keeps to the cursors receives
-every byte once and in order: through renames, through rotation by
-renaming, through a broken connection and through a restart of the agent.
-Order is per file identity. The agent can deliver bytes from a replacement
-between chunks of the old file so a large drain cannot starve other logs.
-Where the agent can tell that bytes may be missing, it says so, with
-`truncated`, `lost` or a read `error`. What it cannot tell is listed under the
-consequences. The one that a client has to act on is this: a file that held
-a followed name only between two looks, or only while the client was away,
-is not seen under that name. A client that must not miss such a file lets a
-pattern match the names that rotation gives, `app.log*` and not `app.log`.
-The agent then finds the file under its new name and delivers it whole.
+**What a client can rely on.** For append-only files that remain
+discoverable and readable within the limits below, committing each group
+with its cursor delivers each byte once in order per identity. This holds
+through renames, rotation by renaming, broken connections and agent
+restarts. The agent can deliver bytes from a replacement between chunks
+of the old file so a large drain cannot starve other logs. It signals
+detected gaps with `truncated`, `lost` or `error`. A file that holds a
+followed name only between polls or while the client is away can go
+unseen. Match rotated names too (for example, `app.log*`) and retain
+the files until collection.
 
 **Quiet and ending.** While quiet, the agent repeats the cursor on the first
 poll after the requested interval (15 seconds by default). This lets a
 client detect a stalled stream. Scheduling and I/O can delay a poll
-([ADR 0046](0046-live-stream-heartbeats.md)). A follow
-response never ends normally. By default `once=true` delivers what is there and
-ends normally, with a cursor; a client can so collect logs at intervals of
-its own choosing, and the same holds for what it receives.
+([ADR 0046](0046-live-stream-heartbeats.md)). A continuous response never ends
+normally. With `once=true`, a client can collect logs at intervals of
+its own choosing. The response ends normally with a final cursor.
 
 **One-shot collection at capacity.** If a drain frees slots, reconsider
 matches skipped at the limit before committing the group. Use the names
@@ -258,15 +256,13 @@ declared by `len` so the next read starts on a frame boundary.
 - **File notifications with polling as the fallback.** This is what the
   earlier records expected. It means a library per operating system or a
   third-party one, two code paths that must agree, and the polling path
-  still decides what is correct. What it buys is latency below a quarter of
-  a second, which no requirement asks for, and less work while following
-  files that do not change. That work is one `stat` call per file four times
-  a second, and only while a client follows. Notifications can be added
-  behind the same interface if a measurement shows the need.
+  still decides what is correct. Notifications could reduce latency
+  and work on quiet files. Each quiet pass checks names and identities
+  and reads trailing bytes. Reconsider notifications if measurements
+  show a need. Q71 remains open for discovery of names.
 - **Notifications for the runner's control file.** The runner would need
-  the notification code on every system to save four `stat` calls a second
-  per running process. The request to stop already arrives within a quarter
-  of a second.
+  notification code on every system to save four polls per second per
+  running process. No requirement calls for a shorter polling interval.
 - **Checking the start as well on resume.** This adds a read and more
   cursor data for each file. It catches some earlier edits, but following
   assumes append-only files and cannot detect arbitrary edits.
@@ -308,10 +304,8 @@ declared by `len` so the next read starts on a frame boundary.
 ## Consequences
 - The same code follows on every operating system, and the acceptance suite
   proves rotation with a real second process on each of them.
-- Data reaches a client up to a quarter of a second after it was written,
-  and a tenth of a second for a single followed file.
-- Q53 is answered: the polling stays, and its cost is a few `stat` calls a
-  second per running process and per followed file.
+- Polling intervals are scheduling targets (Q53). Filesystem work, a
+  backlog or a slow client can delay delivery beyond one interval.
 - A file that was written anew is noticed unless it holds, at the place
   where delivery stood, the same bytes that were delivered last: up to 256
   of them, also on resume. A file of identical lines without time stamps
@@ -337,9 +331,10 @@ declared by `len` so the next read starts on a frame boundary.
   the copy. The copy is a new file to the file system. What the program
   appended after the agent's last look and before the truncation is gone
   with it.
-- Bytes written to a rotated file after the new file took its name are not
-  delivered. A program that rotates by renaming normally stops writing to
-  the old file first.
+- A file renamed to another matching name remains eligible for later
+  appends. Otherwise stop writing before rotation. A drain can pick up
+  later writes but cannot guarantee them once a replacement takes the
+  name. After `rotated` the agent has released the old handle.
 - A file that is removed and whose content was not delivered before the
   agent's next look is still delivered, because the agent holds it open.
   When the agent did not hold it yet, the content is gone and nothing
@@ -348,9 +343,9 @@ declared by `len` so the next read starts on a frame boundary.
   new file with the same bytes just before the offset, can mislead a
   resume. In that case delivery continues at the old offset.
 - The cursor grows with the number of files, about 120 bytes per file
-  before compression. With 256 files it is still a few kilobytes. It is
-  sent as a query parameter, so a client or a proxy with a low limit on the
-  length of a request line limits the number of files.
+  before compression for typical short paths. Its size depends on path
+  lengths and how well they compress. The cursor travels in the query,
+  so request line limits on a client or proxy can restrict the file count.
 - On Windows 10 builds where a removed file keeps its name until the last
   handle is closed, the agent closes a removed file as soon as it has
   delivered it, and a new file with the same name can be created only then.

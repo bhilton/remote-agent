@@ -15,7 +15,7 @@ runner, not the agent, starts the command
 
 ## Decision
 **Process IDs.** The agent names a process with a ULID: 26 characters that
-hold the time of acceptance and 80 random bits. IDs sort in the order the
+hold a time component and 80 random bits. IDs sort in the order the
 processes were accepted, which is the order of a list. The ID is also the name
 of the process directory. What the time part holds when the clock is behind
 the newest ID is in [ADR 0039](0039-process-list-in-pages.md).
@@ -42,8 +42,9 @@ agent's working directory has changed.
 **Repeating.** A request may carry a `request_id` chosen by the client.
 New starts require a complete request index, a matching serving instance
 ([ADR 0053](0053-serving-instance-identity.md)) and available containment
-([ADR 0051](0051-linux-command-containment.md)). Apply these checks only
-after handling unambiguous repeats and conflicts.
+([ADR 0051](0051-linux-command-containment.md)). Linux also requires
+[cleanup readiness](0052-linux-cgroup-recovery.md). Apply these checks
+only after handling unambiguous repeats and conflicts.
 
 - When new starts are allowed, the first request with a `request_id`
   starts a process and is answered with status 201.
@@ -96,8 +97,9 @@ refused. A program named with a directory is not searched for, whatever
 then adds one from its own `PATHEXT`, also when `env` sets `PATHEXT`. A
 script is not affected either: the shell looks its programs up in the
 environment of the command, so a `PATH` in `env` decides what a script
-finds. The shell itself is found by the agent in its own `PATH`, because the
-agent chooses the shell, not the request.
+finds. The runner finds `bash` in its own `PATH` on Unix
+and uses the system directory for `cmd.exe` on Windows
+([ADR 0026](0026-script-files.md)).
 
 **Lists.** `GET /v1/processes` returns the processes the agent has records
 of, oldest first, and can be narrowed by `state` and by `label=name=value`.
@@ -249,10 +251,10 @@ to submit again from a miss.
 - Repeating the same start with a `request_id` prevents a duplicate only
   while the intended target retains the record (ADRs 0008 and 0030).
   After removal the same `request_id` can start a new process.
-- The state `accepted` is visible to clients, briefly, after every start.
-- A client written for a newer agent gets a clear refusal from an older one
-  instead of a process that silently lacks a feature. Fields for stopping and
-  deadlines, which are built in M2, are refused until then.
+- A client can miss the `accepted` state if the runner records a start
+  or an outcome before the agent reads the process.
+- An older agent rejects unknown fields so a client can detect when
+  the agent cannot honor a requested feature.
 - A client that sets `PATH` to reach a program names that program with its
   directory, or sends a script. A request that does neither is refused with
   a message that says so, and starts nothing.

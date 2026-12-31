@@ -67,9 +67,9 @@ The acceptance suite repeats this through the API on every run.
 
 ## Consequences
 - Non-ASCII text in a script works on Windows whatever the system's language.
-- Programs that write text in the console's code page write UTF-8, so captured
-  output has one known encoding. A program that expects the legacy code page
-  on its console sees UTF-8 instead; a script can switch back with `chcp`.
+- Programs using the console code page write UTF-8. Other programs
+  can write arbitrary bytes. A script can switch back to a legacy
+  code page with `chcp`.
 - `/d` stops the command interpreter from running the commands that the
   registry names for every interpreter start.
 - A script file on Windows differs from the text that was sent in its line
@@ -77,7 +77,7 @@ The acceptance suite repeats this through the API on every run.
 - A `%` in the path of the state location would be read as the start of a
   variable by the command interpreter. Such a path is not supported for
   scripts.
-- The `interpreter` field of ADR 0017 is not built. PowerShell needs the
-  script file to end in `.ps1`, so the field has to say more than which
-  program to start (Q49).
+- Start requests reject `interpreter` as an unknown field (ADR 0027).
+  Interpreter selection remains open (Q49). PowerShell also needs the
+  script file to end in `.ps1`.
 - The default shell where `bash` is not installed stays open (Q44).

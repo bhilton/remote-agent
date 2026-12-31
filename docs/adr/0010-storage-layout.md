@@ -31,14 +31,17 @@ for normal and recovery. Each agent interprets only its own history.
 ## Consequences
 - The volume can hold builds for more than one operating system side by side.
 - Capture performance depends on the chosen state volume (PERF-1).
-- If state is placed on the persistent volume instead, an agent running under
-  one operating system can see records written under another. Record formats
-  must therefore not depend on the OS, and each record must say which boot it
-  belongs to. An agent never tries to pick up a process from a different boot.
-- The persistent volume normally uses a file system that both Windows and
-  Linux can write (for example NTFS). The agent must not rely on POSIX file
-  permissions, symbolic links or locking behavior there.
-- Paths inside records are stored relative to the state location, because the
-  volume may be mounted at a different path in each environment.
+- The persistent volume must be writable by both operating systems when
+  they share it. Do not assume POSIX permissions or symbolic links.
+- Each state directory requires a local file system with working locks.
+  The [agent lock](0049-state-ownership.md) protects one history and
+  [runner locks](0029-runner-lock-and-control-files.md) protect individual
+  processes across agent restarts.
+- A persistent volume can appear under different mount paths. Keep
+  record formats independent of the OS and locate captured files
+  relative to state. Each request records its boot identity so the
+  original agent can distinguish reboot from runner loss (ADR 0023).
+  The [recovery agent](../recovery.md) can read normal logs and output
+  as files. Consult the original agent for process outcomes.
 - A deployment may instead copy the agent onto the operating system volume.
   Both arrangements must work.

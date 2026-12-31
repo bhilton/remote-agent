@@ -9,51 +9,35 @@ binaries and state (ADR 0010). One persistent volume can serve several
 operating systems and a recovery environment. Each mounts the volume at a
 different path and keeps state somewhere else. The agent is started by whatever
 the host provides (OPS-1, REL-3). Security is on by default, with a developer
-mode for local use (ADR 0002). Third-party dependencies are kept few
-(ADR 0011).
+mode for local use (ADR 0002).
 
 ## Decision
-**Command line.** The agent role is started as `remote-agent serve`, with two
-options:
-- `--config <path>` names the configuration file. There is no search path and
-  no default location.
-- `--dev` turns on developer mode. Nothing else can turn it on.
-
-Every other setting is in the file. Environment variables are not read.
-
-The exit code is 0 when the agent stops because it was asked to, and when it
-only prints help. It is 1 when the agent cannot start or stops with an error,
-and 2 when the command line is wrong.
+**Command line.** Use `--config` to select the file at startup.
+There is no search path or default location. Only `--dev` can enable
+developer mode. All other settings come from the file, so the launcher's
+environment cannot silently change them. See the [configuration reference](../configuration.md)
+for invocation, exit codes, settings and defaults.
 
 **File.** One JSON object in UTF-8. A relative path in it is resolved against
 the directory that holds the file. That directory is the configuration
-location of ADR 0010, and credentials sit beside the file. A deployment that
+location of ADR 0010. Credentials can sit beside the file. A deployment that
 boots more than one environment from the same volume gives each environment
 its own file.
 
-Settings in the first milestone:
-
-| Setting | Meaning | Default |
-|---|---|---|
-| `listen` | Address and port to serve on | Port 8443, on all interfaces. In developer mode, on the loopback address. |
-| `state_dir` | The state location (ADR 0010) | None; it is required. In developer mode, `remote-agent-dev` under the operating system's temporary directory. |
-| `log` | The agent's own log ([ADR 0020](0020-agent-log.md)) | See that record |
-| `developer` | Settings that exist only in developer mode | None |
-
-Mutual TLS uses three required paths in the `tls` object. `certificate`
-names the agent certificate followed by any intermediates, `private_key`
-names the matching key and `client_ca` names the CAs trusted to issue
-client certificates. All three files use PEM. Both peers require a nonempty
-bundle of complete CA certificates. Accepting a valid subset would hide
-a partial replacement. Multiple client CAs allow
-provisioning to trust both issuers during a rotation.
+**Credentials.** The [TLS settings](../configuration.md#mutual-tls) name
+the certificate chain, matching private key and trusted client CAs.
+Both peers require a nonempty bundle of complete CA certificates.
+Accepting a valid subset would hide a partial replacement. Multiple
+client CAs allow provisioning to trust both issuers during rotation.
 
 The binaries location is the directory of the running executable. It is not a
 setting. Whether self-update needs more than that is part of Q34.
 
 **Rules.**
-- The file is read once, at start. Certificate files are the exception: they
-  are reloaded when replaced (SEC-6).
+- Read configuration once at startup. Load credentials again on
+  [each new handshake](0041-replaced-certificates-apply-to-new-connections.md)
+  so new connections see replacements. Existing connections retain
+  their authenticated sessions (SEC-6).
 - An invalid value stops the agent from starting, with a message on stderr.
   The value `null` is invalid for every setting.
 - An unknown setting is logged as a warning and otherwise ignored. Names are
@@ -78,7 +62,9 @@ setting. Whether self-update needs more than that is part of Q34.
 ## Alternatives considered
 - Fixed credential filenames would tie provisioning to one directory layout
   and naming convention.
-- **TOML or YAML.** Both allow comments, but each needs a third-party parser.
+- **TOML or YAML.** Both allow comments, but each needs another parser.
+  The standard JSON decoder already meets the format requirements
+  ([dependency policy](0024-dependencies-and-cgo.md)).
 - **Environment variables.** Every process the agent starts would inherit
   them, and the different startup mechanisms set them in different ways.
 - **A search path or a conventional operating system location.** Lost at a
@@ -96,12 +82,12 @@ setting. Whether self-update needs more than that is part of Q34.
 - The command line `remote-agent serve --config <path>` is a contract with
   whatever starts the agent.
 - JSON has no comments, so the documentation carries an explained example
-  file: [configuration.md](../configuration.md).
+  [file](../configuration.md#the-file).
 - A mistyped setting name is not fatal. This is safe because security
   settings fail closed: a mistyped TLS setting leaves mutual TLS incomplete,
   and the agent refuses to start.
 - Developer mode cannot be enabled by editing a file, and it is visible in
   the agent's command line.
 - `remote-agent serve --dev` runs with no setup (SEC-2).
-- The acceptance suite writes one configuration file for each agent it starts
-  ([ADR 0022](0022-acceptance-harness.md)).
+- The [acceptance harness](0022-acceptance-harness.md) can isolate each
+  test agent with a private configuration file.

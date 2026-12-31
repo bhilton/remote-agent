@@ -12,12 +12,13 @@ process behind on purpose.
 ## Decision
 - The runner uses the same containment boundary for leftover cleanup as
   for client stop and deadline (ADR 0014, [ADR 0051](0051-linux-command-containment.md)).
-- When the command exits, the runner stops whatever is left of the tree: a
-  graceful request, then a forced kill after the process's grace period.
+- On ordinary exit, stop leftovers by default. Request graceful shutdown
+  only for positive grace. Force remaining processes when grace expires.
 - Wait for the tree to drain within the bound in ADR 0014. Preserve the
   command's own exit code. For Linux cgroups report cleanup certainty
   separately from the final outcome (ADR 0052).
-- The record says how many leftover processes were stopped.
+- The runner counts leftovers before stopping them. This count alone
+  cannot confirm that the tree drained.
 - A start request may set `leftover_children` to `keep`. The runner then
   leaves them running and stops tracking them. This applies only on
   ordinary exit. A stop or deadline while the command runs still ends
@@ -32,8 +33,8 @@ process behind on purpose.
 - With process-group tracking, a finished command can have surviving
   children outside the group even when the client requested cleanup.
   Those children are absent from the leftover count.
-- With no leftovers, which is the usual case, nothing is delayed. With
-  leftovers, the finished report can be delayed by up to the grace period.
+- Cleanup can delay completion through the grace period and the wait
+  after force ([ADR 0014](0014-stopping-a-process.md)).
 - A setup command that starts a helper and exits must ask for `keep`, or start
   the helper as its own tracked process.
 - Tracking has limits. On Windows, a job object holds every descendant, but

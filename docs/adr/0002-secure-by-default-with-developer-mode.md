@@ -13,8 +13,7 @@ locally without setting up credentials.
 - A developer mode turns both off for local testing and is easy to enable.
 - In developer mode the agent listens only on the loopback address unless a
   second explicit setting says otherwise.
-- Production credentials arrive as a file placed on the SUT by a provisioning
-  step.
+- Provisioning places the production credential files on the SUT.
 
 The mechanism is mutual TLS ([ADR 0008](0008-mutual-tls.md)). The loopback
 address keeps other machines out, not a web page in a browser on the same
@@ -29,5 +28,6 @@ machine; [ADR 0034](0034-requests-from-a-browser.md) covers that.
 ## Consequences
 - The acceptance suite must cover both modes.
 - Developer mode must be obvious when it is active, for example in the agent's
-  own logs and in the startup notification.
+  own logs and in the planned
+  [startup notification](../plan.md#m9-startup-notification).
 - An insecure agent cannot be exposed to the network by one mistaken setting.

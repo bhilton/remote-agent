@@ -49,8 +49,8 @@ body is left out or is an empty JSON object.
   never later than the request would have ended them.
 
 **Outcomes.** `stopped` for a stop request and `timed_out` for a passed
-deadline. `exit_code` is present when the command ended before it had to be
-ended by force. Omit a status indistinguishable from the runner's
+deadline. Keep the command's own `exit_code` even if
+children require force. Omit a status indistinguishable from the runner's
 forced termination ([ADR 0014](0014-stopping-a-process.md)).
 A command that ends by itself while it is being stopped still has the outcome
 `stopped` or `timed_out`.
@@ -107,8 +107,9 @@ command has ended is no stop.
 ## Consequences
 - A client cannot shorten the grace period of a process that is already
   running.
-- The default grace period delays the end of a process with leftover
-  programs that ignore the request by ten seconds.
+- With default grace, the runner gives leftovers ten seconds to exit
+  before forcing the tree. Waiting for the tree to drain can delay
+  completion further (ADR 0014).
 - A client that reads only `outcome` and `exit_code` still gets a truthful
   answer; the other fields add detail.
 - A finished process can report `stop` with an outcome other than `stopped`

@@ -9,9 +9,10 @@ that show a GUI must be started in a logged-in user's desktop session
 (PROC-7). The agent may also be run without any service (OPS-1).
 
 ## Decision
-The agent stays a plain process. A small optional launcher runs as a Windows
-service under the system account, waits for the user logon, and starts the
-agent elevated in that user's desktop session.
+The agent stays a plain process. The optional launcher is planned for
+[M7](../plan.md#remaining-machine-and-launcher-work). It will run as a
+Windows service under the system account, wait for logon and start the
+agent elevated in the user's desktop session.
 
 Only one agent runs per SUT. Running processes under the system account
 alongside the desktop agent is not a requirement.

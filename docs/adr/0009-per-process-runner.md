@@ -65,5 +65,5 @@ runner lock for liveness (ADR 0029).
   must be able to read records written before rollback (ADR 0021).
 - Runner independence protects work during an agent restart (REL-4).
   A planned release switch requires all runners to exit (ADR 0013).
-- If the runner itself is killed, the agent reports the process as
-  interrupted.
+- If the runner dies without recording a final outcome, the agent
+  reports `interrupted`. A recorded outcome stands (ADR 0029).

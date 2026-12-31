@@ -5,13 +5,12 @@
 
 ## Context
 The agent is built without cgo, as static binaries that one toolchain
-cross-compiles for every target (ADR 0011). Earlier records also lean on
-keeping third-party dependencies few: ADR 0019 counts a parser dependency
-against TOML and YAML, and ADR 0020 writes log rotation by hand for the same
-reason. No record says what the rule for dependencies is.
+cross-compiles for every target (ADR 0011). Configuration and log
+rotation use the standard library (ADRs 0019 and 0020). Other tasks need
+a way to weigh the cost of a dependency against maintaining our own code.
 
 The first milestone needed two libraries: one to check responses against the
-OpenAPI document (ADR 0022) and one to parse the command line. The agent runs
+OpenAPI document (ADR 0022) and one to parse the command line. The agent can run
 with full privileges on the system under test, so every library linked into
 it is code that runs there. Some development tools, such as Go's race
 detector, need cgo on Linux and Windows.
@@ -72,10 +71,6 @@ unchanged. cgo may be used by development tooling that never ships. The race
 detector is the first case: CI runs the tests once without cgo, as the agent
 ships, and once more with the race detector.
 
-**Earlier records.** The decisions of ADR 0019 and ADR 0020 stand. Where their
-reasoning says that the project avoids dependencies, this record is the
-current rule.
-
 ## Alternatives considered
 - **Block on every affected module version.** A module may contain
   packages or functions we never use. Source analysis gives reviewers
@@ -116,4 +111,4 @@ current rule.
 - Without cgo, Go resolves host names itself on Linux. It reads
   `/etc/resolv.conf` and `/etc/hosts` and ignores resolver plug-ins of the
   operating system. This only matters for the host name in the URL of the
-  startup notification (CONN-2).
+  planned [startup notification](../plan.md#m9-startup-notification) (CONN-2).

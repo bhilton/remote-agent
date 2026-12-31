@@ -10,6 +10,11 @@ update leaves the SUT unreachable, and the same binaries may also serve the
 SUT's recovery environment.
 
 ## Decision
+
+This is the design for [M8](../plan.md#m8-self-update). The agent does
+not yet implement release switches. Boot-time selection (Q34) and
+supervised handover (Q66) remain [open](../design.md#6-open-questions).
+
 - The controller checks the pinned release before preparing the workspace
   for each job of one or more tests (Q97). A pin change authorizes a
   switch in either direction. Reverting the pin requests the previous pin
@@ -74,7 +79,8 @@ SUT's recovery environment.
   the newer release has written state. An older
   release must not lose retained outcomes or execute a retained request
   again. Q67 covers record compatibility and Q98 covers release pairs.
-- The old agent is the guard for the new one, so no extra component is needed.
+- The old agent guards the new one during the switch. A supervisor
+  must still track the correct process across handover (Q66).
 - A long-running command can delay a switch. Ordinary restarts still
   preserve running processes (REL-4).
 - A version is removed only when no runner uses it and it is not the
@@ -85,5 +91,5 @@ SUT's recovery environment.
   records alone do not keep a release in use after its runners exit.
 - Whatever starts the agent after a reboot must find the current version
   (Q34).
-- The outcome of the last update is reported through the API and in the
-  startup notification.
+- Report the last update outcome through the API and include it in the
+  [planned startup notification](../plan.md#m9-startup-notification).

@@ -9,11 +9,8 @@ ADR 0003), and its runner must keep tracking it meanwhile (ADR 0009). The
 runner is a child of the agent, so everything that ties a child to its parent
 has to be cut when the runner is started. On Unix that is the terminal and the
 process group. On Windows it is the console and, where there is one, the job
-object. The plan asked for a spike on Windows before the runner was designed,
-because the shape of the runner depends on the answer.
-
-The only Windows machine available to the project today is the hosted CI
-runner, which is Windows Server and not Windows 10 (ADR 0022).
+object. The Windows detachment tests ran on
+hosted Windows Server. Windows 10 qualification remains open (ADR 0022).
 
 ## Decision
 The agent starts every runner through `internal/detach`.
@@ -70,7 +67,7 @@ started afterwards.
   a new console each time, with a visible window, unless the runner passed
   `CREATE_NO_WINDOW` for it. The runner would also have no console whose code
   page it can set for the command ([ADR 0026](0026-script-files.md)), and no
-  console to send a break event from when stopping is built
+  console from which to send a break event
   ([ADR 0014](0014-stopping-a-process.md)).
 - **`CREATE_NEW_PROCESS_GROUP` in addition.** Not needed to separate the
   runner, which has its own console. It would also switch off Ctrl+C handling
@@ -93,10 +90,8 @@ started afterwards.
   launcher (ADR 0006, M7), which must start the agent accordingly, and to a
   scheduled task or a service wrapper that puts what it starts into a job.
 - Each runner on Windows has a console host process of its own.
-- Not verified, and left for the virtual machines of stage 2: Windows 10
-  itself; an agent that the operating system stops, by a service stop, a
-  logoff or a shutdown; and a runner started from an agent in an interactive
-  desktop session (PROC-7).
+- Windows 10 qualification still needs to cover service stop, logoff,
+  shutdown and launch in an interactive desktop session (PROC-7, M7).
 - When the user's session ends, Windows ends every process in it, runners
-  included. A process is then reported as interrupted, as after a reboot
-  (ADR 0023).
+  included. If no final outcome survives, the agent reports
+  `interrupted` (ADR 0029).

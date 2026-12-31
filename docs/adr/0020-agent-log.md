@@ -7,8 +7,10 @@
 The agent must produce structured logs of its own activity that external log
 analytics can consume (OPS-3). It may run with no service manager (OPS-1), so
 nothing can be relied on to collect its stderr. The log belongs to state
-(ADR 0010). Each file in the state location has exactly one writer. During an
-update two agent versions run at the same time for a short while (ADR 0013).
+(ADR 0010). The serving agent takes the [exclusive state lock](0049-state-ownership.md)
+before opening the log. A future handover must preserve this single
+writer rule (Q66).
+
 Windows does not reliably rename a file that another reader has open, and
 clients read the log through the agent's own file API. The clock of a system
 under test cannot be trusted ([ADR 0023](0023-boot-identity-and-boot-mode.md)):
@@ -22,11 +24,12 @@ it can be set back between two agent starts or while an agent runs.
   thing, for example `process_id`.
 - **Files.** Written to `state/agent/log/`, named
   `agent-<sequence>.log`, for example `agent-000001.log`.
-- **Sequence.** The sequence number is one more than the highest in the
-  directory, whichever agent start wrote that file. It is `000001` only in a
-  directory with no log files, and it has at least six digits. If a name is
-  already taken, as can happen when two agents rotate at once, the agent
-  takes the next number.
+- **Sequence.** At startup, continue after the highest number in the
+  directory or start at `000001` if there are no log files. Use at least
+  six digits. During rotation, also account for the current sequence
+  even if someone removed its file. Create each
+  file exclusively. If the name is taken, try the next number so an
+  existing file is never overwritten.
 - **Rotation.** Start a file at every agent start and before a line would
   take a nonempty file over 10 MiB. Keep a longer line whole. Never rename
   a file or share it between writers. Keep ten files, including the current
@@ -47,9 +50,8 @@ it can be set back between two agent starts or while an agent runs.
 ## Alternatives considered
 - **stderr only, collected by a service manager.** There may be no service
   manager.
-- **One file, rotated by renaming it.** The rename fails on Windows while a
-  client is following the file, and two agents would share the file during an
-  update.
+- **One file, rotated by renaming it.** A Windows reader that opens
+  the file without delete sharing can prevent rotation.
 - **Time in file names or ordering by modification time.** The clock can
   move backwards. Each line already records its time, and only the numeric
   sequence gives a reliable order across starts.
@@ -58,11 +60,12 @@ it can be set back between two agent starts or while an agent runs.
 - **A sequence that begins at `000001` at every start.** It orders the
   files of one start only, so the order across starts would again have to
   come from the clock.
-- **A record of the order in a file of its own.** Every file in the state
-  location has one writer, and two agents share the directory during an
-  update. The names already hold the order.
-- **A third-party rotation library.** The logic is small, and the project
-  avoids dependencies it can do without (ADR 0011).
+- **A record of the order in a file of its own.** The names already hold
+  the order across restarts. Another file would have to stay in sync
+  with creation and pruning.
+- **A third-party rotation library.** Numeric sequence allocation and
+  pruning need little code to enforce the ordering and sharing rules
+  ([dependency policy](0024-dependencies-and-cgo.md)).
 - **The operating system's logging service.** Different on each operating
   system, lost at a reimage, and not readable through the agent's file API.
 
@@ -79,4 +82,4 @@ it can be set back between two agent starts or while an agent runs.
   by sequence number, not by name.
 - The agent reads the names in the log directory at every start and every
   rotation.
-- The sequence starts again at `000001` when the log directory is emptied.
+- Emptying the directory resets the sequence on the next start.

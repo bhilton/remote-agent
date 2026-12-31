@@ -46,13 +46,13 @@ agent is down.
 - Process group: send `SIGKILL` to the group.
 - Windows: terminate the job object.
 
-A grace period of zero skips the graceful request. After a kill the runner
-waits up to ten seconds for the tree to be gone and then records the outcome
-in any case.
+A grace period of zero skips the graceful request. After force the runner
+waits up to ten seconds for the tree to drain. If the command's wait
+result is still outstanding, it allows another ten seconds to collect it.
 
 **The record.** The runner records when it began to stop the process and
-why, whether it had to kill, and the end. The exit code of the command is
-recorded only when the command ended before the kill.
+why, whether it had to kill, and the end. Preserve the exit code when
+the runner can attribute it to the command as described below.
 [ADR 0031](0031-stop-deadline-and-leftover-contract.md) says how a client
 sees this.
 
@@ -108,11 +108,9 @@ machine, where every process is in a job object that nothing may leave:
   or had to be killed.
 - Many programs ignore one or both Windows requests and will always be killed
   after the grace period.
-- On Windows, a stop request ends the program that a script is running at
-  that moment, and the script goes on from there. The rest of the script
-  runs until it ends or the grace period has passed. A client that needs a
-  script to stop at once uses a grace period of zero, or starts the program
-  with `argv` instead (Q50).
+- On Windows, a batch script can continue after the program handling
+  the break event exits. Use zero grace for immediate force or `argv`
+  to run the program directly (Q50).
 - With process-group tracking, a child that leaves the group escapes
   stop, deadline and leftover cleanup (Q51).
 - On Windows, a program that was given a console of its own does not receive

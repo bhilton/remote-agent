@@ -17,8 +17,10 @@ Any client whose certificate chains to that CA is authenticated and has full
 access (ADR 0007).
 
 Agent certificates and client certificates are issued by two different CAs.
-An agent accepts only certificates from the client CA. The agent presents its
-own certificate when it sends the startup notification.
+An agent accepts only certificates from the client CA. The planned
+[startup notification](../plan.md#m9-startup-notification) will present
+the agent certificate. Which CA verifies the receiving service remains
+open (Q43).
 
 Each peer checks the validity period of the other peer’s certificate chain
 at the handshake using its own clock (Q73). A test that changes the SUT

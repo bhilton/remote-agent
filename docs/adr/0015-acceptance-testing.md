@@ -9,9 +9,12 @@ hardest behavior involves reboots, hangs and restarts, which are slow and
 awkward to test on real machines, especially early in the project.
 
 ## Decision
-- The suite is black-box. It uses only the API, the startup notification and
-  the documented files on disk. It never reaches into the agent's code.
-- The suite is written in Go, so the project needs one toolchain.
+- The suite checks the public API and documented files without importing
+  agent internals. The [M9 startup notification](../plan.md#m9-startup-notification)
+  will also be observable through the public contract.
+- Go alone builds and runs ordinary acceptance cases from source. The
+  [harness](0022-acceptance-harness.md) also exercises the installed
+  Python wheel with a Python interpreter.
 - **Stage 1** runs on a single host. One command builds the agent, starts it
   locally and runs the suite against it, natively on each operating system.
 - **Stage 2** adds virtual machines per target operating system for cases that
@@ -27,9 +30,9 @@ awkward to test on real machines, especially early in the project.
 
 ## Consequences
 - Every requirement in `design.md` should map to at least one suite case.
-- The suite runs in seconds to minutes on a laptop, so it can run on every
-  change.
-- A simulated reboot does not prove that data reaches the disk before a real
-  power loss. Only stage 2 covers that.
+- Ordinary cases can run on every change without provisioning a guest.
+- A simulated reboot tests interpretation of boot identity. Checking
+  persistence through power loss requires disrupting the target and
+  retaining evidence on a [separate host](0047-disruptive-reboot-controller.md).
 - The developer-mode boot identity setting is test-only surface and must be
   impossible to use when security is on.

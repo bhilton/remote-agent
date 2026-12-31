@@ -24,10 +24,9 @@ and separate rules for a standard user, and that what it adds over the unit
 file line is something no requirement asks for.
 
 ## Decision
-The project ships the unit file for the agent, and that file carries
+The [shipped unit](../../deploy/systemd/remote-agent.service) sets
 `KillMode=process`. This is the supported way to run the agent under
-systemd. M7 writes the file together with the description of how the agent
-is installed as a service.
+systemd.
 
 The runner makes no request to systemd. No D-Bus library is linked into the
 agent, and the records of a process get no field about a scope.

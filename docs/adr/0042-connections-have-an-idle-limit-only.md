@@ -26,8 +26,8 @@ each against the requirements.
   two settings, one error code and four standing rules in the project
   instructions. The rule that the agent speaks HTTP/1.1 only was justified
   by them as well ([ADR 0037](0037-http-1-1-only.md)).
-- Mutual TLS is built on this server next. Removing the two afterwards
-  would cost more.
+- Removing both before adding mutual TLS avoided carrying their
+  connection handling into the TLS implementation.
 
 ## Decision
 The agent keeps what bounds a connection that nobody uses:
@@ -35,8 +35,8 @@ The agent keeps what bounds a connection that nobody uses:
 - A connection on which no request is in progress is closed after
   `connections.idle_timeout_seconds`, 120 by default. A whole number of
   seconds from 1 to 86400. There is no value that turns the limit off.
-- A connection has ten seconds to send its request headers. That is not a
-  setting.
+- A connection has ten seconds to send its request headers. Go also uses
+  that fixed limit for the TLS handshake.
 - The keep-alive probes of the operating system stay on for every
   connection, as Go turns them on by default. The agent sets none of their
   values.
@@ -105,12 +105,13 @@ What is lost:
 What follows otherwise:
 
 - A client sets its own time limits for a transfer that stands still, and
-  closes the connection when one passes. It resumes by offset or by cursor
-  as after any broken connection.
+  closes the connection when one passes. Recovery depends on the
+  [operation](0012-http-api.md). Restart interrupted archives from the beginning.
+  Retry uploads only under the [replacement rules](0032-file-access.md).
 - A client that keeps connections for reuse must be ready for the agent to
   close an idle one, as before.
-- `408` and `request_timeout` are gone without a replacement. No client
-  holds the API yet ([ADR 0021](0021-repository-layout-and-client.md)).
+- The removal of `408` and `request_timeout` preceded client adoption
+  ([ADR 0021](0021-repository-layout-and-client.md)).
 - The agent still speaks HTTP/1.1 only, for a reason that does not rest on
   the two mechanisms ([ADR 0037](0037-http-1-1-only.md)).
 - The stall guard, the limit and their tests are in the history of the
