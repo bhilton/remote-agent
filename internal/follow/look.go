@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/bhilton/remote-agent/internal/files"
@@ -19,13 +18,13 @@ const limitKey = ""
 // look brings the set of followed files up to date with what is on disk:
 // it finds the files of the cursor, notices followed files that have lost
 // or changed their name, and starts to follow files that are new.
-func (f *Follower) look(send func(Event) error) error {
+func (f *Follower) look(send func(Event) error, retry bool) error {
 	// A draining file and its replacement can share a path in the cursor.
 	// Both need to see who holds that name, in either order.
 	names := f.matching()
-	if f.resume != nil {
-		positions := f.resume
-		f.resume = nil
+	if retry {
+		positions := f.pending
+		f.pending = f.pending[:0]
 		for _, p := range positions {
 			if err := f.resumeFile(send, p, names); err != nil {
 				return err
@@ -126,7 +125,7 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 			// A second name of a file that is followed already.
 			continue
 		}
-		if len(f.files) >= MaxFiles {
+		if len(f.files)+len(f.pending) >= MaxFiles {
 			return f.reportLimit(send)
 		}
 		if err := f.start(send, path); err != nil {
@@ -185,79 +184,4 @@ func problemText(err error) string {
 		return pathError.Err.Error()
 	}
 	return err.Error()
-}
-
-// resumeFile finds the file of a cursor position and follows it from where
-// the position stands, or reports that it is lost.
-func (f *Follower) resumeFile(send func(Event) error, p position, names map[string]files.Identity) error {
-	// The position was checked when the cursor was decoded.
-	id, _ := files.ParseIdentity(p.Identity)
-	if f.holds(id) {
-		return nil
-	}
-	if resumed := openIfSame(p.Path, id, p); resumed != nil {
-		// The original may have returned since matching saw a replacement.
-		// Use the identity just verified so checkName keeps the resumed file.
-		names[p.Path] = id
-		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed})
-	}
-	// The file may have moved to another matching name while no one followed.
-	for _, path := range namesOf(id, names) {
-		if resumed := openIfSame(path, id, p); resumed != nil {
-			return f.follow(send, &followed{path: path, id: id, delivery: resumed})
-		}
-	}
-	// Keep the name the client knows. As on a live pass, checkName
-	// decides whether a replacement has taken it yet.
-	if resumed := findInDirectory(filepath.Dir(p.Path), id, p); resumed != nil {
-		return f.follow(send, &followed{path: p.Path, id: id, delivery: resumed})
-	}
-	return send(Event{Kind: Lost, Path: p.Path, Offset: p.Offset})
-}
-
-// openIfSame opens the file at path when it is the file that the position
-// means, and returns its delivery from the position's offset on. Otherwise
-// it returns nil. Both the identity and the last delivered bytes must match.
-func openIfSame(path string, id files.Identity, p position) *delivery {
-	if at, err := files.IdentityAt(path); err != nil || at != id {
-		return nil
-	}
-	file, err := files.Open(path)
-	if err != nil {
-		return nil
-	}
-	held, err := files.Inspect(file)
-	if err != nil || held.Identity != id {
-		_ = file.Close()
-		return nil
-	}
-	d := newDelivery(file, p.Offset)
-	err = d.takeTrail()
-	if errors.Is(err, errRewritten) {
-		// A shorter file is followed again from its start after Truncated.
-		return d
-	}
-	if err != nil || (p.Offset > 0 && checksum(d.kept) != p.Tail) {
-		_ = file.Close()
-		return nil
-	}
-	return d
-}
-
-// findInDirectory looks through a directory for the file of a position and
-// returns its delivery, or nil.
-func findInDirectory(dir string, id files.Identity, p position) *delivery {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
-			continue
-		}
-		if resumed := openIfSame(filepath.Join(dir, entry.Name()), id, p); resumed != nil {
-			return resumed
-		}
-	}
-	return nil
 }
