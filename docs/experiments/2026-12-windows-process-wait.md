@@ -126,3 +126,16 @@ The original failure is consistent with this mechanism. Its exact
 breakdown and the reason the underlying hosted storage stalled cannot
 be recovered from the original log. No change to the timing contract,
 notification mechanism or durability policy was tested.
+
+[ADR 0016](../adr/0016-waiting-for-completion.md) retains the one-second
+target under normal conditions. In the parallel suite,
+[TestWaitForCompletion](../../acceptance/process_wait_test.go) checks
+that one pending request returns the expected outcome. Its 10 s watchdog
+expires before the 30 s server timeout could mask a lost notification.
+
+[ADR 0022](../adr/0022-acceptance-harness.md#completion-latency-proc-9)
+requires [TestProcessCompletionLatency](../../acceptance/process_wait_test.go)
+to [run alone](../../acceptance/bundle/README.md#qualify-completion-latency)
+on an idle target with responsive storage, a stable clock and loopback
+networking. Each of five samples per mode must take 0 to 1 s from
+`finished_at` to client receipt.

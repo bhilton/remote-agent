@@ -2,8 +2,9 @@
 
 The [Ubuntu x86-64 push job](https://github.com/bhilton/remote-agent/actions/runs/51159434311/attempts/1)
 at `f5d47fb` reported a running command after a simulated reboot.
-The log did not record lock state. The same symptom was reproduced on
-Ubuntu ARM64 with the portable suite and an unchanged agent.
+The log omitted lock state, so the cause of that hosted failure remains
+unknown. The portable suite reproduced the symptom on Ubuntu ARM64
+with an unchanged agent.
 
 ## What the tests must establish
 
@@ -14,9 +15,12 @@ must have exited and the runner must have released
 the replacement starts. A kill request can return before exit. The
 command writes its own completion marker independently of the runner.
 
-Check that the lock is held before killing the runner. Acquire and
-release it before starting the replacement. Preserve the first lookup
-as the assertion. Retrying that lookup could hide delayed recovery.
+Both [restart tests](../../acceptance/process_restart_test.go) use
+`killRunnerAndWait` to check that the existing lock is held before the
+kill, then acquire and release it before starting the replacement.
+The first lookup must report `interrupted` with reason `reboot` for
+the simulated boot change or `runner_lost` for the same boot. Retrying
+that lookup could hide delayed recovery.
 
 ## Reproduction
 

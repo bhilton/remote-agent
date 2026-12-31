@@ -83,15 +83,27 @@ the call to `TerminateJobObject`. In one example, relative to grace start,
 the timer won at 1,000 ms, Windows recorded exit at 1,314 ms, wait
 returned at 1,316 ms and the runner called termination at 1,584 ms.
 
-The test assumes the parent can complete its file operation and exit
-within a second. Heavy load can invalidate that assumption. Separately,
-the runner at `c71b355` decides whether to retain the code before appending the
-kill event to the journal. It discards results that arrive during the
-append, even when only the child is subsequently killed. This conflicts
+At `c71b355` the test assumed the parent could complete its file
+operation and exit within a second. Heavy load could invalidate that
+assumption. Separately, the runner decided whether to retain the code
+before appending the escalation event to the journal. It discarded
+results that arrived during the append, even when only the child was
+subsequently killed. This conflicted
 with the [API description of exit_code](https://github.com/bhilton/remote-agent/blob/c71b355789d085456ff1ede474e4319c2f22f874/api/openapi.yaml#L1527).
 The original CI log cannot distinguish these paths.
 
 ## Verification and CI cost
+
+Under [ADR 0014](../adr/0014-stopping-a-process.md#decision), the
+[runner](../../internal/runner/supervise.go) rechecks for a wait result
+after recording escalation and before requesting force. On Windows a
+signalled command handle also proves earlier exit.
+[TestStopWithDelayedWindowsWait](../../internal/runner/platform_windows_test.go)
+checks that this preserves a voluntary exit of 1 even with delayed delivery.
+Without evidence of earlier exit, 1 is indistinguishable from the job
+termination code and the runner omits it. A late 21 remains attributable
+to the command. [TestStopExitAtForce and TestStopKeepsLateVoluntaryExit](../../internal/runner/stop_exit_test.go)
+cover these cases.
 
 [Hosted comparison at a1998d4](https://github.com/bhilton/remote-agent/actions/runs/52399386523)
 built the runner tests from `c71b355` and `f12da8d` on the same host for

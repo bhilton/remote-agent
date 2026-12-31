@@ -17,13 +17,13 @@ file, then renames it to `control/stop.json`. On Windows, Go 1.27.5 uses
 `MoveFileEx` for this rename. The new name can be visible while Windows
 still has the file open with delete access.
 [Microsoft describes this interval](https://devblogs.microsoft.com/oldnewthing/20211022-00/?p=105822).
-The [record reader](../../internal/process/dir.go) uses `os.ReadFile`.
-Its open shares read and write access only. While the rename handle is
-open, that combination can fail with `ERROR_SHARING_VIOLATION` (32).
+At `d8e5b12` the record reader used `os.ReadFile`, which shared read
+and write access only. While the rename handle was open, that combination
+could fail with `ERROR_SHARING_VIOLATION` (32).
 
-The rename itself can succeed. The retry in `RenameReplacing` concerns
-a failed rename and never sees the reader's error. A caller can receive
-an error even though the runner has a valid stop request.
+The rename itself could succeed. The retry in `RenameReplacing` concerns
+a failed rename and never sees the reader's error. A caller could receive
+an error even though the runner had a valid stop request.
 
 ## Isolating the conflict
 
@@ -88,5 +88,16 @@ The evidence identifies a read during publication as sufficient to cause
 the failure. There was no handle trace of the original incident. These
 measurements do not establish the frequency of overlap in other readers,
 including the [runner](../../internal/runner/supervise.go), which uses
-its own clock if it cannot read the request time. A regression test can
-control the handle lifetime directly instead of depending on scheduling.
+its own clock if it cannot read the request time.
+
+## Current regression coverage
+
+The [stop reader](../../internal/process/dir.go) now uses
+[`fileio.ReadFile`](../../internal/fileio/open_windows.go), which also
+shares delete access. The eight-caller tests passed even with the faulty
+reader, so two Windows regressions hold delete access open explicitly.
+[TestPublishedRecordsWithRenameHandle](../../internal/runner/publication_windows_test.go)
+checks the recorded stop time and verdict with handles on `control/stop.json`
+and `verdict.json`. [TestStopDuringRecordPublication](../../acceptance/process_publication_windows_test.go)
+holds a handle on `request.json` and checks that the HTTP stop and final
+record agree on the request time.

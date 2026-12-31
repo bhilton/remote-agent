@@ -83,7 +83,9 @@ unreachable hosts or networks, refused or lost connections, premature
 disconnects and unexpected TLS EOF. Exclude certificate failures, TLS
 alerts, permanent DNS failures, recognized protocol violations and
 unclassified failures. The HTTP reader can report a malformed chunk
-header as a disconnect. Classification alone never authorizes replay.
+header as a disconnect. On Windows the client can observe a
+[connection abort](../experiments/2026-12-windows-untrusted-client.md)
+before reading a TLS alert. Classification alone never authorizes replay.
 
 Once an unexpected HTTP status is known, preserve it with the agent's
 code and diagnostic in `AgentError` or report the status in

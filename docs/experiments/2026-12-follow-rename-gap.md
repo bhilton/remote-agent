@@ -1,9 +1,8 @@
 # Following a renamed log during reconnect
 
-At `abf1edb` on macOS, a reconnect before a replacement appears
-can silently drop later appends to a log that the agent has already found.
-This breaks LOG-3 and LOG-4. [ADR 0033](../adr/0033-following-files.md)
-requires the agent to keep following the file while its old name is vacant.
+At `abf1edb` on macOS, a reconnect before a replacement appeared
+silently dropped later appends to a log that the agent had already found.
+This broke LOG-3 and LOG-4.
 
 ## Reproduction
 
@@ -58,3 +57,12 @@ With the fix, the resumed stream and both one-shot readers delivered
 `tail` in both modes. Both streams reported rotation at byte 9.
 The second probe reported a rename, delivered the 123 remaining bytes
 and the four replacement bytes, and delivered no data in three more passes.
+
+Under [ADR 0033](../adr/0033-following-files.md), a vacant name alone
+does not start a rotation.
+[TestFollowResumesBeforeReplacement](../../acceptance/follow_test.go)
+checks that the resumed stream and a one-shot reader using a gap cursor
+receive only `tail` from the original file.
+[TestRotationCancelledWhenFileMatchesAgain](../../internal/follow/rotation_test.go)
+checks that a draining file observed under a matching name before
+`rotated` keeps its number and offset.

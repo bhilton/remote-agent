@@ -20,8 +20,9 @@ outcome. If the runner is gone without one, report
 interruption ([ADR 0003](0003-single-process-no-resume.md)).
 
 The runner uses one open journal throughout command execution. When a
-write leaves a partial line, prefix the next append with `!\n` in the same
-write. This isolates the fragment so a later outcome remains readable.
+[short write](../experiments/2026-12-journal-boundaries.md) leaves a
+partial line, prefix the next append with `!\n` in the same write.
+This isolates the fragment so a later outcome remains readable.
 A newline alone could make an unterminated JSON object eligible to
 authorize [Linux cgroup recovery](0052-linux-cgroup-recovery.md). The
 initial `!` keeps the damaged line invalid even if only that byte lands.

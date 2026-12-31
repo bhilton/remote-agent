@@ -1,5 +1,15 @@
 # One-shot log collection at capacity
 
+Under [ADR 0033](../adr/0033-following-files.md) (LOG-3, LOG-4), the
+first cursor matters because a client can disconnect there.
+[TestFollowOnceAtCapacity](../../acceptance/follow_capacity_test.go)
+checks that a short drain frees a slot for the replacement at offset
+zero before that cursor, without a warning. If the drain still occupies
+the last slot, the agent warns before that cursor even if a later pass
+recovers the replacement.
+[TestOnceAtCapacityWarnsBeforeCommittingLongDrain](../../internal/follow/capacity_test.go)
+checks for one warning in the first group and delivery of both files.
+
 ## Reproduction
 
 [On e72920c](https://github.com/bhilton/remote-agent/actions/runs/52901981957),
