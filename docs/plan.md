@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.3d.2](#documentation-review). Audit the performance
-and installation reports.
+**Next** — [Final documentation audit](#documentation-review). Reconcile
+the file inventory and verify the four reader journeys end to end.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -421,7 +421,7 @@ and link the evidence to the decisions it informs.
 - [x] **DOC-6e.3c.2** Audit the four reports on recovery roots, rescue
   service and storage.
 - [x] **DOC-6e.3d.1** Audit the seven Python client measurement reports.
-- [ ] **DOC-6e.3d.2** Audit the performance and installation reports.
+- [x] **DOC-6e.3d.2** Audit the performance and installation reports.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
   files. Verify links, anchors, diagrams and examples from their stated
   starting points. Walk through the result as an operator, framework
