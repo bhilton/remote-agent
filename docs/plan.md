@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [Final documentation audit](#documentation-review). Reconcile
-the file inventory and verify the four reader journeys end to end.
+**Next** — [DOC-7b](#documentation-review). Walk through deployment as
+an operator and client integration as a framework developer.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -386,14 +386,8 @@ privileged tests, qualification and publication.
 
 ## Documentation review
 
-DOC-6 covers requirements and history. The final audit follows DOC-6e.
-
-Start from the 131 tracked Markdown paths at `ef2e883`, including hidden
-instructions, nested READMEs and the `CLAUDE.md` symlink. For each file,
-identify the reader and the task or evidence it uniquely supports.
-Check references before moving or removing material. For experiment
-reports, preserve the measurements, reasoning and reproduction steps
-and link the evidence to the decisions it informs.
+DOC-6 covers requirements and history. DOC-7 checks how readers find
+and use the guides, contracts and supporting evidence.
 
 - [x] **DOC-6a** Consolidate roadmap status and remaining work.
 - [x] **DOC-6b** Review requirements, architecture overlap and testing
@@ -422,10 +416,21 @@ and link the evidence to the decisions it informs.
   service and storage.
 - [x] **DOC-6e.3d.1** Audit the seven Python client measurement reports.
 - [x] **DOC-6e.3d.2** Audit the performance and installation reports.
-- [ ] **Final audit.** Reconcile the baseline with the current tracked
-  files. Verify links, anchors, diagrams and examples from their stated
-  starting points. Walk through the result as an operator, framework
-  developer, contributor and maintainer.
+- [x] **DOC-7a** Check readership, purpose, navigation and tooling references.
+  The 131 Markdown paths at `ef2e883` became 138 at `517e98a` with two new
+  guides, six new experiment reports and one framework review consolidated
+  in DOC-6d.1. All 138 serve a distinct purpose, including the `CLAUDE.md`
+  alias and tool-specific instructions.
+- [ ] **DOC-7b** Follow the operator and framework developer guides from
+  the [README](../README.md) through deployment and client integration.
+- [ ] **DOC-7c** Walk through development and maintenance tasks as a
+  contributor and a maintainer.
+- [ ] **DOC-7d** Render diagrams, verify examples from their stated starting
+  points and recheck links, anchors and consistency across guides.
+
+Then review the remaining repository files in three passes. REPO-1a covers
+tooling, packaging and infrastructure. REPO-1b covers tests, examples,
+experiments and fixtures. REPO-1c covers production code and dependencies.
 
 ### Reviewed guides
 
