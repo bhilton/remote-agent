@@ -119,7 +119,8 @@ func (f *Follower) pass(emit func(Event) error, retry bool) (progress, more bool
 		progress = true
 		return emit(event)
 	}
-	if err := f.look(send, retry); err != nil {
+	renamed, err := f.look(send, retry)
+	if err != nil {
 		return progress, false, err
 	}
 	beforeRead := len(f.files)
@@ -128,7 +129,7 @@ func (f *Follower) pass(emit func(Event) error, retry bool) (progress, more bool
 	}
 	// A failed drain can drop a file without a new event when its
 	// read error has already been reported. Send the new position set.
-	if progress || len(f.files) < beforeRead {
+	if progress || renamed || len(f.files) < beforeRead {
 		err = send(Event{Kind: Cursor, Cursor: f.Cursor()})
 	}
 	return progress, more, err

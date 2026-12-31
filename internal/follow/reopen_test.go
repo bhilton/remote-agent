@@ -81,37 +81,81 @@ func TestPendingResumeAbandonsFailedDrain(t *testing.T) {
 }
 
 // A busy log must neither cause a retry on every pass nor starve retries.
-// Restore access after one batch and advance the clock after the second.
+// The name seen between polls still belongs in the cursor.
 func TestPendingResumeWaitsForPollDuringBusyPasses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newLogDir(t)
-		d.write("app", "first")
-		f := d.follower(d.cursorAfter("*"), "*")
-		restore := d.blockResume("app")
-		d.write("busy", strings.Repeat("x", 2*passBudget+1))
+		d.write("app.log", "first")
+		saved := d.cursorAfter("*.log")
+		f := d.follower(saved, "*.log")
+		restore := d.blockResume("app.log")
+		d.write("busy.log", strings.Repeat("x", 2*passBudget+1))
 		events := &kinds{}
 		const interval = 250 * time.Millisecond
-		flush := func() error {
+		emit := func(e Event) error {
+			events.emit(e)
+			if e.Kind != Cursor {
+				return nil
+			}
 			switch events.count(Cursor) {
 			case 1:
 				restore()
+				d.rename("app.log", "a.log")
+				d.write("app.log", "new")
 			case 2:
-				if events.count(Found) != 1 {
-					t.Fatalf("retried before the poll interval: %v", events.list)
+				want := cursorPositions(t, saved)[0]
+				want.Path = d.path("a.log")
+				if got := cursorPositions(t, e.Cursor); events.count(Found) != 2 || !slices.Contains(got, want) {
+					t.Fatalf("want a.log pending between polls, got %v, events %v", got, events.list)
 				}
+				d.rename("a.log", "archive")
+				d.append("archive", "tail")
 				time.Sleep(interval)
 			}
 			return nil
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		if err := f.Run(ctx, RunOptions{Once: true, Interval: interval}, events.emit, flush); err != nil {
+		if err := f.Run(ctx, RunOptions{Once: true, Interval: interval}, emit, noFlush); err != nil {
 			t.Fatal(err)
 		}
-		if events.count(Found) != 2 || events.count(Problem) != 1 || events.count(Cursor) != 3 {
+		if events.count(Found) != 3 || events.count(Problem) != 1 || events.count(Cursor) != 3 {
 			t.Fatalf("want recovery in the third batch, got %v", events.list)
 		}
+		d.append("archive", "more")
+		d.expect(f, `data 3 @9 "more"`)
 	})
+}
+
+func TestPendingRenameAlonePublishesCursor(t *testing.T) {
+	d := newLogDir(t)
+	d.write("app.log", "first")
+	saved := d.cursorAfter("*.log")
+	f := d.follower(saved, "*.log")
+	restore := d.blockResume("app.log")
+	d.expect(f, "error app.log")
+	restore()
+	d.rename("app.log", "a.log")
+	restore = d.blockResume("a.log")
+	defer restore()
+
+	var cursor string
+	progress, more, err := f.Pass(func(e Event) error {
+		if e.Kind != Cursor || cursor != "" {
+			t.Fatalf("want only a cursor, got %+v", e)
+		}
+		cursor = e.Cursor
+		return nil
+	})
+	if err != nil || !progress || more || cursor == "" {
+		t.Fatalf("want a cursor after rename, progress %v, more %v, error %v", progress, more, err)
+	}
+	want := cursorPositions(t, saved)
+	want[0].Path = d.path("a.log")
+	if got := cursorPositions(t, cursor); !slices.Equal(got, want) {
+		t.Fatalf("positions %v, want %v", got, want)
+	}
+	d.expect(f)
 }
 
 func TestPendingResumeKeepsMatchingAliases(t *testing.T) {

@@ -17,7 +17,7 @@ type pending struct {
 	problem string
 }
 
-func (f *Follower) resumeFile(send func(Event) error, p pending, names map[string]files.Identity) error {
+func (f *Follower) resumeFile(send func(Event) error, p *pending, names map[string]files.Identity) error {
 	path, d, err := p.reopen(names)
 	if d == nil && (err == nil || errors.Is(err, errRewritten)) {
 		return send(Event{Kind: Lost, Path: p.Path, Offset: p.Offset})
@@ -47,7 +47,7 @@ func (f *Follower) resumeFile(send func(Event) error, p pending, names map[strin
 	if matching {
 		p.hint = ""
 	}
-	f.pending = append(f.pending, p)
+	f.pending = append(f.pending, *p)
 	if changed {
 		return send(Event{Kind: Problem, Path: previousPath, Message: message})
 	}
