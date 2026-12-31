@@ -4,41 +4,32 @@
 - **Date:** 2026-12-07
 
 ## Context
-The project builds one binary with several roles and a separate Windows
-launcher (ADR 0006, ADR 0009). The acceptance suite is black-box and needs a
-client for the API from the first milestone (ADR 0015). Remote systems will
-need a client as well (Q35). The module path appears in every import, so it
-has to be chosen before the first code.
+
+The black-box acceptance suite needs a client that uses the same public
+interface as a remote controller (ADR 0015). Keeping the clients and agent
+together lets us test protocol changes in one revision. The suite must
+still detect mistakes shared by the agent and a client.
 
 ## Decision
-The module path is `github.com/bhilton/remote-agent`. Everything is in that
-one module.
 
-```
-cmd/remote-agent/            agent, runner and self-check roles
-cmd/remote-agent-launcher/   Windows launcher, added in M7
-client/                      public Go client for /v1
-internal/                    everything else, one package per concern
-acceptance/                  the acceptance suite
-examples/controller/         standalone Python controller (ADR 0045)
-api/openapi.yaml             the API description (ADR 0012)
-docs/
-```
+Use one Go module, `github.com/bhilton/remote-agent`. The agent starts
+its runner from the same binary ([ADR 0009](0009-per-process-runner.md)).
+The optional Windows launcher (M7), self-check role (M8) and command-line
+client built on the Go client (M10) are [planned](../plan.md#milestone-overview).
 
-- `client` is public from the first milestone and grows with the API. It
-  imports only the standard library and this module's `internal/tlsfiles`.
-  That package imports only the standard library. Both peers must reject
-  the same malformed credentials. Sharing the parser prevents their rules
-  from drifting without adding an external dependency. The import test
-  checks both packages, including test files.
-- The acceptance suite calls the agent through `client`. It never imports
-  `internal/`, and a test in the suite enforces that.
-- The command-line tool is built on `client` at M10.
-- Neither `client` nor `/v1` carries a compatibility promise before the first
-  release. The rule that `/v1` only grows (ADR 0012) binds from then on.
-- State compatibility begins with the first deployment where process
-  records or a controller's cursor must survive replacement of the agent.
-  Apply the [deployment checklist](../state-compatibility.md) before that
+- The public [Go client](../../client/) imports only the standard library
+  and `internal/tlsfiles`. That package uses only the standard library.
+  Sharing the credential parser keeps both peers consistent without
+  adding a dependency for callers. The [import test](../../client/imports_test.go)
+  checks both packages, including their tests.
+- The [acceptance suite](0022-acceptance-harness.md) exercises the Go
+  client and makes direct requests where it needs control over the wire.
+  An [import check](../../acceptance/imports_test.go) keeps agent internals
+  out of the suite.
+- From the first release, changes to `/v1` must be additive (ADR 0012).
+  State compatibility begins with the first deployment where process
+  records or a controller's cursor must survive agent replacement. Apply
+  the [deployment checklist](../state-compatibility.md) before that
   deployment and each later one.
 
 ### State across releases (Q67.5c)
@@ -91,30 +82,23 @@ directions with the actual controller pins before rollout (ADR 0013).
 
 ### Supported Python client (Q35)
 
-Ship a small, installable Python client alongside the Go client. A planned
-production controller already has an interface for remote execution. Its
-backend needs reliable access to the HTTP contract while the controller
-continues to own scheduling, target assignment and evidence collection.
+Ship a [typed Python wheel](../../python/README.md) with the agent.
+Both clients must handle binary data across HTTP chunk boundaries,
+preserve offsets, distinguish complete cursor groups from interrupted
+ones and handle certificate and HTTP errors. An OpenAPI schema alone
+cannot teach a stream decoder where to resume.
 
-M6 exercised two independent implementations. Both must consume binary
-payloads across HTTP chunk boundaries, preserve offsets, distinguish
-complete cursor groups from interrupted ones and handle certificate and
-HTTP errors. An OpenAPI schema alone cannot teach a stream decoder where
-to resume. Maintain these protocol responsibilities with the agent so
-changes to the wire format and the clients can be tested together.
+The client handles mutual TLS, structured errors and streaming for
+files, output and logs. It exposes offsets and cursors without silently
+repeating operations that can cause side effects. The framework owns
+scheduling, assignment, timeouts, connection reuse, retry policy and
+evidence collection.
 
-Provide typed operations, mutual TLS support, structured errors and
-streaming primitives for files, output and logs. Expose offsets and
-cursors. Callers control timeouts, connection reuse and retry policy.
-Do not silently repeat operations that can cause side effects.
-The application owns outage budgets, verification policy, evidence
-layout, orchestration and integration with other backends.
-
-[ADR 0054](0054-python-client.md) defines packaging, supported versions,
-compatibility, distribution and the execution model. Move each workflow
-to the installed package as its operations become available and keep
-exercising it against real agents. The example's modules have no public
-import contract.
+The [controller](0045-first-controller.md) and the remote path of the
+[workload example](0055-workload-example.md) exercise the installed
+wheel against real agents. Only the [client](0054-python-client.md)
+has a supported Python interface. The framework can integrate it
+without adopting either example's orchestration policy.
 
 ### Application readiness (Q93)
 
@@ -133,10 +117,9 @@ offsets and file cursors. A running process can still be initializing.
 - **Publish the controller as a full SDK.** Its command-line exit codes,
   local sidecars and log journal serve one application. Supporting them
   as library policy would duplicate responsibilities in the consumer.
-- **The suite in a module of its own.** The compiler would then forbid imports
-  of `internal/`, and the suite's dependencies would stay out of the main
-  module. Two modules need a workspace file and matched versions, and an
-  import check gives the same guarantee.
+- **The suite in a module of its own.** A separate module could isolate
+  test dependencies, but would require coordinating versions. The
+  import check enforces the black-box boundary in a single module.
 - **Keep the client internal until the API settles.** It would have to be
   moved and reviewed again before release. The suite is its first real user
   either way.
@@ -144,15 +127,13 @@ offsets and file cursors. A running process can still be initializing.
   together in every milestone.
 
 ## Consequences
-- Every acceptance case exercises the client from the start.
-- A mistake made the same way in the client and in the agent, such as a
-  misspelled field name, would pass the suite. The check of every response
-  against the OpenAPI document is the independent reference
-  ([ADR 0022](0022-acceptance-harness.md)).
+- The Go client and agent could agree on a misspelled field. Checking
+  the Go harness's exchanges against [OpenAPI](../../api/openapi.yaml)
+  provides an independent reference (ADR 0022).
 - Packages that only the suite needs appear in `go.mod` but are not linked
   into the agent.
-- The module path names the hosting account. Moving the repository means
-  changing the import paths.
+- The module path names the hosting account. Changing that path
+  requires updating imports.
 - The Python package needs its own release and compatibility tests.
   The example exercises only part of the API, so its integration tests
   alone cannot establish coverage of the package.
