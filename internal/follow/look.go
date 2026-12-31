@@ -18,25 +18,37 @@ const limitKey = ""
 // look brings the set of followed files up to date with what is on disk:
 // it finds the files of the cursor, notices followed files that have lost
 // or changed their name, and starts to follow files that are new.
-func (f *Follower) look(send func(Event) error, retry bool) error {
+// A pending rename changes the cursor without a numbered rename event.
+func (f *Follower) look(send func(Event) error, retry bool) (renamed bool, err error) {
 	// A draining file and its replacement can share a path in the cursor.
 	// Both need to see who holds that name, in either order.
 	names := f.matching()
-	if retry {
-		positions := f.pending
-		f.pending = f.pending[:0]
-		for _, p := range positions {
-			if err := f.resumeFile(send, p, names); err != nil {
-				return err
+	positions := f.pending
+	f.pending = f.pending[:0]
+	for _, p := range positions {
+		previous := p.Path
+		if retry {
+			if err := f.resumeFile(send, &p, names); err != nil {
+				return false, err
 			}
+		} else {
+			// A matching name can disappear again before the next open.
+			// Remember it now using only this pass's identity observations.
+			if at, ok := names[p.Path]; !ok || at != p.id {
+				if paths := namesOf(p.id, names); len(paths) != 0 {
+					p.Path, p.hint = paths[0], ""
+				}
+			}
+			f.pending = append(f.pending, p)
 		}
+		renamed = renamed || p.Path != previous
 	}
 	for _, file := range f.files {
 		if err := f.checkName(send, file, names); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return f.discover(send, names)
+	return renamed, f.discover(send, names)
 }
 
 // matching returns the regular files that match a pattern, with their
