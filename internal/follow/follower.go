@@ -111,16 +111,12 @@ func (f *Follower) Close() {
 // caller runs the next pass at once. An error of emit ends the pass and is
 // returned.
 func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error) {
-	return f.pass(emit, true)
-}
-
-func (f *Follower) pass(emit func(Event) error, retry bool) (progress, more bool, err error) {
-	return f.runPass(emit, retry, nil)
+	return f.pass(emit, true, nil)
 }
 
 // extraPass is nil for continuous following. A one-shot run can spend
 // one extra pass reading files admitted after the drain (ADR 0033).
-func (f *Follower) runPass(emit func(Event) error, retry bool, extraPass *bool) (progress, more bool, err error) {
+func (f *Follower) pass(emit func(Event) error, retry bool, extraPass *bool) (progress, more bool, err error) {
 	send := func(event Event) error {
 		progress = true
 		return emit(event)

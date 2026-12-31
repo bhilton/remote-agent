@@ -159,35 +159,51 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 // reconsider uses slots released by a drain before committing the cursor.
 // Only the identity seen at discovery accounts for a skipped match.
 func (f *Follower) reconsider(send func(Event) error, paths []string, names map[string]files.Identity) error {
-	var missed bool
+	// An observed alias may still cover a failed open. Keep at most
+	// MaxFiles failures, however many paths matched.
+	type failure struct {
+		path string
+		err  error
+	}
+	missed := make(map[files.Identity]failure)
+	limited := false
 	for _, path := range paths {
 		id := names[path]
 		if f.holds(id) {
 			continue
 		}
 		if len(f.files)+len(f.pending) >= MaxFiles {
-			return f.reportLimit(send)
+			limited = true
+			break
 		}
 		file, held, err := openCandidate(path)
 		if err != nil || file == nil || held.Identity != id {
 			if file != nil {
 				_ = file.Close()
 			}
-			missed = true
+			if previous, ok := missed[id]; !ok && len(missed) >= MaxFiles {
+				limited = true
+			} else if previous.err == nil {
+				missed[id] = failure{path, err}
+			}
 			continue
 		}
+		delete(missed, id)
 		delete(f.problems, path)
 		if err := f.follow(send, &followed{path: path, id: id, delivery: newDelivery(file, 0)}); err != nil {
 			return err
 		}
 	}
-	// Another observed alias may have covered an inaccessible name.
-	if missed {
-		for _, path := range paths {
-			if !f.holds(names[path]) {
-				return f.reportLimit(send)
-			}
+	for _, miss := range missed {
+		if miss.err == nil {
+			// The name vanished or changed identity during the drain.
+			limited = true
+		} else if err := f.report(send, miss.path, problemText(miss.err)); err != nil {
+			return err
 		}
+	}
+	if limited {
+		return f.reportLimit(send)
 	}
 	delete(f.problems, limitKey)
 	return nil

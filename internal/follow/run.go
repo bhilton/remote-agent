@@ -51,7 +51,7 @@ func (f *Follower) Run(ctx context.Context, opts RunOptions, emit func(Event) er
 		if retry {
 			nextRetry = time.Now().Add(opts.Interval)
 		}
-		progress, more, err := f.runPass(emit, retry, extraPass)
+		progress, more, err := f.pass(emit, retry, extraPass)
 		if err != nil {
 			return err
 		}
