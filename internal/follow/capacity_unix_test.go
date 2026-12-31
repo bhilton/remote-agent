@@ -4,13 +4,14 @@ package follow
 
 import (
 	"strings"
-	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestOnceAtCapacityReportsDeniedReplacement(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.rotate("000.log", "new")
 	restore := d.blockResume("000.log")
 	defer restore()
@@ -20,7 +21,7 @@ func TestOnceAtCapacityReportsDeniedReplacement(t *testing.T) {
 			cause = e.Message
 		}
 	})
-	if len(got.failures) != 1 || !strings.Contains(cause, syscall.EACCES.Error()) {
+	if len(got.failures) != 1 || len(got.warnings) != 0 || !strings.Contains(cause, unix.EACCES.Error()) {
 		t.Fatalf("expected permission error on 000.log, got errors for %v, cause %q", got.failures, cause)
 	}
 }

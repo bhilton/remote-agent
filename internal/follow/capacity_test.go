@@ -19,6 +19,10 @@ func fullLogs(t *testing.T) *logDir {
 	return d
 }
 
+func (d *logDir) resumeLogs() *Follower {
+	return d.follower(d.cursorAfter("*.log"), "*.log")
+}
+
 func (d *logDir) rotate(name, content string) {
 	d.t.Helper()
 	d.rename(name, name+".old")
@@ -82,14 +86,15 @@ func (got collection) check(t *testing.T, groups int, warnings ...int) {
 
 func TestOnceAtCapacityDrainsAndCollectsReplacements(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.append("000.log", "tail")
 	large := strings.Repeat("x", 2*passBudget) + "end"
 	d.rotate("000.log", large)
 	d.rotate("001.log", "other")
 	got := collectAtCapacity(t, f, nil)
 	got.check(t, 4)
-	if got.rotated != 2 || got.found != MaxFiles+2 || len(got.data) != 3 || string(got.data[1]) != "tail" || string(got.data[MaxFiles+1]) != large || string(got.data[MaxFiles+2]) != "other" {
+	if got.rotated != 2 || got.found != MaxFiles+2 || len(got.data) != 3 ||
+		string(got.data[1]) != "tail" || string(got.data[MaxFiles+1]) != large || string(got.data[MaxFiles+2]) != "other" {
 		t.Fatalf("rotated %d, found %d, data for %d files; want old tail and both complete replacements", got.rotated, got.found, len(got.data))
 	}
 	for _, group := range got.groups {
@@ -101,7 +106,7 @@ func TestOnceAtCapacityDrainsAndCollectsReplacements(t *testing.T) {
 
 func TestOnceAtCapacityWarnsBeforeCommittingLongDrain(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	tail := strings.Repeat("t", 2*passBudget) + "end"
 	d.append("000.log", tail)
 	d.rotate("000.log", "new")
@@ -116,7 +121,7 @@ func TestOnceAtCapacityTracksObservedIdentity(t *testing.T) {
 	for _, mode := range []string{"vanished", "swapped", "surviving alias", "both aliases"} {
 		t.Run(mode, func(t *testing.T) {
 			d := fullLogs(t)
-			f := d.follower(d.cursorAfter("*.log"), "*.log")
+			f := d.resumeLogs()
 			d.rotate("000.log", "observed")
 			alias := mode == "surviving alias" || mode == "both aliases"
 			if alias {
@@ -147,7 +152,7 @@ func TestOnceAtCapacityTracksObservedIdentity(t *testing.T) {
 
 func TestOnceAtCapacityBoundsEmptyRotations(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.rotate("000.log", "")
 	cursors := 0
 	got := collectAtCapacity(t, f, func(e Event) {
@@ -168,20 +173,21 @@ func TestOnceAtCapacityBoundsEmptyRotations(t *testing.T) {
 
 func TestOnceAtCapacityKeepsPendingSlot(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	restore := d.blockResume("001.log")
 	defer restore()
 	d.rotate("000.log", "new")
 	d.write("extra.log", "overflow")
 	got := collectAtCapacity(t, f, nil)
-	if !slices.Equal(got.failures, []string{d.path("001.log")}) || !slices.Equal(got.warnings, []int{1}) || len(f.pending) != 1 || len(f.files) != MaxFiles-1 || string(got.data[MaxFiles]) != "new" {
+	if !slices.Equal(got.failures, []string{d.path("001.log")}) || !slices.Equal(got.warnings, []int{1}) ||
+		len(f.pending) != 1 || len(f.files) != MaxFiles-1 || string(got.data[MaxFiles]) != "new" {
 		t.Fatalf("pending %d, open %d, errors %v, warnings %v", len(f.pending), len(f.files), got.failures, got.warnings)
 	}
 }
 
 func TestOnceAtCapacityReusesFailedDrainSlot(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.rotate("000.log", "new")
 	got := collectAtCapacity(t, f, func(e Event) {
 		if e.Kind == Found && e.File == 1 {
@@ -190,14 +196,15 @@ func TestOnceAtCapacityReusesFailedDrainSlot(t *testing.T) {
 			}
 		}
 	})
-	if !slices.Equal(got.failures, []string{d.path("000.log")}) || len(got.warnings) != 0 || string(got.data[MaxFiles+1]) != "new" {
+	if !slices.Equal(got.failures, []string{d.path("000.log")}) ||
+		len(got.warnings) != 0 || string(got.data[MaxFiles+1]) != "new" {
 		t.Fatalf("expected only the failed read and replacement, got errors %v, warnings %v", got.failures, got.warnings)
 	}
 }
 
 func TestOnceAtCapacityChecksCancellationBeforeExtraPass(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.rotate("000.log", "new")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -220,7 +227,7 @@ func TestOnceAtCapacityResumesHardLinks(t *testing.T) {
 	if err := os.Link(d.path("000.log"), d.path("alias.log")); err != nil {
 		t.Skipf("hard links unavailable: %v", err)
 	}
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.append("alias.log", "tail")
 	got := collectAtCapacity(t, f, nil)
 	got.check(t, 1)
@@ -233,7 +240,7 @@ func TestOnceAtCapacityResumesHardLinks(t *testing.T) {
 func TestOnceInterleavesReplacementWithDrain(t *testing.T) {
 	d := newLogDir(t)
 	d.write("app.log", "old")
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	tail := strings.Repeat("x", passBudget) + "end"
 	d.append("app.log", tail)
 	d.rotate("app.log", "new")
@@ -251,12 +258,45 @@ func TestOnceInterleavesReplacementWithDrain(t *testing.T) {
 
 func TestOnceAtCapacityWarnsOnceForOverflow(t *testing.T) {
 	d := fullLogs(t)
-	f := d.follower(d.cursorAfter("*.log"), "*.log")
+	f := d.resumeLogs()
 	d.append("000.log", strings.Repeat("x", passBudget)+"end")
 	d.write("extra.log", "overflow")
 	got := collectAtCapacity(t, f, nil)
 	got.check(t, 2, 1)
 	if got.found != MaxFiles || len(got.data) != 1 {
 		t.Fatal("followed more than the limit")
+	}
+}
+
+func TestOnceAtCapacityKeepsSurvivingReplacement(t *testing.T) {
+	d := fullLogs(t)
+	f := d.resumeLogs()
+	d.rotate("000.log", "gone")
+	d.rotate("001.log", "survivor")
+	got := collectAtCapacity(t, f, func(e Event) {
+		if e.Kind == Rotated && e.File == 1 {
+			d.rename("000.log", "away")
+		}
+	})
+	got.check(t, 2, 1)
+	if !slices.ContainsFunc(got.groups[0], func(p position) bool {
+		return p.Path == d.path("001.log") && p.Offset == 0
+	}) || len(got.data) != 1 || string(got.data[MaxFiles+1]) != "survivor" {
+		t.Fatal("expected the surviving replacement in the first cursor and its data in the second group")
+	}
+}
+
+func TestOnceAtCapacityBudgetPassPreservesExtraPass(t *testing.T) {
+	d := fullLogs(t)
+	f := d.resumeLogs()
+	// Only the first slot frees up before the budget runs out. Reading
+	// its replacement on the next pass must leave a pass for the second.
+	d.rotate("000.log", "first")
+	d.append("001.log", strings.Repeat("x", passBudget))
+	d.rotate("002.log", "second")
+	got := collectAtCapacity(t, f, nil)
+	got.check(t, 3, 1)
+	if len(got.groups[0]) != MaxFiles || string(got.data[MaxFiles+1]) != "first" || string(got.data[MaxFiles+2]) != "second" {
+		t.Fatal("expected both replacements across the budget boundary")
 	}
 }

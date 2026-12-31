@@ -135,7 +135,7 @@ func (f *Follower) pass(emit func(Event) error, retry bool, extraPass *bool) (pr
 	}
 	if len(skipped) > 0 && extraPass != nil {
 		afterRead := len(f.files)
-		if more || *extraPass {
+		if afterRead < beforeRead && (more || *extraPass) {
 			err = f.reconsider(send, skipped, names)
 		} else {
 			err = f.reportLimit(send)
