@@ -109,6 +109,12 @@ func startWithCredentials(t *testing.T, cfg *tls.Config, opts ...setupOption) *A
 
 func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
 	t.Helper()
+	return startBinaryIn(t, "", executable, cfg, env, opts...)
+}
+
+// Set the agent's directory without changing the test process's directory.
+func startBinaryIn(t *testing.T, cwd, executable string, cfg *tls.Config, env []string, opts ...setupOption) *Agent {
+	t.Helper()
 	ctx := caseContext(t)
 	configPath, stateDir := writeConfig(t, opts...)
 	a := &Agent{
@@ -123,6 +129,7 @@ func startBinary(t *testing.T, executable string, cfg *tls.Config, env []string,
 		args = append(args, "--dev")
 	}
 	a.cmd = exec.Command(executable, args...)
+	a.cmd.Dir = cwd
 	a.cmd.Env = env
 	a.cmd.Stderr = a.stderr
 	previous, err := readListenFile(t, filepath.Join(stateDir, "agent", "listen.json"))
