@@ -314,6 +314,8 @@ service and safe-mode setup are [planned](plan.md#remaining-machine-and-launcher
    because the command interpreter expands it in script paths. Omit
    `processes.containment` on Windows.
 3. Start in the foreground from PowerShell. Keep the session open.
+   Use an absolute drive-letter working directory if Windows scripts
+   will inherit it. Otherwise supply one in each script request's `cwd`.
 
 ```powershell
 & 'C:\RemoteAgent\remote-agent-windows-amd64.exe' serve --config 'C:\RemoteAgent\config\agent.json'

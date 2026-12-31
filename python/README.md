@@ -139,6 +139,12 @@ or interruption is a process result. An interrupted command may lack a
 recorded reason. Record the outcome before fetching output so a collection
 failure cannot hide it.
 
+For Windows scripts, set `cwd` to an absolute drive-letter path such as
+`r"C:\tests"` or inherit one from the agent. UNC and device paths can make
+`cmd.exe` switch to the Windows directory. The runner reports
+`start_failed` before launching the shell in these cases. Direct `argv`
+commands follow the selected program's rules.
+
 Check [cleanup](../docs/operations.md#unconfirmed-cleanup) separately.
 Linux cgroup cleanup can still be `unconfirmed` at completion. Read the
 process again to check progress. A released helper may remain alive.

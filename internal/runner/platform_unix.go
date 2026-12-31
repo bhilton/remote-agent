@@ -10,7 +10,7 @@ import (
 
 // shellCommand returns the command that runs a script file with the default
 // shell (ADR 0017).
-func shellCommand(scriptPath string) (*exec.Cmd, error) {
+func shellCommand(scriptPath, _ string) (*exec.Cmd, error) {
 	return exec.Command("bash", scriptPath), nil
 }
 

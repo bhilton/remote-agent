@@ -29,7 +29,17 @@ const utf8CodePage = 65001
 // is between them as it is, which is the one form that works for every
 // path. /d keeps it from first running the commands that the registry names
 // for every interpreter start, which have no place in a test.
-func shellCommand(scriptPath string) (*exec.Cmd, error) {
+func shellCommand(scriptPath, cwd string) (*exec.Cmd, error) {
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("cannot determine inherited working directory, supply an absolute drive-letter path for cwd: %w", err)
+		}
+	}
+	if !absoluteDrivePath(cwd) {
+		return nil, fmt.Errorf("Windows scripts require an absolute drive-letter working directory, got %q", cwd)
+	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return nil, fmt.Errorf("finding the command interpreter: %w", err)
@@ -37,6 +47,16 @@ func shellCommand(scriptPath string) (*exec.Cmd, error) {
 	cmd := exec.Command(filepath.Join(system, "cmd.exe"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /s /c ""` + scriptPath + `""`}
 	return cmd, nil
+}
+
+// cmd.exe can silently switch to the Windows directory for UNC and device
+// paths, even an extended local path. Check the spelling it will receive.
+func absoluteDrivePath(path string) bool {
+	if len(path) < 3 || path[1] != ':' || !os.IsPathSeparator(path[2]) {
+		return false
+	}
+	letter := path[0]
+	return 'A' <= letter && letter <= 'Z' || 'a' <= letter && letter <= 'z'
 }
 
 // prepareConsole switches the runner's console to UTF-8 and makes the
