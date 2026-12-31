@@ -34,7 +34,7 @@ from `remote-agent-linux-amd64`, `remote-agent-linux-arm64` or
 `remote-agent-windows-amd64.exe`. Stop on any failed command.
 
 ```bash
-version=0.1.5
+version=0.1.39
 repo=bhilton/remote-agent
 binary=remote-agent-linux-arm64
 wheel="remote_agent_client-$version-py3-none-any.whl"
@@ -331,9 +331,12 @@ Server 2022. Windows 10 qualification remains open.
 
 ## Verify from the controller
 
-Use the installed [Python client](../python/README.md#inspect-a-target)
-from the controller's credential directory. Substitute the assigned
-address and exact release pin. The [local trial](installation.md)
+On the controller, use the interpreter where you
+[installed the verified wheel](../python/README.md#install). Save its
+absolute path before switching to the directory containing `agent-ca.crt`,
+`client.crt` and `client.key`. Run the script below from that directory
+with the same interpreter. Substitute the assigned address and the version
+used to download the wheel, without the tag's `v`. The [local trial](installation.md)
 expects both roles on one machine and uses different credentials.
 
 ```python
@@ -342,7 +345,7 @@ from pathlib import Path
 import remote_agent
 from remote_agent import Client
 
-pin = "0.1.5"
+pin = "0.1.39"
 if remote_agent.__version__ != pin:
     raise RuntimeError("Unexpected client version")
 

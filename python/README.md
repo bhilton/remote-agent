@@ -10,19 +10,21 @@ target over mutual TLS. Start with [one command](#run-a-command), then
 
 On the controller, install the [verified wheel](../docs/operations.md#obtain-the-release-files)
 into your framework's Python 3.14 or 3.15 environment. Use the same release
-pin for the wheel and target binary. The examples use `0.1.7`. Substitute
-your pin and interpreter path.
+pin for the wheel and target binary. Run these commands from the directory
+containing the wheel. Substitute your version for `0.1.39` throughout
+and point `--python` at your existing framework interpreter. The examples
+assume a virtual environment named `.venv` in this directory.
 
 **Unix**
 
 ```sh
-uv pip install --python .venv/bin/python ./remote_agent_client-0.1.7-py3-none-any.whl
+uv pip install --python .venv/bin/python ./remote_agent_client-0.1.39-py3-none-any.whl
 ```
 
 **Windows**
 
 ```powershell
-uv pip install --python .venv\Scripts\python.exe .\remote_agent_client-0.1.7-py3-none-any.whl
+uv pip install --python .venv\Scripts\python.exe .\remote_agent_client-0.1.39-py3-none-any.whl
 ```
 
 The wheel includes type information. [Deploy the target binary](../docs/operations.md)
@@ -50,7 +52,9 @@ before starting work. It can change between requests.
 Run this script with the interpreter above from the directory containing
 your controller credentials. It assumes the [dedicated Ubuntu account](../docs/operations.md#dedicated-account)
 on an ARM64 target. Replace the address, release pin and expected profile
-for your deployment. For Windows, expect `windows`, `amd64` and `job_object`,
+for your deployment. For a root service, adjust the user and elevation
+checks. For persistent state, also use the assigned boot mode and its
+separate state directory. For Windows, expect `windows`, `amd64` and `job_object`,
 use the assigned Windows account and state path, and use `@echo ready`
 to suppress command echo.
 
@@ -63,7 +67,7 @@ from pathlib import Path
 import remote_agent
 from remote_agent import CapturedOutput, Client, StartRequest, new_request_id
 
-pin = "0.1.7"
+pin = "0.1.39"
 if remote_agent.__version__ != pin:
     raise RuntimeError(f"Expected client {pin}, found {remote_agent.__version__}")
 
@@ -124,8 +128,9 @@ Windows normally uses CRLF line endings. If the wait returns with
 unfinished work, use `agent.processes.get(process.id)` or wait again within
 your budget. The command can continue after the script exits.
 
-`require_version` compares strings exactly without another request. A
-`VersionMismatchError` exposes `expected` and `actual`. The framework decides
+The script checks the installed wheel before connecting. After inspection,
+`require_version` checks for an exact match against the pin without another
+request. A `VersionMismatchError` exposes `expected` and `actual`. The framework decides
 when to check. On mismatch, withhold new work and keep inspection, process
 lookup, stop requests and evidence reads available for
 [diagnosis](../docs/adr/0054-python-client.md#version-checks-and-recovery).

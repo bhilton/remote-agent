@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-7b](#documentation-review). Walk through deployment as
-an operator and client integration as a framework developer.
+**Next** — [DOC-7c](#documentation-review). Walk through development
+and maintenance tasks as a contributor and a maintainer.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -421,7 +421,7 @@ and use the guides, contracts and supporting evidence.
   guides, six new experiment reports and one framework review consolidated
   in DOC-6d.1. All 138 serve a distinct purpose, including the `CLAUDE.md`
   alias and tool-specific instructions.
-- [ ] **DOC-7b** Follow the operator and framework developer guides from
+- [x] **DOC-7b** Follow the operator and framework developer guides from
   the [README](../README.md) through deployment and client integration.
 - [ ] **DOC-7c** Walk through development and maintenance tasks as a
   contributor and a maintainer.

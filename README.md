@@ -68,9 +68,11 @@ Use the client directly to [run a command](python/README.md#run-a-command),
 [upload files](python/README.md#upload-a-file) and
 [resume downloads](python/README.md#resume-a-file-download).
 
-The [example controller](examples/controller/README.md) adds orchestration,
-recovery and evidence collection. The [workload example](examples/workload/README.md#run-through-an-agent)
-shows how a framework can monitor an asynchronous workload through the agent.
+For direct integration, the published wheel needs no source checkout.
+The [example controller CLI](examples/controller/README.md) runs in the
+repository's uv workspace and adds orchestration, recovery and evidence
+collection. The [workload example](examples/workload/README.md) shows
+how to monitor an asynchronous workload locally or through an agent.
 
 ## Platforms and releases
 
