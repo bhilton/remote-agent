@@ -131,6 +131,10 @@ func (f *Follower) checkName(send func(Event) error, file *followed, names map[s
 	return nil
 }
 
+func (f *Follower) atCapacity() bool {
+	return len(f.files)+len(f.pending) >= MaxFiles
+}
+
 // discover starts to follow new files. Discard known names before sorting
 // so an ordinary quiet pass has nothing left to sort.
 func (f *Follower) discover(send func(Event) error, names map[string]files.Identity) ([]string, error) {
@@ -145,7 +149,7 @@ func (f *Follower) discover(send func(Event) error, names map[string]files.Ident
 			// A second name of a file that is followed already.
 			continue
 		}
-		if len(f.files)+len(f.pending) >= MaxFiles {
+		if f.atCapacity() {
 			return paths[i:], nil
 		}
 		if err := f.start(send, path); err != nil {
@@ -172,7 +176,7 @@ func (f *Follower) reconsider(send func(Event) error, paths []string, names map[
 		if f.holds(id) {
 			continue
 		}
-		if len(f.files)+len(f.pending) >= MaxFiles {
+		if f.atCapacity() {
 			limited = true
 			break
 		}
