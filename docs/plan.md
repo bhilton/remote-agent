@@ -353,6 +353,8 @@ wheel for the consumer and [example controller](../examples/controller/README.md
   evidence and Q87.5a.2b.2 isolates ordered callbacks from supervision.
   Both collection modes [recheck delayed cgroup cleanup](experiments/2026-12-workload-supervision.md#framework-cleanup-reconciliation)
   on the same process (PROC-2, PROC-6, PROC-11, QA-1).
+  Separate [nested timeout trials](experiments/2026-12-nested-timeouts.md)
+  investigate operation cleanup and sibling isolation (PROC-5, PROC-6, PROC-11).
   Q87.5a.2c simulates [planned disconnects](workload-events.md#planned-disconnects)
   with real acknowledgment writes (Q100, ADR 0056).
 - Q87.6a verifies operation coverage, concurrency and worker isolation.
