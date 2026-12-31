@@ -909,7 +909,7 @@ On Linux and macOS, `make integration` runs the installed-wheel test alone.
 For verbose results in a POSIX shell, run both checks directly.
 
 ```sh
-go test -run '^TestPythonOperationCoverage$' ./acceptance
+go test -count=1 -v -run '^TestPythonOperationCoverage$' ./acceptance &&
 PYTHON_CLIENT_INTEGRATION=1 go test -count=1 -v -run '^TestPythonClient$' ./acceptance
 ```
 
@@ -917,23 +917,27 @@ In PowerShell, restore the previous setting after the test so ordinary
 Go runs keep their usual coverage.
 
 ```powershell
-go test -run '^TestPythonOperationCoverage$' ./acceptance
 $previous = $env:PYTHON_CLIENT_INTEGRATION
 try {
+    go test -count=1 -v -run '^TestPythonOperationCoverage$' ./acceptance
+    if ($LASTEXITCODE -ne 0) { throw 'Operation coverage check failed' }
     $env:PYTHON_CLIENT_INTEGRATION = '1'
     go test -count=1 -v -run '^TestPythonClient$' ./acceptance
+    if ($LASTEXITCODE -ne 0) { throw 'Installed-wheel test failed' }
 } finally {
     $env:PYTHON_CLIENT_INTEGRATION = $previous
 }
 ```
 
-Verify that `TestPythonClient` and its `consumer`, `controller`, `workload`
-and `workload-restart` subtests all pass. Without the environment setting
-the test skips and Go can still report success.
+Check both tests for `PASS`. Under `TestPythonClient`, confirm passes for
+`consumer`, `controller`, `workload`, `workload/failures` and `workload-restart`.
+Without the environment setting the integration test skips and Go can
+still report success.
 
 [`TestPythonOperationCoverage`](../acceptance/python_client_test.go)
-compares the declared mapping of public calls and [consumer](tests/consumer.py)
-scenarios with the OpenAPI operation IDs. To verify behavior,
+checks that OpenAPI operation IDs match the entries in a Go table and
+that each entry names client calls and scenarios. It does not run those
+scenarios. To verify behavior,
 `TestPythonClient` installs the wheel outside the checkout, type-checks
 the consumer and runs the consumer and both examples against real agents
 with that wheel. Use `-count=1` because Go's test cache misses Python changes.

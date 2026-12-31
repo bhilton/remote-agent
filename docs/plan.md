@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-7c](#documentation-review). Walk through development
-and maintenance tasks as a contributor and a maintainer.
+**Next** — [DOC-7d](#documentation-review). Check rendered diagrams,
+examples and consistency across guides.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -423,7 +423,7 @@ and use the guides, contracts and supporting evidence.
   alias and tool-specific instructions.
 - [x] **DOC-7b** Follow the operator and framework developer guides from
   the [README](../README.md) through deployment and client integration.
-- [ ] **DOC-7c** Walk through development and maintenance tasks as a
+- [x] **DOC-7c** Walk through development and maintenance tasks as a
   contributor and a maintainer.
 - [ ] **DOC-7d** Render diagrams, verify examples from their stated starting
   points and recheck links, anchors and consistency across guides.

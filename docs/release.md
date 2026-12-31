@@ -125,11 +125,25 @@ Automatic publication accepts only stable v0 and v1 tags. A v2 release
 requires a Go module path change. Pull requests qualify temporary
 release candidates and never publish.
 
-Verify **Publish qualified release** separately. The required `check`
-can pass even if publication later fails. Confirm that the tag points
-to the pushed commit and that the six published files match the qualified
-candidate. Keep immutable releases enabled so neither the tag nor the
-assets can be replaced.
+### Verify publication
+
+Check **Publish qualified release** in the push run for the intended
+commit. The required `check` can pass even if publication later fails.
+Keep immutable releases enabled so the tag and assets cannot be replaced.
+
+1. In **Check producer outputs**, record `VERSION`, `REVISION`,
+   `ARTIFACT_ID` and `DIGEST`. The artifact ID identifies the qualified
+   candidate even across job retries. `DIGEST` is the SHA-256 of the
+   candidate's `SHA256SUMS` file. The artifact archive has a separate digest.
+2. Confirm that `REVISION` is the pushed commit and that tag `v<VERSION>`
+   points to it. Check that the release is published and immutable.
+   Download its assets into an empty directory and confirm the
+   [six expected filenames](#check-the-result) for that version.
+3. In that directory, compare the SHA-256 of `SHA256SUMS` with `DIGEST`.
+   Only if they match, check the other five files against the list.
+   On Linux use `sha256sum SHA256SUMS` then `sha256sum -c SHA256SUMS`.
+   On macOS use `shasum -a 256 SHA256SUMS` then `shasum -a 256 -c SHA256SUMS`.
+   Confirm the manifest version and revision match the producer outputs.
 
 ### Interrupted publication
 
@@ -137,13 +151,9 @@ A failed write may have taken effect. Inspect the exact version's tag,
 release and any draft before retrying. The publisher refuses to reuse
 an existing tag. Never delete or move a reserved tag.
 
-Use the original run's **Check producer outputs** step to identify
-`ARTIFACT_ID`, `REVISION`, `VERSION` and `DIGEST`. If a tag exists,
-verify that it names `v<VERSION>` and points to `REVISION`. To verify a
-candidate, compare the SHA-256 of `SHA256SUMS` with `DIGEST`, then check
-the other five files against that list. The artifact archive
-has a separate digest. Never substitute rebuilt files for the original
-qualified candidate under a reserved tag.
+Use the [original producer outputs and verification steps](#verify-publication)
+to check any existing tag, candidate or published files. Never substitute
+rebuilt files for the original qualified candidate under a reserved tag.
 
 | Observed state | Action |
 | --- | --- |

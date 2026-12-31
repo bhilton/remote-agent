@@ -9,12 +9,14 @@ starts. Disposable test installations can use development formats.
 ## Before the first deployment
 
 1. Select the immutable controller pin and its exact source revision.
-   Build from a clean checkout with version and VCS information. Keep
-   that producer fixed while reviewing the fixture changes separately.
+   Use the [verified release files](release.md#verify-publication) and
+   a clean checkout of that revision. Keep the producer fixed while
+   reviewing fixture changes separately.
 2. Generate [process records](../acceptance/testdata/processes/README.md)
-   with the candidate binary and
-   [Unix and Windows cursors](../internal/follow/testdata/compatibility/README.md)
-   with the encoder from the same revision. Use fresh directories named
+   with the qualified native agent on a matching Linux or Windows host.
+   On Linux, give a private copy execute permission if needed.
+   Generate [Unix and Windows cursors](../internal/follow/testdata/compatibility/README.md)
+   with the encoder built from the same revision. Use fresh directories named
    for the release. Keep original bytes and independent expectations.
 3. Review both sets against the selected version and revision. Check the
    requests, replay behavior, outcomes, output, file identities, offsets
