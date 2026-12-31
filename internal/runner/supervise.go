@@ -17,10 +17,8 @@ const (
 	// treePollInterval is how often the runner looks whether a process tree
 	// that it is stopping has gone.
 	treePollInterval = 20 * time.Millisecond
-	// killWait is how long the runner waits for a process tree to go after
-	// it was killed. A killed process is gone within moments, unless the
-	// operating system cannot end it; the runner must not wait for that
-	// without end.
+	// killWait bounds the wait after requesting force because the OS
+	// may fail to end the tree.
 	killWait = 10 * time.Second
 )
 
@@ -68,17 +66,10 @@ func (r *run) supervise(cmd *exec.Cmd, tree processTree) process.Event {
 	}
 }
 
-// afterExit deals with a command that ended by itself: whatever it left
-// running is stopped, unless the request says to keep it (ADR 0018). The
-// process is finished once that is done.
-//
-// From here on the runner looks neither for a stop request nor at the
-// deadline, on purpose (ADR 0031). Both are about the command, which has
-// ended. The leftover processes have been asked to end and are killed when
-// the grace period that began at the exit is over, which is never later
-// than a stop that came now would kill them, and a stop cannot shorten a
-// grace period. A stop request that arrives now is reported by whoever
-// reads the process, from the request itself.
+// afterExit attempts cleanup unless the request keeps leftovers (ADR 0018).
+// The command has ended, so neither its deadline nor a late stop changes
+// the grace period that begins at exit. Readers still report a late stop
+// from the request itself (ADR 0031).
 func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree processTree) process.Event {
 	leftover := 0
 	if !r.request.KeepsLeftovers() {
@@ -94,8 +85,8 @@ func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree processTree) process.Eve
 	return event
 }
 
-// stopLeftovers stops the processes that are left of the tree after the
-// command has exited, and returns how many there were.
+// stopLeftovers returns the best-effort count that triggered cleanup.
+// Processes can exit on their own and force can fail (ADR 0031).
 func (r *run) stopLeftovers(tree processTree) int {
 	leftover := tree.count()
 	if leftover == 0 {
@@ -112,9 +103,8 @@ func (r *run) stopLeftovers(tree processTree) int {
 	return leftover
 }
 
-// stop stops the process because of reason: a graceful request to the whole
-// tree first, and when the grace period has passed, a forced end of whatever
-// is left (ADR 0014). A grace period of zero skips the request.
+// stop requests a graceful end of the tree and escalates at grace expiry
+// (ADR 0014). A grace period of zero skips the graceful request.
 func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree processTree) process.Event {
 	r.record(process.Stopping(requestedAt, reason))
 	waitReceived, gone := false, false
@@ -152,8 +142,8 @@ func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <
 	return process.Stopped(now(), reason, code)
 }
 
-// collect waits for a killed command to be reported as ended, which is also
-// what takes it out of the process table on Unix.
+// collect waits for the command's status after requesting force.
+// Waiting also reaps the command on Unix.
 func (r *run) collect(exited <-chan exit) bool {
 	timeout := time.NewTimer(killWait)
 	defer timeout.Stop()
@@ -183,7 +173,7 @@ func (r *run) requestStop(tree processTree) {
 	}
 }
 
-// kill ends what is left of the tree by force and waits until it is gone.
+// kill requests force and waits up to killWait for the tree to drain.
 func (r *run) kill(tree processTree) {
 	if err := tree.kill(); err != nil {
 		fmt.Fprintf(r.log, "runner: killing the process tree: %v\n", err)

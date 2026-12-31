@@ -50,8 +50,8 @@ A grace period of zero skips the graceful request. After force the runner
 waits up to ten seconds for the tree to drain. If the command's wait
 result is still outstanding, it allows another ten seconds to collect it.
 
-**The record.** The runner records when it began to stop the process and
-why, whether it had to kill, and the end. Preserve the exit code when
+**The record.** The runner records the stop reason and time, any decision
+to escalate and the final outcome. Preserve the exit code when
 the runner can attribute it to the command as described below.
 [ADR 0031](0031-stop-deadline-and-leftover-contract.md) says how a client
 sees this.
@@ -104,9 +104,9 @@ machine, where every process is in a job object that nothing may leave:
   that a request asks to keep.
 
 ## Consequences
-- The process record says whether the process stopped within the grace period
-  or had to be killed.
-- Many programs ignore one or both Windows requests and will always be killed
+- The runner records escalation before force so [recovery](0052-linux-cgroup-recovery.md)
+  can skip a second grace period. The event cannot establish cause of exit.
+- Programs that ignore both Windows requests can require escalation
   after the grace period.
 - On Windows, a batch script can continue after the program handling
   the break event exits. Use zero grace for immediate force or `argv`

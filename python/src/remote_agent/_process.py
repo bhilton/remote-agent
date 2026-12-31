@@ -33,7 +33,12 @@ class InvalidOutput:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Stop:
-    """A stop request can be recorded even for an ordinary exit."""
+    """A stop can be recorded even for an ordinary exit.
+
+    `forced` reports whether the runner recorded escalation, including
+    during leftover cleanup. Recording precedes the OS call and can fail.
+    Neither value establishes how a process exited or that the tree is gone.
+    """
 
     reason: str
     requested_at: str
@@ -42,7 +47,12 @@ class Stop:
 
 @dataclass(frozen=True, slots=True, kw_only=True, repr=False)
 class Process:
-    """One process observation. Completion alone does not establish cleanup."""
+    """One process observation. Completion alone does not establish cleanup.
+
+    `leftover_children_stopped` is the runner's best-effort count before
+    cleanup after ordinary exit. It is zero unless `outcome` is `exited`
+    and `leftover_children` is `stop`.
+    """
 
     id: str
     request_id: str | None

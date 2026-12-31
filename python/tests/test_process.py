@@ -28,7 +28,7 @@ _STOP = {"reason": "client", "requested_at": _NOW, "forced": False}
 
 
 def test_snapshot() -> None:
-    """A late stop and unresolved cleanup leave the exit status intact."""
+    """Escalation during leftover cleanup preserves the command's exit code."""
     argv = ["run", "", "private"]
     labels = {"private": "value"}
     reply = {
@@ -43,7 +43,8 @@ def test_snapshot() -> None:
         "outcome": "exited",
         "exit_code": 2**32 - 1,
         "cleanup": "unconfirmed",
-        "stop": {**_STOP, "extra": True},
+        "stop": {**_STOP, "forced": True, "extra": True},
+        "leftover_children_stopped": 2,
         "extra": 1,
     }
     result = decode_process(reply, include_output=False)
@@ -51,7 +52,8 @@ def test_snapshot() -> None:
     labels.clear()
     assert result.argv == ("run", "", "private")
     assert result.labels == {"private": "value"}
-    assert result.stop and result.stop.reason == "client" and not result.stop.forced
+    assert result.stop and result.stop.reason == "client" and result.stop.forced
+    assert result.leftover_children_stopped == 2
     assert result.outcome == "exited" and result.exit_code == 2**32 - 1
     assert result.cleanup == "unconfirmed"
     assert result.timeout_seconds == 5 and result.cwd == "/work"

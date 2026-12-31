@@ -145,6 +145,12 @@ For Windows scripts, set `cwd` to an absolute drive-letter path such as
 `start_failed` before launching the shell in these cases. Direct `argv`
 commands follow the selected program's rules.
 
+A late stop can leave `process.outcome == "exited"` and the command's
+own exit code intact even with `process.stop.forced` true. That flag
+reports recorded runner escalation. `process.leftover_children_stopped`
+estimates how many tracked processes remained before ordinary-exit
+cleanup. Neither proves termination ([reporting errata](../docs/api.md#3-wait-by-process-id)).
+
 Check [cleanup](../docs/operations.md#unconfirmed-cleanup) separately.
 Linux cgroup cleanup can still be `unconfirmed` at completion. Read the
 process again to check progress. A released helper may remain alive.

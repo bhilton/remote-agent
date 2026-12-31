@@ -59,8 +59,8 @@ type Request struct {
 	// Zero means no deadline.
 	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
 	// GraceSeconds is how long the process gets to end after a graceful stop
-	// request, before it is killed. Nil means DefaultGraceSeconds; zero means
-	// no graceful request.
+	// request before the runner escalates. Nil means DefaultGraceSeconds.
+	// Zero skips the graceful request.
 	GraceSeconds *int64 `json:"grace_seconds,omitempty"`
 	// LeftoverChildren is LeftoverKeep, or empty for the default,
 	// LeftoverStop.

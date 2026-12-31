@@ -45,6 +45,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   command's own exit code even if children require force. Omit the code
   when the runner forced the command to end or cannot distinguish its
   status from that forced exit ([ADR 0014](adr/0014-stopping-a-process.md)).
+  Interpret `stop.forced` as recorded runner escalation and
+  `leftover_children_stopped` as a best-effort count before ordinary-exit
+  cleanup. Neither proves termination ([ADR 0031](adr/0031-stop-deadline-and-leftover-contract.md#published-contract-errata)).
 - **PROC-7** On Windows, the agent must be able to run elevated in a logged-in
   user's interactive desktop session so that the processes it starts can show
   a GUI. An optional launcher provides this

@@ -168,8 +168,8 @@ func TestLoadFollowsAStopBeforeTheStart(t *testing.T) {
 	}
 }
 
-// Leftover processes that were stopped are counted in the record of the
-// end. Stopping them is no stop of the process: it had already ended.
+// The final record carries the count from before cleanup. Cleanup alone
+// creates no stop because the command already exited.
 func TestLoadCountsStoppedLeftovers(t *testing.T) {
 	_, dir := created(t, Request{Argv: []string{"prog"}})
 	exited := Exited(finishedAt, 4)
