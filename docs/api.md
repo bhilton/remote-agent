@@ -193,8 +193,11 @@ Check for a `found` event for each required log. A wildcard can silently
 match nothing if the agent cannot list a directory.
 Resume with the cursor and omit `start` and `once`. Repeating `start=end`
 could skip intervening writes. Use patterns that include rotated names.
-Record gaps reported by `lost`, `truncated` or `error` events. Polling
-can miss transient files and some rewrites. See
+An error with a path and no file number can occur before a saved file
+is reopened. Keep the new cursor with the batch so that progress on
+other files survives a retry. Pending positions count toward the
+256-file limit. Review `lost`, `truncated` and `error` events for possible
+gaps. Polling can miss transient files and some rewrites. See
 [observation limits](adr/0033-following-files.md).
 
 ## Planned interfaces

@@ -96,6 +96,33 @@ drained after rotation or removal cannot be read, the agent gives it up
 and drops it from the cursor. Otherwise an unreadable file could occupy
 a slot indefinitely after its name has passed to another file.
 
+**Temporary failures on resume.** If a saved identity is still visible
+but the agent cannot open or inspect it or read its trailing bytes, keep
+the position pending. Report an `error` with the logical path and no
+file number once per ongoing problem in this response. Issue `found` only
+after recovery, with the usual checks for truncation and changed content.
+A failure to read the saved bytes does not establish that they changed.
+
+Include pending positions in each version 1 cursor alongside progress on
+other files. Each reserves its identity and one of the 256 slots without
+holding a handle. An alias cannot restart that file at zero. Track the
+latest matching name even between retries. If only that name changes,
+send a cursor without repeating the error. During a rename gap keep
+that name in the cursor so a reconnect searches the right directory
+and checks the right name for a replacement. A remembered location
+outside the pattern only helps the current request avoid repeated
+directory searches.
+
+Continuous follow retries at the polling interval, even when other logs
+are busy. A one-shot request need not wait for access to return. Commit
+its cursor with the batch because retrying an older cursor can duplicate
+[progress on other logs](../experiments/2026-12-follow-reopen.md).
+When a replacement takes the name and the old identity has no matching
+name, attempt to drain it immediately. The replacement could disappear
+before the next retry. If the old file still cannot be read, report the
+abandonment as a distinct path error and release the position. A vacant
+name alone does not justify abandoning an unreadable file.
+
 **The response is frames.** The content type is
 `application/vnd.remote-agent.follow`. A frame is one line of JSON. A frame
 with the event `data` is followed by exactly `len` raw bytes of the file.

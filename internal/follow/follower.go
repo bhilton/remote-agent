@@ -11,8 +11,8 @@ import (
 const (
 	// MaxPatterns is how many patterns one Follower takes.
 	MaxPatterns = 64
-	// MaxFiles is how many files one Follower follows at a time. Each one
-	// is an open file and a part of every cursor.
+	// MaxFiles is how many files one Follower follows at a time. This
+	// includes positions still waiting to reopen their files.
 	MaxFiles = 256
 	// chunkSize is the most bytes one Data event carries.
 	chunkSize = 64 << 10
@@ -26,9 +26,7 @@ const (
 // use by several goroutines.
 type Follower struct {
 	patterns []string
-	// resume holds the positions of the cursor until the first pass has
-	// looked for their files.
-	resume []position
+	pending  []pending
 	// files are the files that are followed, in the order they were found.
 	files []*followed
 	// number is the number of the file found last.
@@ -89,7 +87,12 @@ func New(patterns []string, cursor string) (*Follower, error) {
 		}
 		// A position whose name no pattern matches belongs to another
 		// request. It is not followed here.
-		f.resume = slices.DeleteFunc(positions, func(p position) bool { return !f.matches(p.Path) })
+		for _, p := range positions {
+			id, _ := files.ParseIdentity(p.Identity) // Checked by decodeCursor.
+			if f.matches(p.Path) && !f.holds(id) {
+				f.pending = append(f.pending, pending{position: p, id: id})
+			}
+		}
 	}
 	return f, nil
 }
@@ -108,11 +111,16 @@ func (f *Follower) Close() {
 // caller runs the next pass at once. An error of emit ends the pass and is
 // returned.
 func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error) {
+	return f.pass(emit, true)
+}
+
+func (f *Follower) pass(emit func(Event) error, retry bool) (progress, more bool, err error) {
 	send := func(event Event) error {
 		progress = true
 		return emit(event)
 	}
-	if err := f.look(send); err != nil {
+	renamed, err := f.look(send, retry)
+	if err != nil {
 		return progress, false, err
 	}
 	beforeRead := len(f.files)
@@ -121,7 +129,7 @@ func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error)
 	}
 	// A failed drain can drop a file without a new event when its
 	// read error has already been reported. Send the new position set.
-	if progress || len(f.files) < beforeRead {
+	if progress || renamed || len(f.files) < beforeRead {
 		err = send(Event{Kind: Cursor, Cursor: f.Cursor()})
 	}
 	return progress, more, err
@@ -130,10 +138,10 @@ func (f *Follower) Pass(emit func(Event) error) (progress, more bool, err error)
 // Cursor returns the text from which a later Follower goes on after
 // everything this one has emitted.
 func (f *Follower) Cursor() string {
-	positions := make([]position, 0, len(f.resume)+len(f.files))
-	// Before the first pass the Follower stands where its own cursor
-	// stood.
-	positions = append(positions, f.resume...)
+	positions := make([]position, 0, len(f.pending)+len(f.files))
+	for _, p := range f.pending {
+		positions = append(positions, p.position)
+	}
 	for _, file := range f.files {
 		positions = append(positions, file.position())
 	}
@@ -186,9 +194,10 @@ func hasWildcard(pattern string) bool {
 	return strings.ContainsAny(pattern, wildcards)
 }
 
-// holds reports whether a followed file has the identity.
+// holds reports whether the identity already has a cursor position.
 func (f *Follower) holds(id files.Identity) bool {
-	return slices.ContainsFunc(f.files, func(file *followed) bool { return file.id == id })
+	return slices.ContainsFunc(f.files, func(file *followed) bool { return file.id == id }) ||
+		slices.ContainsFunc(f.pending, func(p pending) bool { return p.id == id })
 }
 
 // report emits a Problem for the path unless the same was reported last.

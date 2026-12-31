@@ -759,6 +759,13 @@ give final offsets. Review `LogLost`, `LogTruncated` and `LogError` for
 gaps. After a numbered error, reading may resume or the file may be
 retired silently.
 
+A `LogError` with a path and no file number can mean that the agent
+found a saved file but could not reopen it or verify its previous bytes.
+Keep the batch cursor even for a one-shot collection. It can retain that
+position while other logs advance. Continuous following retries. If the
+old file is unreadable when a replacement takes its name and no other
+name matches, the agent reports abandonment and drops the old position.
+
 The decoder limits each group to 65,536 frames, 16 MiB of JSON headers
 (4 MiB per line) and strictly less than 1 MiB plus 64 KiB of payload
 (64 KiB per frame). These limits include skipped frames and apply across
