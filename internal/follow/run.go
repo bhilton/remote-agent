@@ -41,13 +41,17 @@ func (f *Follower) Run(ctx context.Context, opts RunOptions, emit func(Event) er
 		}
 		return sendCursor()
 	}
+	var extraPass *bool
+	if opts.Once {
+		extraPass = new(true)
+	}
 	var nextRetry time.Time
 	for {
 		retry := len(f.pending) > 0 && !time.Now().Before(nextRetry)
 		if retry {
 			nextRetry = time.Now().Add(opts.Interval)
 		}
-		progress, more, err := f.pass(emit, retry)
+		progress, more, err := f.runPass(emit, retry, extraPass)
 		if err != nil {
 			return err
 		}
