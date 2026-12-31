@@ -120,7 +120,8 @@ type StartRequest struct {
 	// Cwd is the working directory, as an absolute path on the agent's
 	// machine. Empty means the agent's own working directory. On Unix a
 	// supplied Cwd determines the initial PWD unless Env sets it explicitly,
-	// even to an empty string.
+	// even to an empty string. Windows scripts require an absolute
+	// drive-letter path, including when inherited, or finish with start_failed.
 	Cwd string `json:"cwd,omitempty"`
 	// Env is added to the agent's environment for this process. A PATH in
 	// it is what the process runs with and what the shell of a Script

@@ -66,7 +66,7 @@ func launchDefault(cmd *exec.Cmd, _ *run) (processTree, error) {
 func command(dir process.Dir, request *process.RequestRecord) (*exec.Cmd, error) {
 	switch {
 	case request.ScriptFile != "":
-		return shellCommand(dir.ScriptFile(request.ScriptFile))
+		return shellCommand(dir.ScriptFile(request.ScriptFile), request.Cwd)
 	case len(request.Argv) > 0:
 		return exec.Command(request.Argv[0], request.Argv[1:]...), nil
 	}

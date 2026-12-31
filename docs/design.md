@@ -58,7 +58,8 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   ([ADR 0016](adr/0016-waiting-for-completion.md)).
 - **PROC-10** A command may be given as shell text of any length, including
   redirection and pipes. The agent must pass it to the operating system's
-  shell unparsed, by way of a script file
+  shell unparsed, by way of a script file. Windows scripts require an
+  absolute drive-letter working directory, whether supplied or inherited
   ([ADR 0017](adr/0017-commands-as-script-or-argument-list.md)).
 - **PROC-11** When a command exits, processes it started that are still
   running within the containment boundary of PROC-5 must be stopped by

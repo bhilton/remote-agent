@@ -42,3 +42,20 @@ accepts UNC current directories. The fallback occurs in the system
 command interpreter selected for scripts by [ADR 0017](../adr/0017-commands-as-script-or-argument-list.md).
 The experiment covers ordinary UNC paths on the two hosted images.
 It does not establish behavior on Windows 10 or with other interpreters.
+
+## Extended paths
+
+The [path comparison](https://github.com/bhilton/remote-agent/actions/runs/52867737415)
+used the same marker and commands on both images. All eight spellings
+were accessible before launch. The native program found the marker in
+all 32 launches. Of the 32 batch launches, only the four ordinary drive
+paths found it. The remaining 28 ran in the Windows directory and exited
+zero, both through the agent and outside it.
+
+| Path spelling | Batch script |
+| --- | --- |
+| Ordinary drive path | Marker found |
+| Extended drive (`\\?\C:\`) or device drive (`\\.\C:\`) | Marker absent |
+| Volume GUID (`\\?\Volume{…}\`) | Marker absent |
+| UNC with backslashes or forward slashes | Marker absent |
+| Extended UNC (`\\?\UNC\`) or device UNC (`\\.\UNC\`) | Marker absent |

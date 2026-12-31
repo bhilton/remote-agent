@@ -32,6 +32,13 @@ A client can ask to wait and include captured output (ADR 0043). These
 query options affect only the answer and are excluded from the comparison
 on a repeat.
 
+A Windows script whose working directory the shell cannot honor is a
+launch failure ([ADR 0017](0017-commands-as-script-or-argument-list.md)).
+The runner checks the effective directory after acceptance. No command
+starts and no exit code is recorded. Keeping this check out of request
+normalization lets a repeat recover the original process even when the
+agent's working directory has changed.
+
 **Repeating.** A request may carry a `request_id` chosen by the client.
 New starts require a complete request index, a matching serving instance
 ([ADR 0053](0053-serving-instance-identity.md)) and available containment
