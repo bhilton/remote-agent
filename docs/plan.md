@@ -244,7 +244,9 @@ DOC-4a covers [command supervision and recovery](architecture.md).
 DOC-4b covers [HTTP integration](api.md).
 DOC-5a covers [development and testing](../README.md#development).
 DOC-5b covers [dependency review](dependencies.md) and [releases](release.md).
-Next, review coding-agent guidance in [DOC-5c](#documentation-review).
+DOC-5c covers [coding-agent guidance](../AGENTS.md) and the shared
+[development workflow](development-workflow.md).
+Next, review requirements and history in [DOC-6](#documentation-review).
 The Windows 10 checks in the [combined workflow](#verify-the-combined-workflow)
 remain open. M7.19 completed the traversal experiment. M7.20 remains
 on hold pending target validation. The [review tracker](framework-api-review.md) records
@@ -726,7 +728,7 @@ Check references before moving or removing material.
   [historical fixtures](state-compatibility.md).
 - [x] **DOC-5b — Maintenance.** Verify dependency review and release
   procedures against the scripts and hosted workflows.
-- [ ] **DOC-5c — Coding agents.** Review agent instructions and skills
+- [x] **DOC-5c — Coding agents.** Review agent instructions and skills
   against the development workflow and project conventions.
 - [ ] **DOC-6 — Requirements and history.** Consolidate status summaries,
   reconcile open questions and retire resolved checklists. Preserve
