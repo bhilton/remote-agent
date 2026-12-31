@@ -204,15 +204,18 @@ the stop reason, exit evidence, escalation and cleanup independently.
 For trusted plugins, start with the SDK propagating an abnormal
 `workload exec` exit as a fatal error. That is cooperative. A plugin can
 ignore the error, and on Linux losing the creator of a cgroup does not
-terminate its members. If independent enforcement is required, first
-test whether `workload run` can own the operation boundary and verify
-its drain. Avoid giving plugins agent credentials for this purpose.
+terminate its members. In the [nested timeout trials](experiments/2026-12-nested-timeouts.md)
+the parent could drain a group it held from before launch. The plugin
+requested recovery and an observer gated continuation. Require a
+separate enforcement test before relying on that gate with plugins
+that can ignore failures. Keep agent credentials out of plugins.
 
 Compare the Go implementations before extracting a shared package.
 Candidates include placement, signaling, forced termination and drain
 verification. Keep agent recovery records, deadlines and verdict policy
-with their owners. Test console sharing on Windows because a console-wide
-break can reach sibling operations. Include tools that delegate work to
+with their owners. On Windows a shared-console break reached the sibling
+in all six trials. Private consoles also isolated tools from the outer
+break, so test cancellation forwarding. Include tools that delegate work to
 an external service when defining what containment can cover.
 
 ## Framework and scheduler
