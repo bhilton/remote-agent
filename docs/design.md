@@ -70,7 +70,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   running within the containment boundary of PROC-5 must be stopped by
   default. Children outside a tracked process group escape cleanup and
   counting. The client may ask per process to keep leftovers on normal exit
-  ([ADR 0018](adr/0018-leftover-child-processes.md)).
+  ([ADR 0018](adr/0018-leftover-child-processes.md)). On Windows with
+  the default `stop` policy, losing the runner must trigger termination
+  of processes already assigned to its job ([ADR 0014](adr/0014-stopping-a-process.md)).
 - **PROC-12** A client must be able to run a short command and get its
   outcome and its captured output in one request. The command is tracked
   like every other (PROC-2). Start and lookup share the response options in
@@ -684,7 +686,7 @@ behind Q56 through Q69.
   not qualify individual installations (PROC-5, PROC-6, PROC-11).
 - **Q52 — Windows stop and boot identity.** Extend Windows Server evidence
   to Windows 10 hardware. Check [stopping GUI programs](adr/0014-stopping-a-process.md)
-  in a desktop session, [boot time](adr/0023-boot-identity-and-boot-mode.md)
+  in a desktop session, job termination on runner loss and [boot time](adr/0023-boot-identity-and-boot-mode.md)
   under a standard account, hibernation and fast startup (M7, Q47).
 - **Q54 — Windows log rotation.** On Windows 10, does a removed file
   retain its name until the agent closes its handle? That could delay

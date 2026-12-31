@@ -241,7 +241,7 @@ func TestStopWithDelayedWindowsWait(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	job, err := newTree(cmd)
+	job, err := newTree(cmd, false)
 	if err != nil {
 		t.Fatal(err)
 	}

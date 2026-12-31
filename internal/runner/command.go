@@ -42,12 +42,12 @@ func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
 	return cmd, tree, err
 }
 
-func launchDefault(cmd *exec.Cmd, _ *run) (processTree, error) {
+func launchDefault(cmd *exec.Cmd, r *run) (processTree, error) {
 	prepareTree(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	tree, err := newTree(cmd)
+	tree, err := newTree(cmd, r.request.KeepsLeftovers())
 	if err != nil {
 		return nil, fmt.Errorf("the command was started but could not be tracked: %w", err)
 	}

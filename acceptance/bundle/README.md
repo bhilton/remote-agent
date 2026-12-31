@@ -127,7 +127,7 @@ go test -count=1 -timeout=30m ./acceptance -args -startup-timeout=2m -helper-tim
 | `-shutdown-timeout` | Stop the agent or observe refusal to start | 30s |
 | `-request-timeout` | Connect, negotiate TLS and exchange a request, including streamed data | 10s to 60s depending on the operation |
 | `-process-timeout` | Observe process start, completion or removal by age | 60s for each |
-| `-helper-timeout` | Observe a marker, identify a helper or wait at a gate in a helper or its child | 10s each for identity dial and read, 60s per marker or gate |
+| `-helper-timeout` | Observe a marker, identify a helper, wait for Windows job members to exit after runner loss or wait at a gate | 10s each for identity dial, read and job exit, 60s per marker or gate |
 
 Use a positive Go duration up to `24h`, such as `90s` or `1m30s`.
 An explicit value replaces all allowances in its row. A request made

@@ -33,12 +33,8 @@ func prepareTree(cmd *exec.Cmd) {
 // newTree puts a command that was started after prepareTree into a job
 // object of its own and lets it run. A command that cannot be put there is
 // ended: it could not be stopped later.
-//
-// The job is not set to end its processes when its last handle is closed.
-// The runner closes the handle when it exits, and processes that a request
-// asks to keep must outlive that.
-func newTree(cmd *exec.Cmd) (*tree, error) {
-	job, err := windows.CreateJobObject(nil, nil)
+func newTree(cmd *exec.Cmd, keep bool) (*tree, error) {
+	job, err := createJob(keep)
 	if err != nil {
 		abandon(cmd)
 		return nil, fmt.Errorf("creating a job object: %w", err)
@@ -57,6 +53,22 @@ func newTree(cmd *exec.Cmd) (*tree, error) {
 		return nil, fmt.Errorf("letting the command run: %w", err)
 	}
 	return t, nil
+}
+
+// Keep the job handle private so runner loss closes the last handle and
+// terminates assigned processes. Kept helpers must survive normal close.
+func createJob(keep bool) (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil || keep {
+		return job, err
+	}
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if ok, _, err := setInformationJobObject.Call(uintptr(job), windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits)); ok == 0 {
+		_ = windows.CloseHandle(job)
+		return 0, fmt.Errorf("setting kill on job close: %w", err)
+	}
+	return job, nil
 }
 
 // abandon ends a command that never got to run.
@@ -202,13 +214,13 @@ type jobProcessIDs struct {
 	IDs      [1024]uintptr
 }
 
-// queryInformationJobObject is called through a lazy procedure and not
-// through the function of the same name in golang.org/x/sys. That function
-// takes the buffer as an integer. A buffer on a goroutine's stack moves when
-// the stack grows, and an integer does not follow it: Windows then fills
-// memory that is no longer the buffer, and the caller reads zeros. Call
-// keeps what its arguments point to in one place.
-var queryInformationJobObject = windows.NewLazySystemDLL("kernel32.dll").NewProc("QueryInformationJobObject")
+// The x/sys wrappers take the buffers as integers, which do not follow
+// stack growth. Call keeps each buffer in place while Windows uses it.
+var (
+	kernel32                  = windows.NewLazySystemDLL("kernel32.dll")
+	setInformationJobObject   = kernel32.NewProc("SetInformationJobObject")
+	queryInformationJobObject = kernel32.NewProc("QueryInformationJobObject")
+)
 
 // query asks the job for one class of information, into the buffer.
 func (t *tree) query(class int32, buffer unsafe.Pointer, size uintptr) error {
@@ -331,7 +343,8 @@ func (t *tree) alive() bool {
 	return accounting.ActiveProcesses > 0
 }
 
-// close releases both handles. Its processes are not affected.
+// close releases both handles, triggering termination of any remaining
+// job members unless the request asked to keep them.
 func (t *tree) close() {
 	_ = windows.CloseHandle(t.command)
 	_ = windows.CloseHandle(t.job)
