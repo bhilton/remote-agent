@@ -21,3 +21,60 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go test -v -count=5 ./probes/windows
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build disposable image
+        run: |
+          mkdir image
+          CGO_ENABLED=0 go build -o image/agent ./cmd/remote-agent
+          cp probes/environment.py image/
+          docker build -t local/observe:probe -f - image <<'IMAGE'
+          FROM python:3.14-slim
+          COPY agent environment.py /
+          USER 65534:65534
+          WORKDIR /tmp
+          ENTRYPOINT ["python3","-u","/environment.py"]
+          IMAGE
+      - name: Observe stop on full state volume
+        run: docker run --rm --network none --tmpfs /state:size=4m,mode=1777 local/observe:probe disk
+      - name: Compare pods in an isolated cluster
+        if: always()
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/probe.config"
+          if ! command -v kind; then go install sigs.k8s.io/kind@v0.30.0; fi
+          kind version
+          kind create cluster --name probe --wait 2m
+          trap 'kind delete cluster --name probe' EXIT
+          kind load docker-image local/observe:probe --name probe
+          kubectl version
+          for name in first second; do
+            kubectl run "$name" --restart=Never --image=local/observe:probe --image-pull-policy=Never --overrides='{"spec":{"automountServiceAccountToken":false,"terminationGracePeriodSeconds":2}}' -- pod
+          done
+          kubectl wait --for=condition=Ready pod/first pod/second --timeout=90s || { kubectl describe pods; exit 1; }
+          for name in first second; do
+            for attempt in {1..20}; do
+              kubectl exec "$name" -- test -e ready && break
+              sleep 1
+            done
+            kubectl logs "$name"
+            kubectl exec "$name" -- test -e ready
+          done
+          identity() { kubectl get pod second -o jsonpath='{.metadata.uid}/{.status.containerStatuses[0].restartCount}'; }
+          uid=$(identity)
+          before=$(kubectl exec second -- cat count)
+          kubectl delete pod first --wait=true --timeout=60s
+          sleep 1
+          after=$(kubectl exec second -- cat count)
+          echo "second before $before after $after"
+          test "$uid" = "$(identity)"
+          test "$after" -gt "$before"
+          kubectl delete pod second --wait=true --timeout=60s
