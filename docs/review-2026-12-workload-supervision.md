@@ -136,11 +136,41 @@ boot and serving instance identity.
 
 ### Output and deadlines
 
-Extend the full-volume test to cleanup publication under cgroups.
-Check what a controller can diagnose. Use measured
-failures to choose among capture limits with explicit truncation, storage
-separation and admission checks. Include a descendant holding an output
-pipe open so output collection cannot silently defeat a timeout.
+The [full-state trials](experiments/2026-12-cgroup-full-state.md)
+showed that recording an interruption and authorizing force can fail
+independently. The [capture comparison](experiments/2026-12-capture-storage.md)
+found that redirecting both tool streams to separate capacity preserved
+client stops even when that capacity filled. We recommend keeping direct
+capture for small diagnostics and managing bulk logs in the workload
+executor. This is deployment guidance under the existing contract.
+
+| Option | What it buys | Remaining problem |
+| --- | --- | --- |
+| Bound output at the source | The writer can identify omitted data and preserve a useful summary. | Concurrent jobs, retained files and helpers share capacity. An uncontrolled child can bypass a cooperative limit. |
+| Separate workload logs | Keeps bulk writes away from control records using existing APIs. | Verify the backing storage. The framework must collect and retire logs and detect incomplete evidence. |
+| Check space before launch | Can reject a job known to be too large. | A snapshot reserves nothing. A hard guarantee needs enforceable limits across all writers and a budget for history and metadata. |
+| Cap capture through runner pipes | Could count dropped bytes and report write failures. | Stopping reads blocks writers. Closing the pipe can break kept helpers. Waiting for EOF can delay completion indefinitely. |
+| Add a second agent-managed capture root | Could isolate output from arbitrary binaries without changing their launch contract. | Requires storage identity, unavailable-volume behavior, compatibility and coordinated removal across roots. |
+
+For the workload executor, open a distinct log per operation and pass
+the handles directly to each subprocess. Decide which diagnostics can
+be omitted and keep required results out of the space that verbose
+tools can exhaust. Report incomplete evidence even when the tool exits
+zero. The [example](../examples/workload/remote.py) chooses default
+capture. Moving only its events and artifact leaves both streams in
+agent state. Discarding both can also hide executor startup failures.
+
+Revisit an agent change if callers need storage protection for binaries
+whose output they cannot redirect or bound. A second root would affect
+more than [opening files](../internal/runner/command.go). The agent
+[reconstructs paths from process history](../internal/process/process.go)
+and [can treat a missing output file as empty](../internal/tracker/output.go).
+A missing mount could hide evidence or direct new writes onto the wrong
+volume. Preserve [offsets](adr/0028-output-by-offset.md) and define how
+[history withdrawal](adr/0030-removing-processes.md) survives a crash
+between updates to two filesystems. Recheck both platforms before
+changing [ADR 0005](adr/0005-processes-write-output-directly-to-files.md)
+or [ADR 0010](adr/0010-storage-layout.md).
 
 Measure suspend and hibernation across a runner deadline on both target
 operating systems before settling Q60. Keep the controller's overall

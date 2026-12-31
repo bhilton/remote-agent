@@ -460,6 +460,24 @@ Check filesystem quotas and, on Linux, free inodes as well.
 | Process records and captured output | Output has no size limit. Finished history normally expires after 30 days. | Limit verbose output at the source and archive results off-target. |
 | Workspace files and application logs | Process expiry leaves them in place. | Arrange separate rotation and cleanup. |
 
+For verbose commands, [isolate bulk output](experiments/2026-12-capture-storage.md)
+on storage that cannot consume the free blocks or inodes needed by state.
+Verify the intended mount before launch. A different path on the same
+filesystem shares capacity. Budget for concurrent writers and retained
+history together. Two successful space checks can count the same free bytes.
+
+- Direct both tool streams to workload-owned files if the tool can be
+  verbose. Include descendants. Keep any captured diagnostics small
+  at the source, including error paths.
+- Both streams default to files in state. If the workload supplies all
+  diagnostics elsewhere, set `capture` to
+  `{"stdout":"discard","stderr":"discard"}` in the original start
+  request. Discarded bytes cannot be recovered. Preserve a way to
+  diagnose failures before the workload opens its own log.
+- Validate required evidence separately. A tool can ignore a write
+  failure and exit zero. A full bulk volume can also prevent writing
+  the final workload result.
+
 [Age-based expiry](configuration.md#settings) runs at startup and periodically.
 It cannot protect against a running command filling the disk. Setting
 `processes.max_age_seconds` to zero leaves removal to the controller.
@@ -469,6 +487,11 @@ processes through `DELETE /v1/processes/{id}`. Never delete records by
 hand to reclaim space. Removal or expiry frees the request ID even if
 a `.removing` directory still occupies space. Replaying the request
 on the same agent instance can then **run the command again**.
+
+On Linux a kept helper can continue filling a deleted capture file
+through an inherited descriptor. Account for those writers before
+relying on reclaimed space. Verify available capacity after they close
+the files. Process cleanup readiness alone cannot establish capacity.
 
 ## Troubleshoot the agent
 

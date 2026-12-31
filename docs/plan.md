@@ -272,7 +272,7 @@ Ubuntu 24.04 ARM64.
 | M7.9 | [Orderly reboot](experiments/2026-12-ubuntu-graceful.md) recorded exit 143. The [Q88 rerun](experiments/2026-12-ubuntu-graceful.md#q88-rerun) verified preservation of that outcome (Q72). |
 | M7.10 | [Guest non-return](experiments/2026-12-ubuntu-nonreturn.md) verified host evidence only. The process was unverified and REL-2 inconclusive. |
 | M7.11, M7.15 | Shipped systemd unit, [service recovery](experiments/2026-12-ubuntu-systemd.md) and [unattended startup](experiments/2026-12-ubuntu-service-boot.md) (ADR 0048, REL-3, REL-4, OPS-1). |
-| M7.16 | [Full-volume recovery and upload failure](experiments/2026-12-ubuntu-full-state.md) including lock and verdict failures (Q61, ADR 0029). [Cgroup trials](experiments/2026-12-cgroup-full-state.md) cover deadline, runner loss and release under storage pressure (ADR 0052). |
+| M7.16 | [Full-volume recovery and upload failure](experiments/2026-12-ubuntu-full-state.md) including lock and verdict failures (Q61, ADR 0029). [Cgroup trials](experiments/2026-12-cgroup-full-state.md) cover deadline, runner loss and release under storage pressure (ADR 0052). [Capture trials](experiments/2026-12-capture-storage.md) compare output placement, retained files and concurrent writers (ADR 0005). |
 
 **Retained state.** M7.12 enforces [exclusive state ownership](adr/0049-state-ownership.md)
 (Q66). M7.13 reserves readable request IDs after record damage. M7.14
