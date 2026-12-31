@@ -1,14 +1,15 @@
 # Admission and cleanup readiness on Linux (Q51.4d.2)
 
-On 2026-12-22 UTC, the median paired increase for a new start without
-waiting was 0.17–0.20 ms with no background work on this Ubuntu ARM64 VM.
-With 10,000 retained commands it was 0.17–0.19 ms. The agent discovers
-candidates at startup and rechecks outstanding work on each request.
-Completed history had little effect on this check.
+On 2026-12-22 UTC, the median paired increase in start latency without
+waiting was 0.170–0.205 ms for the Q51.4d.2 prototype with no background
+work on this Ubuntu ARM64 VM. With 10,000 retained commands it was
+0.17–0.19 ms. The agent discovers candidates at startup and rechecks
+outstanding work on each readiness query and new admission. Completed
+history had little effect on this check. Startup time was excluded.
 
 Concurrency matters. With 100 healthy commands, each readiness query
-added about 4.05–4.12 ms and a start added 4.72 ms. Sequential
-throughput for short commands with a combined wait fell from 220 to
+added about 4.05–4.12 ms and a start without waiting added 4.72 ms.
+Sequential throughput for short commands with a combined wait fell from 220 to
 105 commands/s for the ordinary account and from 223 to 106 for root.
 Even released helpers have ownership records to check. Caching a
 positive answer across requests would miss intervening runner loss.
@@ -41,6 +42,9 @@ false on all 800 readiness queries. Median refusal time was under
 | 1 abandoned | Root | — | 0.115 / 0.181 | — | — / 7,718.6 |
 
 ## Start without waiting
+
+Latency covers the POST alone. Each successful cycle also includes
+the subsequent GET waiting for completion and client validation.
 
 | Workload | Account | A median / p95 | B median / p95 | Paired Δ (ms) | A / B cycles/s |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -81,7 +85,9 @@ false on all 800 readiness queries. Median refusal time was under
 ## Method
 
 Compare #115 at `d808205378f78d3da363ef3b9e3da80715418f08` (A) with
-Q51.4d.2 (B). Build both with Go 1.27.5 and
+the Q51.4d.2 prototype (B). This report identifies only A by revision.
+Repeating the comparison requires reconstructing the candidate and
+temporary controller. Build both agents with Go 1.27.5 and
 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o <output> ./cmd/remote-agent`.
 Use the [ownership experiment](2026-12-linux-cgroup-ownership.md)
 environment on Ubuntu 24.04 ARM64, kernel 6.8.0-147, systemd 255,
@@ -121,3 +127,18 @@ Run the retained history series separately in the same block order.
 Seed 10,000 real finished commands with A, verify confirmed markers and
 restart on that history for each block. Remove only the additional
 finished records between blocks. Startup time is outside the measurement.
+
+**Current requests.** The measured builds predate
+[ADR 0053](../adr/0053-serving-instance-identity.md). For a new command,
+set `expected_instance_id` at construction from the `instance_id` observed
+on `GET /v1/agent`. An omitted ID can produce HTTP 400 before the agent
+checks cleanup readiness. Retained repeats keep
+their original request ID and body. The [tracker](../../internal/tracker/start.go)
+resolves them before checking the instance, containment and cleanup.
+
+[ADR 0052](../adr/0052-linux-cgroup-recovery.md) requires a fresh
+check at admission. A verified empty group permits work even if a
+finished response still says `unconfirmed`. The
+[recovery tests](../../acceptance/cgroup_recovery_linux_test.go)
+exercise 503 for blocked starts and 409 for unsafe deletion while
+retained replay remains available.

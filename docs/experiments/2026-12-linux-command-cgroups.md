@@ -7,15 +7,19 @@ cases kept the child alive. The runner also survived a service restart
 and stopped its command on request afterwards.
 
 This is feasibility evidence for PROC-5, PROC-6, PROC-11, PRIV-1 and
-REL-4. The shipped runner still uses process groups and has the
-[measured escape](2026-12-linux-process-tree.md). Q51 remains open.
+REL-4. The [measured escape](2026-12-linux-process-tree.md) still applies
+to `process_group`, the Linux developer default. Normal mode defaults to
+`cgroup` with no automatic fallback ([ADR 0051](../adr/0051-linux-command-containment.md)).
+[TestCgroupLifecycle](../../acceptance/cgroup_lifecycle_linux_test.go)
+covers the current runner through the API.
 
 ## What ran
 
 Build the control from an archive of `b802895cca3581085e9459bb50c88441e02c2164`
-with Go 1.27.5 and `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`. The prototype
-used a second build with two scratch changes. The experiment retained
-the existing [supervision loop](../../internal/runner/supervise.go),
+with Go 1.27.5 and `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`. To reconstruct
+the prototype, make a second build from that revision with the two
+scratch changes below. Reconstruct the temporary controller separately.
+The experiment retained the [supervision loop](../../internal/runner/supervise.go),
 journal, public API and runner lock.
 
 1. In [command startup](../../internal/runner/command.go), before
@@ -50,13 +54,16 @@ are separate from the [shipped unit](../../deploy/systemd/remote-agent.service).
 
 ## Stop and exit matrix
 
-Repeat the [child and trigger matrix](2026-12-linux-process-tree.md#repeating-the-measurement)
+Reuse only the [child, trigger and policy combinations](2026-12-linux-process-tree.md#repeating-the-measurement)
 under both root and an ordinary account. Run up to six cases concurrently.
-For each case use a Python helper that forks immediately. Check that the
-runner stays in the service and both parent and child occupy the expected
-leaf. Both processes mark SIGTERM. Run once with both continuing after
-the signal and once with both exiting on receipt. Use one second of grace
-and a three-second deadline for timeout cases.
+For each case use a Python helper that forks immediately. The earlier
+probe required both processes in the controller's cgroup. For this
+prototype keep the controller outside the transient service. Verify that the
+runner stays in the service's own cgroup and that parent and child
+occupy a separate command leaf. Both processes mark SIGTERM. Run once
+with both continuing after the signal and once with both exiting on
+receipt. Use one second of grace and a three-second deadline for timeout
+cases.
 
 | Trigger | Cases across both accounts | Result |
 | --- | ---: | --- |
@@ -69,7 +76,7 @@ Each row covers inherited group, new group and new session. Stop and
 deadline each include both leftover policies. Every child due for cleanup
 recorded SIGTERM. For client stops and deadlines only resistant commands
 reported `stop.forced: true`. After the final response, check pidfd exit
-and compare heartbeat growth over 300 ms.
+and compare heartbeat growth over 300 ms (600 ms in the earlier probe).
 Require the runner to exit and the leaf to disappear for every cleanup
 case. In the unmodified control with delegation, a new-session child
 survived a forced client stop without receiving SIGTERM.
@@ -89,7 +96,7 @@ survived a forced client stop without receiving SIGTERM.
   In separate checks with and without a restart, removal as the service
   account returned `EBUSY` while the child lived. Release it, wait for
   `populated 0` and retry. Removal succeeded for both accounts. The
-  controller performed this later cleanup. The prototype has no automatic
+  controller performed this later cleanup. The prototype had no automatic
   collector for retained leaves.
 - **Zero grace and failed starts.** Both accounts forced an immediate
   stop with neither SIGTERM marker. A missing executable produced
@@ -108,9 +115,19 @@ The prototype examined a snapshot of direct members for graceful stop.
 It reread the full list for each pidfd. Large trees, concurrent forks
 during stop, nested groups and deliberate migration need separate
 consideration. No test forced a failed kill or an unreadable population
-file. The existing kill wait is bounded and can expire with live work.
+file. The bounded kill wait can expire with live work.
 
-The measurement covers one kernel and architecture. It leaves open
-desktop and recovery launches, loss of a runner, safe reclamation of
-abandoned groups, and policy when placement is unavailable. Ordinary
+The measurement covers one kernel and architecture. Desktop and
+recovery launches still need separate checks (Q51). Ordinary
 agent restart must continue to preserve work ([ADR 0040](../adr/0040-unit-file-keeps-runners-alive.md)).
+
+The prototype accepted the request before discovering missing delegation.
+Today a failed startup probe blocks otherwise valid fresh starts with
+503 `containment_unavailable` until restart, without reserving an ID
+([TestStandaloneContainment](../../acceptance/standalone_linux_test.go)).
+If placement fails after acceptance, the runner records `start_failed`.
+Any supplied request ID stays reserved with the record
+([TestSystemdLifecycle/placement-failure](../../acceptance/systemd_linux_test.go)).
+[ADR 0052](../adr/0052-linux-cgroup-recovery.md) covers runner loss and
+the checks required before the agent can reclaim a group. Released
+children may continue running until they exit.

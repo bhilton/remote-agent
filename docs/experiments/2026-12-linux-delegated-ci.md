@@ -1,10 +1,9 @@
 # Cost of delegated Linux tests in CI (Q51.5a)
 
 The [first hosted run](https://github.com/bhilton/remote-agent/actions/runs/51146771297)
-on 2026-12-22 UTC added 68 seconds of Ubuntu runner time across two
-parallel jobs. Windows Server 2022 finished last, 34 seconds after
-Ubuntu x86-64. Keep the tests in the existing jobs. Recheck the margin
-when Q51.5b expands the matrix.
+on 2026-12-22 UTC used 68 seconds of Ubuntu runner time for the delegated
+steps combined. The two jobs ran in parallel. Windows Server 2022
+finished last, 34 seconds after Ubuntu x86-64.
 
 | Ubuntu 24.04 | Delegated step | Whole job | Prior job median (range) |
 | --- | ---: | ---: | ---: |
@@ -17,6 +16,25 @@ median of 229 seconds (165–408 seconds). A Windows job finished last
 in every sample. Job start times and unrelated steps vary, so the
 difference between workflow durations cannot isolate the added cost.
 
+The [CI workflow](../../.github/workflows/ci.yml) keeps the expanded
+Q51.5b matrix in both Ubuntu jobs. Times and pass counts describe the
+linked revisions. The portable suite guide defines current coverage.
+
+* The [delegated tests](../../acceptance/bundle/README.md#linux-delegated-cgroup-tests)
+  run under the ordinary account and root in separate transient services
+  with `Delegate=yes`. They cover containment and recovery
+  ([ADR 0051](../adr/0051-linux-command-containment.md),
+  [ADR 0052](../adr/0052-linux-cgroup-recovery.md)).
+* The [standalone tests](../../acceptance/bundle/README.md#linux-standalone-tests-without-delegation)
+  require an ordinary account with `Delegate=no` and verified denial of
+  child cgroup creation. The [harness](../../acceptance/bundle/check-cgroups.sh)
+  checks both transient service modes for survivors before teardown.
+* The [portable step](../../acceptance/bundle/check.sh) runs the
+  [shipped unit](../../acceptance/bundle/README.md#linux-service-restart-case)
+  through restart, stop and start, and automatic replacement under both
+  accounts with the unit's own delegation and restart policy
+  ([ADR 0048](../adr/0048-headless-linux-service.md)).
+
 ## Repeating the measurement
 
 Use the [CI workflow](../../.github/workflows/ci.yml) on both Ubuntu
@@ -24,13 +42,14 @@ architectures. The reference run used revision `2f1f52a`. The main
 pushes, newest first, were `17c844c`, `d808205`, `4a7ea8c`, `3585479`
 and `9448d49`. All passed on their first attempt.
 
-Read `gh run view <run-id> --json jobs`. Subtract `startedAt` from
-`completedAt` for the delegated step and for each job. Use the earliest
-job start and latest job completion for the CI span. This excludes
+Read `gh run view <run-id> --json jobs`. Select the two Ubuntu jobs
+because skipped steps can appear in other jobs. Subtract `startedAt` from
+`completedAt` for the delegated step and for each job. For the CI span use
+the earliest start and latest completion across all jobs. This excludes
 initial queuing and the separate vulnerability workflow.
 
-The step includes extracting the existing archive, building three
-internal test binaries, starting transient services, running the tests
+The first delegated step included extracting the archive, building
+three internal test binaries, starting transient services, running the tests
 and checking cleanup. In each Ubuntu job log, verify the ordinary and
 root service completion messages. Each account produced seven case
 passes and 18 subtest passes, including all eight concurrent controllers.
@@ -41,9 +60,8 @@ The [expanded matrix](https://github.com/bhilton/remote-agent/actions/runs/51155
 at `61f7d28` added about 4.4 seconds of runner tests per Ubuntu job.
 Both accounts ran sequentially within each job. The two architectures
 ran in parallel. Windows finished last at 224 seconds, 25 seconds after
-Ubuntu x86-64. Keep the matrix in the existing jobs. Ubuntu x86-64
-finished last in two of the three baseline runs, so the extra time can
-affect other runs.
+Ubuntu x86-64. That Ubuntu job finished last in two of the three
+baseline runs, so the extra time can affect other runs.
 
 | Ubuntu 24.04 | Runner test, ordinary / root | Both accounts, baseline median | Added time | Delegated step, baseline median → measured |
 | --- | ---: | ---: | ---: | ---: |
@@ -76,9 +94,7 @@ ordinary account and once as root. Each account passed eight cases and
 
 Read the two `TestCgroupLifecycle` durations per job from the delegated
 step log. They account for nearly the entire increase. Retention and
-recovery check three children within their existing waits. Keep these
-cases in the Ubuntu jobs and share the grace period and deadline among
-the children in each scenario.
+recovery check three children within their existing waits.
 
 The baseline uses four first-attempt successes with the runner matrix,
 [51155284627](https://github.com/bhilton/remote-agent/actions/runs/51155284627),
@@ -94,8 +110,10 @@ An [earlier run](https://github.com/bhilton/remote-agent/actions/runs/5117370126
 was excluded because the ARM64 root agent reported cgroup containment
 unavailable before the graceful scenario could start. Other agents in
 that service passed. The log lacked the startup probe error, so the
-cause remains unknown. On a readiness failure the test includes agent
-stderr to preserve that diagnostic.
+cause remains unknown. The [startup study](2026-12-cgroup-startup.md)
+reproduced the symptom with delayed population accounting. The
+[readiness check](../../acceptance/cgroup_linux_test.go) now includes
+agent stderr on failure to preserve that diagnostic.
 
 ## Standalone operation without delegation (Q51.5b.2b)
 
@@ -199,7 +217,6 @@ and [51323595891](https://github.com/bhilton/remote-agent/actions/runs/513235958
 The six events and placement failure together grew by 8.65 seconds
 on x86-64 and 7.37 seconds on ARM64. The two grace periods account for
 about four seconds on each host. The portable step also reruns root
-restart with a short shutdown timeout. Keep all six cases in the
-existing parallel jobs. Ubuntu x86-64 finished last. The CI span grew
-from a median of 260 seconds to 281 seconds, including variation in
-steps outside the portable suite.
+restart with a short shutdown timeout. Ubuntu x86-64 finished last.
+The CI span grew from a median of 260 seconds to 281 seconds, including
+variation in steps outside the portable suite.
