@@ -485,9 +485,12 @@ Settled so far:
   state. Resume checks up to 256 bytes immediately before the cursor
   position. Version 1 cursors survive idle upgrades and rollbacks on
   the same machine. Additional fields must be safe to ignore and to lose
-  when an older agent issues a fresh cursor. A read failure is reported once
-  and retried on the next pass unless the file is ending after rotation
-  or removal
+  when an older agent issues a fresh cursor. If a known identity cannot
+  be opened or verified on resume, its pending position counts toward
+  the 256-file limit and travels with each cursor. Continuous following
+  retries pending positions at the polling interval. A read failure on
+  an open file is reported once and retried on the next pass unless the
+  file is ending after rotation or removal
   ([ADR 0033](adr/0033-following-files.md)).
 
 [Command supervision and recovery](architecture.md) explains how the

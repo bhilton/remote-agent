@@ -1877,8 +1877,17 @@ components:
         `error`: the file at `path` matches but cannot be followed, and
         `message` says why. With `start=end`, the file is omitted from the
         cursor without retry and the client should reject the baseline.
-        During continuous following it is tried again and the same problem
-        is reported once. Without a path, the request follows as many files as it may.
+        Continuous following retries opening new matches and reports
+        the same ongoing problem once.
+        On resume, if a known identity cannot be opened, inspected or
+        read for verification, a path error without a file number reports
+        the problem. The position remains in the cursor, including with
+        `once=true`, and counts toward the 256-file limit. Continuous
+        following retries and reports the same ongoing problem once.
+        If a replacement takes the path and the unreadable file has no
+        matching name, a final path error reports that its position was
+        dropped and remaining bytes may be lost.
+        Without a path, the request follows as many files as it may.
         With `file`, a read failed. The agent retries from the delivered
         offset on the next pass. If the file is already ending after
         rotation or removal, the agent gives it up and omits it from the

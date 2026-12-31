@@ -6,12 +6,12 @@
 // a file that was rotated away or removed to its end, and says when a file
 // was truncated. What it delivers is a sequence of events.
 //
-// The agent keeps nothing about a client. Everything a Follower knows is in
+// The agent keeps nothing about a client. The positions it needs to resume are in
 // its cursor, a piece of text that the client hands back to go on where a
 // connection broke off, also after the agent was restarted.
 //
 // A Follower looks at its files at intervals; it is not told about changes
-// by the operating system. It holds every file it follows open, opened so
-// that the program that owns the file can still rename and remove it
-// (package files).
+// by the operating system. It keeps active files open so their owners can
+// still rename and remove them (package files). Positions waiting for
+// access on resume stay in the cursor without holding an open file.
 package follow
