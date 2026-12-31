@@ -188,7 +188,8 @@ streams before the client. Closing the client may leave a call blocked.
 
 The script prints identifiers for a human. To survive worker loss, have
 the parent retain the submission details **before** it allows the worker
-to call `start()`.
+to call `start()`. This example assumes the command finishes during
+the wait. If the wait expires first, the command can keep running.
 
 ```mermaid
 sequenceDiagram
@@ -197,15 +198,16 @@ sequenceDiagram
     participant A as Agent
     W->>A: Inspect assigned target
     A-->>W: Instance and readiness
-    W->>P: Original request ID, instance and inputs
-    P->>P: Save intent with the assignment
+    W->>P: Request ID, instance and inputs
+    P->>P: Save with assignment
     P-->>W: Authorize submission
     W->>A: Start once
     A-->>W: Process ID
     W->>P: Report ID before waiting
     W->>A: Wait without output
     A-->>W: Finished process
-    W->>P: Record outcome before collecting evidence
+    W->>P: Report outcome
+    P->>P: Save before collection
 ```
 
 Keep the assignment, release pin and exact `StartRequest` arguments,
@@ -290,7 +292,9 @@ work cannot be accounted for, [keep the target out of the pool](../docs/recovery
 | Command output during execution | [Follow live output](#follow-live-output) | Resume each stream at its own offset. |
 | Application logs, including rotated files | [Collect](#collect-application-logs) or [follow continuously](#follow-application-logs-continuously) | Resume the same paths from the last committed cursor. |
 
-Use an open [client context](#run-a-command) for each recipe. For file
+Use an open [client context](#run-a-command) named `agent` for each recipe.
+The first command closes its client when the `with` block ends. Run the
+recipe inside that block or open a new client. For file
 and log examples, set the [workspace paths](#prepare-a-workspace-and-collect-evidence)
 first. For output, use the [verified process ID](#recover-a-lost-response).
 Keep the assignment stable and verify it again before resuming. File calls
@@ -556,9 +560,10 @@ finite snapshot. Opening the stream makes one request. Read it inside
 a `with` block so an early exit closes the response. Each chunk contains
 raw bytes. A running process can write more after the snapshot.
 
-For a finished process, save the outcome first. Use the verified
-`process_id` and the `result` snapshot from [the first command](#run-a-command),
-or fetch it as shown here. Reserve a separate file per process and stream.
+For a finished process, save the outcome first. Set `process_id = process.id`
+from [the first command](#run-a-command) or use the ID saved at submission.
+Fetch the snapshot inside an open client context as shown here.
+Reserve a separate file per process and stream.
 Write the inline prefix only on the first attempt.
 
 ```python
@@ -740,7 +745,8 @@ and avoid starting a competing writer. Cancellation cannot interrupt opening a
 request or writing to local storage.
 
 For either path, run this final pass under a separate framework deadline.
-With no saved batches, use the original starting point.
+Supply the same framework [`save_batch` function](#follow-application-logs-continuously)
+and paths. With no saved batches, use the [original starting point](#collect-application-logs).
 
 ```python
 with agent.logs.collect(paths, cursor=cursor) as logs:

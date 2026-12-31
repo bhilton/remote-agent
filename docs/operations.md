@@ -68,19 +68,11 @@ keys off both machines. Provision the following PEM files over a trusted
 channel. The names match the examples below.
 
 ```mermaid
-flowchart LR
-    subgraph controller["Controller"]
-        c["Python client"]
-        ck["client.crt and client.key"] -->|identity| c
-        at["agent-ca.crt"] -->|trust| c
-    end
-    subgraph target["Target"]
-        a["Agent"]
-        ak["agent.crt and agent.key"] -->|identity| a
-        ct["client-ca.crt"] -->|trust| a
-        a -->|runs as agent account| cmd["Commands"]
-    end
+flowchart TB
+    c["Controller · Python client<br/>Identity: client.crt + client.key<br/>Trust: agent-ca.crt"]
+    a["Target · Agent<br/>Identity: agent.crt + agent.key<br/>Trust: client-ca.crt"]
     c <-->|mutual TLS| a
+    a -->|runs as agent account| cmd["Commands"]
 ```
 
 - The controller presents its client certificate and trusts the agent CA.

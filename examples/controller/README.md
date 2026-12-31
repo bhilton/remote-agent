@@ -9,18 +9,9 @@ recovery, evidence storage and publication. For direct integration, see
 The client makes one attempt per call. The retry schedules, exit codes
 and local files below belong to this CLI.
 
-Supply the HTTPS origin, the issuing agent CA bundle, and a client
-certificate and matching unencrypted private key. For a command, use an argument list after `--`. The executable
-and arguments refer to the target machine. First [inspect the agent](#inspect-the-agent)
-and verify the target and environment. In the examples, set `INSTANCE_ID`
-to the exact `instance_id` from that inspection.
-
-```sh
-uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.crt --cert client.crt --key client.key \
-  --expected-instance-id="$INSTANCE_ID" \
-  --results results -- /usr/bin/hostname
-```
+Substitute the assigned HTTPS origin and absolute paths to the agent CA
+bundle, client certificate and matching unencrypted key. Keep credentials
+and local results in private directories outside the checkout.
 
 Every authenticated client has full access. The controller verifies the
 agent certificate chain and validity against the supplied CAs. Because
@@ -33,9 +24,14 @@ collected evidence could mix data from different machines.
 
 ## Inspect the agent
 
+In a POSIX shell, set `keys` to the absolute path of the controller
+credential directory and `work` to a private local working directory.
+Use that shell throughout. The `${keys:?}` and `${work:?}` checks stop
+the command if a required path is empty or unset.
+
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.crt --cert client.crt --key client.key --inspect
+  --ca "${keys:?}/agent-ca.crt" --cert "${keys:?}/client.crt" --key "${keys:?}/client.key" --inspect
 ```
 
 This action makes one `GET /v1/agent` without redirects or retries. It prints
@@ -62,6 +58,17 @@ leaves this check to the orchestrator. Do not gate recovery of an earlier
 submission on current readiness. It describes new launches only.
 
 ## Run a command
+
+Set `INSTANCE_ID` to the exact `instance_id` from the verified inspection.
+After `--`, supply the executable and arguments for the target machine.
+Replace `/usr/bin/hostname` with an available program on that target.
+
+```sh
+uv run --locked controller.py --agent https://127.0.0.1:8443 \
+  --ca "${keys:?}/agent-ca.crt" --cert "${keys:?}/client.crt" --key "${keys:?}/client.key" \
+  --expected-instance-id="$INSTANCE_ID" \
+  --results "${work:?}/results" -- /usr/bin/hostname
+```
 
 Choose a new results directory for each run. The controller refuses even
 an empty existing directory before starting the command. It writes the
@@ -157,9 +164,9 @@ pattern and implies live mode. Quote patterns to prevent local expansion.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.crt --cert client.crt --key client.key \
+  --ca "${keys:?}/agent-ca.crt" --cert "${keys:?}/client.crt" --key "${keys:?}/client.key" \
   --expected-instance-id="$INSTANCE_ID" \
-  --results run-01 --log '/var/log/app.log*' -- /opt/tests/run
+  --results "${work:?}/run-01" --log '/var/log/app.log*' -- /opt/tests/run
 ```
 
 The agent must accept the log request before the controller submits the
@@ -230,12 +237,12 @@ native absolute syntax. Both parent directories must exist.
 
 ```sh
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.crt --cert client.crt --key client.key \
-  --upload local.cfg /tmp/test.cfg
+  --ca "${keys:?}/agent-ca.crt" --cert "${keys:?}/client.crt" --key "${keys:?}/client.key" \
+  --upload "${work:?}/local.cfg" /tmp/test.cfg
 
 uv run --locked controller.py --agent https://127.0.0.1:8443 \
-  --ca agent-ca.crt --cert client.crt --key client.key \
-  --download /tmp/crash.dmp crash.dmp
+  --ca "${keys:?}/agent-ca.crt" --cert "${keys:?}/client.crt" --key "${keys:?}/client.key" \
+  --download /tmp/crash.dmp "${work:?}/crash.dmp"
 ```
 
 An upload creates or replaces a regular file. Keep the source stable

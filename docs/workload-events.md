@@ -214,55 +214,53 @@ grant. Otherwise the device can disappear before the controller sees
 the request. This is [framework policy](adr/0056-expected-disconnects.md).
 The agent transports the event and marker files.
 
-The diagram shows a supervised transition. The parent coordinates all
-tasks sharing the device. The task controller monitors its health.
+The parent coordinates all tasks sharing the device. The task controller
+monitors its health. Here the workload receives a grant but the controller
+loses the write reply. Recovery is verified later.
 
 ```mermaid
 sequenceDiagram
     participant W as Workload
-    participant C as Task controller
+    participant C as Controller
     participant P as Parent
-    W->>C: Request transition with ID, kind and duration
-    C->>P: Check live request and reserve device
-    alt Conflict, uncertainty or insufficient budget
-        P-->>C: Deny without queuing
-        C-->>W: Reject or let the bounded wait expire
-    else Reserved
-        P-->>C: Block new tasks
-        C->>C: Start bounded outage allowance
-        C-->>W: Publish matching marker
-        alt Matching marker in time
-            W->>W: Transition once
-        else Wait expired
-            W->>W: Fail and ignore late markers
-        end
-        opt Marker write outcome unknown
-            C->>P: Keep reservation and reconcile original request
-        end
-        C->>C: Restore monitoring on verified return or expiry
-        C->>P: Release only with verified recovery
+    W->>C: Request transition
+    C->>P: Request reservation
+    P->>P: Check and reserve
+    P-->>C: New tasks blocked
+    C->>C: Recheck live request
+    C->>C: Start outage allowance
+    C-->>W: Publish marker
+    par Workload checks marker
+        W->>W: Act once if timely
+    and Controller loses write reply
+        C->>P: Keep reservation
     end
+    C->>C: Resume monitoring
+    C->>P: Report verified recovery
+    P->>P: Release reservation
 ```
 
-Deny by default if a sibling is active or the entire allowance cannot
-fit within the remaining task budget. Check and reserve in one scheduling
-decision. Keep network I/O outside that decision. Recheck that the request
-is still pending before granting it. Neither reconciliation nor final
-collection can authorize a transition.
+The workload supplies a unique transition ID, kind and maximum outage
+duration. Deny without queuing if eligibility is uncertain, a sibling is active or
+the entire allowance cannot fit within the remaining task budget. Check
+and reserve in one scheduling decision. Keep network I/O outside that
+decision. Recheck that the request is still pending before granting it.
+Neither reconciliation nor final collection can authorize a transition.
 
 Create a private `control/` directory inside the fresh attempt directory
 before requesting a transition. Publish an empty marker there with
 `client.files.write(path, b"")`, for example `control/transition-003.ack`. Derive the
-name from a validated, unique transition ID. Never accept an event-supplied
+name from the validated transition ID. Never accept an event-supplied
 path. The marker assumes cooperating participants on a trusted device.
 The workload bounds its own wait without comparing clocks across machines.
+On denial or expiry, fail the operation and ignore late markers.
 
 **A lost write reply can mean the grant arrived.** A blocked write or
 worker loss cannot revoke an in-flight grant. The allowance includes
 delivery time and never extends the overall deadline. Replayed events
-cannot renew it. At expiry ordinary health monitoring resumes, but the
-parent keeps new work blocked until recovery is verified or the device
-is withdrawn.
+cannot renew it. Resume ordinary health monitoring on verified return
+or at expiry, whichever comes first. The parent keeps new work blocked
+until recovery is verified or the device is withdrawn.
 
 Match recovery to the reserved attempt and transition. Verify assignment,
 environment, pinned version, readiness and transition evidence. Reconcile

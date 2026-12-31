@@ -52,9 +52,8 @@ while the original agent is still serving. Keep the original instance
 on replay. If authorization has expired, [observe without submitting](../python/README.md#recover-a-lost-response).
 
 The agent publishes the request on disk before launching a runner.
-The diagram follows one accepted command through alternative events.
-It assumes readable retained state and a runner that survives an agent
-restart.
+The diagram follows a command that starts successfully. It assumes
+readable retained state and a runner that survives an agent restart.
 
 ```mermaid
 flowchart TD
