@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e.3c.2](#documentation-review). Audit the recovery roots,
-rescue service and storage reports.
+**Next** — [DOC-6e.3d](#documentation-review). Audit the Python client,
+performance and installation reports.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -408,8 +408,8 @@ and link the evidence to the decisions it informs.
   reports.
 - [x] **DOC-6e.3c.1** Audit the six target continuity, CI measurement
   and framework integration reports.
-- [ ] **DOC-6e.3c.2** Audit the four recovery roots, rescue service
-  and storage reports.
+- [x] **DOC-6e.3c.2** Audit the four reports on recovery roots, rescue
+  service and storage.
 - [ ] **DOC-6e.3d** Audit the nine Python client, performance and
   installation reports.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
