@@ -50,7 +50,8 @@ directory handling, including when naming an interpreter.
 - Output that the script redirects itself goes where the script says. It is
   followed like any other log file (LOG-2). Only what remains on stdout and
   stderr is captured by the agent.
-- Because output goes straight to files (ADR 0005), a background process left
-  behind by the script cannot delay the report that the script finished.
+- Direct file capture avoids waiting for a background process to close
+  an output pipe (ADR 0005). The runner still waits for default
+  [leftover cleanup](0018-leftover-child-processes.md).
 - Line endings and character encoding of the script file must suit the
   interpreter ([ADR 0026](0026-script-files.md)).

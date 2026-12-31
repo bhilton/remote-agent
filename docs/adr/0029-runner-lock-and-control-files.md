@@ -4,7 +4,7 @@
 - **Date:** 2026-12-07
 
 ## Context
-The agent keeps no process state in memory
+Disk records establish process history
 ([ADR 0009](0009-per-process-runner.md)). An agent that starts, or that reads
 a process it did not start itself, must find out whether a process without an
 outcome still has its runner. If it has none, nothing will ever record an
@@ -24,34 +24,34 @@ The agent also needs to ask a runner to stop its process. The request must
 reach a runner that an earlier agent started.
 
 ## Decision
-**The runner lock.** Every process directory has a file `runner.lock`. The
-runner takes an exclusive lock on it before it does anything else and holds
-it until it exits. The lock is an operating system file lock (`flock` on
-Linux and macOS, `LockFileEx` on Windows). The operating system gives it up
+**The runner lock.** The runner tries to take an exclusive lock
+on `runner.lock` in its process directory before doing any work. It holds
+the lock through outcome publication (`flock` on Linux and macOS,
+`LockFileEx` on Windows). The operating system gives it up
 when the runner ends, however it ends, and it cannot outlast a restart of the
 system.
 
-- An agent that cannot get the lock knows that the runner is alive.
-- An agent that gets the lock knows that there is no runner. It writes
-  `verdict.json` while it holds the lock, and then gives the lock up.
+- A busy lock indicates a live runner once the agent excludes its own
+  lock holders ([ADR 0052](0052-linux-cgroup-recovery.md)).
+- An agent that acquires the lock rereads the process. The runner may
+  have published an outcome since the first read. If the process still
+  lacks an outcome, the agent writes `verdict.json` under the lock.
 - A runner that gets the lock looks for `verdict.json` first. If there is
   one, it exits without starting the command.
 
-So a process never both has an outcome from the agent and a command that
-starts afterwards.
+This ordering prevents a delayed runner that acquires the lock from
+starting a command after the agent has published a verdict.
 
 **When the agent looks.** At start, for every process without an outcome.
 After that, whenever it reads a process without an outcome that it did not
-start itself. For a process it started, it waits for the runner process, as
-before. An answer of the API that says "not finished" therefore means that
-the runner was alive when the answer was made.
+start itself. For a process it started, the agent waits for its runner
+to exit. An unfinished response alone cannot prove the command is running.
 
 If a full volume prevents creating the lock file, or the agent has
 the lock but cannot save the verdict, the request fails (ADR 0012).
 Returning the old state could leave callers waiting indefinitely for
-an absent runner. Keep
-the request ID reserved and retry settlement from disk on a later read
-or restart. A background failure does not prevent other work.
+an absent runner. Keep the request ID reserved and retry settlement
+from disk on a later read or restart.
 
 **The outcome without a runner.**
 
@@ -60,21 +60,16 @@ or restart. A background failure does not prevent other work.
 | The recorded and current boot identities are both nonempty and differ ([ADR 0023](0023-boot-identity-and-boot-mode.md)) | `interrupted` | `reboot` |
 | Same or unavailable boot identity, with or without a start on record | `interrupted` | `runner_lost` |
 
-A lost runner is the same outcome whether or not a start is on record. The
-runner starts the command first and records the start second, so a runner
-that is ended between the two leaves a process that reads as `accepted` and
-whose command ran. `start_failed` promises a client that the command did not
-run, and the agent cannot know that from a missing record. For a process
-without a start on record the explanation says the command may have run
-and points to `runner.log`. A full volume can prevent both journal entries
-even when the command ran to completion. `start_failed` is recorded
-by a runner that tried to start the command and could not, and by the agent
-when it could not start the runner itself
-([ADR 0027](0027-start-requests.md)): in both it is certain that the command
-did not run.
+A missing start cannot establish that the command never ran. The runner
+starts the command before recording the start. If it dies in between,
+the process still reads as `accepted`. A full volume can prevent both
+journal entries even when the command ran to completion. For
+`runner_lost` without a recorded start, the explanation says the command
+may have run and points to `runner.log`.
 
-The agent gives the same outcome to a process it started itself when the
-runner ends without recording one.
+The agent also reports `interrupted` when a runner it started exits
+without recording an outcome. Reserve `start_failed` for known failures
+to launch the runner or command ([ADR 0027](0027-start-requests.md)).
 
 `interrupt_reason` is a field of the process in the API, so that a client
 does not have to read the explanation meant for people.
@@ -84,18 +79,20 @@ identity has changed, the process is kept and the agent logs a warning. A
 runner cannot outlive a restart of the system, so the identity is what is
 wrong.
 
-**No locks.** Linux cgroup recovery requires exclusive ownership
-(ADR 0052). Refuse a cgroup launch if the runner cannot acquire its lock.
-For other mechanisms on a file system without locks the runner logs the
-failure and runs its process. The agent cannot tell whether the runner
-lives, logs a warning once and leaves such processes as they are.
+**Lock failures.** The serving agent must first acquire the separate
+[agent lock](0049-state-ownership.md) or refuse startup. A process lock
+can still fail. Linux cgroup launches require the runner lock (ADR 0052).
+Other runners log a lock failure and proceed. If the agent cannot check
+a runner lock during a read for reasons other than a full disk, it warns
+once and leaves the process unsettled.
 
 **Asking the runner to act.** The agent writes one file per request into the
 `control` directory of the process, complete under a temporary name and then
 renamed. A stop request is `control/stop.json` and holds the time of the
-request. The first request stands. The runner looks for the file four times a
-second, and keeps doing so: log following brought no file notifications
-([ADR 0033](0033-following-files.md)).
+request. The first request stands. The runner checks
+before launch and polls every 250 ms while supervising the command.
+After natural exit it ignores stops and deadlines during leftover cleanup
+([ADR 0031](0031-stop-deadline-and-leftover-contract.md)).
 
 ## Alternatives considered
 - **Process ID and start time.** See the gaps above.
@@ -112,15 +109,12 @@ second, and keeps doing so: log following brought no file notifications
   restart.
 
 ## Consequences
-- No operating system specific code reads another process, and no privilege
-  is needed.
-- The state location must be on a file system with locks. Local file systems
-  have them. This matches [ADR 0010](0010-storage-layout.md), which keeps
-  state on a local volume.
-- A stop begins up to a quarter of a second after the request. Each runner
-  wakes four times a second to look, until M3.
-- Reading a process that an earlier agent started costs one attempt to take a
-  lock.
+- Checking runner liveness requires no privilege to inspect other
+  processes. Use local storage with working locks (ADR 0010).
+- Polling adds up to one interval under normal conditions before the
+  runner notices a stop ([ADR 0033](0033-following-files.md)).
+- Reading an unfinished process from an earlier agent requires a lock
+  attempt.
 - An agent that is restarted in the moment between accepting a process and
   its runner taking the lock finds no runner. The process finishes as
   `interrupted` with `runner_lost`, and the runner, when it gets to work,
@@ -128,8 +122,8 @@ second, and keeps doing so: log following brought no file notifications
   agent cannot tell the case from a runner that was ended after it started
   the command. A missing start is insufficient evidence to replay work.
 - A finished process can for a moment still have a runner: one that is on its
-  way out, or one that has yet to find the agent's verdict. Removal waits for
-  the lock to be free and moves the directory away before it removes it
+  way out, or one that has yet to find the agent's verdict. Removal allows
+  time for the runner to release the lock before withdrawal
   ([ADR 0030](0030-removing-processes.md)).
-- After a Windows shutdown with fast startup the boot identity is unchanged,
-  so the reason is `runner_lost` (ADR 0023).
+- Windows fast startup preserves boot identity. If the runner is lost
+  without a recorded outcome, the reason is `runner_lost` (ADR 0023).

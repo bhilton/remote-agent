@@ -19,12 +19,11 @@ Two processes with 9 MiB labels each already exceed 16 MiB together.
 A single accepted request can produce a response larger than its body
 once the agent adds metadata and escapes strings.
 
-No client depends on the list yet. Once one does, a limit cannot be added
-without breaking it: a client that takes one answer for the whole list
-would silently see a part.
+Clients must know about paging from the outset. Adding a limit later
+could silently truncate a list for a client expecting one complete answer.
 
-The agent keeps no process state in memory and reads the records for every
-request ([ADR 0009](0009-per-process-runner.md)). That stays.
+The agent reads records from disk for each page
+([ADR 0009](0009-per-process-runner.md)).
 
 ## Decision
 **A list is answered in pages.** A request names how many processes it
@@ -99,10 +98,10 @@ moment: each request reads the records as they are then.
 **A new ID sorts after every ID in the store.** The time part of an ID
 comes from the clock, and a system under test can set its clock back
 ([ADR 0023](0023-boot-identity-and-boot-mode.md)). Within one run of the
-agent the ID generator already moves the time part on when the clock does
-not. From now on it also starts where the store ends: at start, the agent
-continues after the newest ID among the process directories, whether or not
-their records can be read. Without this, an agent that is restarted after
+agent the ID generator advances the time part when the clock does
+not. At startup, the agent continues after the newest ID among the
+process directories, whether or not their records can be read.
+Without this, an agent that is restarted after
 the clock was set back gives new processes IDs that sort before the older
 ones. The list would no longer be oldest first, and a client that continues
 with `after` would never be shown those processes.
@@ -154,7 +153,7 @@ keeps its status in the client error with a size diagnostic.
 
 ## Consequences
 - A client must follow `next` to see every process. One that reads a
-  single answer sees at most 100.
+  single answer with the default limit sees at most 100.
 - One request loads at most 1,000 records: about 60 ms and 430 KB by the
   review's measurement. The records a list holds in memory no longer grow
   with the number of processes.

@@ -44,10 +44,9 @@ different operating systems never match. In developer mode,
 
 **Windows fast startup.** A shutdown with fast startup hibernates the kernel
 session instead of ending it, so the next power-on has the same boot identity.
-Processes in the user's session are gone by then. They are reported as
-`interrupted` with the reason "runner lost" instead of "reboot". The outcome
-is right and only the reason differs. A deployment that wants the reason to
-say "reboot" turns fast startup off.
+If a runner disappears without a final outcome, the agent reports
+`interrupted` with reason `runner_lost`. A recorded outcome stands.
+Disable fast startup if shutdown must end the kernel session.
 
 **Boot mode.** One of `normal`, `safe` and `recovery`.
 - On Windows it is `safe` when the operating system reports a safe-mode boot
@@ -58,10 +57,10 @@ say "reboot" turns fast startup off.
   ([ADR 0019](0019-configuration.md)).
 - Otherwise it is `normal`.
 
-**Reporting.** `GET /v1/agent` carries `boot_id` and `boot_mode`, and the
-startup notification will. The request record of every process holds the
-boot identity of the boot it was accepted in, which is what the agent
-compares at start ([ADR 0029](0029-runner-lock-and-control-files.md)).
+**Reporting.** `GET /v1/agent` carries `boot_id` and `boot_mode`. The
+planned startup notification also needs them (M9). Each request record
+holds the boot identity at acceptance for comparison during settlement
+([ADR 0029](0029-runner-lock-and-control-files.md)).
 
 **No identity.** When the source cannot be read, the agent logs an error and
 serves without an identity: `boot_id` is then empty, and a restart of the
@@ -79,14 +78,9 @@ only way to look at the machine.
   mounted root.** These signs differ between distributions.
 
 ## Consequences
-- A wrong "new boot" is the dangerous error, because running processes would
-  be reported as interrupted. That is why the source has strict requirements.
-  A process whose runner is alive is kept in any case (ADR 0029), so a wrong
-  identity can only change the reason that is reported for a process whose
-  runner is gone.
-- A wrong "same boot" is harmless. The agent still checks that each runner is
-  alive before it picks a process up, so only the reported reason is less
-  exact.
+- A live runner or a recorded outcome takes precedence over boot
+  identity. A mistaken comparison can change the interruption reason
+  only when both are absent (ADR 0029).
 - Clients treat `boot_id` as opaque.
 - A recovery environment whose configuration does not say so reports
   `normal`.

@@ -4,11 +4,9 @@
 - **Date:** 2026-12-10
 
 ## Context
-The agent serves an HTTP API ([ADR 0012](0012-http-api.md)), today as plain
-HTTP/1.1 in developer mode. Mutual TLS comes next
-([ADR 0008](0008-mutual-tls.md)). Go's HTTP server offers HTTP/2 by itself
-as soon as it serves TLS, so the choice between the two versions has to be
-made before TLS is built, or it is made by default.
+The agent serves its [HTTP API](0012-http-api.md) over plain HTTP in
+developer mode and [mutual TLS](0008-mutual-tls.md) in production.
+Go's HTTP server offers HTTP/2 by default under TLS.
 
 Left to that default the agent would speak two versions. In developer
 mode it serves plain HTTP, where Go's server speaks HTTP/1.1 and nothing
@@ -21,11 +19,9 @@ response that breaks off is one request that is reset while the connection
 stays open, and each request has its own flow control.
 
 The acceptance suite is what shows that transfers, waits and follows behave
-as promised ([ADR 0022](0022-acceptance-harness.md)). It runs in developer
-mode today. It is to run under TLS as well, but the cases that need
-developer mode, such as the simulated reboot, will run nowhere else. With
-two versions, what the suite shows in developer mode would be shown for a
-version that an agent on a network does not speak.
+as promised ([ADR 0022](0022-acceptance-harness.md)). It exercises both
+modes, but some cases, such as simulated reboot, require developer mode.
+With two versions, those tests would leave HTTP/2 behaviour unchecked.
 
 No requirement asks for HTTP/2. What it offers is many requests on one
 connection. The agent serves a few clients that run a few processes at a
@@ -49,9 +45,9 @@ The agent speaks HTTP/1.1 only, in developer mode and under TLS.
   difference between the versions would show first on a real machine.
 
 ## Consequences
-- Developer mode and TLS speak one version, so what the acceptance suite
-  shows in one mode holds in the other. A response that is cut looks the
-  same to a client in both: the connection is closed.
+- Both modes use the same HTTP framing. In either mode an interrupted
+  response closes the connection. Tests still cover transport differences
+  such as TLS authentication.
 - A client that wants several waits or follows at once opens a connection
   for each, with a TLS handshake for each. For the number of clients the
   agent serves, that cost is small.

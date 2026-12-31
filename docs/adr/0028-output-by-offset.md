@@ -10,15 +10,13 @@ them as plain bytes, resumes after an interruption from the last byte it
 received, and can follow them while the process runs
 ([ADR 0012](0012-http-api.md)). A waiting client normally learns of the end of a
 process within one second ([ADR 0016](0016-waiting-for-completion.md)), and
-the agent must do next to nothing while nothing happens (PERF-1). Operating
-system file notifications are planned with log following in M3.
+the agent must do next to nothing while nothing happens (PERF-1).
 
 ## Decision
 **Reading.** `GET /v1/processes/{id}/stdout` and `.../stderr` return the bytes
 from the query parameter `offset` on, with status 200. The default media
 type is `application/octet-stream`. Without `follow` the response has a
-Content-Length and holds what
-was captured when the request arrived.
+`Content-Length` and ends at the size measured for that read.
 
 **Following.** With `follow=true` the response stays open and carries bytes as
 they are written. It ends normally only when the process has finished and
@@ -42,12 +40,10 @@ and at most 3600.
 
 **How the agent notices.**
 - The agent waits for each runner it started, as a parent waits for a child.
-  When the runner ends, every request that waits for that process is answered
-  at once. A waiting request costs nothing in the meantime.
-- For a process whose runner an earlier agent started, a waiting request reads
-  the records four times a second.
-- A followed output file is looked at ten times a second while a client
-  follows it. This stays so
+  When the runner ends, the agent checks the records and wakes waiting
+  requests. They need no polling while the runner is active.
+- A wait for an adopted runner checks the records every 250 ms.
+- The agent polls followed output every 100 ms while a client follows it
   ([ADR 0033](0033-following-files.md)).
 
 ## Alternatives considered
@@ -67,14 +63,13 @@ and at most 3600.
 
 ## Consequences
 - One parameter, `offset`, serves reading, resuming and following.
-- Reading file content in M3 should take the same `offset` and `follow`, so
-  that process output and other files are read alike (LOG-2). Whether it also
-  honors `Range` for the sake of download tools is decided there.
+- [File content](0032-file-access.md) also supports `offset` and `follow`.
+  Plain file downloads additionally accept a single byte range.
 - An output file is only ever appended to, so an offset a client holds stays
   valid for as long as the record exists.
-- A process can keep writing after it is reported as finished, when the
-  command left a child behind that holds the output file. A followed read ends
-  with what was written by the time the agent saw the end. Stopping leftover
-  children arrives in M2 (ADR 0018).
-- Between an agent restart and the end of a process, a wait is answered up to
-  a quarter of a second later than otherwise, which is within the promise.
+- A child [kept after exit](0018-leftover-child-processes.md) can write
+  after the agent sees completion and drains the file. A followed read
+  can miss these later bytes.
+- Polling adopted runners can add a polling interval to the delay before
+  a waiter learns of completion. Storage and scheduling can add more
+  (ADR 0016).

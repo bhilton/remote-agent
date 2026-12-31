@@ -4,23 +4,29 @@
 - **Date:** 2026-12-06
 
 ## Context
-Remote systems start and control processes, follow logs with resilience to
+Remote systems need to start and control processes, follow logs with resilience to
 network interruptions (LOG-3), read and write files of any size (FILE-1), and
-push agent updates (OPS-2). Most of this traffic is bytes addressed by
-position in a file. The first client is written in Python. The contract must
+support [planned updates](0013-self-update.md) (OPS-2). Most traffic
+consists of bytes addressed by position in a file. Go and Python clients
+use the same API. The contract must
 be testable by an acceptance suite (QA-1) and stay compatible across agent
 versions.
 
 ## Decision
 The agent serves a versioned HTTP API (paths under `/v1`).
 - Control requests and responses use JSON.
-- File content is transferred as plain bytes with standard HTTP semantics:
-  ranged reads, uploads, and checksums.
-- Following a log is a ranged read that stays open and delivers bytes as they
-  are appended. The client resumes after an interruption by asking again from
-  the last byte offset it received.
-- Changes in a followed set of files (a file appears, rotates or is truncated)
-  are delivered as a stream of small JSON events.
+- Read regular files by byte offset. A plain download also accepts one
+  HTTP `Range` in place of an offset. Uploads create or replace a file and
+  return its checksum. Restart an interrupted tar archive from the beginning
+  or download individual files for resume ([ADR 0032](0032-file-access.md)).
+- Resume captured output at the starting offset plus the output bytes
+  retained. Output is raw unless the client requests heartbeats while
+  following. Then count only payload bytes from complete data frames
+  ([ADR 0046](0046-live-stream-heartbeats.md)).
+- A followed file read breaks on detected rotation. To track log
+  files across rotation, use `/v1/follow`. JSON lines describe events and
+  precede raw data payloads. Commit each group with its opaque cursor and
+  resume from that cursor ([ADR 0033](0033-following-files.md)).
 - The agent speaks HTTP/1.1, in developer mode and under TLS
   ([ADR 0037](0037-http-1-1-only.md)).
 - When the operating system reports a full disk to a request handler,
@@ -30,8 +36,8 @@ The agent serves a versioned HTTP API (paths under `/v1`).
   its text in the message, even if the log cannot be written. The
   text can include paths in the state location. Clients branch on the
   code because the wording can vary by operating system.
-- The API is described in an OpenAPI document, which the acceptance suite
-  tests against.
+- The acceptance suite checks responses against the
+  [OpenAPI contract](../../api/openapi.yaml).
 
 ## Alternatives considered
 - **Use HTTP 507 for a full disk.** Clients already distinguish failures
@@ -48,12 +54,11 @@ The agent serves a versioned HTTP API (paths under `/v1`).
   and documented from scratch.
 
 ## Consequences
-- The server needs only the Go standard library. A client needs only an HTTP
-  library.
-- Any HTTP tool can be used to explore and debug an agent.
-- Resume is simple because the client only has to remember a byte offset.
-- There is no generated, typed client. The OpenAPI document and the acceptance
-  suite carry the contract.
+- The agent's HTTP transport needs only the Go standard library.
+- Ordinary HTTP tools can exercise developer mode. Production requests
+  require [mutual TLS](0008-mutual-tls.md) and compatible certificate checks.
+- The Go and Python clients are handwritten. The OpenAPI document and
+  acceptance suite carry the contract.
 - HTTP has no natural two-way stream. Interactive input to a process is not a
   requirement, so none is needed.
 - Compatibility rule: within `/v1`, fields and endpoints are only added, never

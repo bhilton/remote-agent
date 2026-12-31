@@ -35,6 +35,8 @@ A slow result is evidence. Only an invalid run fails the experiment.
 M4 stays open pending representative measurements and targets. A start
 taking a large part of a second on Windows 10 calls for reconsidering Q75.
 Every command remains tracked (ADR 0009).
-M5 requires valid hosted results on all three jobs. The fixed mode order
-and one ECDSA P-256 profile limit comparisons. M4 includes rerunning these
-TLS workloads on representative machines before agreeing on targets.
+
+The [hosted TLS comparison](../experiments/2026-12-perf.md#hosted-mutual-tls-comparison-2026-12-14-utc)
+completed the M5 requirement for valid results on all three jobs. The
+fixed mode order and single ECDSA P-256 profile limit comparisons.
+Repeat the TLS workloads on representative machines before setting targets.

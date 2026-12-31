@@ -11,8 +11,7 @@ remotely like any other log file (LOG-1, LOG-2).
 ## Decision
 When output is recorded, the child process's stdout and stderr are opened
 directly on files on local disk. The agent does not sit between the process
-and the files. Remote log access tails those files in the same way as any
-other log file.
+and the files. Clients follow captured bytes by offset (ADR 0028).
 
 For tracked commands (PROC-3), the agent sets no size limit and records no
 truncation flag. Test authors control how much output their commands send
@@ -46,7 +45,8 @@ read (ADR 0028) certifies that capture was complete.
   stdout filled the volume and a later stderr line was lost. The outcome
   fit in an allocated block. If the journal needs more space, the runner
   may be unable to record even the outcome.
-- One tailing mechanism serves process output and arbitrary log files.
+- Clients can resume both captured output and individual file reads by
+  offset ([ADR 0032](0032-file-access.md)).
 - Capture continues while the agent is down, which supports REL-4.
 - The agent cannot add per-line timestamps.
 - stdout and stderr keep their relative order only when both are sent to the

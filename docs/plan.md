@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — [DOC-6e](#documentation-review). Audit decision records and
-experiments for unique reasoning, measurements and reproduction steps.
+**Next** — [DOC-6e.2](#documentation-review). Audit the controller, client,
+repository and acceptance decisions.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -391,8 +391,13 @@ Check references before moving or removing material.
   and retire the implementation tracker.
 - [x] **DOC-6d.2** Consolidate the [post-M3](review-2026-12-after-m3.md)
   and [simplicity](review-2026-12-simplicity.md) findings and decisions.
-- [ ] **DOC-6e** Audit decision records and experiments. Preserve unique
-  reasoning, measurements and reproduction steps.
+- [x] **DOC-6e.1** Audit agent and platform decisions, including the ADR
+  template and superseded records.
+- [ ] **DOC-6e.2** Audit ADRs 0021, 0022, 0045, 0047 and 0054–0056 for
+  controller, client, repository and acceptance decisions.
+- [ ] **DOC-6e.3** Audit experiment reports. Preserve unique reasoning,
+  measurements and reproduction steps and link them to the decisions
+  they inform.
 - [ ] **Final audit.** Reconcile the baseline with the current tracked
   files. Verify links, anchors, diagrams and examples from their stated
   starting points. Walk through the result as an operator, framework

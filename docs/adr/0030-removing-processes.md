@@ -13,11 +13,13 @@ configurable age limit is the backstop. The clock of a SUT cannot be trusted
 ## Decision
 **On request.** `DELETE /v1/processes/{id}` removes the process directory and
 is answered with status 204. The process is unknown afterwards, and its
-`request_id` starts a new process ([ADR 0027](0027-start-requests.md)).
+`request_id` is available for new work ([ADR 0027](0027-start-requests.md)).
 
-Only a finished process is removed. For any other the answer is status 409
-with the code `process_not_finished`. There is no parameter that stops the
-process first: the client stops it, waits for it and then removes it.
+**Protected records.** Expiry skips records protected during request
+index recovery. Refuse deletion with 409 `process_record_unresolved`
+before loading such a record (ADR 0027). For an otherwise readable
+unfinished process return 409 `process_not_finished`. The client stops
+the process, waits for it and then removes it.
 
 **Linux cgroup recovery.** Preserve the process and request ID while
 abandoned work may remain, including during age expiry. Once intentional
@@ -36,10 +38,11 @@ left is removed with a later check of the age limit. A start request that
 arrives during a removal finds the `request_id` with its process or free,
 never in between.
 
-The outcome of a process is on record a moment before its runner has exited.
-A removal waits for the runner to exit, and for the agent to have taken note
-of it, for up to five seconds each, so that nothing reads or writes the
-records while they go.
+The outcome can be visible before the runner exits. Removal allows up
+to five seconds for the agent to finish handling its runner's exit and
+up to five more for the runner lock to become free. These waits reduce
+races with open files. Even after a timeout, removal attempts withdrawal
+subject to the Linux ownership check above.
 
 **By age.** `processes.max_age_seconds` in the configuration file is the age
 limit. The default is 30 days, and 0 turns the limit off. A finished process
