@@ -2,13 +2,15 @@
 
 - **Date:** 2026-12-07
 - **Reviewed:** commit `cd3931f` (M0 to M3 built, M4 to M7 design only)
-- **Milestone numbers:** those of the plan at that commit. `plan.md` now
-  has another order (Q69). What this document calls M5 (self-update) is M8
-  there, M6 (real machines) is M7, M7 (release) is M10, and its M4 is two
-  milestones: mutual TLS is M5 and the startup notification is M9.
-- **Status:** findings and proposals. Nothing here is a decision. A proposal
-  that is taken up becomes an ADR, an open question in `design.md` or a change
-  to `plan.md`.
+
+This assessment describes `cd3931f`. Source locations, measurements and
+test gaps refer to that revision. Read [§4](#4-confirmed-defects) for
+the outcomes of F1–F12 and [§8](#8-deployment-and-contracts) for the
+subsequent deployment evidence. The [design](design.md#6-open-questions)
+tracks Q56–Q69 and the [plan](plan.md) tracks remaining work. Milestones
+here use the original numbering. Under Q69, TLS and startup notification
+split from M4 into M5 and M9. Self-update moved from M5 to M8, real
+machines from M6 to M7 and release from M7 to M10.
 
 ## 1. Why and how
 
@@ -51,54 +53,31 @@ reading and say so.
   had no part in the design.
 - Usage numbers (processes per day, log volume, how the agent is started on
   a farm) are not in the repository. Several judgements below depend on
-  them; section 11 lists the questions.
+  them; section 11 summarizes those assumptions.
 
 ## 2. Summary
 
-**The core holds.** No reviewer found a case where the agent reports a wrong
-outcome for a process. The lock-and-verdict protocol of ADR 0029, the order
-in which records are written, strict request checking, the wait request and
-the atomic upload were each judged sound by a reviewer who had not read the
-reasoning for them. File transfer is fast and the idle agent costs nothing
-measurable (section 7).
+The reviewers found no incorrect process outcome in the cases they tried.
+Independent readers supported the lock and verdict protocol, record write
+order, strict request checks, waiting requests and atomic upload. The
+[later simplicity review](review-2026-12-simplicity.md#9-lost-runner-before-the-start-record)
+identified a missing-start case outside those reproductions.
 
-**Three things should change the plan before more is built on top.**
+Three assumptions mattered most for planning.
 
-1. **How the agent is deployed has not been tested, and two decisions
-   probably do not survive it.** A runner is detached from the agent's
-   session and process group, but not from a service manager's control
-   group. Under a systemd unit with default settings, restarting the agent
-   kills every runner and tracked process, so REL-4 holds only for an agent
-   killed from a shell. The self-update handover of ADR 0013 (the old agent
-   starts the new one and exits) has the same conflict with anything that
-   tracks a main process. Neither is measured; both are cheap to measure
-   (section 8).
-2. **Real machines and a real controller come too late.** Windows behaviour
-   is measured on hosted Windows Server only, although ADR 0022 says the
-   Windows spikes should run on Windows 10. The first real client arrives at
-   M7 "if adopted". Self-update (M5) would be designed before the launcher
-   and the real machines (M6) that determine how it must work.
-3. **Nothing is bounded.** The process list, captured output, connections,
-   concurrent followers and the follow cursor have no limits, and the
-   requirements give no numbers to hold them to (PERF-1 has no targets).
-   Each is harmless at small scale and each has a measured or confirmed
-   failure at larger scale.
-
-**Following loses data silently in more cases than the records say.** Three
-were confirmed. One is listed as a known gap (Q55) but is easier to hit than
-the record implies and has a cheap fix. Two are not recorded anywhere.
-
-**Twelve defects were confirmed** (section 4). None corrupts an outcome. The
-most consequential: in developer mode the agent accepts a start request
-shaped like one a web page can send across origins; a failed removal makes a
-`request_id` unusable until restart; concurrent stop requests are answered
-`500`; and a stop request that was acknowledged can be ignored.
-
-**The records and the code have drifted in places** (section 9). About 150
-checkable claims were compared and about 110 held. The rest include
-invariants of ADR 0029 that the code does not keep in every path, a
-control group that ADR 0018 names and nothing implements, and three
-documents headed "draft, nothing decided" that describe built behaviour.
+- **Deployment.** Shell tests could establish survival after an agent kill.
+  They could not establish what a service manager would do to a detached
+  runner or a successor agent. Hosted Windows Server also left Windows 10
+  logoff, service stop and fast startup untested.
+- **Order of integration.** The first controller was optional at M7 and
+  self-update (M5) preceded the launcher and target checks (M6) it depended
+  on. The review proposed separating TLS from startup notification, then
+  exercising the API with a Python controller and a launcher before update.
+  Q69 records the change in sequence.
+- **Scale.** Listing, capture, connections, concurrent followers and cursor
+  work lacked bounds or representative targets. The review measured some
+  costs and proposed limits. The [simplicity review](review-2026-12-simplicity.md)
+  later challenged whether each limit addressed a requirement.
 
 ## 3. Bets register
 
@@ -106,10 +85,10 @@ Ranked by the cost of being wrong multiplied by the weakness of the evidence.
 "Evidence" means something in the repository or measured in this review, not
 an argument.
 
-| # | Bet | Records | Evidence today | Assessment |
+| # | Bet | Records | Evidence at review | Assessment |
 |---|---|---|---|---|
 | 1 | A runner detached by session (Unix) or console and job (Windows) survives whatever restarts the agent. | 0003, 0009, 0025 | Tests kill a stand-in agent from a test process. On hosted Windows every runner stays in a job. No test under a service manager, a service stop, or a logoff. `internal/detach/detach_unix.go:23` sets `Setsid` only. No document mentions control groups. | **High risk, not measured.** Under systemd's default `KillMode=control-group` a unit stop or restart kills the whole control group, which a new session does not leave. REL-3 names a service as the first startup mechanism. Same machinery as Q51. |
-| 2 | The old agent can start the new one and exit, with whatever started the old one. | 0013, 0006 | None; not built. | **High risk.** A supervisor that tracks a main process either kills the new agent when the old one exits or starts a second agent beside it. There is no lock against two agents on one state location, and settling and age removal run before the port is bound (`internal/agent/agent.go:131-137`). The plan's only M5 spike is the Windows port handover. |
+| 2 | The old agent can start the new one and exit, with whatever started the old one. | 0013, 0006 | None; not built. | **High risk, not measured.** A supervisor that tracks a main process either kills the new agent when the old one exits or starts a second agent beside it. There is no lock against two agents on one state location, and settling and age removal run before the port is bound (`internal/agent/agent.go:131-137`). The plan's only M5 spike is the Windows port handover. |
 | 3 | What was measured on hosted Windows Server holds on Windows 10. | 0014, 0023, 0025, 0033; Q47, Q52, Q54 | Hosted CI only. | **Medium to high, cheap to settle.** Fast startup is on by default on Windows 10 desktop installations and leaves the boot identity unchanged (ADR 0023 says so). Removal semantics for open files, the close message to windows, and service stop and logoff are all unmeasured. One virtual machine answers all of it. |
 | 4 | Following by polling with a cursor delivers every event exactly once. | 0033 | Unit and acceptance tests for the documented cases. Three silent-loss cases confirmed (F6, F7, F8). Cost measured: 2% of a core for 200 quiet files, 33% for a pattern over a 20,000-file directory. | **Medium to high for correctness.** Polling itself is defensible. The "exactly once" wording is not true as written. The fixes do not need file notifications. |
 | 5 | Reading records from disk on every request is cheap enough, and the agent needs no index. | 0009, 0016, 0027, 0030 | Measured: a list costs about 62 µs and 430 bytes per record on a fast disk with a warm cache; 5,000 records take 0.3 s and 2.1 MB. Twenty concurrent lists raise the agent from 40 MB to 370 MB. The filter does not reduce the work. | **Medium.** The design is fine; the API is not. `GET /v1/processes` has no limit or continuation, the default retention is 30 days, and the Go client stops reading at 16 MiB (`client/client.go:52`), which is roughly 40,000 small records. This is hard to change once a controller depends on it. |
@@ -128,41 +107,34 @@ an argument.
 
 ## 4. Confirmed defects
 
-Each was reproduced by a reviewer and again independently (section 1).
 
-Fixed since the review: F1 to F7, F9, F10, and F12
-([ADR 0034](adr/0034-requests-from-a-browser.md)). F4 is fixed by a
-refusal: a request that sets `PATH` and names its program without a
-directory is answered `invalid_request`, and the program is not looked up
-in the request's `PATH` ([ADR 0027](adr/0027-start-requests.md)). For F9,
-an upload replaces a symbolic link and keeps the target's permission bits,
-owner and group as described in [ADR 0032](adr/0032-file-access.md). Of F11,
-the idle connection is fixed. The upload that stops arriving and the missing cap on
-connections were fixed and are open again by decision: no requirement is
-broken by either
-([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md)). F8 is not
-something the agent can notice: [ADR 0033](adr/0033-following-files.md) now
-says so, and says which pattern keeps a client from losing the file. The
-table is kept as it was written.
+Each row pairs a reproduction at `cd3931f` with the later disposition.
+S numbers refer to the [simplicity findings](review-2026-12-simplicity.md#4-findings).
+The review reproduced the request in F12 directly. It did not test whether
+a particular browser would deliver it to loopback.
 
-| ID | Defect | Where | Severity |
-|---|---|---|---|
-| F1 | A removal that fails part way (or is still in progress) leaves the `request_id` pointing at a process that no longer exists. Every later start with that `request_id` is answered `404 process_not_found` until the agent restarts. The failed `DELETE` answers `500`, and the process is already gone. | `internal/tracker/stop.go:59-68`, `internal/tracker/start.go:28,57`, `internal/process/store.go:137` | Medium to high |
-| F2 | Concurrent stop requests for one process collide on one temporary file name (`<path>.tmp-<pid>`). With eight parallel requests, two to five were answered `500` in each of three rounds. "The first request stands" is not guaranteed. Every record write uses the same naming. | `internal/state/listen.go:66`, `internal/process/dir.go:75` | Medium |
-| F3 | A stop request that arrives while the runner is stopping leftover processes is acknowledged (`202`, with `stop` in the answer) and then ignored. The process ends only when the grace period runs out, as `exited` with no `stop`. The grace period can be 24 hours. | `internal/runner/supervise.go:66-83` | Medium |
-| F4 | `argv[0]` without a directory is looked up in the runner's `PATH`, not in the `PATH` that the request sets in `env`. The process ends as `start_failed`. | `internal/runner/command.go:55` | Medium to low |
-| F5 | Old agent log files are pruned by name. After the clock steps back, the names of the current run sort first: its own earlier files are deleted and stale files with later names are kept indefinitely. With three files allowed and two stale ones, the run kept one file of twelve. | `internal/agentlog/fileset.go:130-139` | Medium (ADR 0023 says the clock of a system under test cannot be trusted) |
-| F6 | A followed file that is truncated and rewritten past the delivered offset between two looks is delivered from the old offset, with no `truncated` event. One ordinary truncating write of a larger file is enough. Recorded as a known gap in Q55 and ADR 0033. A reviewer's fix: compare the cached checksum of the first bytes on every look, one small read per file. | `internal/follow/read.go:70`, `internal/follow/tail.go:36` | High for a consumer that treats the stream as complete |
-| F7 | On resume with a cursor, a file that was rewritten in place and whose first 256 bytes are unchanged (a banner, a CSV header) continues from the old offset. Lines before it are skipped with no `lost` or `truncated` event. ADR 0033 mentions this only for a reused file identity; it needs no reuse. | `internal/follow/cursor.go:27`, `internal/follow/look.go:178` | High, same condition |
-| F8 | Two rotations between two looks lose the whole middle file, with no event. Not recorded anywhere. | `internal/follow/look.go:85` | Medium to high |
-| F9 | An upload to a path that is a symbolic link replaces the link with a regular file and leaves the target unchanged. Ownership, hard links and extended attributes of a replaced file are also lost. ADR 0032 does not say which is intended. | `internal/files/content.go:106,132` | Medium |
-| F10 | Errors caused by the client are answered `500 internal` and logged as errors. An upload cut short gives `{"code":"internal","message":"unexpected EOF"}`. Unmapped errors reach the client verbatim, including absolute paths inside the state location. | `internal/server/respond.go`, `internal/server/files.go` | Medium |
-| F11 | The HTTP server sets only a header read timeout. A connection idle for 20 s was still served, and an upload that sent 3 of 100 bytes was still held open after 20 s with its temporary file. Nothing caps connections, followers or waits. | `internal/agent/agent.go:150-158` | Medium to high once the agent listens on a network |
-| F12 | The server checks neither `Content-Type`, `Origin` nor `Host`. A `POST /v1/processes` with `Content-Type: text/plain`, a foreign `Origin` and a JSON body was answered `201` and ran the command. That is the shape of a request a web page can send to another origin without a preflight, so in developer mode, the only mode that runs today, a page open in a browser on the same machine may be able to run commands. Whether a given browser delivers it depends on that browser's rules for requests to loopback; the agent does nothing to refuse it. ADR 0002 treats loopback as sufficient. | `internal/server/process_body.go`, `internal/server/server.go` | High on a developer machine; small to fix (require `application/json`, refuse a foreign `Origin` or `Host`) |
+| ID | Reproduction at review | Subsequent decision or fix |
+|---|---|---|
+| F1 | During or after a failed removal, `DELETE` could return `500` with the process already gone. Reusing its `request_id` returned `404 process_not_found` until restart. | Withdraw the process and its index entry together under the tracker lock (ADR 0027). |
+| F2 | Eight parallel stops collided on `<path>.tmp-<pid>`. Two to five returned `500` in each of three rounds. | Serialize publication of the first stop request (ADR 0031). |
+| F3 | A stop during leftover cleanup returned `202` with `stop`. After up to 24 hours of grace, `exited` omitted the stop. | Keep the acknowledged request visible. Natural exit still determines the outcome and the original grace period runs to completion (Q59). |
+| F4 | A bare program with a request-supplied `PATH` used the runner's search path and ended `start_failed`. | Refuse ambiguous lookup with `invalid_request`, including `PATHEXT` on Windows ([ADR 0027](adr/0027-start-requests.md), S2). |
+| F5 | After clock rollback, filename ordering kept two stale logs and only one of twelve current files under a three-file limit. | Order logs by numeric sequence across starts (ADR 0020). |
+| F6 | One truncating write past the old offset between polls skipped the new prefix without `truncated`. | Compare the last delivered bytes in the read for new data. Checking only the first bytes, as proposed, would miss F7. |
+| F7 | Resume after an in-place rewrite with the same first 256 bytes (e.g. a CSV header) silently skipped lines without identity reuse. | Check the delivered tail on resume too. F6 and F7 remain indistinguishable from append when that tail also matches ([ADR 0033](adr/0033-following-files.md)). |
+| F8 | Two rotations between polls lost the entire intermediate file without an event. | Polling cannot see a file that appears and disappears between observations. Keep rotated files under matching names long enough to be seen (ADR 0033). |
+| F9 | Upload replaced a symlink and left its target alone. Replacement also lost ownership, hard links and extended attributes. | Replace the named entry deliberately. Preserve permission bits, owner and group where supported and permitted. Hard links and extended attributes do not carry over ([ADR 0032](adr/0032-file-access.md), Q63, S13). |
+| F10 | A cut upload returned `500 internal` with `unexpected EOF`. Unmapped errors exposed internal paths. | A short body is a `400 invalid_request`. Unclassified failures still log and return the error text by decision (ADR 0012, S12). |
+| F11 | An idle connection still worked after 20 s. An upload stalled at 3 of 100 bytes still held its temporary file after 20 s. No cap covered connections, followers or waits. | Keep the idle timeout. The owner removed the transfer stall guard and connection cap because neither had a requirement ([ADR 0042](adr/0042-connections-have-an-idle-limit-only.md), S1). |
+| F12 | In developer mode, `POST /v1/processes` with `text/plain`, a foreign `Origin` and a JSON body returned `201` and ran the command. | Reject browser-origin requests, check `Host` in developer mode and require JSON for JSON bodies ([ADR 0034](adr/0034-requests-from-a-browser.md), Q56). |
 
 ## 5. Findings by reading
 
-Not reproduced. Each names what would confirm it.
+These are hypotheses from source inspection at `cd3931f`. The reviewers
+did not reproduce them. Check each claim separately before relying on it.
+For example, [short staging names](adr/0032-file-access.md) now avoid
+the upload filename limit. A directory listing may still see a temporary
+file before publication.
 
 **Process stack**
 
@@ -188,8 +160,7 @@ Not reproduced. Each names what would confirm it.
   `env` is at rest for as long as retention lasts.
 - `timeout_seconds` is measured on a timer that does not advance while a
   Linux machine is suspended (`internal/runner/supervise.go:43`). The
-  deadline therefore excludes sleep. Hibernation is REL-4's own example, and
-  nothing documents which is meant.
+  review raised whether sleep should count toward the deadline (Q60).
 
 **Files and following**
 
@@ -205,7 +176,7 @@ Not reproduced. Each names what would confirm it.
 - A name swapped for a FIFO between the check and the open blocks the
   request with no way out.
 - An upload fails for file names over about 240 bytes because of the
-  temporary name, and the partial file is visible to listings and followers.
+  temporary name. Listings and followers can see the partial file.
 
 **Foundation**
 
@@ -292,37 +263,34 @@ slow disk or a virus scanner will be slower.
   `request_id` behaves the same.
 - Reading and listing keep working.
 
-## 8. Fit of M4 to M7, and the order of the plan
+## 8. Deployment and contracts
 
-From the forward-fit reviewer, with the code locations checked.
+**Deployment tests proposed at review.** Start a long command through the
+API under a default Ubuntu 24.04 unit, restart the unit and inspect the
+command. Repeat with a stand-in that starts its successor and exits. On
+Windows 10, run the suite and exercise logoff, service stop and shutdown
+with fast startup while a command runs.
 
-**Forces rework or a hard constraint**
+**Later results.** The [systemd 255 experiment](experiments/2026-12-systemd-unit.md)
+confirmed the first two risks in §3 on Ubuntu 24.04. With default settings,
+restart, stop and killing the agent alone all ended the runners and commands.
+Q58 settled ordinary restarts with [`KillMode=process`](adr/0040-unit-file-keeps-runners-alive.md).
+A `Type=simple` handover could lose the successor or leave it unsupervised.
+With `Restart=always` a second agent could start alongside it. Q66 remains
+open for idle switches. Hosted Windows results cannot settle bet 3.
 
-- **Self-update handover against a supervisor** (bet 2). Besides the
-  conflict itself: `serve` is one bind, serve and shut down function
-  (`internal/agent/agent.go:129-179`), so "stop serving, wait, resume
-  serving" does not exist yet; and an old agent that resumes after a
-  fallback does not know the `request_id`s that the new agent accepted.
-- **Runners under a service manager** (bet 1). Either the runner must leave
-  the unit's control group (a transient scope, or delegation), or the
-  deployment must set the unit not to kill the group, and the records must
-  say so. Q51 should be decided together with this.
+**Constraints identified at review**
 
-Measured since the review, on Ubuntu 24.04 with systemd 255:
-[experiments/2026-12-systemd-unit.md](experiments/2026-12-systemd-unit.md).
-Both bets fail as stated. Under a unit with default settings a restart, a
-stop, and also a kill of the agent alone end every runner and tracked
-process. Under `Type=simple` systemd ends the new agent when the old one
-exits, and where it cannot, it starts a second agent beside it. The options
-that the measurements leave open are under Q58 and Q66 in `design.md`.
-
-**Moderate change**
-
+- `serve` combined bind, serve and shutdown (`internal/agent/agent.go:129-179`).
+  Fallback needed both a way to resume serving and knowledge of request IDs
+  accepted by the successor. A new Unix session alone could not escape
+  the unit's control group. The alternatives were moving runners out of
+  the group or changing the unit's kill policy.
 - **Mutual TLS.** The agent side extends cleanly. The acceptance harness
   hardcodes developer mode, `http://` and the default transport
   (`acceptance/harness_test.go:80,92`, `acceptance/transport_test.go:38`).
-  The simulated reboot needs developer mode, so restart and reboot cases
-  can never run under TLS on one host: decide the test matrix explicitly.
+  The simulated reboot required developer mode, so reboot cases
+  needed separate transport coverage in that harness.
   `listen.json` has no scheme.
 - **Startup notification.** Needs a record of the previous agent start (for
   the start reason) and a persisted list of processes not yet reported as
@@ -337,27 +305,25 @@ that the measurements leave open are under Q58 and Q66 in `design.md`.
   agent treats as a stop request.
 - **Linux.** PROC-8 puts the agent in the desktop session, so it runs as
   the desktop user. PRIV-1 says the typical deployment has full
-  permissions, and running as another user is a non-goal. These conflict.
+  permissions, and running as another user is a non-goal. Q62 asks how
+  to combine desktop access and privilege.
   `bash` is hardcoded (Q44). Default working directory and environment are
   whatever the agent was launched with, which differs between a unit, a
   session and an agent started by its predecessor.
-- **Stage 2 acceptance** (bet 11).
 
-**Order of the plan**
+**Contract proposals at review.** Page process listings, bound cursor
+positions, accept cursors in request bodies, classify full disks, use fixed
+internal error text and save record and cursor fixtures per release. Q64
+and Q65 distinguish the pagination decision from the rejected body option.
+Q57 settled renewal for new handshakes (bet 15).
+The agent now reports a full disk as `500 disk_full` with the error text
+(Q61). The
+[deployment gate](state-compatibility.md) governs fixture compatibility
+(Q67.5c). The portable guest suite and host disruption tests address Q68.
 
-- Real machines are at M6, after self-update. M1 to M3 rest on assumptions
-  that only a real machine tests, and M5 depends on how the launcher
-  restarts the agent, which is M6.
-- ADR 0012 says the first client is written in Python. A Python client is
-  "if adopted" at M7. No real controller touches `/v1` until after
-  everything else is built.
-- M4 joins mutual TLS with the startup notification. Without mutual TLS the
-  agent cannot be put on a network at all; the notification can follow.
-
-**Scope.** Nothing large is built without a requirement. Small items with
-no requirement behind them: HTTP/2, the `Range` header beside `offset`,
-label filters, `once=true`. The command-line client and the Python SDK come
-from decision records, not requirements.
+**Scope at review.** The reviewers found no requirement for HTTP/2,
+`Range` alongside `offset`, label filters or `once=true`. They traced the
+command-line client and Python SDK proposals to decision records.
 
 ## 9. Records against the code
 
@@ -433,11 +399,12 @@ and credentials locations), 0012 (HTTP/2, update endpoints), 0015 and 0022
 - ADR 0017 says a client may name an interpreter. ADR 0026 and Q49 say it is
   not built.
 
-**Open questions the code has already answered:** Q4 (nothing is refused
-but a path root, so the agent's own state, configuration and binary can be
-replaced through the file API), Q44 (`bash` from the runner's `PATH`, no
-fallback), Q50 (the script goes on), Q51 (process group only), Q55 (the gaps
-are accepted).
+**Behaviour observed at review.** The file API protected path roots but
+allowed replacement of agent state, configuration and binaries (Q4).
+Linux used `bash` from the runner's `PATH` without fallback (Q44) and
+process groups alone (Q51). A Windows script could continue after its
+current program stopped (Q50). F6–F8 exposed the limits of following
+(Q55). These observations did not settle the corresponding questions.
 
 **Thin records.** One alternative or none, or a consequence the code does
 not bear out: ADR 0004, 0005, 0007, 0011, 0018, 0020 (silent on what is
@@ -445,7 +412,7 @@ logged), 0027 (never defines "same content"), 0030, 0031, 0033 (a cost
 figure that was not measured). ADR 0014 has measurements for Windows and
 none for Linux.
 
-## 10. Tests and CI
+## 10. Tests and CI at the reviewed revision
 
 - **Strong:** the acceptance suite checks every response against the API
   description and refuses unlisted fields; import and dependency rules are
@@ -468,59 +435,12 @@ none for Linux.
   full disk, or a create interrupted at each step.
 - **No test at scale.** Nothing puts a number on listing or following.
 
-## 11. Questions for the owner
+## 11. Assumptions behind the assessment
 
-Judgements above depend on these, and the repository cannot answer them.
-
-1. How is the agent started on a real system under test: a systemd unit, a
-   Windows service wrapper, a scheduled task, automatic logon with the
-   launcher? As which account?
-2. How many processes does one machine run per day, and does the controller
-   remove them? This decides whether listing needs a limit now or later.
-3. How do the programs under test rotate logs: by renaming, or by copying
-   and truncating? Do their logs start with a fixed header?
-4. What is the worst case for captured output, and how large is the volume
-   that holds state?
-5. Is there anything between the controller and the agent that limits the
-   length of a request line?
-6. Is a Windows 10 machine or virtual machine available now?
-7. Who writes the first real controller, in which language, and when?
-
-## 12. Proposed next steps
-
-In order. Each is a proposal.
-
-1. **Fix F12 first, then F1 to F5, F9, F10 and F11, each with a test that
-   fails without the fix.** They are small and independent of every open
-   decision. F1 and F2 also call for a concurrency test of the tracker in
-   general.
-2. **Decide what following promises, then fix F6 to F8 or document them.**
-   The answer to question 3 decides how much matters. The fix for F6 is
-   small enough to do in any case. Correct the "exactly once" wording in
-   ADR 0033 to match.
-3. **Run two experiments on real machines before M4.**
-   - Ubuntu 24.04, agent as a systemd unit with default settings: start a
-     long process through the API, restart the unit, read the process.
-     Repeat with a stand-in that starts a child and exits, to see what a
-     handover does.
-   - Windows 10: run the existing suite, then a logoff, a service stop and a
-     shutdown with fast startup while a process runs.
-   The results settle bets 1 to 3 and Q47, Q51, Q52 and Q54, and may
-   supersede parts of ADR 0013 and ADR 0025.
-4. **Harden the contracts that are cheap to change today:** a limit and a
-   continuation on `GET /v1/processes`; the cursor accepted in a request
-   body, with a cap on positions; an error code for a full disk and fixed
-   text for internal errors; the runner's version in the `started` event; a
-   stored fixture of records and of a cursor per released version.
-5. **Reorder the plan:** mutual TLS alone; then a small real controller in
-   the language of the first client; then a thin real-machine slice with a
-   launcher skeleton; then self-update; then the startup notification.
-6. **Give PERF-1 and the unbounded things numbers:** a target for listing
-   and for the cost of a follower, a cap on captured output per process or
-   a stated reason for none, and limits on connections and followers.
-7. **Bring the records back in step with the code** (section 9): amend or
-   supersede ADR 0004, 0010, 0018 and 0029 where the code is right, fix the
-   code where the record is right, and replace the "draft" banners with a
-   statement of which parts are built.
-8. **Ask one reader who had no part in the design** to review bets 1, 2 and
-   4 and the records behind them.
+The reviewers lacked deployment details (unit, service wrapper, scheduled
+task or automatic logon, account and Windows 10 access) and the first
+controller's owner, language and schedule. Sizing depended on daily command
+volume and removal policy, peak capture and state volume capacity, and
+request-line limits between controller and agent. The significance of
+F6–F8 depended on rename versus copy-and-truncate rotation and fixed log
+headers. These were inputs the review sought, not requirements.
