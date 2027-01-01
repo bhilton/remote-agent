@@ -46,6 +46,8 @@ The [Windows follow-up](experiments/2027-01-atomic-windows-job.md) tests
 job assignment at creation and command lookup compatibility.
 The [read-only recovery trial](experiments/2027-01-read-only-recovery.md)
 measures how a replacement worker finds a command after a lost reply.
+The [stalled evidence trial](experiments/2027-01-stalled-evidence.md)
+checks completion and deadline stops while a callback and a log reader hang.
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.

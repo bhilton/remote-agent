@@ -176,7 +176,9 @@ inside the callback. The controller collects evidence before joining the
 callback worker, but a hung callback can block return indefinitely. Allow
 for preparation, execution, reconciliation, collection and callback
 completion in an outer watchdog. Killing a worker can leave side effects
-unknown.
+unknown. The [stalled evidence trial](experiments/2027-01-stalled-evidence.md)
+shows how to keep supervision in the parent and verify which worker
+the watchdog actually reaps.
 
 When enabled, `callbacks.complete` means the callback returned
 successfully for every offered event. Check `last_delivered_sequence` and
