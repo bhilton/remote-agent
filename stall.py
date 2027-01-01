@@ -61,9 +61,12 @@ def fixture(root):
     raise TimeoutError
 
 
-def chunks(stream):
+def chunks(stream, closed=None):
     """Reject discontinuities even if later data resumes."""
     for batch in stream:
+        # Require the quiet path. No more data may follow the last write.
+        if closed is not None and not batch.events and closed.is_set():
+            return
         for item in batch.events:
             if isinstance(item, LogData):
                 yield item
@@ -120,14 +123,14 @@ def worker(root, url, mode):
     (root / "done").touch()
 
 
-def collect(stream, items, data, closed):
-    """Hold a contiguous prefix until supervision returns."""
+def collect(stream, data, closed, *, file=False):
+    """Drain the log until a quiet batch after supervision."""
     with stream:
-        for item in items(stream):
+        for item in chunks(stream, closed) if file else stream:
             if isinstance(item, (LogData, OutputData)):
                 assert item.offset == len(data)
                 data.extend(item.data)
-            if closed.is_set():
+            if not file and closed.is_set():
                 break
 
 
@@ -214,16 +217,15 @@ def trial(url, info, mode, expires, index):
                 pool.submit(
                     collect,
                     client.logs.follow(path, heartbeat_seconds=1),
-                    chunks,
                     log,
                     closed,
+                    file=True,
                 )
             )
             futures.append(
                 pool.submit(
                     collect,
                     client.processes.follow_stdout(p.id, heartbeat_seconds=1),
-                    iter,
                     out,
                     closed,
                 )
@@ -282,7 +284,7 @@ def trial(url, info, mode, expires, index):
             stdout = b"".join(stream)
         assert (
             full == (root / "busy").read_bytes()
-            and full.startswith(log)
+            and full == log
             and stdout.startswith(out)
         )
         assert full.startswith(stdout) and len(full) - len(stdout) <= len(block) + 8
