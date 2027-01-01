@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -36,3 +36,11 @@ jobs:
           go test -v -count=2 ./acceptance -run '^TestWindowsExecutableLookup$' 2>&1 | Tee-Object shipped.txt
           if ($LASTEXITCODE -ne 0) { throw "failed control" }
           if ((Select-String -Path shipped.txt -Pattern 'PASS: TestWindowsExecutableLookup/').Count -ne 16) { throw "missing case" }
+      - name: Extended temporary path skips the drive-dependent fixture
+        working-directory: acceptance
+        run: |
+          go test -c -o "$env:RUNNER_TEMP/lookup.exe" .
+          $env:TMP = '\\?\' + $env:RUNNER_TEMP
+          $env:TEMP = $env:TMP
+          & "$env:RUNNER_TEMP/lookup.exe" -test.v -test.run '^TestWindowsExecutableLookup$' 2>&1 | Tee-Object extended.txt
+          if ($LASTEXITCODE -ne 0 -or !(Select-String -Path extended.txt -Pattern 'requires a temporary directory on a drive letter')) { throw "expected fixture skip" }

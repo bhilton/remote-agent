@@ -18,6 +18,12 @@ func TestWindowsExecutableLookup(t *testing.T) {
 	t.Parallel()
 
 	inherited := t.TempDir()
+	// Go rejects relative executables when an explicit working directory
+	// starts with a UNC or extended path prefix.
+	drive := filepath.VolumeName(inherited)
+	if len(drive) != 2 {
+		t.Skip("requires a temporary directory on a drive letter")
+	}
 	requested := filepath.Join(inherited, "requested directory")
 	if err := os.Mkdir(requested, 0700); err != nil {
 		t.Fatal(err)
@@ -80,12 +86,10 @@ func TestWindowsExecutableLookup(t *testing.T) {
 		{"extensionless", requested, `.\probe`, target},
 		{"alternate extension", requested, `.\other`, com},
 		{"inherited", "", `.\probe.exe`, other},
+		{"drive relative", requested, drive + "probe.exe", target},
+		{"rooted", requested, target[len(drive):], target},
 		{"missing", requested, `.\missing.exe`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) { check(t, tc.cwd, tc.program, tc.want) })
-	}
-	if drive := filepath.VolumeName(target); len(drive) == 2 && drive[1] == ':' {
-		t.Run("drive relative", func(t *testing.T) { check(t, requested, drive+"probe.exe", target) })
-		t.Run("rooted", func(t *testing.T) { check(t, requested, target[len(drive):], target) })
 	}
 }
