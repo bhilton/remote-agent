@@ -15,20 +15,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
-      - name: Archived launcher must fail on image identity and missing target
+      - name: Revised prototype must fail drive-relative identity
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           go test -v -count=1 ./acceptance -run '^TestWindowsExecutableLookup$' 2>&1 | Tee-Object raw.txt
           if ($LASTEXITCODE -ne 1) { throw "expected failure" }
           $log = Get-Content -Raw raw.txt
-          foreach ($pattern in @('loaded .*probe.exe.*want .*requested directory','missing executable: outcome="exited"','PASS: TestWindowsExecutableLookup/absolute','FAIL: TestWindowsExecutableLookup/relative','FAIL: TestWindowsExecutableLookup/missing')) {
-            if ($log -notmatch $pattern) { throw "missing $pattern" }
-          }
+          if ($log -notmatch 'loaded .*probe.exe.*want .*requested directory' -or $log -notmatch 'FAIL: TestWindowsExecutableLookup/drive_relative') { throw "missing drive-relative failure" }
+          if ((Select-String -Path raw.txt -Pattern 'PASS: TestWindowsExecutableLookup/').Count -ne 7) { throw "unexpected other outcome" }
           exit 0
       - name: Shipped launcher must pass all cases
         if: always()
