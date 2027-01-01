@@ -7,7 +7,7 @@ from pathlib import Path
 
 from remote_agent import Client
 
-bin_dir = Path("trial").resolve()
+bin_dir = Path(__file__).resolve().parent / "trial"
 creds = bin_dir / "credentials"
 
 
@@ -38,7 +38,7 @@ def terminate(proc):
     proc.wait(5)
 
 
-def launch(root, stack, age=0):
+def launch(root, stack):
     cfg = root / "config.json"
     p = creds / "agent"
     cfg.write_text(
@@ -51,7 +51,7 @@ def launch(root, stack, age=0):
                     "private_key": str(p / "agent.key"),
                     "client_ca": str(p / "client-ca.crt"),
                 },
-                "processes": {"max_age_seconds": age},
+                "processes": {"max_age_seconds": 0},
             }
         )
     )
@@ -70,6 +70,5 @@ def launch(root, stack, age=0):
             return "https://" + info["address"]
 
     url = wait(address)
-    client = stack.enter_context(connect(url))
-    info = client.inspect()
-    return server, client, info, url
+    with connect(url) as client:
+        return client.inspect(), url

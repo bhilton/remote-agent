@@ -29,6 +29,7 @@ def fixture(root):
     """Keep two streams busy before, during and after the concurrent tools."""
     events = (sample / "testdata/success.jsonl").read_bytes().splitlines(keepends=True)
     (root / "events").write_bytes(b"".join(events[:2]))
+    passed = False
     tool = None
     with (root / "busy").open("wb", buffering=0) as log:
         for n in range(4000):
@@ -48,11 +49,12 @@ def fixture(root):
                     ],
                     stdout=sys.stderr,
                 )
-            if tool and tool.poll() is not None:
+            if tool and not passed and tool.poll() is not None:
                 assert tool.returncode == 0
-                (root / "passed").touch(exist_ok=True)
-                if (root / "release").exists():
-                    return
+                (root / "passed").touch()
+                passed = True
+            if passed and (root / "release").exists():
+                return
             sleep(0.01)
     raise TimeoutError
 
@@ -209,6 +211,7 @@ def trial(url, info, mode, expires, index):
 
         def halt(pid):
             row["stop"] = monotonic() - t
+            row["at_stop"] = len(log), len(out)
             return stop(pid)
 
         with (
@@ -218,8 +221,14 @@ def trial(url, info, mode, expires, index):
             t = monotonic()
             obs = supervision.supervise(client, request, reconciliation_seconds=10)
             row["terminal"] = monotonic() - t
+            row["at_terminal"] = len(log), len(out)
             closed.set()
         print(row, obs, flush=True)
+        if (
+            obs.process and obs.process.outcome != ("stopped" if expires else "exited")
+        ) or (obs.process and obs.process.exit_code):
+            with check.processes.stderr(obs.process.id) as errors:
+                print(b"".join(errors)[-2500:], flush=True)
         assert not obs.error and obs.deadline_expired == expires
         for p in (obs.process, check.processes.get(row["id"])):
             assert (
@@ -229,6 +238,9 @@ def trial(url, info, mode, expires, index):
             )
             if expires:
                 assert limit <= row["stop"] < row["terminal"] < limit + row["post"]
+                assert all(
+                    a > b for a, b in zip(row["at_stop"], row["after"], strict=True)
+                )
                 assert (
                     p.outcome == "stopped"
                     and p.stop.reason == "client"
@@ -257,6 +269,9 @@ def trial(url, info, mode, expires, index):
             final=[len(full), len(stdout)],
             outcome=p.outcome,
             containment=info.process_containment,
+            cleanup=p.cleanup,
+            reason=p.stop.reason if p.stop else None,
+            forced=p.stop.forced if p.stop else None,
         )
         u = monotonic()
         if mode == "stall":
@@ -282,7 +297,7 @@ if __name__ == "__main__":
             worker(Path(sys.argv[2]), *sys.argv[3:])
     else:
         with ExitStack() as stack:
-            _, _, info, url = launch(bin_dir, stack)
+            info, url = launch(bin_dir, stack)
             for i, mode in enumerate(["healthy", "stall", "stall"]):
                 for expiry in (False, True):
                     trial(url, info, mode, expiry, i * 2 + int(expiry))
