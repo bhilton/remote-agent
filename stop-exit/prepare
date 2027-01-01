@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""Publish canonical evidence, then let the controller order exit."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+p = argparse.ArgumentParser()
+p.add_argument("phase")
+for name in ("workspace", "attempt", "sha256", "timeout", "manifest"):
+    p.add_argument("--" + name)
+args = p.parse_args()
+root = Path(args.workspace)
+if args.phase == "run":
+    (root / "admitted").touch()
+    raise SystemExit(1)
+root.mkdir()
+record = dict(
+    version=1,
+    attempt_id=args.attempt,
+    manifest_sha256=args.sha256,
+    interpreter="project/.venv/bin/python",
+    entry="project/plugin.py",
+)
+(root / "ready.json").write_bytes(
+    json.dumps(record, separators=(",", ":")).encode() + b"\n"
+)
+for i in range(1500):
+    if (root / "exit").exists():
+        raise SystemExit(0)
+    time.sleep(0.01)
+raise SystemExit(2)
