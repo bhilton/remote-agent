@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,6 +46,21 @@ func TestDigestBeforeParsing(t *testing.T) {
 	}
 }
 
+func fixturePin(t *testing.T, source, key, name string) string {
+	t.Helper()
+	f, err := os.Open(filepath.Join(source, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%s: {url: %s, bytes: %d, sha256: %x}\n", key, name, n, h.Sum(nil))
+}
+
 // Run from a disposable delegated service or job with a real local artifact set.
 func TestPreparedRuntime(t *testing.T) {
 	source := os.Getenv("WORKLOAD_FIXTURES")
@@ -52,25 +68,17 @@ func TestPreparedRuntime(t *testing.T) {
 		t.Skip("set WORKLOAD_FIXTURES to the absolute fixture directory")
 	}
 	bin := build(t)
+	runtimePins := fixturePin(t, source, "uv", "uv") + fixturePin(t, source, "python", "python.zip")
 	for _, id := range []string{"one", "two"} {
 		t.Run(id, func(t *testing.T) {
 			root := t.TempDir()
 			dir := filepath.Join(root, "new attempt")
-			files := map[string]string{"uv": "uv", "python": "python.zip", "project": id + ".zip"}
 			manifest := fmt.Sprintf("version: 1\ntarget: %s/%s\nentry: plugin.py\ndependency: sample_dependency\n", runtime.GOOS, runtime.GOARCH)
-			for _, key := range []string{"uv", "python", "project"} {
-				name := files[key]
-				b, err := os.ReadFile(filepath.Join(source, name))
-				if err != nil {
-					t.Fatal(err)
-				}
-				manifest += fmt.Sprintf("%s: {url: %s, bytes: %d, sha256: %x}\n", key, name, len(b), sha256.Sum256(b))
-			}
+			manifest += runtimePins + fixturePin(t, source, "project", id+".zip")
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(manifest)))
-			var count atomic.Int32
-			paths := make(chan string, 8)
+			paths := make(chan string, 5)
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				count.Add(1)
+
 				select {
 				case paths <- r.URL.Path:
 				default:
@@ -87,8 +95,8 @@ func TestPreparedRuntime(t *testing.T) {
 			cmd.Env = []string{"HOME=" + root, "PATH=" + root, "SystemRoot=" + os.Getenv("SystemRoot"), "TEMP=" + root, "TMP=" + root}
 			out, err := cmd.CombinedOutput()
 			s.Close()
-			if err != nil || count.Load() != 4 {
-				t.Fatalf("prepare (%d requests): %v %s", count.Load(), err, out)
+			if err != nil || len(paths) != 4 {
+				t.Fatalf("prepare (%d requests): %v %s", len(paths), err, out)
 			}
 			close(paths)
 			seen := map[string]bool{}

@@ -110,11 +110,11 @@ func TestInstaller(t *testing.T) {
 					t.Errorf("missing leftover: %v", err)
 				}
 				// After forced job termination Windows can report zero active
-                // members before the process handle signals. Verify both observations.
-                for until := time.Now().Add(5*time.Second); !gone() && time.Now().Before(until); {
-                    time.Sleep(10*time.Millisecond)
-                }
-                if !gone() {
+				// members before the process handle signals. Verify both observations.
+				for until := time.Now().Add(5 * time.Second); !gone() && time.Now().Before(until); {
+					time.Sleep(10 * time.Millisecond)
+				}
+				if !gone() {
 					t.Fatal("installer descendant survived")
 				}
 			case <-time.After(10 * time.Second):

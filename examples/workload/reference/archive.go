@@ -17,14 +17,52 @@ const (
 	maxExpandedBytes = 512 << 20
 )
 
+// The project and its wheels share a budget. Counting only the outer ZIP
+// would leave the installer's expansion of compressed wheels unbounded.
+type archiveBudget struct {
+	entries int
+	bytes   uint64
+}
+
+func (b *archiveBudget) check(ctx context.Context, files []*zip.File) error {
+	if len(files) > maxEntries-b.entries {
+		return errors.New("too many ZIP entries")
+	}
+	b.entries += len(files)
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if f.UncompressedSize64 > maxExpandedBytes-b.bytes {
+			return errors.New("archive expands beyond limit")
+		}
+		b.bytes += f.UncompressedSize64
+		item := strings.TrimSuffix(f.Name, "/")
+		if _, err := filepath.Localize(item); err != nil || item == "." || strings.ContainsAny(item, `\:`) || (!f.Mode().IsRegular() && !f.Mode().IsDir()) {
+			return fmt.Errorf("invalid archive entry %q", f.Name)
+		}
+	}
+	return nil
+}
+
+func (b *archiveBudget) checkWheel(ctx context.Context, name string) error {
+	wheel, err := zip.OpenReader(name)
+	if err != nil {
+		return err
+	}
+	defer wheel.Close()
+	return b.check(ctx, wheel.File)
+}
+
 func unpack(ctx context.Context, dir, name, entry string) error {
 	source, err := zip.OpenReader(filepath.Join(dir, name+".zip"))
 	if err != nil {
 		return err
 	}
 	defer source.Close()
-	if len(source.File) > maxEntries {
-		return errors.New("too many ZIP entries")
+	var budget archiveBudget
+	if err := budget.check(ctx, source.File); err != nil {
+		return err
 	}
 	dest := filepath.Join(dir, name)
 	if err := os.Mkdir(dest, 0700); err != nil {
@@ -37,22 +75,15 @@ func unpack(ctx context.Context, dir, name, entry string) error {
 	defer root.Close()
 
 	buf := make([]byte, 32<<10)
- var total uint64
+
 	required := map[string]bool{"pyproject.toml": true, "uv.lock": true, entry: true}
 	hasWheel := false
 	for _, f := range source.File {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if f.UncompressedSize64 > maxExpandedBytes-total {
-			return errors.New("archive expands beyond limit")
-		}
-		total += f.UncompressedSize64
 		item := strings.TrimSuffix(f.Name, "/")
-		local, err := filepath.Localize(item)
-		if err != nil || item == "." || strings.ContainsAny(item, `\:`) || f.Mode().Type()&^os.ModeDir != 0 {
-			return fmt.Errorf("invalid archive entry %q", f.Name)
-		}
+		local := filepath.FromSlash(item)
 		if f.Mode().IsDir() {
 			if entry != "" && item != "wheels" {
 				return fmt.Errorf("unexpected project directory %q", item)
@@ -72,6 +103,11 @@ func unpack(ctx context.Context, dir, name, entry string) error {
 		}
 		if err := extractFile(ctx, root, local, f, buf); err != nil {
 			return fmt.Errorf("%s: %w", item, err)
+		}
+		if entry != "" && strings.HasSuffix(item, ".whl") {
+			if err := budget.checkWheel(ctx, filepath.Join(dest, local)); err != nil {
+				return fmt.Errorf("%s: %w", item, err)
+			}
 		}
 	}
 	if entry != "" && (len(required) > 0 || !hasWheel) {

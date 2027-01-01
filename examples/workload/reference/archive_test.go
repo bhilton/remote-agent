@@ -11,6 +11,11 @@ import (
 
 func fixtureZip(t *testing.T, names ...string) []byte {
 	t.Helper()
+	return zipWithWheel(t, nil, names...)
+}
+
+func zipWithWheel(t *testing.T, wheel []byte, names ...string) []byte {
+	t.Helper()
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
 	for _, name := range names {
@@ -21,6 +26,14 @@ func fixtureZip(t *testing.T, names ...string) []byte {
 		f, err := z.CreateHeader(h)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if name == "wheels/one.whl" {
+			if wheel == nil {
+				wheel = fixtureZip(t, "pkg.py")
+			}
+			if _, err := f.Write(wheel); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if name == "link" {
 			if _, err := f.Write([]byte("../escape")); err != nil {
@@ -87,5 +100,27 @@ func TestEntryCountLimit(t *testing.T) {
 	}
 	if err := unpack(t.Context(), dir, "python", ""); err == nil || err.Error() != "too many ZIP entries" {
 		t.Fatalf("unexpected count check: %v", err)
+	}
+}
+
+func TestNestedWheelLimits(t *testing.T) {
+	large := fixtureZip(t, "large")
+	off := bytes.Index(large, []byte("PK\x01\x02"))
+	binary.LittleEndian.PutUint32(large[off+24:], maxExpandedBytes)
+	names := make([]string, maxEntries-2)
+	for i := range names {
+		names[i] = "empty/"
+	}
+	for name, wheel := range map[string][]byte{"expanded": large, "escape": fixtureZip(t, "../escape"), "link": fixtureZip(t, "link"), "too many": fixtureZip(t, names...)} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			project := zipWithWheel(t, wheel, "plugin.py", "uv.lock", "pyproject.toml", "wheels/one.whl")
+			if err := os.WriteFile(filepath.Join(dir, "project.zip"), project, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := unpack(t.Context(), dir, "project", "plugin.py"); err == nil {
+				t.Fatal("invalid wheel accepted")
+			}
+		})
 	}
 }

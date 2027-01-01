@@ -31,7 +31,11 @@ func watchInstaller(t *testing.T, pid int) func() bool {
 	t.Cleanup(func() { unix.Close(fd) })
 	return func() bool {
 		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		// A runtime signal can interrupt even this zero-timeout observation.
 		n, err := unix.Poll(fds, 0)
+		for err == unix.EINTR {
+			n, err = unix.Poll(fds, 0)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
