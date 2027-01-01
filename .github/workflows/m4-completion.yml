@@ -24,8 +24,8 @@ jobs:
         run: |
           set -eu
           go run ./acceptance/bundle -target "$(go env GOOS)/$(go env GOARCH)" -o "$RUNNER_TEMP/suite.tar.gz"
-          mkdir "$RUNNER_TEMP/suite"
-          tar -xzf - -C "$RUNNER_TEMP/suite" < "$RUNNER_TEMP/suite.tar.gz"
+          mkdir suite
+          tar -xzf - -C suite < "$RUNNER_TEMP/suite.tar.gz"
           mkdir results
           git rev-parse HEAD > results/revision.txt
           echo "Runner $ImageOS $ImageVersion" > results/environment.txt
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/suite/acceptance.test$(go env GOEXE)" -test.v -test.count=5 -test.timeout=2m -test.run='^TestProcessCompletionLatency$' -qualify-proc9 | tee results/idle.txt
+          "./suite/acceptance.test$(go env GOEXE)" -test.v -test.count=5 -test.timeout=2m -test.run='^TestProcessCompletionLatency$' -qualify-proc9 | tee results/idle.txt
           for mode in dev tls; do
             test "$(grep -Fc -- "--- PASS: TestProcessCompletionLatency/$mode (" results/idle.txt)" -eq 5
           done
@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/suite/acceptance.test$(go env GOEXE)" -test.v -test.count=20 -test.timeout=10m -test.run='^TestProcessCompletionUnderLoad$' -measure-proc9-load | tee results/loaded.txt
+          "./suite/acceptance.test$(go env GOEXE)" -test.v -test.count=20 -test.timeout=10m -test.run='^TestProcessCompletionUnderLoad$' -measure-proc9-load | tee results/loaded.txt
           for mode in dev tls; do
             for load in download disk; do
               test "$(grep -Fc -- "--- PASS: TestProcessCompletionUnderLoad/$mode/$load (" results/loaded.txt)" -eq 20
