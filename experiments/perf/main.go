@@ -165,6 +165,9 @@ func (e *experiment) runAgent(ctx context.Context, secure bool, measure func(con
 	config := filepath.Join(dir, "config.json")
 	root := filepath.Join(dir, "state")
 	settings := map[string]any{"listen": "127.0.0.1:0", "state_dir": root}
+	if runtime.GOOS == "linux" {
+		settings["processes"] = map[string]any{"containment": "process_group"}
+	}
 	a := agent{root: dir, layout: state.NewLayout(root)}
 	args := []string{"serve", "--config", config}
 	scheme := "http://"

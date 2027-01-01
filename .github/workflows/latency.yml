@@ -1,0 +1,49 @@
+name: Agent latency under storage pressure
+on:
+  push:
+    branches: [experiment/storage-latency]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Observe independent control under load
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          mkdir trial
+          git rev-parse HEAD >trial/revision.txt
+          go version >trial/environment.txt
+          echo "$ImageOS $ImageVersion" >>trial/environment.txt
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            powershell.exe -NoProfile -Command '(Get-CimInstance Win32_Processor).Name; (Get-Volume -DriveLetter (Get-Location).Drive.Name).FileSystem' >>trial/environment.txt
+          else
+            grep -m1 "model name" /proc/cpuinfo >>trial/environment.txt
+            stat -f -c %T trial >>trial/environment.txt
+          fi
+          go build -o trial/agent.exe ./cmd/remote-agent
+          go build -o trial/helper.exe ./acceptance/testprog
+          go test -count=1 -timeout=24m -v -run '^TestPressure$' ./experiments/perf
+          test "$(wc -l <trial/rows.jsonl)" -eq 21
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: latency-${{ matrix.os }}
+          path: |
+            trial/revision.txt
+            trial/environment.txt
+            trial/rows.jsonl
