@@ -47,7 +47,7 @@ func TestWindowsJobAtCreation(t *testing.T) {
 				t.Fatal(err)
 			}
 			job = 0
-			timeout, want := uint32(10000), uint32(windows.WAIT_OBJECT_0)
+			timeout, want := uint32(killWait.Milliseconds()), uint32(windows.WAIT_OBJECT_0)
 			if keep {
 				timeout, want = 250, uint32(windows.WAIT_TIMEOUT)
 			}
@@ -78,15 +78,12 @@ func TestWindowsInvalidJobRejectsCreation(t *testing.T) {
 // A kept or unassigned command stays suspended until the test cleans it up.
 func discardSuspended(t *testing.T, proc *windows.ProcessInformation) {
 	t.Helper()
-	defer windows.CloseHandle(proc.Process)
 	windows.CloseHandle(proc.Thread)
 	if processExited(proc.Process) {
+		windows.CloseHandle(proc.Process)
 		return
 	}
-	if err := windows.TerminateProcess(proc.Process, 1); err != nil {
+	if err := abortSuspended(proc.Process); err != nil {
 		t.Error(err)
-	}
-	if event, err := windows.WaitForSingleObject(proc.Process, 10000); err != nil || event != windows.WAIT_OBJECT_0 {
-		t.Errorf("waiting for teardown: event %d, error %v", event, err)
 	}
 }

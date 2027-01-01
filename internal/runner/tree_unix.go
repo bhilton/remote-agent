@@ -28,10 +28,6 @@ func prepareTree(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Setpgid = true
 }
 
-func launchDefault(cmd *exec.Cmd, r *run) (*started, error) {
-	return startTree(cmd, r.request.KeepsLeftovers())
-}
-
 func startTree(cmd *exec.Cmd, _ bool) (*started, error) {
 	prepareTree(cmd)
 	if err := cmd.Start(); err != nil {

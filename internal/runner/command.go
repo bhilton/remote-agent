@@ -47,6 +47,10 @@ func (r *run) start(launch launcher) (*started, error) {
 	return launch(cmd, r)
 }
 
+func launchDefault(cmd *exec.Cmd, r *run) (*started, error) {
+	return startTree(cmd, r.request.KeepsLeftovers())
+}
+
 // A nonzero command exit is a result even though os/exec returns an error.
 func commandExit(cmd *exec.Cmd, err error) exit {
 	state := cmd.ProcessState

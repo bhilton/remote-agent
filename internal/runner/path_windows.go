@@ -77,7 +77,7 @@ func explicitExtension(ext string) bool {
 	if list == "" {
 		list = ".com;.exe;.bat;.cmd"
 	}
-	for suffix := range strings.SplitSeq(strings.ToLower(list), ";") {
+	for suffix := range strings.SplitSeq(list, ";") {
 		if suffix != "" && strings.EqualFold(ext[1:], strings.TrimPrefix(suffix, ".")) {
 			return true
 		}

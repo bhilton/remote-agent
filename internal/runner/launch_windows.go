@@ -15,10 +15,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func launchDefault(cmd *exec.Cmd, r *run) (*started, error) {
-	return startTree(cmd, r.request.KeepsLeftovers())
-}
-
 func startTree(cmd *exec.Cmd, keep bool) (*started, error) {
 	job, err := createJob(keep)
 	if err != nil {

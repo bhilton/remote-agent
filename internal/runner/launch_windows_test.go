@@ -65,3 +65,15 @@ func TestWindowsEnvironmentBlock(t *testing.T) {
 		t.Errorf("environment block %q, want %q", got, want)
 	}
 }
+
+// A collection timeout may close the tree before the waiter even runs.
+func TestWindowsWaitAfterTreeClose(t *testing.T) {
+	child, err := startTree(standInCommand("exit:21"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.tree.close()
+	if result := child.wait(); result.err != nil || result.code != 21 || result.matchesForce {
+		t.Fatalf("wait after tree close returned %+v, want ordinary exit 21", result)
+	}
+}
