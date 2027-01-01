@@ -129,6 +129,12 @@ sudo install -m 0644 remote-agent.service /etc/systemd/system/
 
 Choose **one** account below, then [check and start the service](#check-and-start-the-ubuntu-service).
 
+For unattended work, keep the unit under the system manager even when
+it runs as a dedicated user. A [user-manager trial](experiments/2027-01-user-service.md)
+lost the runner after the last login ended. The next login could read
+history but could not verify cleanup. If that happens, follow
+[unconfirmed cleanup](#unconfirmed-cleanup).
+
 ### Dedicated account
 
 Create a system account with a private primary group. The configuration
