@@ -39,6 +39,11 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _read(path: Path, operation: str, mode: Mode, limit_ms: int) -> Result:
     with path.open("rb") as stream:
         raw = stream.read(4097)
+    return decode_result(raw, operation, mode, limit_ms)
+
+
+def decode_result(raw: bytes, operation: str, mode: Mode, limit_ms: int) -> Result:
+    """Verify one report against the requested operation and its cleanup policy."""
     if len(raw) > 4096:
         raise ValueError("oversized operation result")
     data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)

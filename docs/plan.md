@@ -4,9 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — Qualify the [prepared workload](workload-reference.md) locally and
-through the installed client against a real agent (Q101.3). Keep
-[REPO-1b](#repository-review) queued for the repository review.
+**Next** — Review tests, examples, experiments and fixtures under
+[REPO-1b](#repository-review).
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -38,14 +37,14 @@ advance **Next**. Keep measurements with their [experiments](experiments/).
 ### Workload reference
 
 The [reference example](../examples/workload/reference/README.md) is built
-from source. Follow the [acceptance criteria](workload-reference.md)
-for the remaining steps.
+from source. See the [acceptance criteria](workload-reference.md)
+and [framework trials](experiments/2026-12-workload-framework.md).
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.
 - [x] **Q101.2** Exercise the SDK with concurrent tools, verified cleanup
   and owner loss on Linux and Windows.
-- [ ] **Q101.3** Qualify standalone and agent-managed execution, including
+- [x] **Q101.3** Qualify standalone and agent-managed execution, including
   ambiguous submissions and outer cleanup (PROC-2, PROC-5, PROC-6,
   PROC-11, LOG-2, FILE-1, QA-1).
 

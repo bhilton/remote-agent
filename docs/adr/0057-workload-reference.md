@@ -1,6 +1,6 @@
 # 0057. Supervise a prepared workload and its subprocesses
 
-- **Status:** accepted for preparation and operations (Q101.1 and Q101.2), proposed for Q101.3
+- **Status:** accepted (Q101.1–Q101.3)
 - **Date:** 2026-12-31
 
 ## Context
@@ -35,6 +35,11 @@ locally and through the agent.
   Submit prepare and run as separate commands. Require evidence of
   successful preparation and cleanup before run. Only files cross the
   handoff.
+- Bind both commands to one inspected instance. Reconcile an ambiguous
+  start by request ID without replay. If the original submission is
+  unresolved, withdraw the assignment. On Linux require confirmed
+  cgroup cleanup. On Windows require successful executor drain and
+  phase evidence because the agent omits cleanup.
 - Each command owns a boundary around its children and stays outside
   that boundary. Prepare owns installers. Run owns the plugin including
   every exec supervisor. Each exec owns one tool tree. Establish
@@ -51,6 +56,9 @@ locally and through the agent.
 
 ## Alternatives considered
 
+- Repeating a submission can admit work after the controller has given
+  up waiting. History lookup avoids issuing another command. A missing
+  record cannot exclude an in-flight request.
 - Embedding uv in the Go executable removes a bootstrap download. It
   also ties the installer version to each platform build. This is
   independent of where the manifest lives. The sample already needs
