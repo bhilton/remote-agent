@@ -127,6 +127,9 @@ one path, uploads, or Windows 10. These are single hosted jobs per
 image and build. The results support a choice of lock scope if needed,
 without settling a production change.
 
+The [production caller audit](../review-2027-01-rename-contract.md)
+examines the ownership rules and proposes focused regression coverage.
+
 ## Reproduction
 
 Download all four [run] artifacts and use the [analyzer] from the
