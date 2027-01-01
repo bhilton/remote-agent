@@ -18,7 +18,7 @@ func TestWaitForCompletion(t *testing.T) {
 	covers(t, "PROC-9", "ADR 0016")
 	t.Parallel()
 	bothModes(t, func(t *testing.T, mode agentMode) {
-		waitForCompletion(t, mode)
+		waitForCompletion(t, mode.start(t), nil)
 	})
 }
 
@@ -30,17 +30,22 @@ func TestProcessCompletionLatency(t *testing.T) {
 		t.Skip("run alone with -qualify-proc9 on an idle target")
 	}
 	bothModes(t, func(t *testing.T, mode agentMode) {
-		if delay := waitForCompletion(t, mode); delay < 0 || delay > time.Second {
+		if delay := waitForCompletion(t, mode.start(t), nil); delay < 0 || delay > time.Second {
 			t.Errorf("completion latency %s outside [0, 1s]", delay)
 		}
 	})
 }
 
-func waitForCompletion(t *testing.T, mode agentMode) time.Duration {
-	agent := mode.start(t)
+func waitForCompletion(t *testing.T, agent *Agent, load func(context.Context) error) time.Duration {
 	hold := newGate(t)
 	started := startProcess(t, agent, client.StartRequest{ExpectedInstanceID: agent.InstanceID, Argv: steps("await:"+hold.path, "exit:5")})
 	waitRunning(t, agent, started.ID)
+
+	var operations atomic.Uint64
+	if load != nil {
+		finish := startCompletionLoad(t, load, &operations)
+		defer finish()
+	}
 
 	type answer struct {
 		process *client.Process
@@ -75,6 +80,7 @@ func waitForCompletion(t *testing.T, mode agentMode) time.Duration {
 	case <-ctx.Done():
 		t.Fatalf("sending wait: %v", ctx.Err())
 	}
+	before := operations.Load()
 	select {
 	case early := <-answered:
 		t.Fatalf("wait returned before the gate opened: %+v, %v", early.process, early.err)
@@ -82,6 +88,7 @@ func waitForCompletion(t *testing.T, mode agentMode) time.Duration {
 	case <-ctx.Done():
 		t.Fatalf("holding wait: %v", ctx.Err())
 	}
+	during := operations.Load() - before
 	opened := time.Now()
 	hold.open()
 
@@ -109,6 +116,15 @@ func waitForCompletion(t *testing.T, mode agentMode) time.Duration {
 	}
 	delay := got.at.Sub(*got.process.FinishedAt)
 	t.Logf("finished_at=%s returned=%s latency=%s", got.process.FinishedAt.Format(time.RFC3339Nano), got.at.UTC().Format(time.RFC3339Nano), delay)
+	if load != nil {
+		t.Logf("operations_during_hold=%d gate_to_return=%s", during, got.at.Sub(opened))
+		if delay < 0 {
+			t.Errorf("negative completion latency %s", delay)
+		}
+		if during == 0 {
+			t.Error("no load operation completed while the wait was held")
+		}
+	}
 	return delay
 }
 
