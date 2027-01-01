@@ -118,6 +118,9 @@ func waitForCompletion(t *testing.T, agent *Agent, load func(context.Context) er
 	t.Logf("finished_at=%s returned=%s latency=%s", got.process.FinishedAt.Format(time.RFC3339Nano), got.at.UTC().Format(time.RFC3339Nano), delay)
 	if load != nil {
 		t.Logf("operations_during_hold=%d gate_to_return=%s", during, got.at.Sub(opened))
+		if delay < 0 {
+			t.Errorf("negative completion latency %s", delay)
+		}
 		if during == 0 {
 			t.Error("no load operation completed while the wait was held")
 		}

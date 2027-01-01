@@ -32,7 +32,7 @@ func TestProcessCompletionUnderLoad(t *testing.T) {
 			if err := os.WriteFile(path, make([]byte, size), 0600); err != nil {
 				t.Fatal(err)
 			}
-			delay := waitForCompletion(t, agent, func(ctx context.Context) error {
+			waitForCompletion(t, agent, func(ctx context.Context) error {
 				body, err := agent.Client.ReadFile(ctx, path, client.ReadFileOptions{})
 				if err != nil {
 					return err
@@ -46,9 +46,6 @@ func TestProcessCompletionUnderLoad(t *testing.T) {
 				}
 				return nil
 			})
-			if delay < 0 {
-				t.Errorf("negative completion latency %s", delay)
-			}
 		})
 		t.Run("disk", func(t *testing.T) {
 			agent := mode.start(t)
@@ -62,7 +59,7 @@ func TestProcessCompletionUnderLoad(t *testing.T) {
 				}
 			}()
 			block := make([]byte, 256<<10)
-			delay := waitForCompletion(t, agent, func(ctx context.Context) error {
+			waitForCompletion(t, agent, func(ctx context.Context) error {
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
@@ -73,9 +70,6 @@ func TestProcessCompletionUnderLoad(t *testing.T) {
 				}
 				return file.Sync()
 			})
-			if delay < 0 {
-				t.Errorf("negative completion latency %s", delay)
-			}
 		})
 	})
 }
