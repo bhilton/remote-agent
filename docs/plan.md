@@ -4,8 +4,9 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — Repeat the [M4 measurements](#m4-performance) on representative
-Ubuntu and Windows 10 systems before setting performance targets.
+**Next** — Exercise [command continuity beyond 24 hours](#remaining-machine-and-launcher-work)
+on a disposable target. Repeat the [M4 measurements](#m4-performance)
+when representative Ubuntu and Windows 10 systems are available.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
 need safe traversal and Windows 10 evidence.
@@ -149,9 +150,9 @@ controller pins remain in M8 after the Q34, Q66 and Q67 work.
 
 #### Remaining machine and launcher work
 
-- Stage 2 acceptance on Windows 10 and Ubuntu 24.04 virtual machines
+- Complete Stage 2 on Windows 10 and remaining disruptive cases on Ubuntu 24.04
   (Q68, [ADR 0022](adr/0022-acceptance-harness.md)). Build the portable
-  bundle and verify ordinary cases without Go or a checkout in the guest.
+  bundle and verify ordinary cases on Windows 10 without Go or a checkout.
   For disruptive cases, verify that an external controller retains evidence
   even when the guest never returns. Check a confirmed violation, a known
   setup failure and inconclusive runs where the event or continuity of
@@ -159,9 +160,6 @@ controller pins remain in M8 after the Q34, Q66 and Q67 work.
   have longer observation waits without changing command deadlines and
   that retries end within the recovery budget. Choose delivery and event
   controls when the test environment is known.
-- Repeat the portable workflow and service recovery on Ubuntu x86-64.
-  On ARM64 use an account in two groups to exercise the two upload
-  ownership cases skipped in the [portable run](experiments/2026-12-ubuntu-arm64-bundle.md).
 - Verify output continuity and the final outcome of a command lasting
   more than a day across reconnect, agent restart and an age sweep
   (PROC-4). Have one authenticated client wait while another stops
@@ -272,6 +270,11 @@ Until it exists a controller learns of a restart by asking the agent.
   mode (Q86, PROC-4, PROC-12, LOG-1, REL-4).
 
 ### M7 evidence
+
+**Ubuntu Stage 2 repeat.** Both architectures passed the
+[ordinary suite and service recovery](experiments/2027-01-ubuntu-stage2.md)
+at the same revision, including the framework workflow and both upload
+ownership cases (Q68, QA-1, PLAT-1, FILE-1, REL-4).
 
 **Portable and disruptive tests.** M7.1 settled Stage 2 (Q68), M7.2
 built the portable bundle and M7.3 separated infrastructure waits from
