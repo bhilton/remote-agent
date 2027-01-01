@@ -39,7 +39,7 @@ jobs:
           & $python build_fixtures.py $env:WORKLOAD_FIXTURES $root
           Copy-Item (Get-Command uv).Source (Join-Path $env:WORKLOAD_FIXTURES 'uv')
           if ($IsLinux) {
-            sudo systemd-run --quiet --pipe --wait --collect -p Delegate=yes -p "User=$env:USER" -p PrivateNetwork=yes -p RuntimeMaxSec=300 --setenv="WORKLOAD_BINARY=$env:WORKLOAD_BINARY" --setenv="WORKLOAD_FIXTURES=$env:WORKLOAD_FIXTURES" $test -test.v
+            sudo systemd-run --quiet --pipe --wait --collect -p Delegate=yes -p "User=$env:USER" -p PrivateNetwork=yes -p RuntimeMaxSec=300 --setenv="WORKLOAD_BINARY=$env:WORKLOAD_BINARY" --setenv="WORKLOAD_FIXTURES=$env:WORKLOAD_FIXTURES" $test '-test.v'
           } else {
-            & $test -test.v
+            & $test '-test.v'
           }
