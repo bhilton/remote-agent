@@ -1,0 +1,39 @@
+name: Windows lookup control
+on:
+  push:
+    branches: [experiment/windows-lookup]
+permissions:
+  contents: read
+jobs:
+  lookup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Archived launcher must fail on image identity and missing target
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          go test -v -count=1 ./acceptance -run '^TestWindowsExecutableLookup$' 2>&1 | Tee-Object raw.txt
+          if ($LASTEXITCODE -ne 1) { throw "expected failure" }
+          $log = Get-Content -Raw raw.txt
+          foreach ($pattern in @('loaded .*probe.exe.*want .*requested directory','missing executable: outcome="exited"','PASS: TestWindowsExecutableLookup/absolute','FAIL: TestWindowsExecutableLookup/relative','FAIL: TestWindowsExecutableLookup/missing')) {
+            if ($log -notmatch $pattern) { throw "missing $pattern" }
+          }
+          exit 0
+      - name: Shipped launcher must pass all cases
+        if: always()
+        run: |
+          git restore --source=27a5fcb478fca768e35045cb39bd8e93e5f09863 --worktree -- internal/runner/command.go internal/runner/atomic_windows.go
+          go test -v -count=2 ./acceptance -run '^TestWindowsExecutableLookup$' 2>&1 | Tee-Object shipped.txt
+          if ($LASTEXITCODE -ne 0) { throw "failed control" }
+          if ((Select-String -Path shipped.txt -Pattern 'PASS: TestWindowsExecutableLookup/').Count -ne 16) { throw "missing case" }
