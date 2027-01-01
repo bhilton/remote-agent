@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -28,6 +30,8 @@ func run(role string) error {
 		return err
 	}
 	switch role {
+	case "probe":
+		return os.WriteFile("ran", []byte("yes"), 0600)
 	case "executor":
 		for _, child := range []string{"tool", "hold"} {
 			cmd := exec.Command(self, child)
@@ -38,6 +42,10 @@ func run(role string) error {
 		}
 		return os.WriteFile("final", []byte("ok"), 0600)
 	case "tool", "hold", "helper", "sibling":
+		// Only the separate admission control holds grace open during recovery.
+		if _, err := os.Stat("delay"); role == "helper" && err == nil {
+			signal.Ignore(syscall.SIGTERM)
+		}
 		if err := os.WriteFile(role+".pid", []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
 			return err
 		}

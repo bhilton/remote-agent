@@ -11,7 +11,7 @@ from contextlib import ExitStack
 from importlib.metadata import version
 from pathlib import Path
 
-from probe_handles import Process, parents, wait, win
+from probe_handles import Process, challenge, parents, text, wait, win
 
 import remote_agent
 from remote_agent import AgentError, Client, StartRequest
@@ -83,30 +83,10 @@ def command(kind):
         return {"argv": [str(phase), "executor"]}
     if win:
         return {
-            "script": f'@echo off\r\n"{phase}" tool || exit /b 2\r\n"{phase}" hold || exit /b 3\r\necho ok>final\r\n'
+            "script": f'@echo off\r\n"{phase}" tool || exit /b 2\r\n'
+            f'"{phase}" hold || exit /b 3\r\necho ok>final\r\n'
         }
     return {"script": f'set -eu\n"{phase}" tool\n"{phase}" hold\necho ok >final\n'}
-
-
-def text(path):
-    try:
-        return path.read_text().strip()
-    except FileNotFoundError, PermissionError:
-        return ""
-
-
-def challenge(root, role):
-    token = uuid.uuid4().hex
-
-    def publish():
-        try:
-            (root / (role + ".ask")).write_text(token)
-            return True
-        except PermissionError:
-            return False
-
-    wait(publish, "publish", 3)
-    wait(lambda: text(root / (role + ".reply")) == token, role + " fresh reply", 3)
 
 
 def controller(url, root):
@@ -151,10 +131,13 @@ def trial(root, mode, kind, fault, stack):
     peer_runner = Process(parents()(sibling.pid), stack)
     challenge(root, "sibling")
     loss = fault in ("timed", "untimed")
-    limit = (timer if fault == "timed" else None) if loss else 45
+    limit = {"timed": timer, "untimed": None}.get(fault, 45)
     request = dict(
         **base, request_id=uuid.uuid4().hex, timeout_seconds=limit, **command(kind)
     )
+    if fault == "blocked":
+        request["grace_seconds"] = 3
+        (root / "delay").touch()
     posted = time.monotonic()
     if loss:
         (root / "request").write_text(json.dumps(request))
@@ -226,7 +209,7 @@ def trial(root, mode, kind, fault, stack):
         ack = c.processes.stop(pid)
         assert ack.stop and ack.stop.reason == "client"
         row["ack"] = summary(ack)
-    elif fault in ("root", "runner"):
+    elif fault in ("root", "runner", "blocked"):
         pins["phase" if fault == "root" else fault].kill()
     elif loss:
         assert owner.poll() is None
@@ -236,10 +219,48 @@ def trial(root, mode, kind, fault, stack):
         assert row["death_after_submit"] < timer - 1
         continuity()
         independent()
+
+    def marker(tag):
+        wd = root / tag
+        wd.mkdir()
+        try:
+            extra = c.processes.start(
+                StartRequest(
+                    expected_instance_id=c.inspect().instance_id,
+                    request_id=uuid.uuid4().hex,
+                    argv=[str(phase), "probe"],
+                    cwd=str(wd),
+                    timeout_seconds=3,
+                )
+            )
+        except AgentError as err:
+            assert not (wd / "ran").exists()
+            return [err.status, err.code]
+        done = c.processes.wait(extra.id, timeout_seconds=4)
+        assert done.exit_code == 0 and (wd / "ran").exists()
+        return "ran"
+
     t = time.monotonic()
     p = read()
     row["immediate"] = summary(p)
+    observed_first = time.monotonic()
+    row["live_first"] = alive()
+    row["agent_pid"] = server.pid
+    row["pids"] = {name: pin.pid for name, pin in pins.items()}
+    row["process_id"] = pid
+    row["request_id"] = first.request_id
+    row["sibling_pid"] = sibling.pid
+    row["tool_pid"] = tool.pid
     row["ready_first"] = c.inspect().process_cleanup_ready
+    if fault == "blocked":
+        wait(lambda: not c.inspect().process_cleanup_ready, "admission closed", 2)
+    if row["ready_first"] is False or fault == "blocked":
+        row["admission"] = marker("before")
+        row["diagnostic"] = summary(read())
+        with c.processes.stdout(pid) as output:
+            row["bytes_read"] = len(b"".join(output))
+        independent()
+        row["ready_diagnostics"] = c.inspect().process_cleanup_ready
     if fault == "untimed":
         time.sleep(timer + 1)
         continuity()
@@ -250,46 +271,45 @@ def trial(root, mode, kind, fault, stack):
             p = read()
         if p.state == "finished":
             row["finished"] = summary(p)
-            row["seen_s"] = time.monotonic() - t
+            if row["immediate"]["state"] == "finished":
+                row["live_finished"] = row["live_first"]
+                row["seen_s"] = observed_first - t
+            else:
+                row["live_finished"] = alive()
+                row["seen_s"] = time.monotonic() - t
             until = time.monotonic() + 5
             while p.cleanup == "unconfirmed" and time.monotonic() < until:
                 time.sleep(0.05)
                 p = read()
                 assert p.state == "finished"
     row["latest"] = summary(p)
+    row["at_snapshot"] = alive()
     row["window_s"] = time.monotonic() - t
 
-    def admission():
-        with c.processes.stdout(pid) as output:
-            row["bytes_read"] = len(b"".join(output))
-        try:
-            extra = c.processes.start(
-                StartRequest(
-                    expected_instance_id=c.inspect().instance_id,
-                    request_id=uuid.uuid4().hex,
-                    argv=[str(phase), "sibling"],
-                    cwd=str(root.parent),
-                    timeout_seconds=2,
-                )
-            )
-        except AgentError as err:
-            row["admission"] = [err.status, err.code]
-        else:
-            row["admission"] = "recovered"
-            c.processes.wait(extra.id, timeout_seconds=4)
-
     row["ready"] = c.inspect().process_cleanup_ready
-    if row["ready"] is False or row["ready_first"] is False:
-        admission()
+    if fault == "blocked":
+        assert row["ready"] and row["admission"] == [503, "cleanup_unconfirmed"]
+        row["after"] = marker("after")
+        assert row["after"] == "ran"
     independent()
     row["sibling"] = True
-    row["at_snapshot"] = alive()
     time.sleep(0.6)
     row["survivors"] = alive()
     if "helper" in row["survivors"]:
         challenge(root, "helper")
         row["helper_answered"] = True
-    row["final"] = text(root / "final")
+    try:
+        with c.files.read(str(root / "final")) as result:
+            row["final"] = b"".join(result).decode().strip()
+    except AgentError as err:
+        assert err.code == "file_not_found"
+        row["final"] = None
+    try:
+        local = (root / "final").read_text().strip()
+    except FileNotFoundError:
+        local = None
+    assert local == row["final"]
+    assert time.monotonic() - posted < 40
     print("BEFORE TEARDOWN", json.dumps(row), flush=True)
     # Never count fixture cleanup as evidence of autonomous recovery.
     if fault == "untimed":
@@ -313,7 +333,9 @@ def main():
         dest = Path(scratch)
         with (bin_dir / "rows.jsonl").open("x") as output:
             for mode in ["job_object"] if win else ["cgroup", "process_group"]:
-                for idx, fault in enumerate(faults):
+                for idx, fault in enumerate(
+                    faults + (["blocked"] if mode == "cgroup" else [])
+                ):
                     for kind in (
                         ["executor", "script"] if idx % 2 else ["script", "executor"]
                     ):

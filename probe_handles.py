@@ -5,6 +5,7 @@ import os
 import select
 import signal
 import time
+import uuid
 from pathlib import Path
 
 win = os.name == "nt"
@@ -73,3 +74,26 @@ def parents():
     finally:
         k.CloseHandle(handle)
     return mapping.__getitem__
+
+
+def text(path):
+    try:
+        return path.read_text().strip()
+    except FileNotFoundError, PermissionError:
+        return ""
+
+
+def challenge(root, role):
+    token = uuid.uuid4().hex
+    marker = root / "next"
+    marker.write_text(token)
+
+    def publish():
+        try:
+            return marker.replace(root / (role + ".ask"))
+        except PermissionError:
+            # The sibling can still have the previous challenge open on Windows.
+            return None
+
+    wait(publish, role + " challenge publication", 5)
+    wait(lambda: text(root / (role + ".reply")) == token, role + " challenge", 5)

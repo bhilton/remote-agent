@@ -7,32 +7,9 @@ import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
-from probe_handles import Process, parents, wait
+from probe_handles import Process, challenge, parents, text, wait
 
 from remote_agent import Client, StartRequest
-
-
-def _read(path):
-    try:
-        return path.read_text().strip()
-    except FileNotFoundError, PermissionError:
-        return ""
-
-
-def _challenge(root):
-    token = uuid.uuid4().hex
-    marker = root / "next"
-    marker.write_text(token)
-
-    def publish():
-        try:
-            return marker.replace(root / "sibling.ask")
-        except PermissionError:
-            # The sibling can still have the previous challenge open on Windows.
-            return None
-
-    wait(publish, "sibling challenge publication", 5)
-    wait(lambda: _read(root / "sibling.reply") == token, "sibling challenge", 5)
 
 
 def _observe(client, request, accepted):
@@ -77,7 +54,7 @@ def _trial(exe, creds, root, form, fault):
         stack.callback(service.wait, timeout=10)
         stack.callback(service.kill)
         listen = root / "state" / "agent" / "listen.json"
-        addr = json.loads(wait(lambda: _read(listen), "gate agent"))["address"]
+        addr = json.loads(wait(lambda: text(listen), "gate agent"))["address"]
         c = stack.enter_context(
             Client(
                 "https://" + addr,
@@ -101,11 +78,11 @@ def _trial(exe, creds, root, form, fault):
                 argv=[binary, "sibling"],
             )
         )
-        _challenge(root)
+        challenge(root, "sibling")
         # A very fast sibling may answer before the start journal is durable.
         wait(lambda: c.processes.get(sibling.id).pid, "sibling started", 5)
         peer = c.processes.get(sibling.id)
-        assert peer.state == "running" and peer.pid == int(_read(root / "sibling.pid"))
+        assert peer.state == "running" and peer.pid == int(text(root / "sibling.pid"))
         peer_handle = Process(peer.pid, stack)
         peer_runner = Process(parents()(peer.pid), stack)
 
@@ -121,7 +98,7 @@ def _trial(exe, creds, root, form, fault):
         )
         accepted = c.processes.start(request)
         runner_pid, child_pid = map(
-            int, wait(lambda: _read(work / "suspended"), "gate").split()
+            int, wait(lambda: text(work / "suspended"), "gate").split()
         )
         runner = Process(runner_pid, stack)
         child = Process(child_pid, stack)
@@ -145,7 +122,7 @@ def _trial(exe, creds, root, form, fault):
         time.sleep(1)
         last = completed()
         assert last and last["started_at"] is None and last["pid"] is None
-        _challenge(root)
+        challenge(root, "sibling")
         assert c.processes.get(sibling.id).state == "running"
         assert not peer_handle.gone() and not peer_runner.gone()
         result = dict(
