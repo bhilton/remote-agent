@@ -1,4 +1,4 @@
-# Building one Go command without -o writes a binary in the current directory.
+# Include default Go command names and the reference README's -o workload.
 # Keep directories with the same names visible, including PERF-1's bundle/.
 /remote-agent
 !/remote-agent/
@@ -6,6 +6,10 @@
 !/testprog/
 /executor
 !/executor/
+/reference
+!/reference/
+/workload
+!/workload/
 /bundle
 !/bundle/
 /perf
@@ -13,6 +17,8 @@
 /reboot
 !/reboot/
 /examples/workload/executor/executor
+/examples/workload/reference/reference
+!/examples/workload/reference/reference/
 *.exe
 *.test
 
