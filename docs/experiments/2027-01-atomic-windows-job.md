@@ -93,17 +93,36 @@ acceptance cases passed again on each image. The [workflow][workflow]
 archives the observations in `gate.json`, `rows.jsonl`, `paths.json` and
 `acceptance.txt` alongside the tested revision.
 
+## Executable lookup regression coverage
+
+The [Windows acceptance test](../../acceptance/process_path_windows_test.go)
+checks the loaded file by identity, the original `argv[0]` and the working
+directory. Separate copies of the same program can print identical output
+and exit successfully even when the launcher chose the wrong file.
+
+The [first control](https://github.com/bhilton/remote-agent/actions/runs/53102244726)
+ran the test against the initial prototype and the shipped launcher on
+both hosted Windows images. The shipped launcher passed all eight cases
+twice per image. The prototype failed five. It selected the runner's copy
+for ordinary and same-drive relative names, launched a missing target's
+namesake and failed to resolve extensionless names with either `.exe`
+or `.com`. Absolute, rooted and inherited-directory controls passed.
+
+The [second control](https://github.com/bhilton/remote-agent/actions/runs/53102387863)
+repeated the comparison with the revised prototype. It passed seven
+cases on each image. A same-drive relative name such as `C:probe.exe`
+still ran the runner's copy even though the child reported the requested
+working directory. The shipped launcher again passed every case. Preserve
+drive-relative lookup before adopting a creation-time launcher.
+
 ## Scope and recommendation
 
-This is a Windows-only experiment with an installed v0.1.61 Python wheel
-and loopback mutual TLS on disposable hosts. It does not measure crash
-frequency, interrupt the kernel during creation, establish Windows 10
-behavior or prove the absence of unobserved processes. Failure after
+The phase and gated trials used an installed v0.1.61 Python wheel and
+loopback mutual TLS. The acceptance controls used the Go client in
+developer mode with temporary directories on drive letters. These hosted
+trials do not measure crash frequency, interrupt the kernel during creation,
+establish Windows 10 behavior or prove the absence of unobserved processes. Failure after
 creation but before resume with a live runner remains untested.
-
-First add the executable identity cases against the shipped launcher.
-Include drive-relative and rooted paths, other extensions and inherited
-working directories before claiming general compatibility.
 
 If the default guarantee is extended to creation, keep that work inside
 the runner. Use an explicit handle list, fail a rejected assignment

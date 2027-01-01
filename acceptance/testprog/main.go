@@ -5,8 +5,9 @@
 //	testprog dump ARGUMENT...
 //
 // prints one JSON object that holds the arguments exactly as the program
-// received them, its working directory, PWD, the environment variables whose
-// names start with TESTPROG_, and whether it inherited a PATH.
+// received them, argv[0], the executable path, the working directory, PWD,
+// environment variables starting with TESTPROG_, and whether it inherited
+// a PATH.
 //
 //	testprog context
 //
@@ -120,6 +121,10 @@ func usage(problem string) {
 }
 
 func dump(arguments []string) {
+	executable, err := os.Executable()
+	if err != nil {
+		usage(err.Error())
+	}
 	environment := map[string]string{}
 	for _, entry := range os.Environ() {
 		if name, value, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "TESTPROG_") {
@@ -128,6 +133,8 @@ func dump(arguments []string) {
 	}
 	printReport(map[string]any{
 		"args":           arguments,
+		"argv0":          os.Args[0],
+		"executable":     executable,
 		"pwd":            os.Getenv("PWD"),
 		"env":            environment,
 		"inherited_path": os.Getenv("PATH") != "",
