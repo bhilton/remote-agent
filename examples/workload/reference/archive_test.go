@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,15 +64,29 @@ func TestForbiddenArchiveEntries(t *testing.T) {
 }
 
 func TestClosedProjectLayout(t *testing.T) {
-	for _, name := range []string{".venv/bin/python", ".VENV/", "setup.py", "uv.toml", "wheels/source.tar.gz", "wheels/nested/example.whl", "extra.py"} {
+	unpackProject := func(t *testing.T, extra ...string) error {
+		t.Helper()
 		dir := t.TempDir()
-		b := fixtureZip(t, "pyproject.toml", "plugin.py", "uv.lock", "wheels/sdk.whl", name)
+		files := []string{"pyproject.toml", "plugin.py", "uv.lock", "wheels/one.whl"}
+		b := fixtureZip(t, append(files, extra...)...)
 		if err := os.WriteFile(filepath.Join(dir, "project.zip"), b, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := unpack(t.Context(), dir, "project", "plugin.py"); err == nil {
-			t.Fatalf("accepted %q", name)
+		return unpack(t.Context(), dir, "project", "plugin.py")
+	}
+	// A broken wheel would reject every archive before reaching the extra entry.
+	t.Run("valid", func(t *testing.T) {
+		if err := unpackProject(t); err != nil {
+			t.Fatal(err)
 		}
+	})
+	for _, name := range []string{".venv/bin/python", ".VENV/", "setup.py", "uv.toml", "wheels/source.tar.gz", "wheels/nested/example.whl", "extra.py"} {
+		t.Run(name, func(t *testing.T) {
+			err := unpackProject(t, name)
+			if err == nil || !strings.Contains(err.Error(), "unexpected project") || !strings.Contains(err.Error(), strings.TrimSuffix(name, "/")) {
+				t.Fatalf("expected layout rejection for %q, got %v", name, err)
+			}
+		})
 	}
 }
 
