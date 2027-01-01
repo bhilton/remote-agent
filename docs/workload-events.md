@@ -209,6 +209,11 @@ recovery even when the final drain could retrieve all the same bytes.
 | Executor crash | Preserve the abnormal process outcome and identify the missing terminal record. |
 | Incomplete evidence | Detect a sequence gap or partial final line even when the process exits successfully. |
 
+The [evidence recovery trial](experiments/2027-01-evidence-recovery.md)
+combines a split event with a separate rotating diagnostic log. It
+also checks what callback delivery and a final read can establish
+when a live follower misses files.
+
 The [failure cases](../examples/workload/installed_failures.py) run
 against the same agent. A tracked launcher waits for the submitting
 client to close, runs the native executor and forwards its exit code.
