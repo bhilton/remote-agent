@@ -2,7 +2,6 @@ package runner
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -12,17 +11,24 @@ import (
 	"github.com/bhilton/remote-agent/internal/state"
 )
 
-type launcher func(*exec.Cmd, *run) (processTree, error)
+type launcher func(*exec.Cmd, *run) (*started, error)
+
+type started struct {
+	pid  int
+	tree processTree
+	// The waiter can outlive tree.close if collection times out.
+	wait func() exit
+}
 
 // start starts the command of the request and returns it with the process
 // tree that it is the root of. The command gets no input: its stdin is the
 // null device, because nothing can type to it (interactive input is a
 // non-goal).
-func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
+func (r *run) start(launch launcher) (*started, error) {
 	dir, request := r.dir, r.request
 	cmd, err := command(dir, request)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cmd.Dir = request.Cwd
 	if len(request.Env) != 0 {
@@ -32,26 +38,26 @@ func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
 	}
 	outputs, err := openOutputs(dir, request.Capture)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	// The command has its own copies once it runs. The runner must not keep
 	// the files open: on Windows that would stop anyone from removing them.
 	defer outputs.close()
 	outputs.attach(cmd)
-	tree, err := launch(cmd, r)
-	return cmd, tree, err
+	return launch(cmd, r)
 }
 
-func launchDefault(cmd *exec.Cmd, r *run) (processTree, error) {
-	prepareTree(cmd)
-	if err := cmd.Start(); err != nil {
-		return nil, err
+func launchDefault(cmd *exec.Cmd, r *run) (*started, error) {
+	return startTree(cmd, r.request.KeepsLeftovers())
+}
+
+// A nonzero command exit is a result even though os/exec returns an error.
+func commandExit(cmd *exec.Cmd, err error) exit {
+	state := cmd.ProcessState
+	if state == nil {
+		return exit{err: err}
 	}
-	tree, err := newTree(cmd, r.request.KeepsLeftovers())
-	if err != nil {
-		return nil, fmt.Errorf("the command was started but could not be tracked: %w", err)
-	}
-	return tree, nil
+	return exit{code: exitCode(state), matchesForce: matchesForce(state)}
 }
 
 // command returns the command without its surroundings: a script goes to the
@@ -119,7 +125,7 @@ func openOutput(path string) (*os.File, error) {
 }
 
 // attach makes the files the command's streams. A stream without a file is
-// left unset, which os/exec connects to the null device.
+// left unset, which the launcher connects to the null device.
 func (o outputs) attach(cmd *exec.Cmd) {
 	// A nil *os.File stored in the interface field would not be nil there.
 	if o.stdout != nil {

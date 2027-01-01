@@ -101,10 +101,10 @@ the default on macOS and in Linux developer mode. See
 On Windows the runner holds the only handle to the command's job.
 With `leftover_children: stop`, Windows terminates job members when
 the last handle closes, even if the runner crashes. This protection
-starts at assignment. With `keep`, closing the job leaves members
-running so helpers can survive ordinary exit. Neither policy changes
-explicit stops or deadlines. An interrupted outcome cannot confirm
-cleanup ([ADR 0014](adr/0014-stopping-a-process.md)).
+starts at command creation, before the first thread runs. With `keep`,
+closing the job leaves members intact so helpers can survive ordinary
+exit. Neither policy changes explicit stops or deadlines. An interrupted
+outcome cannot confirm cleanup ([ADR 0014](adr/0014-stopping-a-process.md)).
 
 On Linux, cgroup ownership is recorded before placement and can outlive
 process history. A finished command can still have `cleanup: unconfirmed`.

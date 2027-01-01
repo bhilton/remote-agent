@@ -21,8 +21,9 @@ agent is down.
   that subtree. [ADR 0051](0051-linux-command-containment.md) defines the policy and rollout.
 - Linux with `process_group` selected and macOS: start the command in its
   own process group. Only processes that remain in the group are tracked.
-- Windows: the runner creates the command suspended, puts it into a job
-  object of its own and then lets it run, so that the command starts nothing
+- Windows: create the command suspended in its own job with
+  `PROC_THREAD_ATTRIBUTE_JOB_LIST`. Pass only the standard streams in
+  the handle list. Refuse creation if placement fails. Never retry
   outside the job. A process cannot leave the job. For the default
   `leftover_children: stop`, set `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
   before assignment. Fail the launch if the limit cannot be set. Keep
@@ -30,6 +31,9 @@ agent is down.
   loss closes the last handle and Windows terminates assigned processes.
   Leave the limit off for `keep` so that a normal close can release
   helpers ([ADR 0018](0018-leftover-child-processes.md)).
+  Resume the returned primary thread only after the handles needed to
+  supervise the command are ready. If setup fails, terminate the suspended
+  command by handle even with `keep` and report the launch failure.
 
 **Graceful stop request.**
 - Linux cgroup: send `SIGTERM` to members, guarding against PID reuse.
@@ -66,8 +70,10 @@ sees this.
 establish how the command ended. The command can exit while the runner
 [records the kill](../experiments/2026-12-windows-stop-exit.md). Check
 again for a wait result after writing that event and before forcing the
-tree. On Windows, keep the handle opened to assign the suspended command
-to the job. A signalled handle also proves exit before force, even if
+tree. On Windows, wait on the process handle returned by creation and
+keep a separate duplicate for the check before force. Closing the
+observation handle must be safe even if the wait outlasts the runner's
+collection limit. A signalled handle also proves exit before force, even if
 the waiter has yet to deliver the status. Looking up the PID again could
 identify a different process.
 
@@ -104,6 +110,11 @@ machine, where every process is in a job object that nothing may leave:
   its input as the answer, and goes on with the next line of the script.
 
 ## Alternatives considered
+- **Assign a suspended process after creation.** This protects against a
+  command starting children outside the job, but a runner crash can
+  strand the suspended process. The [creation trials](../experiments/2027-01-atomic-windows-job.md)
+  reproduce that failure and show why the native launcher must preserve
+  Go's working-directory and extension lookup rules.
 - **Forced kill only on Windows.** Simple, but a test gets no chance to flush
   logs or release hardware.
 - **A break event to a process group of the command** (`CREATE_NEW_PROCESS_GROUP`
@@ -117,9 +128,9 @@ machine, where every process is in a job object that nothing may leave:
 ## Consequences
 - Windows job closure is a backstop. The runner still handles stops and
   deadlines under either policy. Abrupt runner loss allows no graceful
-  request. A crash before assignment can leave a suspended process, and
-  with `keep` a running command can outlive its runner. An interruption
-  record cannot establish that all processes are gone.
+  request. With `keep`, either a suspended or a running command can
+  outlive its runner. An interruption record cannot establish that all
+  processes are gone.
 - The runner records escalation before force so [recovery](0052-linux-cgroup-recovery.md)
   can skip a second grace period. The event cannot establish cause of exit.
 - Programs that ignore both Windows requests can require escalation

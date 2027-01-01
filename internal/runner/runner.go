@@ -114,15 +114,15 @@ func (r *run) outcome(launch launcher) process.Event {
 	if r.request.RunnerVersion == "" || r.request.RunnerVersion != buildinfo.Version {
 		return process.StartFailed(now(), "runner version is missing or does not match the selected release")
 	}
-	cmd, tree, err := r.start(launch)
+	cmd, err := r.start(launch)
 	if err != nil {
 		return process.StartFailed(now(), err.Error())
 	}
-	defer tree.close()
+	defer cmd.tree.close()
 	// When this cannot be recorded the command runs all the same, so the
 	// runner stays with it. The outcome may still get recorded.
-	r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
-	return r.supervise(cmd, tree)
+	r.record(process.Started(now(), cmd.pid, os.Getpid()))
+	return r.supervise(cmd)
 }
 
 // record adds an event that the runner can go on without.

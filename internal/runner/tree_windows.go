@@ -3,9 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
-	"os/exec"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -19,40 +17,6 @@ import (
 type tree struct {
 	job     windows.Handle
 	command windows.Handle
-}
-
-// prepareTree makes the command start suspended, so that newTree can put it
-// into the job before it starts anything itself.
-func prepareTree(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_SUSPENDED
-}
-
-// newTree puts a command that was started after prepareTree into a job
-// object of its own and lets it run. A command that cannot be put there is
-// ended: it could not be stopped later.
-func newTree(cmd *exec.Cmd, keep bool) (*tree, error) {
-	job, err := createJob(keep)
-	if err != nil {
-		abandon(cmd)
-		return nil, fmt.Errorf("creating a job object: %w", err)
-	}
-	pid := uint32(cmd.Process.Pid)
-	command, err := assignToJob(job, pid)
-	if err != nil {
-		abandon(cmd)
-		_ = windows.CloseHandle(job)
-		return nil, fmt.Errorf("putting the command into its job object: %w", err)
-	}
-	t := &tree{job: job, command: command}
-	if err := resume(pid); err != nil {
-		abandon(cmd)
-		t.close()
-		return nil, fmt.Errorf("letting the command run: %w", err)
-	}
-	return t, nil
 }
 
 // Keep the job handle private so runner loss closes the last handle and
@@ -71,64 +35,8 @@ func createJob(keep bool) (windows.Handle, error) {
 	return job, nil
 }
 
-// abandon ends a command that never got to run.
-func abandon(cmd *exec.Cmd) {
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
-}
-
-// Keep the original handle to observe exit even after Wait releases
-// its own handle. Looking up the PID later could find a different process.
-func assignToJob(job windows.Handle, pid uint32) (windows.Handle, error) {
-	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
-	if err != nil {
-		return 0, err
-	}
-	if err := windows.AssignProcessToJobObject(job, process); err != nil {
-		_ = windows.CloseHandle(process)
-		return 0, err
-	}
-	return process, nil
-}
-
 func (t *tree) commandExited() bool {
 	return processExited(t.command)
-}
-
-// resume lets a process run that was created suspended. Such a process has
-// one thread. Go does not hand out the handle of that thread, so it is
-// looked up among the threads of the system.
-func resume(pid uint32) error {
-	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(snapshot)
-	entry := windows.ThreadEntry32{Size: uint32(unsafe.Sizeof(windows.ThreadEntry32{}))}
-	resumed := 0
-	for err = windows.Thread32First(snapshot, &entry); err == nil; err = windows.Thread32Next(snapshot, &entry) {
-		if entry.OwnerProcessID != pid {
-			continue
-		}
-		if err := resumeThread(entry.ThreadID); err != nil {
-			return err
-		}
-		resumed++
-	}
-	if resumed == 0 {
-		return errors.New("the command has no thread to resume")
-	}
-	return nil
-}
-
-func resumeThread(id uint32) error {
-	thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, id)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(thread)
-	_, err = windows.ResumeThread(thread)
-	return err
 }
 
 // requestStop asks every process of the tree to end. Windows has no single

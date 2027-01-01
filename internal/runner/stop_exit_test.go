@@ -80,13 +80,13 @@ func TestStopRecordsEscalationBeforeFailedForce(t *testing.T) {
 	r := zeroGraceRun(t)
 	cmd := standInCommand("exit:21")
 	exited := make(chan exit, 1)
-	exited <- exit{err: cmd.Run()}
+	exited <- commandExit(cmd, cmd.Run())
 	if cmd.ProcessState == nil {
 		t.Fatal("missing command status")
 	}
 	r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
 	tree := &failingTree{dir: r.dir}
-	r.record(r.stop(process.StopClient, now(), cmd, exited, tree))
+	r.record(r.stop(process.StopClient, now(), exited, tree))
 	if p := tree.atKill; p == nil || p.State != process.StateRunning || p.Stop == nil || !p.Stop.Forced {
 		t.Fatalf("want recorded escalation before force, got %+v", p)
 	}
@@ -108,7 +108,7 @@ func TestFailedCleanupKeepsInitialCountWithoutStop(t *testing.T) {
 	}
 	r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
 	tree := &failingTree{dir: r.dir}
-	r.record(r.afterExit(cmd, exit{}, tree))
+	r.record(r.afterExit(commandExit(cmd, nil), tree))
 	if tree.atKill == nil || tree.atKill.Stop != nil {
 		t.Fatalf("want cleanup without a stop, got %+v", tree.atKill)
 	}
@@ -130,8 +130,8 @@ func TestStopKeepsLateVoluntaryExit(t *testing.T) {
 		t.Fatalf("stand-in exit: %v", err)
 	}
 	exited := make(chan exit, 1)
-	tree := lateExitTree{publish: func() { exited <- exit{err: err} }}
-	event := r.stop(process.StopClient, now(), cmd, exited, tree)
+	tree := lateExitTree{publish: func() { exited <- commandExit(cmd, err) }}
+	event := r.stop(process.StopClient, now(), exited, tree)
 	if event.ExitCode == nil || *event.ExitCode != 21 {
 		t.Fatalf("exit code %s, want 21", describe(event.ExitCode))
 	}
@@ -159,13 +159,13 @@ func TestStopExitAtForce(t *testing.T) {
 			exited := make(chan exit, 1)
 			tree := lateExitTree{publish: func() {
 				if !test.before {
-					exited <- exit{err: err}
+					exited <- commandExit(cmd, err)
 				}
 			}}
 			if test.before {
-				exited <- exit{err: err}
+				exited <- commandExit(cmd, err)
 			}
-			event := r.stop(process.StopTimeout, now(), cmd, exited, tree)
+			event := r.stop(process.StopTimeout, now(), exited, tree)
 			if test.want < 0 {
 				if event.ExitCode != nil {
 					t.Errorf("ambiguous exit code %d, want none", *event.ExitCode)
@@ -175,4 +175,27 @@ func TestStopExitAtForce(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An unavailable status must never turn into a successful exit with code zero.
+func TestWaitFailureHasNoExitCode(t *testing.T) {
+	failed := commandExit(&exec.Cmd{}, os.ErrPermission)
+	t.Run("natural", func(t *testing.T) {
+		request := standIn("exit:0")
+		request.LeftoverChildren = process.LeftoverKeep
+		r := stopRun(t, request)
+		event := r.supervise(&started{wait: func() exit { return failed }})
+		if event.Outcome != process.OutcomeInterrupted || event.ExitCode != nil || event.Detail == "" {
+			t.Fatalf("expected interruption with wait failure, got %+v", event)
+		}
+	})
+	t.Run("after force", func(t *testing.T) {
+		r := zeroGraceRun(t)
+		exited := make(chan exit, 1)
+		tree := lateExitTree{publish: func() { exited <- failed }}
+		event := r.stop(process.StopClient, now(), exited, tree)
+		if event.Outcome != process.OutcomeStopped || event.ExitCode != nil {
+			t.Fatalf("expected stop without exit code, got %+v", event)
+		}
+	})
 }

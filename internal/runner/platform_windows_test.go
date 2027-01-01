@@ -237,22 +237,19 @@ func (t delayedWaitTree) kill() error {
 func TestStopWithDelayedWindowsWait(t *testing.T) {
 	r := zeroGraceRun(t)
 	cmd := standInCommand(matchingSteps)
-	prepareTree(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	job, err := newTree(cmd, false)
+	childCmd, err := startTree(cmd, false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	job := childCmd.tree.(*tree)
 	defer job.close()
-	waited := cmd.Wait()
-	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != matchingCode {
+	waited := childCmd.wait()
+	if waited.err != nil || waited.code != matchingCode || !waited.matchesForce {
 		t.Fatalf("stand-in exit: %v", waited)
 	}
 	exited := make(chan exit, 1)
-	tree := delayedWaitTree{job, func() { exited <- exit{err: waited} }}
-	event := r.stop(process.StopClient, now(), cmd, exited, tree)
+	tree := delayedWaitTree{job, func() { exited <- waited }}
+	event := r.stop(process.StopClient, now(), exited, tree)
 	if event.ExitCode == nil || *event.ExitCode != matchingCode {
 		t.Fatalf("exit code %s, want %d", describe(event.ExitCode), matchingCode)
 	}
