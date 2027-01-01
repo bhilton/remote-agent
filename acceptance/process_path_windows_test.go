@@ -43,12 +43,13 @@ func TestWindowsExecutableLookup(t *testing.T) {
 	other := copyProgram(inherited, "probe.exe")
 	target := copyProgram(requested, "probe.exe")
 	com := copyProgram(requested, "other.com")
+	versioned := copyProgram(requested, "probe.v1.exe")
 	// A missing explicit .exe must neither fall back to the runner's copy
 	// nor acquire another extension through a second lookup.
 	copyProgram(inherited, "missing.exe")
 	copyProgram(requested, "missing.exe.exe")
 
-	env := append(os.Environ(), "PATHEXT=.EXE;.COM")
+	env := append(os.Environ(), "PATHEXT=.EXE;.COM", "PATH=.", "GODEBUG=execerrdot=1")
 	agent := startBinaryIn(t, inherited, agentBinary, nil, env)
 	check := func(t *testing.T, cwd, program, want string) {
 		t.Helper()
@@ -60,7 +61,7 @@ func TestWindowsExecutableLookup(t *testing.T) {
 		p := waitFinished(t, agent, started.ID)
 		if want == "" {
 			if p.Outcome != client.OutcomeStartFailed || p.Detail == "" || p.PID != 0 || p.StartedAt != nil || p.ExitCode != nil {
-				t.Fatalf("missing executable: outcome=%q detail=%q pid=%d started=%v exit=%v", p.Outcome, p.Detail, p.PID, p.StartedAt, p.ExitCode)
+				t.Fatalf("%q: outcome=%q detail=%q pid=%d started=%v exit=%v", program, p.Outcome, p.Detail, p.PID, p.StartedAt, p.ExitCode)
 			}
 			return
 		}
@@ -84,6 +85,8 @@ func TestWindowsExecutableLookup(t *testing.T) {
 		{"absolute", requested, target, target},
 		{"relative", requested, `.\probe.exe`, target},
 		{"extensionless", requested, `.\probe`, target},
+		{"dotted base", requested, `.\probe.v1`, versioned},
+		{"implicit current directory", requested, "probe.exe", ""},
 		{"alternate extension", requested, `.\other`, com},
 		{"inherited", "", `.\probe.exe`, other},
 		{"drive relative", requested, drive + "probe.exe", target},
