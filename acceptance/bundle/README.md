@@ -102,6 +102,35 @@ The ordinary suite exercises the same waiting request under concurrent
 load with a watchdog for missed notification. A storage stall can
 delay completion even while the agent answers other requests.
 
+### Measure completion under load
+
+For M4, follow the isolated idle check with this separate experiment on
+the same target. Use a disposable scratch directory on the test volume
+for the suite's temporary files. Set `TMPDIR` on Ubuntu or `TMP` and
+`TEMP` on Windows before running either phase. Keep the clock stable.
+On Windows add `.exe` and quote each dotted flag.
+
+```sh
+./suite/acceptance.test -test.v -test.count=20 -test.timeout=10m \
+    -test.run='^TestProcessCompletionUnderLoad$' -measure-proc9-load
+```
+
+Require 20 passing samples for each combination of dev and tls with
+download and disk. Save the verbose output even if a trial fails.
+Download repeatedly reads an 8 MiB file through the same agent. Disk
+overwrites and flushes a private 256 KiB file with a 10 ms pause
+between writes. Each worker completes an operation before the wait,
+makes progress between sending the request and opening the gate, and
+completes another operation started after the reply. These controls
+cannot prove that I/O coincided with the precise instant of exit.
+
+The check uses one pending request and verifies the command outcome
+exactly as in the idle case. Keep every measured delay,
+including those over one second. A negative interval calls the clock
+into question. Report the median, nearest-rank p95, maximum and count
+over one second separately for each mode and load. Only the isolated
+idle case enforces the one-second target (ADR 0016).
+
 ## Running on a slow target
 
 Choose a suite timeout large enough for all selected cases. To allow
