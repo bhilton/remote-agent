@@ -103,7 +103,20 @@ func holdSuspended(dir string, pid uint32) error {
 }
 
 func createSuspended(cmd *exec.Cmd, job windows.Handle) (*windows.ProcessInformation, error) {
-	app, err := windows.UTF16PtrFromString(cmd.Path)
+	path := cmd.Path
+	// Probe ordinary relative paths only. A missing explicit .exe must
+	// not resolve to .exe.exe, even when that second file exists.
+	if filepath.IsAbs(cmd.Dir) && filepath.VolumeName(path) == "" && len(path) > 0 && !os.IsPathSeparator(path[0]) && strings.ContainsAny(path, "\\/") {
+		path = filepath.Join(cmd.Dir, path)
+		if filepath.Ext(path) == "" {
+			resolved, err := exec.LookPath(path)
+			if err != nil {
+				return nil, err
+			}
+			path = resolved
+		}
+	}
+	app, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}

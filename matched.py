@@ -58,7 +58,7 @@ def launch(root, stack, mode, binary="agent.exe"):
             }
         )
     )
-    server = subprocess.Popen([bin_dir / binary, "serve", "--config", cfg])
+    server = subprocess.Popen([bin_dir / binary, "serve", "--config", cfg], cwd=root)
     stack.callback(terminate, server)
 
     def address():
@@ -332,45 +332,60 @@ def paths(dest):
     import shutil
 
     rows = []
-    for binary in ["baseline.exe", "agent.exe"]:
+    for binary in ["baseline.exe", "raw.exe", "agent.exe"]:
         root = dest / binary
         root.mkdir()
+        decoy = root / "phase.exe"
+        shutil.copyfile(phase, decoy)
         with ExitStack() as stack:
             _, c, info, _ = launch(root, stack, "job_object", binary)
-            for name in ["absolute", r".\phase.exe", r".\phase"]:
-                wd = root / ("probe space " + str(len(rows)))
+            for case in ["absolute", "relative", "extensionless", "missing"]:
+                wd = root / ("probe space " + case)
                 wd.mkdir()
                 local = wd / "phase.exe"
-                shutil.copyfile(phase, local)
-                app = str(local) if name == "absolute" else name
+                double = wd / "phase.exe.exe"
+                shutil.copyfile(phase, double if case == "missing" else local)
+                app = {"absolute": str(local), "extensionless": r".\phase"}.get(
+                    case, r".\phase.exe"
+                )
                 accepted = c.processes.start(
                     StartRequest(
                         request_id=uuid.uuid4().hex,
                         expected_instance_id=info.instance_id,
-                        argv=[app, "probe"],
+                        argv=[app, "identify"],
                         cwd=str(wd),
                         timeout_seconds=5,
                     )
                 )
                 done = c.processes.wait(accepted.id, timeout_seconds=10)
                 assert done.state == "finished"
-                ran = (wd / "ran").exists()
-                assert (done.exit_code == 0 and ran) or (
-                    binary == "agent.exe"
-                    and name != "absolute"
-                    and done.outcome == "start_failed"
-                    and not ran
-                )
-                rows.append(
-                    dict(
-                        binary=binary,
-                        name=name,
-                        outcome=done.outcome,
-                        exit=done.exit_code,
-                        marker=ran,
-                        detail=done.detail,
+                identity = wd / "identity"
+                image = None
+                if identity.exists():
+                    actual, argv0 = identity.read_text().splitlines()
+                    assert argv0 == app and done.exit_code == 0
+                    image = next(
+                        label
+                        for label, file in [
+                            ("requested", local),
+                            ("runner", decoy),
+                            ("double", double),
+                        ]
+                        if file.exists() and file.samefile(actual)
                     )
+                else:
+                    assert done.outcome == "start_failed"
+                row = dict(
+                    binary=binary,
+                    case=case,
+                    outcome=done.outcome,
+                    exit=done.exit_code,
+                    image=image,
                 )
+                print("IDENTITY", row, flush=True)
+                rows.append(row)
+                if binary != "raw.exe" or case == "absolute":
+                    assert image == (None if case == "missing" else "requested")
     return rows
 
 

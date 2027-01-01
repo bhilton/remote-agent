@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
@@ -39,6 +40,10 @@ jobs:
           gh release verify-asset v0.1.61 trial/$wheel
           Move-Item trial/$binary trial/baseline.exe
           go build -o trial/agent.exe ./cmd/remote-agent
+          git show 836286757681349b767762b0b31db3235ed3107a:internal/runner/atomic_windows.go > trial/raw.go
+          $replace = @{ (Resolve-Path internal/runner/atomic_windows.go).Path = (Resolve-Path trial/raw.go).Path }
+          @{ Replace = $replace } | ConvertTo-Json > trial/overlay.json
+          go build -overlay trial/overlay.json -o trial/raw.exe ./cmd/remote-agent
           go build -o trial/phase.exe ./phase
           uv venv --python 3.14 trial/env
           $python = if ($IsLinux) { "trial/env/bin/python" } else { "trial/env/Scripts/python.exe" }

@@ -30,6 +30,8 @@ func run(role string) error {
 		return err
 	}
 	switch role {
+	case "identify":
+		return os.WriteFile("identity", []byte(self+"\n"+os.Args[0]), 0600)
 	case "probe":
 		return os.WriteFile("ran", []byte("yes"), 0600)
 	case "executor":
