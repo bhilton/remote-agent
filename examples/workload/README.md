@@ -5,7 +5,7 @@ Python framework checks its exit, [events and artifact](../../docs/workload-even
 independently. Try it [locally](#run-locally) or [through an agent](#run-through-an-agent).
 
 For a Python plugin with dynamically installed dependencies, see the
-separate [workload preparation example](reference/README.md).
+separate [workload preparation and supervision example](reference/README.md).
 
 ## Set up the controller
 

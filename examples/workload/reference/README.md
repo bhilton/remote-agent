@@ -1,7 +1,13 @@
-# Prepare a reference workload
+# Prepare and run a reference workload
 
-Q101.1 exercises [preparation](../../../docs/workload-reference.md)
-only. Use an exclusive trusted workspace on a disposable host under
+This example prepares a Python plugin and runs three supervised tools
+([Q101.1 and Q101.2](../../../docs/workload-reference.md)). A runs for
+three seconds. Its child resists a graceful stop. B and its child must
+both answer a fresh challenge after A drains. Only then does the plugin
+start C and ask B to finish. The tools write diagnostics that resemble
+results to exercise the distinction between logs and completion evidence.
+
+Use an exclusive trusted workspace on a disposable host under
 a delegated cgroup v2 service or an enclosing Windows job. Code and
 the artifact publisher must be trusted. Keep the outer deadline and
 cleanup owner even when running locally.
@@ -12,7 +18,7 @@ independently of the download.
 
 ```sh
 ./workload prepare --manifest "$url" --sha256 "$digest" \
-  --workspace "$absolute_new_directory" --attempt "$id" --timeout 5m
+  --workspace "$absolute_new_directory" --attempt="$id" --timeout 5m
 ```
 
 A version 1 workload.yaml describes one target. Replace the example
@@ -93,21 +99,88 @@ child cleanup and leave the outer owner time to recover a stuck command.
 An error, incomplete evidence or uncertain cleanup blocks use even if
 files remain. The framework owns disposal after reconciliation.
 
-## Reproduce preparation
+## Build the sample on the publisher
 
-Use the [fixture publisher](https://github.com/bhilton/remote-agent/blob/a08f39d18d3c6cecb0eb1b83d8b9e68f258b6636/build_fixtures.py)
-on a disposable build host with uv 0.14.0 and Python 3.14.10. It takes a
-fresh fixture directory and the target's relocatable Python distribution
-root. It writes python.zip and two project ZIPs containing synthetic SDK
-and dependency wheels. Copy the target uv executable to `uv` in that
-directory, including on Windows. Keep artifacts out of the checkout.
+Start outside the checkout with a new directory containing the target
+executables as `uv` and `python.zip` described above. Use uv 0.14.0 and
+Python 3.14.10 on the publisher. From the checkout root run the following
+command, changing the target to `linux/amd64` or `windows/amd64` as needed.
 
-On a disposable target, set `WORKLOAD_FIXTURES` to the absolute fixture
-directory and `WORKLOAD_BINARY` to the absolute path of the newly built
-command. These variables belong to the test harness. Build the test
-executable with `go test -c -o prepare.test ./examples/workload/reference`
-for the target, then run it with `-test.v` in the outer service or job.
-The harness serves both projects over loopback, supplies a fresh home
-and empty search path, stops the server and checks each runtime from an
-unrelated directory. Restrict the service to loopback to independently
-exclude external access. Normal package tests skip this opt-in case.
+```sh
+python3 examples/workload/reference/build_sample.py "$artifacts" linux/arm64
+```
+
+The publisher builds [the SDK](workload_sdk.py) and [tools](sample_dependency.py)
+as local wheels, generates a separate project lock outside the checkout
+and adds [the plugin](plugin.py) to `project.zip`. It writes `workload.yaml`
+and prints its digest. Publish the four files together. Pass that digest
+to the framework through a trusted channel. For a local disposable test,
+serve the directory on loopback and use its workload.yaml URL. Invoke
+prepare as shown above. The origin can then go offline.
+
+To run the opt-in test set `WORKLOAD_SAMPLE` to the absolute artifact
+directory and `WORKLOAD_BINARY` to the absolute path of the target
+binary. Run `go test -count=1 -run '^TestPreparedOperations$' ./examples/workload/reference`
+under the outer owner. The test starts and stops its own loopback origin.
+These variables belong to the test harness. For the separate two-project
+preparation check set `WORKLOAD_FIXTURES` to the output of the
+[fixture publisher](https://github.com/bhilton/remote-agent/blob/61efb7c41758fceebe1453db3fd0d0d83701733d/build_fixtures.py).
+It takes a fresh directory and a relocatable Python root. Copy the target
+uv executable into that directory as `uv`.
+
+## Run a prepared plugin
+
+Use the same binary, workspace, attempt ID and manifest digest after
+successful preparation and outer cleanup. Run requires at least one millisecond
+and optional plugin arguments after `--`. Each workspace permits one run.
+Use an independent enclosing service or job to recover even if run dies.
+
+```sh
+./workload run --workspace "$absolute_new_directory" --attempt="$id" \
+  --sha256 "$digest" --timeout 60s
+```
+
+Run checks the ready record against the supplied identifiers, exact
+interpreter layout and entry script. It creates a fresh `operations`
+directory and invokes the prepared Python in isolated mode with the
+entry path followed by the absolute workload executable, the absolute
+operations directory, the run budget in milliseconds and plugin arguments.
+It starts no installer. The trusted plugin must fail on supervisor loss.
+Run returns zero only on clean plugin success and verified tree drain.
+
+The SDK invokes the following interface with absolute paths. Use a fresh
+operation ID of 1–64 ASCII letters, digits, underscores or hyphens per
+call. Choose IDs valid as distinct directory names on the target. Avoid
+reserved Windows names and case-only differences. Bind a leading dash to
+the option with `--id=-probe`. Limits are positive integer milliseconds
+up to 24 hours.
+
+```sh
+./workload exec --results "$operations" --id A --mode duration \
+  --limit-ms 3000 -- "$absolute_tool" "argument with spaces"
+```
+
+Exec exclusively creates `A` under the supplied directory. Only a zero
+exec exit and one atomic `A/result.json` (at most 4096 bytes) together
+establish completion. Version 1 uses exactly these JSON fields.
+
+```json
+{"version":1,"id":"A","mode":"duration","limit_ms":3000,"reason":"duration","exit_code":null,"forced":true,"cleanup":"confirmed"}
+```
+
+Modes are `timeout` and `duration`. Reasons are `exit`, the matching
+mode on observed expiry with a live tool, or `uncertain` when exit races
+expiry. Only a natural zero exit in timeout mode or observed expiry
+in duration mode passes the sample. Unknown exit status is null. Never
+attribute a forced exit code to the tool without evidence. Allow 250 ms
+for Linux TERM, then force survivors. Windows targets the tool job
+directly. Bound cleanup by five seconds. Failure to place, cancellation
+of exec, wait failure or uncertain cleanup precludes a successful result.
+
+Compare the monotonic observation of exit with the fixed deadline.
+A delayed wait alone cannot prove a duration completed. Check liveness
+using an original process handle at expiry. Publish only after verified
+drain and release. The SDK checks the entire record including duplicate
+keys, field types and matching request values. It bounds each wait by
+the operation allowance and its remaining local budget. Go enforces the
+run deadline independently, including plugin startup and stalls.

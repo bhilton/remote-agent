@@ -61,6 +61,21 @@ for name in ("workload_sdk", dependency):
         raise SystemExit("import outside the prepared environment")
 `
 
+func preparedInterpreter() string {
+	if runtime.GOOS == "windows" {
+		return "project/.venv/Scripts/python.exe"
+	}
+	return "project/.venv/bin/python"
+}
+
+func privateEnv(home string) []string {
+	env := []string{"HOME=" + home, "TMPDIR=" + home}
+	if runtime.GOOS == "windows" {
+		env = append(env, "SystemRoot="+os.Getenv("SystemRoot"), "USERPROFILE="+home, "APPDATA="+home, "LOCALAPPDATA="+home, "TEMP="+home, "TMP="+home)
+	}
+	return env
+}
+
 func install(ctx context.Context, dir, dependency string, run func(context.Context, *exec.Cmd) error) (string, error) {
 	// Even with --no-config, uv discovers workspace members in ancestors
 	// and could consult the enclosing project's lock instead of ours.
@@ -74,12 +89,12 @@ func install(ctx context.Context, dir, dependency string, run func(context.Conte
 	project := filepath.Join(dir, "project")
 	venv := filepath.Join(project, ".venv")
 	base := filepath.Join(dir, "python")
-	python, uv, interpreter := "bin/python3", "uv", "project/.venv/bin/python"
-	env := []string{"HOME=" + home, "TMPDIR=" + home, "UV_PROJECT_ENVIRONMENT=" + venv}
+	interpreter := preparedInterpreter()
+	python, uv := "bin/python3", "uv"
 	if runtime.GOOS == "windows" {
-		python, uv, interpreter = "python.exe", "uv.exe", "project/.venv/Scripts/python.exe"
-		env = append(env, "SystemRoot="+os.Getenv("SystemRoot"), "USERPROFILE="+home, "APPDATA="+home, "LOCALAPPDATA="+home, "TEMP="+home, "TMP="+home)
+		python, uv = "python.exe", "uv.exe"
 	}
+	env := append(privateEnv(home), "UV_PROJECT_ENVIRONMENT="+venv)
 	child := func(path string, args ...string) error {
 		if err := ctx.Err(); err != nil {
 			return err

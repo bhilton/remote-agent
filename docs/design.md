@@ -667,9 +667,10 @@ behind Q56 through Q69.
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
 
-- **Q101 — Nested operations.** [Preparation](workload-reference.md)
-  is settled. Review tool lifetime and evidence rules before building
-  the SDK and framework paths (Q101.2 and Q101.3, [ADR 0057](adr/0057-workload-reference.md)).
+- **Q101 — Workload framework.** How should the framework reconcile two
+  submissions and their evidence before releasing an assignment? Review
+  the [qualification criteria](workload-reference.md) before Q101.3
+  ([ADR 0057](adr/0057-workload-reference.md)).
 
 ### Measurements, prototypes and qualification
 
@@ -817,3 +818,4 @@ delivery and [OpenAPI](../api/openapi.yaml) for shipped operations.
 | **Q98** | M8 must support direct rollback to the preceding controller pin even after skipped releases. Validate both directions with the actual pair before rollout. See Q67 for state compatibility. | [ADR 0013](adr/0013-self-update.md) |
 | **Q100** | The framework parent coordinates device access. The task controller authorizes a bounded planned disconnect before it starts. Q60 remains open for the agent clock. | [ADR 0056](adr/0056-expected-disconnects.md) |
 | **Q101.1** | The [workload reference](workload-reference.md) prepares from an external manifest pinned by the framework. The executor owns installation and installer containment. | [ADR 0057](adr/0057-workload-reference.md) |
+| **Q101.2** | In the reference example each exec owns a tool tree. The trusted SDK fails the attempt on lost supervision or uncertain drain. Run cleans up the plugin tree. | [ADR 0057](adr/0057-workload-reference.md) |

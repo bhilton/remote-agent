@@ -1,9 +1,9 @@
 # Workload reference implementation
 
-**Q101.1 is implemented.** [Prepare the reference workload](../examples/workload/reference/README.md)
+**Q101.1 and Q101.2 are implemented.** [Prepare and run the reference workload](../examples/workload/reference/README.md)
 from a pinned manifest. [ADR 0057](adr/0057-workload-reference.md)
-records the tradeoffs. Run, exec and framework integration below are
-acceptance criteria for later slices. The [artifact example](../examples/workload/README.md)
+records the tradeoffs. The framework integration criteria below apply
+to Q101.3. The [artifact example](../examples/workload/README.md)
 remains independently runnable. No example is a release artifact.
 
 A reader should be able to deploy the Go binary to a fresh target,
@@ -170,6 +170,33 @@ has its own deadline in case the plugin stalls.
   the outer owner. Kill the plugin and then, in a separate trial, kill
   run. Observe descendants independently of reported status. A missing
   cleanup observation must prevent a pass.
+
+### Operation results
+
+The [qualification workflow](https://github.com/bhilton/remote-agent/actions/runs/53071437993)
+builds the SDK and tool wheels on the publisher. It checks the unmodified
+plugin on each target after the origin stops. A separate
+[observer](https://github.com/bhilton/remote-agent/blob/6de46ea4d7cdf5bb363ab0f3cf5bc7eb9faaadcd/observe.py)
+instruments the submitted plugin to expose supervisor identities and
+inject failures. The observer never grants permission to start C.
+
+| Case | Required observation |
+| --- | --- |
+| Duration and resistant child | At continuation the pinned A processes have exited. B and its child have answered the new challenge without a stop marker. |
+| Exit zero before duration, unexpected timeout or corrupted result | Run fails and C has no directory. |
+| Kill exec A or the plugin | Run fails, B drains and C never starts. |
+| Kill run | The attempt fails. On Linux the outer observer kills the preselected plugin cgroup. Windows relies on job handle closure. |
+| Linux fork during TERM | The late child belongs to A and is gone by continuation. |
+| Linux suspend exec A | The SDK bounds its wait. The plugin fails and run drains the stalled supervisor and both trees. |
+
+Linux trials checked membership through the process cgroup and exit
+through pidfds under a delegated service with only loopback networking.
+Windows trials checked job membership and waited on original process
+handles. The membership check alone cannot identify which nested job
+owns a process. Targeted termination and independent sibling replies
+test the effect of that separation. Native tests also inject accounting
+failure and check that a placement or drain error cannot publish success.
+These runs do not qualify Windows 10 or a Kubernetes deployment.
 
 ## Q101.3 — Qualify the framework path
 

@@ -22,3 +22,5 @@ func watchInstaller(t *testing.T, pid int) func() bool {
 		return status == windows.WAIT_OBJECT_0
 	}
 }
+
+func invalidTree(*testing.T) childTree { return childTree{} }
