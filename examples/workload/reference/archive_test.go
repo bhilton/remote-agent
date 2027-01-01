@@ -1,0 +1,91 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func fixtureZip(t *testing.T, names ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, name := range names {
+		h := &zip.FileHeader{Name: name}
+		if name == "link" {
+			h.SetMode(os.ModeSymlink | 0777)
+		}
+		f, err := z.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "link" {
+			if _, err := f.Write([]byte("../escape")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestForbiddenArchiveEntries(t *testing.T) {
+	for _, name := range []string{"../escape", "/escape", "bad:data", `..\escape`, "link", "same"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "python.zip"), fixtureZip(t, "same", name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := unpack(t.Context(), dir, "python", ""); err == nil {
+			t.Fatalf("accepted %q", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "escape")); !os.IsNotExist(err) {
+			t.Fatal("wrote outside destination")
+		}
+	}
+}
+
+func TestClosedProjectLayout(t *testing.T) {
+	for _, name := range []string{".venv/bin/python", ".VENV/", "setup.py", "uv.toml", "wheels/source.tar.gz", "wheels/nested/example.whl", "extra.py"} {
+		dir := t.TempDir()
+		b := fixtureZip(t, "pyproject.toml", "plugin.py", "uv.lock", "wheels/sdk.whl", name)
+		if err := os.WriteFile(filepath.Join(dir, "project.zip"), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := unpack(t.Context(), dir, "project", "plugin.py"); err == nil {
+			t.Fatalf("accepted %q", name)
+		}
+	}
+}
+
+func TestExpansionLimit(t *testing.T) {
+	// Patch the declared size in the central directory instead of expanding a large fixture.
+	data := fixtureZip(t, "large")
+	pos := bytes.Index(data, []byte("PK\x01\x02"))
+	binary.LittleEndian.PutUint32(data[pos+24:], maxExpandedBytes+1)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "python.zip"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(t.Context(), dir, "python", ""); err == nil || err.Error() != "archive expands beyond limit" {
+		t.Fatalf("unexpected size check: %v", err)
+	}
+}
+
+func TestEntryCountLimit(t *testing.T) {
+	names := make([]string, maxEntries+1)
+	for i := range names {
+		names[i] = "empty/"
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "python.zip"), fixtureZip(t, names...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(t.Context(), dir, "python", ""); err == nil || err.Error() != "too many ZIP entries" {
+		t.Fatalf("unexpected count check: %v", err)
+	}
+}
