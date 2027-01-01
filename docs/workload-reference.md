@@ -1,9 +1,10 @@
 # Workload reference implementation
 
-**Design for review, Q101.** These are acceptance criteria for a future
-example. [ADR 0057](adr/0057-workload-reference.md) records the tradeoffs.
-The [current workload](../examples/workload/README.md) remains the
-runnable example. No new agent behavior or release artifact is proposed.
+**Q101.1 is implemented.** [Prepare the reference workload](../examples/workload/reference/README.md)
+from a pinned manifest. [ADR 0057](adr/0057-workload-reference.md)
+records the tradeoffs. Run, exec and framework integration below are
+acceptance criteria for later slices. The [artifact example](../examples/workload/README.md)
+remains independently runnable. No example is a release artifact.
 
 A reader should be able to deploy the Go binary to a fresh target,
 prepare a Python workload, run it without network access and explain
@@ -89,6 +90,25 @@ settle a lost command response.
 Use deterministic local fixtures in ordinary tests. Qualify real pinned
 runtime artifacts separately on disposable targets. A stub installer or
 an existing interpreter does not satisfy the bare-target case.
+
+### Preparation results
+
+The [hosted run](https://github.com/bhilton/remote-agent/actions/runs/53067979470)
+passed with uv 0.14.0 and CPython 3.14.10 on Ubuntu 24.04 x86-64 and ARM64
+and on windows-2022 and windows-latest. Each binary prepared two distinct
+projects. Both imported synthetic SDK and dependency wheels after the
+origin stopped. Linux used a private network namespace with only loopback.
+Windows tests cleared the search path and checked interpreter identity.
+They did not independently block outbound traffic or qualify Windows 10.
+
+Cancellation and a successful installer leaving a live child both failed
+preparation as intended in the installer tests. Two details mattered.
+Writing to an empty cgroup's kill file caused the first launch to die on
+the Ubuntu ARM64 guest. Check write access without sending a kill. On
+[both Windows images](https://github.com/bhilton/remote-agent/actions/runs/53062018912)
+after forced termination the job had zero active members before the
+child handle signaled. The test waits separately on that original handle.
+The attempt still fails when the installer leaves a child.
 
 ## Q101.2 — Run and isolate operations
 
