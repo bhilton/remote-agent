@@ -667,13 +667,6 @@ behind Q56 through Q69.
   Measure scan cost and write and rename notification timing on Linux
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
-- **Q102 — Concurrent state writes.** Should the internal writer promise
-  success for simultaneous replacements of one file, or should callers
-  coordinate conflicting updates while the helper isolates temporary
-  files and reports publication failures? See the [production caller
-  audit](review-2027-01-rename-contract.md) and [matched Windows
-  trial](experiments/2027-01-matched-rename.md). The public stop and
-  upload contracts remain in force.
 
 ### Measurements, prototypes and qualification
 
@@ -825,3 +818,4 @@ delivery and [OpenAPI](../api/openapi.yaml) for shipped operations.
 | **Q101.1** | The [workload reference](workload-reference.md) prepares from an external manifest pinned by the framework. The executor owns installation and installer containment. | [ADR 0057](adr/0057-workload-reference.md) |
 | **Q101.2** | In the reference example each exec owns a tool tree. The trusted SDK fails the attempt on lost supervision or uncertain drain. Run cleans up the plugin tree. | [ADR 0057](adr/0057-workload-reference.md) |
 | **Q101.3** | The framework submits each phase once. Require matching evidence, a clean outcome and verified drain before proceeding. Withdraw the assignment on unresolved submission or cleanup. | [ADR 0057](adr/0057-workload-reference.md) |
+| **Q102** | Callers coordinate conflicting state updates. The writer isolates staging and reports publication failures. | [ADR 0058](adr/0058-state-writer-coordination.md) |

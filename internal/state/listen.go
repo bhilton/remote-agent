@@ -45,12 +45,8 @@ func WriteListenFile(layout Layout, info ListenInfo) error {
 // so that a reader sees either the previous content or all of the new
 // content, never a part. It creates the directory of path when needed.
 //
-// Every write has a temporary file of its own, so several goroutines and
-// several processes may write the same path at the same moment: each write
-// succeeds, and the file holds the content of the one that renamed last.
-// The temporary name carries the process ID, because two agents can share a
-// state location for a moment during an update (ADR 0013), and a number
-// that this process uses once.
+// Each write stages its own file. Callers must coordinate conflicting
+// updates, including checks that decide whether to write (ADR 0058).
 func WriteFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), DirMode); err != nil {
 		return err
@@ -60,7 +56,8 @@ func WriteFileAtomic(path string, data []byte) error {
 
 // WriteFileDurable flushes the temporary file's contents before renaming
 // it to path. The parent directory must already exist. A delayed record
-// write must never recreate a process directory after withdrawal.
+// write must never recreate a process directory after withdrawal. As with
+// WriteFileAtomic, callers must coordinate conflicting updates.
 func WriteFileDurable(path string, data []byte) error {
 	return writeFile(path, data, true)
 }
@@ -69,12 +66,8 @@ func WriteFileDurable(path string, data []byte) error {
 var temporaryFiles atomic.Uint64
 
 func writeFile(path string, data []byte, flush bool) error {
-	// The number keeps two writers in this process apart. With the process
-	// ID alone they shared one temporary file: their content mixed, and the
-	// one that renamed second found the file gone and failed.
-	temporary := fmt.Sprintf("%s.tmp-%d-%d", path, os.Getpid(), temporaryFiles.Add(1))
-	if err := writeTemporary(temporary, data, flush); err != nil {
-		_ = os.Remove(temporary)
+	temporary, err := stageFile(path, data, flush)
+	if err != nil {
 		return err
 	}
 	if err := RenameReplacing(temporary, path); err != nil {
@@ -82,6 +75,19 @@ func writeFile(path string, data []byte, flush bool) error {
 		return err
 	}
 	return nil
+}
+
+// stageFile returns a closed temporary file for the caller to publish or remove.
+func stageFile(path string, data []byte, flush bool) (string, error) {
+	// The number keeps two writers in this process apart. With the process
+	// ID alone they shared one temporary file: their content mixed, and the
+	// one that renamed second found the file gone and failed.
+	temporary := fmt.Sprintf("%s.tmp-%d-%d", path, os.Getpid(), temporaryFiles.Add(1))
+	if err := writeTemporary(temporary, data, flush); err != nil {
+		_ = os.Remove(temporary)
+		return "", err
+	}
+	return temporary, nil
 }
 
 func writeTemporary(path string, data []byte, flush bool) error {
@@ -111,12 +117,8 @@ const (
 
 // RenameReplacing renames from to to, replacing a file that is already there.
 //
-// On Windows the rename fails while any process has the old file open, even
-// just to read it, and a reader that polls the file has it open for a moment
-// at a time. Such a failure passes by itself, so the rename is tried again
-// for a short while. Elsewhere a rename never fails for that reason, and an
-// error is returned at once. The same holds for a directory and the files
-// in it.
+// On Windows an open file or a competing replacement can temporarily
+// block a rename. Retry briefly, then report the error to the caller.
 func RenameReplacing(from, to string) error {
 	deadline := time.Now().Add(renameRetryFor)
 	for {

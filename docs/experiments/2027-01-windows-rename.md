@@ -12,7 +12,7 @@ runtime behavior.
 
 In [the first CI attempt][failure] on Windows Server 2025,
 `go test -race ./...` reported one failed rename in
-[`TestWriteFileFromSeveralGoroutines/atomic`](../../internal/state/listen_test.go).
+[`TestWriteFileFromSeveralGoroutines/atomic`](../../internal/state/rename_stress_test.go).
 Eight goroutines each wrote the same path 25 times. Each write used a
 separate temporary file. There was no test reader until the writers
 finished. Replacement returned “Access is denied”. The subtest took
