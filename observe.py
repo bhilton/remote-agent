@@ -65,7 +65,8 @@ def variant(source, mode, dest):
                     """    launch = asyncio.create_subprocess_exec
     async def monitor(*args, **kw):
         p = await launch(*args, **kw)
-        sample_dependency.publish(root / f"exec{args[args.index('--id')+1]}.pid", str(p.pid).encode())
+        name=next(x[5:] for x in args if isinstance(x,str) and x.startswith('--id='))
+        sample_dependency.publish(root / f"exec{name}.pid", str(p.pid).encode())
         return p
     asyncio.create_subprocess_exec = monitor
     sdk = Operations""",

@@ -111,8 +111,8 @@ class Operations:
                     "exec",
                     "--results",
                     self._results,
-                    "--id",
-                    operation,
+                    # A separate value starting with '-' would be parsed as a flag.
+                    f"--id={operation}",
                     "--mode",
                     mode,
                     "--limit-ms",

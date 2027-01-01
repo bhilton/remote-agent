@@ -36,12 +36,18 @@ def _publish(root: Path, data: bytes) -> None:
     (root / "A" / "result.json").write_bytes(data)
 
 
-def test_verified_duration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("operation", ["A", "-probe", "--help"])
+def test_verified_duration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
     """Accept exactly the byte limit and preserve each argument unchanged."""
     start = _supervisor(monkeypatch)
-    _publish(tmp_path, _VALID.ljust(4096))
+    folder = tmp_path / operation
+    folder.mkdir()
+    raw = json.dumps(dict(_RECORD, id=operation)).encode()
+    (folder / "result.json").write_bytes(raw.ljust(4096))
     sdk = Operations(Path(sys.executable), tmp_path, 5000)
-    result = asyncio.run(sdk.execute("A", _TOOL, mode="duration", limit_ms=1))
+    result = asyncio.run(sdk.execute(operation, _TOOL, mode="duration", limit_ms=1))
     assert result == Result("duration", "duration", None, forced=True)
     assert result.passed
     start.assert_awaited_once_with(
@@ -49,8 +55,7 @@ def test_verified_duration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         "exec",
         "--results",
         tmp_path,
-        "--id",
-        "A",
+        f"--id={operation}",
         "--mode",
         "duration",
         "--limit-ms",
@@ -59,7 +64,7 @@ def test_verified_duration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         *_TOOL,
     )
     with pytest.raises(ValueError, match="repeated"):
-        asyncio.run(sdk.execute("A", _TOOL, mode="duration", limit_ms=1))
+        asyncio.run(sdk.execute(operation, _TOOL, mode="duration", limit_ms=1))
     assert start.await_count == 1
 
 

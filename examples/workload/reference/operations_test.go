@@ -29,16 +29,18 @@ func TestWorkloadAdmission(t *testing.T) {
 			t.Fatal("premature run", err)
 		}
 	})
-	t.Run("reserves operation", func(t *testing.T) {
-		root := t.TempDir()
-		if err := os.Mkdir(filepath.Join(root, "A"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(bin, "exec", "--results", root, "--id", "A", "--mode", "duration", "--limit-ms", "500", "--", bin, "--help")
-		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), filepath.Join(root, "A")) {
-			t.Fatalf("expected exclusive creation failure: %v %s", err, out)
-		}
-	})
+	for _, id := range []string{"A", "-probe", "--help"} {
+		t.Run("reserves "+id, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, id), 0700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, "exec", "--results", root, "--id="+id, "--mode", "duration", "--limit-ms", "500", "--", bin, "--help")
+			if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), filepath.Join(root, id)) {
+				t.Fatalf("expected exclusive creation failure: %v %s", err, out)
+			}
+		})
+	}
 }
 
 // TestPreparedOperations exercises the real publisher output on a disposable target.
