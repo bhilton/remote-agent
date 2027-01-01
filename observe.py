@@ -159,9 +159,14 @@ def trial(mode, base, stack):
 
     def pin(role):
         path = root / (role + ".pid")
-        handles[role] = Process(
-            int(wait(lambda: path.exists() and path.read_text(), role)), stack
-        )
+
+        def read():
+            try:
+                return path.read_text()
+            except FileNotFoundError, PermissionError:
+                return None
+
+        handles[role] = Process(int(wait(read, role)), stack)
         return handles[role]
 
     for name in ["plugin", "execB", "toolB", "childB"]:

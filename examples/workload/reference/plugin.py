@@ -38,7 +38,7 @@ async def main(binary: Path, root: Path, budget_ms: int) -> None:
         async with asyncio.timeout(5):
             for role in ("toolB", "childB"):
                 reply = root / f"{role}.reply"
-                while not reply.exists() or reply.read_bytes() != token:
+                while sample_dependency.read_marker(reply) != token:
                     await asyncio.sleep(0.02)
                 if (root / f"{role}.term").exists():
                     raise RuntimeError("B interrupted")

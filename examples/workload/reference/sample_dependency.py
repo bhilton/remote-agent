@@ -30,6 +30,15 @@ def publish(path: Path, data: bytes) -> None:
     pending.rename(path)
 
 
+def read_marker(path: Path) -> bytes | None:
+    """Return a marker or let the caller's bounded poll try again."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError, PermissionError:
+        # Windows can expose a renamed file before releasing delete access.
+        return None
+
+
 def _serve(root: Path, role: str) -> None:
     def stopped(signum: int, frame: FrameType | None) -> None:
         (root / f"{role}.term").touch()
@@ -46,8 +55,8 @@ def _serve(root: Path, role: str) -> None:
             return
         # A's child resists TERM even after its parent exits.
         if role.endswith("B"):
-            if challenge.exists() and not reply.exists():
-                publish(reply, challenge.read_bytes())
+            if not reply.exists() and (token := read_marker(challenge)):
+                publish(reply, token)
             if (root / "finish").exists():
                 return
         time.sleep(0.02)
