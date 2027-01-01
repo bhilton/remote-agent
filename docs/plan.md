@@ -169,7 +169,9 @@ controller pins remain in M8 after the Q34, Q66 and Q67 work.
 - Verify launch accounts and runner control after unit stop. The shipped
   Linux system unit uses `KillMode=process` ([ADR 0040](adr/0040-unit-file-keeps-runners-alive.md),
   [measurements](experiments/2026-12-systemd-unit.md), Q62, Q72).
-  Cover user units, desktop sessions and real hardware. Document Linux
+  The [user-service experiment](experiments/2027-01-user-service.md)
+  covered stop and final logout on Ubuntu ARM64 (Q51, Q72). Verify
+  graphical sessions and real hardware. Document Linux
   session start (PROC-8). Address the Windows launcher service for desktop
   sessions and safe mode ([ADR 0006](adr/0006-windows-session-launcher-is-optional-component.md)).
 - Check Linux desktop and recovery containment separately (Q51).

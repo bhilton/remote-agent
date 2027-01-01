@@ -696,8 +696,10 @@ behind Q56 through Q69.
   Server results leave this open ([ADR 0033](adr/0033-following-files.md),
   M7, Q52).
 - **Q72 — Service stop and shutdown.** How can operators control surviving
-  work after unit stop? Verify user units, desktop sessions and real
-  hardware (PROC-8, Q62). The [shipped system unit](adr/0048-headless-linux-service.md)
+  work after unit stop? A [user-service trial](experiments/2027-01-user-service.md)
+  distinguishes stopping one unit from losing the user manager on logout.
+  Verify desktop sessions and real hardware (PROC-8, Q62).
+  The [shipped system unit](adr/0048-headless-linux-service.md)
   has coverage as root and an ordinary user. In a separate [ARM64
   reboot](experiments/2026-12-ubuntu-graceful.md), the command survived
   a transient unit stop and exited with code 143 during shutdown (Q88).
