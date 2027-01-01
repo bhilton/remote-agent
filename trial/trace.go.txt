@@ -1,0 +1,48 @@
+package state
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type attempt struct {
+	Source     string
+	Start, End int64
+	Code       uint32
+}
+type sample struct {
+	Case                  string
+	Round, Writes, Failed int
+	Calls                 []attempt
+}
+
+var row sample
+var epoch time.Time
+var collect, serial sync.Mutex
+
+func publication(from, to string) error {
+	if row.Case == "serial" {
+		serial.Lock()
+		defer serial.Unlock()
+	}
+	return RenameReplacing(from, to)
+}
+
+func observe(from, to string) error {
+	start := time.Since(epoch)
+	err := os.Rename(from, to)
+	end := time.Since(epoch)
+	var code syscall.Errno
+	if err != nil && !errors.As(err, &code) {
+		panic(err)
+	}
+	source := filepath.Base(from)
+	collect.Lock()
+	row.Calls = append(row.Calls, attempt{source, start.Nanoseconds(), end.Nanoseconds(), uint32(code)})
+	collect.Unlock()
+	return err
+}
