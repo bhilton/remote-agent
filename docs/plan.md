@@ -58,6 +58,8 @@ measures how a replacement worker finds a command after a lost reply.
 ### M4. Performance
 
 Use the [hosted rehearsal](experiments/2027-01-m4-hosted.md) as a guide.
+The [storage pressure trial](experiments/2027-01-storage-latency.md)
+measures launch, stop acknowledgement and observed exit separately.
 Repeat the [hosted workloads](experiments/2026-12-perf.md), including TLS,
 on representative Ubuntu 24.04 x86-64 and ARM64 machines and Windows 10
 x86-64. Review results with the owner before setting targets
