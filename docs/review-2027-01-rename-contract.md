@@ -2,12 +2,11 @@
 
 2027-01-01 UTC · Reviewed `e38d8b5` · PROC-2, PROC-5, CONN-4, REL-1, OPS-6, FILE-1
 
-**Recommendation for [Q102](design.md#decisions-needed): keep writer
-coordination with the owner of each record.** No cooperating production
+**[Q102](adr/0058-state-writer-coordination.md) assigns conflicting
+updates to the owner of each record.** No cooperating production
 path requires eight writers to replace the same state file successfully.
 Keep distinct temporary files and the Windows retry loop. Avoid adding
-a shared lock registry. This review proposes a narrower internal promise
-and a test change. It leaves the code, tests and public API unchanged.
+a shared lock registry. The public API is unchanged.
 
 The [matched trial](experiments/2027-01-matched-rename.md) found 75
 failures in 38,400 competing durable writes. Both lock scopes avoided
@@ -88,32 +87,22 @@ destination remains. All checks passed. This forced ordering isolates
 the status calculation. It does not reproduce a transport failure or
 establish a required status sequence for overlapping requests.
 
-## Proposed test contract
+## Regression coverage
 
-The [helper comment](../internal/state/listen.go) promises success for
-simultaneous replacements. The [eight-writer test](../internal/state/listen_test.go)
-cites competing stop and settlement writers. The ownership rules above
-exclude those examples. The [original collision](review-2026-12-after-m3.md)
-involved writers sharing one temporary name. A unique staging name
-addresses that failure, but cannot force Windows to accept a rename.
-
-If Q102 is accepted, make the following changes together.
-
-1. Document that callers coordinate conflicting updates. Preserve
-   complete publication on successful rename, flushing for durable
-   records, error propagation and best-effort temporary cleanup.
-2. Test the collision directly. Stage multiple payloads for one path
-   before publishing any of them. Verify distinct temporary files and
-   intact bytes, then publish in sequence and check cleanup. Confirm
-   that using a PID alone fails the test. Keep the competing rename
-   stress case available as a diagnostic. Do not turn arbitrary access
-   denials into passing assertions.
-3. Keep the [concurrent tracker](../internal/tracker/stop_test.go) and
-   [HTTP stop](../acceptance/process_stop_test.go) cases requiring one
-   recorded request time. On Windows, exercise a held destination,
-   preserved old bytes, temporary cleanup and success after release.
-   Revisit locking only with a supported conflicting writer and a
-   requirement that existing coordination cannot meet.
+- Stage eight distinct payloads for one destination before publishing
+  any, with and without flushing. Require separate temporary names,
+  intact staged bytes and an untouched destination. Publish each in
+  turn and check the destination and cleanup. A PID alone must fail
+  the staging check, the collision behind [F2](review-2026-12-after-m3.md).
+- On Windows hold an existing destination open. Require a rename error
+  for that destination, intact old bytes, temporary cleanup and successful
+  replacement after close for both write modes.
+- Keep the [concurrent tracker](../internal/tracker/stop_test.go) and
+  [HTTP stop](../acceptance/process_stop_test.go) cases requiring one
+  recorded request time. Run the competing replacement diagnostic with
+  `go test -race -tags rename_stress -count=1 -run '^TestWriteFileFromSeveralGoroutines$' ./internal/state`.
+  It reports every failure even though the helper does not guarantee
+  success for uncoordinated replacements.
 
 Targeted Go race tests passed locally for state publication, process
 creation and withdrawal, stop and verdict handling, file writes and

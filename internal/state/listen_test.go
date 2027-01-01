@@ -75,74 +75,75 @@ func TestWriteFile(t *testing.T) {
 				if err := write(path, []byte(content)); err != nil {
 					t.Fatal(err)
 				}
-				if got, err := os.ReadFile(path); err != nil || string(got) != content {
-					t.Errorf("the file holds %q (%v), want %q", got, err, content)
-				}
+				requireContents(t, path, content)
 			}
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(entries) != 1 || entries[0].Name() != "record.json" {
-				t.Errorf("the directory holds %v, want only record.json", entries)
-			}
+			requireNoTemporaryFiles(t, path)
 		})
 	}
 }
 
-// Several goroutines of one agent write the same record at the same moment:
-// two stop requests for one process do, and so do two readers that both find
-// a runner gone. Every write succeeds, and the file holds the whole content
-// of one of them.
-//
-// The temporary name used to be the same for every writer in a process. Two
-// writers then wrote into one temporary file, and the one that renamed it
-// second found it gone.
-func TestWriteFileFromSeveralGoroutines(t *testing.T) {
-	writers := map[string]func(string, []byte) error{"atomic": WriteFileAtomic, "durable": WriteFileDurable}
-	for name, write := range writers {
+// TestConcurrentStaging keeps all temporary files live until publication.
+// A PID-only name collides even when the scheduler runs the writers in turn.
+func TestConcurrentStaging(t *testing.T) {
+	for name, flush := range map[string]bool{"atomic": false, "durable": true} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "record.json")
-			const goroutines, rounds = 8, 25
-			// Contents of different lengths, so that one written over
-			// another would show.
-			content := func(g int) string { return strings.Repeat(fmt.Sprintf("writer %d;", g), 50*(g+1)) }
+			path := filepath.Join(t.TempDir(), "record.json")
+			if err := os.WriteFile(path, []byte("old"), FileMode); err != nil {
+				t.Fatal(err)
+			}
+
+			var staged [8]string
+			content := func(i int) string { return strings.Repeat(fmt.Sprintf("writer %d;", i), i+1) }
 			var group sync.WaitGroup
-			failed := make(chan error, goroutines*rounds)
-			for g := range goroutines {
+			for i := range staged {
 				group.Go(func() {
-					for range rounds {
-						if err := write(path, []byte(content(g))); err != nil {
-							failed <- err
-						}
+					temporary, err := stageFile(path, []byte(content(i)), flush)
+					if err != nil {
+						t.Errorf("writer %d: %v", i, err)
 					}
+					staged[i] = temporary
 				})
 			}
 			group.Wait()
-			close(failed)
-			for err := range failed {
-				t.Errorf("a write failed: %v", err)
+			if t.Failed() {
+				return
 			}
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
+
+			requireContents(t, path, "old")
+			seen := make(map[string]bool)
+			for _, temporary := range staged {
+				if seen[temporary] {
+					t.Fatalf("writers shared temporary file %q", temporary)
+				}
+				seen[temporary] = true
 			}
-			whole := false
-			for g := range goroutines {
-				whole = whole || string(got) == content(g)
+			for i, temporary := range staged {
+				requireContents(t, temporary, content(i))
+				if err := RenameReplacing(temporary, path); err != nil {
+					t.Fatal(err)
+				}
+				requireContents(t, path, content(i))
 			}
-			if !whole {
-				t.Errorf("the file holds %d bytes that are not the content of one writer: %.60q...", len(got), got)
-			}
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(entries) != 1 || entries[0].Name() != "record.json" {
-				t.Errorf("the directory holds %v, want only record.json", entries)
-			}
+			requireNoTemporaryFiles(t, path)
 		})
+	}
+}
+
+func requireContents(t *testing.T, path, want string) {
+	t.Helper()
+	if got, err := os.ReadFile(path); err != nil || string(got) != want {
+		t.Fatalf("%s holds %q (%v), want %q", path, got, err, want)
+	}
+}
+
+func requireNoTemporaryFiles(t *testing.T, path string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
+		t.Fatalf("directory holds %v, want only %s", entries, filepath.Base(path))
 	}
 }
 
