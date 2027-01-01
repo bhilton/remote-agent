@@ -667,6 +667,13 @@ behind Q56 through Q69.
   Measure scan cost and write and rename notification timing on Linux
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
+- **Q102 — Concurrent state writes.** Should the internal writer promise
+  success for simultaneous replacements of one file, or should callers
+  coordinate conflicting updates while the helper isolates temporary
+  files and reports publication failures? See the [production caller
+  audit](review-2027-01-rename-contract.md) and [matched Windows
+  trial](experiments/2027-01-matched-rename.md). The public stop and
+  upload contracts remain in force.
 
 ### Measurements, prototypes and qualification
 
