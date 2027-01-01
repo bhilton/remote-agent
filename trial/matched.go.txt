@@ -1,0 +1,247 @@
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+type destination struct {
+	path, mode string
+	mutex      sync.Mutex
+	first      chan struct{}
+	once       sync.Once
+}
+
+type result struct {
+	Elapsed, Wait    time.Duration
+	Attempts, Denied int
+	Failed           bool
+}
+
+type write struct {
+	*destination
+	*result
+}
+
+func (w *write) lock() {
+	start := time.Now()
+	w.mutex.Lock()
+	w.Wait += time.Since(start)
+}
+
+func (w *write) publish(from, to string) error {
+	if w.mode == "loop" {
+		w.lock()
+		defer w.mutex.Unlock()
+	}
+	return w.RenameReplacing(from, to)
+}
+
+func (w *write) attempt(from, to string) error {
+	w.Attempts++
+	if w.mode == "call" {
+		w.lock()
+	}
+	err := os.Rename(from, to)
+	if w.mode == "call" {
+		w.mutex.Unlock()
+	}
+	if err != nil {
+		if !errors.Is(err, syscall.Errno(5)) {
+			panic(err)
+		}
+		w.Denied++
+		if w.first != nil {
+			w.once.Do(func() { close(w.first) })
+		}
+	}
+	return err
+}
+
+type burst struct {
+	Mode, Kind   string
+	Round, Group int
+	Span         time.Duration
+	Rows         []result
+	dest         *destination
+	start, end   []time.Time
+}
+
+func newBurst(d *destination, kind string, round, group, n int) *burst {
+	return &burst{Mode: d.mode, Kind: kind, Round: round, Group: group, Rows: make([]result, n), dest: d, start: make([]time.Time, n), end: make([]time.Time, n)}
+}
+
+func payload(i int) string {
+	return strings.Repeat(fmt.Sprintf("write %d;", i), 50*(i%8+1))
+}
+
+func (b *burst) run(i int) {
+	w := write{b.dest, &b.Rows[i]}
+	put := w.WriteFileAtomic
+	if b.Kind == "durable" {
+		put = w.WriteFileDurable
+	}
+	data := []byte(payload(i))
+	b.start[i] = time.Now()
+	err := put(w.path, data)
+	b.end[i] = time.Now()
+	w.Elapsed = b.end[i].Sub(b.start[i])
+	if err != nil {
+		var link *os.LinkError
+		if !errors.As(err, &link) || link.Op != "rename" || w.Denied == 0 {
+			panic(err)
+		}
+		w.Failed = true
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *burst) verify(t *testing.T) {
+	data, err := os.ReadFile(b.dest.path)
+	must(t, err)
+	lo, hi := b.start[0], b.end[0]
+	valid := false
+	for i, r := range b.Rows {
+		if r.Attempts == 0 || r.Failed != (r.Attempts == r.Denied) {
+			t.Fatal("missing attempts")
+		}
+		if b.Kind == "held" && !r.Failed {
+			t.Fatal("replaced held file")
+		}
+		if (b.Kind == "peer" || b.Kind == "after") && r.Failed {
+			t.Fatal("control failed")
+		}
+		if !r.Failed && string(data) == payload(i) {
+			valid = true
+		}
+		if b.start[i].Before(lo) {
+			lo = b.start[i]
+		}
+		if b.end[i].After(hi) {
+			hi = b.end[i]
+		}
+	}
+	if b.Kind == "held" {
+		valid = string(data) == "old"
+	}
+	if !valid {
+		t.Fatal("unexpected final payload")
+	}
+	b.Span = hi.Sub(lo)
+	raw, err := json.Marshal(b)
+	must(t, err)
+	fmt.Println("TRACE", string(raw))
+}
+
+func launch(bursts []*burst, writers int) func() {
+	start := make(chan struct{})
+	var ready, done sync.WaitGroup
+	ready.Add(len(bursts) * writers)
+	for _, b := range bursts {
+		for i := range writers {
+			done.Go(func() {
+				ready.Done()
+				<-start
+				for j := i; j < len(b.Rows); j += writers {
+					b.run(j)
+				}
+			})
+		}
+	}
+	ready.Wait()
+	close(start)
+	return done.Wait
+}
+
+func clean(t *testing.T, dir string, count int) {
+	files, err := os.ReadDir(dir)
+	must(t, err)
+	if len(files) != count {
+		t.Fatal("unexpected temporary file")
+	}
+}
+
+var modes = []string{"base", "loop", "call"}
+
+func compare(t *testing.T, kind string, n int) {
+	dir := t.TempDir()
+	var bursts []*burst
+	for g := range 4 {
+		for slot := range modes {
+			d := &destination{path: filepath.Join(dir, fmt.Sprintf("%d-%d.json", g, slot)), mode: modes[(slot+n+g)%3]}
+			bursts = append(bursts, newBurst(d, kind, n, g, 200))
+		}
+	}
+	launch(bursts, 8)()
+	for _, b := range bursts {
+		b.verify(t)
+	}
+	clean(t, dir, len(bursts))
+}
+
+func held(t *testing.T, mode string) {
+	dir := t.TempDir()
+	d := &destination{path: filepath.Join(dir, "blocked"), mode: mode, first: make(chan struct{})}
+	must(t, os.WriteFile(d.path, []byte("old"), FileMode))
+	f, err := os.Open(d.path)
+	must(t, err)
+	b := newBurst(d, "held", 0, 0, 4)
+	wait := launch([]*burst{b}, 4)
+	select {
+	case <-d.first:
+	case <-time.After(15 * time.Second):
+		f.Close()
+		wait()
+		t.Fatal("no denied attempt")
+	}
+	peer := newBurst(&destination{path: filepath.Join(dir, "peer"), mode: mode}, "peer", 0, 0, 1)
+	peer.run(0)
+	wait()
+	must(t, f.Close())
+	overlap := false
+	for _, end := range b.end {
+		if peer.end[0].Before(end) {
+			overlap = true
+		}
+	}
+	if !overlap {
+		t.Fatal("peer did not finish while held writes were pending")
+	}
+	b.verify(t)
+	peer.verify(t)
+	clean(t, dir, 2)
+	after := newBurst(d, "after", 0, 0, 1)
+	after.run(0)
+	after.verify(t)
+	clean(t, dir, 2)
+}
+
+// TestMatched compares lock scopes against the original retry policy.
+func TestMatched(t *testing.T) {
+	for n := range 12 {
+		for i := range 2 {
+			compare(t, []string{"atomic", "durable"}[(i+n)%2], n)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		for _, mode := range modes {
+			held(t, mode)
+		}
+	}
+}
