@@ -26,6 +26,15 @@ class Observation:
     cleanup_until: float | None = None
 
 
+def matches(request: StartRequest, process: Process) -> bool:
+    """Check the request ID and the command fields used by the reference driver."""
+    return (
+        process.request_id == request.request_id
+        and process.argv == request.argv
+        and process.timeout_seconds == request.timeout_seconds
+    )
+
+
 def _recover_start(client: Client, request: StartRequest, until: float) -> Process:
     # An empty page can still have a continuation. Even a unique match on
     # the first page is insufficient if a later page repeats the ID.
@@ -36,11 +45,7 @@ def _recover_start(client: Client, request: StartRequest, until: float) -> Proce
         for process in page.processes:
             if process.request_id != request.request_id:
                 continue
-            if (
-                match is not None
-                or process.argv != request.argv
-                or process.timeout_seconds != request.timeout_seconds
-            ):
+            if match is not None or not matches(request, process):
                 raise RemoteAgentError("ambiguous submission")
             match = process
         after = page.next
@@ -74,14 +79,13 @@ def supervise(
         try:
             replies.put(client.processes.start(request))
         except TransportError as exc:
-            if recover_start:
-                try:
-                    replies.put(_recover_start(client, request, cutoff))
-                    return
-                except RemoteAgentError as failure:
-                    replies.put(RemoteAgentError(f"{exc} ({failure})"))
-                    return
-            replies.put(exc)
+            if not recover_start:
+                replies.put(exc)
+                return
+            try:
+                replies.put(_recover_start(client, request, cutoff))
+            except RemoteAgentError as failure:
+                replies.put(RemoteAgentError(f"{exc} ({failure})"))
         except RemoteAgentError as exc:
             replies.put(exc)
 

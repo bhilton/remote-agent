@@ -51,3 +51,21 @@ class Process:
             signal.pidfd_send_signal(self.h, signal.SIGKILL)
 
 
+
+def parents():
+    if not win:
+        return lambda pid: int(Path(f"/proc/{pid}/stat").read_text().rsplit(")",1)[1].split()[1])
+    # PROCESSENTRY32W on 64-bit Windows, including the pointer-sized heap ID.
+    k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(k.CreateToolhelp32Snapshot(2,0))
+    entry = (ctypes.c_uint32 * 142)()
+    entry[0] = ctypes.sizeof(entry)
+    mapping = {}
+    try:
+        more = k.Process32FirstW(handle, ctypes.byref(entry))
+        while more:
+            mapping[entry[2]] = entry[8]
+            more = k.Process32NextW(handle, ctypes.byref(entry))
+    finally:
+        k.CloseHandle(handle)
+    return mapping.__getitem__

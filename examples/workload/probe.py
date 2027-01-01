@@ -16,7 +16,7 @@ import prepared
 
 from installed import installed_client
 from installed_failures import _matching_ids
-from probe_handles import Process, wait, win
+from probe_handles import Process, wait, win, parents
 from remote_agent import StartRequest, TransportError
 
 url, credentials, binary, scratch, fixtures = sys.argv[1:6]
@@ -65,6 +65,17 @@ def pin(client, process_id, stack):
     for role in ("plugin", "toolA", "childA", "toolB", "childB"):
         pid = wait(lambda role=role: marker(operations / (role + ".pid")), role, 8)
         pins.append(Process(pid, stack))
+    # Pin both exec supervisors plus any Python venv redirectors.
+    parent = parents()
+    by_pid = {p.pid: p for p in pins}
+    for tool in pins[2], pins[4], pins[1], pins[3], pins[5]:
+        pid = parent(tool.pid)
+        while pid not in by_pid:
+            assert pid > 1 and len(by_pid) < 20
+            by_pid[pid] = Process(pid, stack)
+            pid = parent(pid)
+    pins = list(by_pid.values())
+    assert len(pins) >= 8
     assert all(not pin.gone() for pin in pins)
     return pins
 
@@ -131,7 +142,7 @@ def stop_both(manifest):
 
         with patch.object(client.processes, "start", side_effect=stop):
             result = attempt(client, manifest)
-        assert not result.success and result.run and len(pins) == 6, result
+        assert not result.success and result.run and len(pins) >= 8, result
         process = detail(client, result.run.process.id)
         assert process.stop.reason == "client" and process.outcome == "stopped"
         drained(pins)

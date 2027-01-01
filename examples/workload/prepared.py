@@ -1,5 +1,6 @@
 """Deploy a reference executor and authorize at most one run after preparation."""
 
+import os
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
@@ -11,6 +12,10 @@ import prepared_evidence
 import supervision
 from remote import _attempt, ready_instance
 from remote_agent import Client, Process, RemoteAgentError, StartRequest, new_request_id
+
+# Allow five seconds for executor cleanup plus startup and reporting time
+# before the outer deadline can interrupt that cleanup.
+_OUTER_MARGIN = 10
 
 
 @dataclass(frozen=True)
@@ -97,8 +102,12 @@ def run_prepared(
     evidence_seconds: float = 10,
 ) -> Attempt:
     """Raise on setup failure, then report each submission even after reply loss."""
+    # Validate both agent limits before prepare can create remote state.
     for timeout in (prepare_seconds, run_seconds):
-        if type(timeout) is not int or not 0 < timeout <= TIMEOUT_MAX:
+        if (
+            type(timeout) is not int
+            or not 0 < timeout <= min(TIMEOUT_MAX, 315_360_000) - _OUTER_MARGIN
+        ):
             raise ValueError("invalid execution timeout")
     for seconds in (setup_seconds, reconciliation_seconds, evidence_seconds):
         if isinstance(seconds, bool) or not 0 < seconds <= TIMEOUT_MAX:
@@ -124,9 +133,14 @@ def run_prepared(
 
     def deploy() -> str:
         instance = inspect()
-        binary = executor.read_bytes()
-        client.files.mkdir(str(parent), exclusive=True)
-        client.files.write(program, binary, mode=None if windows else 0o755)
+        with executor.open("rb") as binary:
+            client.files.mkdir(str(parent), exclusive=True)
+            client.files.write(
+                program,
+                binary,
+                size=os.fstat(binary.fileno()).st_size,
+                mode=None if windows else 0o755,
+            )
         return instance
 
     instance = _bounded(deploy, setup_seconds)
@@ -136,25 +150,31 @@ def run_prepared(
             request_id=new_request_id(),
             expected_instance_id=instance,
             argv=(
-                program, phase, "--workspace", str(workspace), "--attempt", attempt,
-                "--sha256", digest, "--timeout", f"{timeout}s",
+                program,
+                phase,
+                "--workspace",
+                str(workspace),
+                "--attempt",
+                attempt,
+                "--sha256",
+                digest,
+                "--timeout",
+                f"{timeout}s",
                 *(("--manifest", manifest_url) if phase == "prepare" else ()),
             ),
-            timeout_seconds=timeout,
+            timeout_seconds=timeout + _OUTER_MARGIN,
         )
         observed = supervision.supervise(
-            client, request, reconciliation_seconds=reconciliation_seconds,
+            client,
+            request,
+            reconciliation_seconds=reconciliation_seconds,
             recover_start=True,
         )
         process = observed.process
         error = observed.error
         cleanup = None
         if process is not None:
-            if (
-                process.request_id != request.request_id
-                or process.argv != request.argv
-                or process.timeout_seconds != request.timeout_seconds
-            ):
+            if not supervision.matches(request, process):
                 error = error or "command identity changed"
             elif not windows and process.state == "finished":
                 latest = process
@@ -162,6 +182,9 @@ def run_prepared(
                     latest = supervision.recheck_cleanup(
                         client, request, process, observed.cleanup_until
                     )
+                    # A recycled ID cannot establish cleanup of our original tree.
+                    if not supervision.matches(request, latest):
+                        latest = process
                     if latest.stop is not None:
                         error = error or "stop recorded during cleanup"
                 cleanup = latest.cleanup
@@ -170,8 +193,12 @@ def run_prepared(
             client, workspace, phase, attempt, digest, evidence_seconds
         )
         result = Phase(
-            request.request_id, process, observed.deadline_expired, error,
-            evidence, cleanup,
+            request.request_id,
+            process,
+            observed.deadline_expired,
+            error,
+            evidence,
+            cleanup,
         )
         # The Windows agent omits cleanup. Only this executor's success
         # contract plus matching evidence can establish successful drain.
@@ -186,5 +213,7 @@ def run_prepared(
         if _bounded(inspect, setup_seconds) != instance:
             raise ValueError("agent instance changed")
     except (RemoteAgentError, ValueError, TimeoutError) as exc:
-        return Attempt(attempt, workspace, prepare, error=str(exc) or "inspection expired")
+        return Attempt(
+            attempt, workspace, prepare, error=str(exc) or "inspection expired"
+        )
     return Attempt(attempt, workspace, prepare, execute("run", run_seconds))
