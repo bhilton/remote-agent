@@ -90,22 +90,30 @@ def test_windows(client: Mock, outcome: str, code: int | None) -> None:
     assert client.processes.start.call_count == (2 if code == 0 else 1)
 
 
-@pytest.mark.parametrize("stopped", [True, False])
-def test_cleanup(client: Mock, stopped: bool) -> None:
-    """Keep the command result and account for a stop revealed on reread."""
+@pytest.mark.parametrize("source", ["none", "initial", "cleanup"])
+def test_cleanup(client: Mock, source: str) -> None:
+    """Only a stop first revealed on reread warrants the cleanup diagnostic."""
+    stop = None if source == "none" else Mock()
 
     def start(request: StartRequest) -> Mock:
+        first = _finished(request, "unconfirmed")
+        if source == "initial":
+            first.stop = stop
         latest = _finished(request, "confirmed")
-        latest.stop = Mock() if stopped else None
+        latest.stop = stop
         client.processes.get.return_value = latest
-        return _finished(request, "unconfirmed")
+        return first
 
     client.processes.start.side_effect = start
     result = _run(client)
     assert result.prepare.process and result.prepare.process.cleanup == "unconfirmed"
     assert result.prepare.cleanup == "confirmed"
-    assert result.success != stopped
-    assert client.processes.start.call_count == (1 if stopped else 2)
+    assert result.prepare.observed_stop is stop
+    assert result.prepare.error == (
+        "stop recorded during cleanup" if source == "cleanup" else None
+    )
+    assert result.success == (stop is None)
+    assert client.processes.start.call_count == (2 if stop is None else 1)
 
 
 @pytest.mark.parametrize("match", ["absent", "duplicate", "argv", "timeout_seconds"])
@@ -231,6 +239,8 @@ def test_lost_prepare_reply(stopped: bool) -> None:
         ["prepare"] if stopped else ["prepare", "run"]
     )
     assert len({r.request_id for r in requests}) == len(requests)
+    assert result.prepare.process
+    assert result.prepare.observed_stop is result.prepare.process.stop
     assert not result.success  # No operation evidence for run.
 
 
@@ -241,3 +251,28 @@ def test_inner_deadlines(client: Mock) -> None:
         request = call.args[0]
         limit = request.argv[request.argv.index("--timeout") + 1]
         assert int(limit.removesuffix("s")) + 5 < request.timeout_seconds
+
+
+@pytest.mark.parametrize("cleanup", ["confirmed", "unconfirmed"])
+def test_pending_stop_blocks_run(client: Mock, cleanup: str) -> None:
+    """Neither a later clean snapshot nor expiry can retract an observed stop."""
+    stop = Mock()
+
+    def start(request: StartRequest) -> Mock:
+        pending = _finished(request, "unconfirmed")
+        pending.stop = stop
+        if cleanup == "confirmed":
+            client.processes.get.side_effect = [pending, _finished(request, cleanup)]
+        else:
+            client.processes.get.return_value = pending
+        return _finished(request, "unconfirmed")
+
+    client.processes.start.side_effect = start
+    result = _run(client)
+    assert result.run is None and not result.prepare.success
+    assert result.prepare.process and result.prepare.process.stop is None
+    assert result.prepare.observed_stop is stop
+    assert result.prepare.cleanup == cleanup and result.prepare.evidence.complete
+    assert not result.prepare.deadline_expired
+    assert result.prepare.error == "stop recorded during cleanup"
+    client.processes.start.assert_called_once()

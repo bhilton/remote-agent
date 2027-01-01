@@ -33,7 +33,12 @@ REQUEST = StartRequest(
     timeout_seconds=30,
 )
 EXITED = Mock(
-    spec=Process, state="finished", outcome="exited", exit_code=0, cleanup="confirmed"
+    spec=Process,
+    state="finished",
+    outcome="exited",
+    exit_code=0,
+    cleanup="confirmed",
+    stop=None,
 )
 
 
@@ -96,6 +101,9 @@ def test_delayed_cleanup(client: MagicMock, tmp_path: Path, live: bool) -> None:
     facts = dict(
         id="process",
         request_id=REQUEST.request_id,
+        argv=REQUEST.argv,
+        timeout_seconds=REQUEST.timeout_seconds,
+        stop=None,
         state="finished",
         outcome="exited",
         exit_code=0,

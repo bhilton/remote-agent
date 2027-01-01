@@ -257,7 +257,12 @@ signifies successful drain by construction. Require matching phase
 evidence as well before reporting verified completion on Windows.
 
 For recovery, check the original request ID, argv and timeout. Preserve
-the first outcome and reject any observed stop, including one discovered
-during cleanup reconciliation. Exercise the publication boundary by
+the first outcome in `phase.process` and reject any observed stop.
+Keep the first stop from that snapshot or a timely matching cleanup
+read in `phase.observed_stop`. A later reply without a stop cannot
+authorize run. Coordinate local cancellation with phase admission
+because a pending stop can publish after the final read.
+
+Exercise the publication boundary by
 killing a test command held open after real prepare returns. Exercise
 controller death with a remote deadline shorter than the tool duration.

@@ -11,6 +11,7 @@ from remote_agent import (
     Process,
     RemoteAgentError,
     StartRequest,
+    Stop,
     TransientTransportError,
     TransportError,
 )
@@ -168,23 +169,26 @@ def supervise(
         done.set()
 
 
-def reconcile_cleanup(
-    client: Client, request: StartRequest, first: Process, until: float
-) -> str | None:
-    """Recheck cgroup cleanup without revising the first finished snapshot."""
-    return recheck_cleanup(client, request, first, until).cleanup
+@dataclass(frozen=True)
+class Cleanup:
+    """Keep the effective cleanup status and first observed stop independently."""
+
+    status: str | None
+    observed_stop: Stop | None
 
 
 def recheck_cleanup(
     client: Client, request: StartRequest, first: Process, until: float
-) -> Process:
-    """Return the matching cleanup observation, including a newly recorded stop."""
-    if first.request_id != request.request_id or monotonic() >= until:
-        return first
-    reply: SimpleQueue[Process] = SimpleQueue()
+) -> Cleanup:
+    """Retain timely stop observations even when cleanup cannot be confirmed."""
+    result = Cleanup(first.cleanup, first.stop)
+    if not matches(request, first) or monotonic() >= until:
+        return result
+    replies: SimpleQueue[Process | None] = SimpleQueue()
     done = Event()
 
     def read() -> None:
+        need_stop = first.stop is None
         while not done.is_set() and monotonic() < until:
             try:
                 current = client.processes.get(first.id)
@@ -193,28 +197,38 @@ def recheck_cleanup(
             except RemoteAgentError:
                 break
             else:
+                # A recycled ID cannot establish either cleanup or a stop.
                 if (
                     current.id != first.id
-                    or current.request_id != first.request_id
+                    or not matches(request, current)
                     or current.state != "finished"
                     or current.outcome != first.outcome
                     or current.exit_code != first.exit_code
                 ):
                     break
                 if current.cleanup in ("confirmed", "released"):
-                    reply.put(current)
+                    replies.put(current)
                     return
                 if current.cleanup != "unconfirmed":
                     break
+                # The next GET can block past expiry or omit this stop.
+                if need_stop and current.stop is not None:
+                    replies.put(current)
+                    need_stop = False
             done.wait(0.1)
-        reply.put(first)
+        replies.put(None)
 
     # A blocked GET may outlive the budget. Only the caller accepts replies.
     Thread(target=read, daemon=True).start()
     try:
-        current = reply.get(timeout=max(0, until - monotonic()))
-        return current if monotonic() < until else first
+        while True:
+            current = replies.get(timeout=max(0, until - monotonic()))
+            if current is None or monotonic() >= until:
+                return result
+            result = Cleanup(current.cleanup, result.observed_stop or current.stop)
+            if current.cleanup != "unconfirmed":
+                return result
     except Empty:
-        return first
+        return result
     finally:
         done.set()

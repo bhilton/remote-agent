@@ -15,10 +15,12 @@ from remote_agent import (
     Client,
     Process,
     StartRequest,
+    Stop,
     TransientTransportError,
     TransportError,
 )
 
+STOP = Stop(reason="client", requested_at="2027-01-01T00:00:00Z", forced=False)
 REQUEST = StartRequest(
     request_id="attempt",
     expected_instance_id="instance",
@@ -32,6 +34,9 @@ def _finished(cleanup: str = "confirmed") -> Mock:
         spec=Process,
         id="process",
         request_id=REQUEST.request_id,
+        argv=REQUEST.argv,
+        timeout_seconds=REQUEST.timeout_seconds,
+        stop=None,
         state="finished",
         outcome="exited",
         exit_code=0,
@@ -70,6 +75,8 @@ def _run(client: Mock, containment: str = "cgroup", budget: float = 2) -> Remote
     [
         ("id", "other"),
         ("request_id", "other"),
+        ("argv", ("other",)),
+        ("timeout_seconds", 11),
         ("state", "running"),
         ("exit_code", 1),
         ("outcome", "stopped"),
@@ -78,10 +85,12 @@ def _run(client: Mock, containment: str = "cgroup", budget: float = 2) -> Remote
 )
 def test_conflict(client: Mock, field: str, value: object) -> None:
     """Ignore an unrelated or incomplete record, even when it claims success."""
+    client.processes.get.return_value.stop = STOP
     setattr(client.processes.get.return_value, field, value)
     result = _run(client)
     client.processes.get.assert_called_once_with("process")
     assert not result.success and result.cleanup == "unconfirmed"
+    assert result.observed_stop is None
 
 
 @pytest.mark.parametrize(
@@ -146,13 +155,16 @@ def test_deadlines(
 
     def get(process_id: str) -> Process:
         clock.return_value = reply
-        return _finished()
+        current = _finished()
+        current.stop = STOP
+        return current
 
     client.processes.start.side_effect = start
     client.processes.get.side_effect = get
     result = _run(client)
     assert result.deadline_expired == (finish >= 10)
     assert result.cleanup == cleanup
+    assert result.observed_stop == (STOP if cleanup == "confirmed" else None)
     assert not result.success and result.evidence_complete
     client.processes.get.assert_called_once_with("process")
 
@@ -175,3 +187,58 @@ def test_blocked_read(client: Mock) -> None:
         assert result.evidence_complete
     finally:
         release.set()
+
+
+def test_pending_stop_survives_blocked_confirmation(client: Mock) -> None:
+    """A stalled second GET must not erase a stop already seen during cleanup."""
+    pending = _finished("unconfirmed")
+    pending.stop = STOP
+    release = Event()
+    blocked = Event()
+
+    def get(process_id: str) -> Process:
+        if client.processes.get.call_count == 1:
+            return pending
+        blocked.set()
+        release.wait(5)
+        return _finished()
+
+    client.processes.get.side_effect = get
+    try:
+        result = _run(client, budget=0.5)
+        assert blocked.is_set()
+        assert result.process is client.processes.start.return_value
+        assert result.process and result.process.stop is None
+        assert result.observed_stop == STOP
+        assert result.cleanup == "unconfirmed" and not result.success
+        assert not result.deadline_expired and result.evidence_complete
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("source", ["initial", "pending", "confirmed"])
+def test_stop_does_not_revise_natural_exit(client: Mock, source: str) -> None:
+    """Report a stop separately from the passing verdict and the first exit."""
+    first = client.processes.start.return_value
+    pending = _finished("unconfirmed")
+    confirmed = _finished()
+    {"initial": first, "pending": pending, "confirmed": confirmed}[source].stop = STOP
+    client.processes.get.side_effect = [pending, confirmed]
+    result = _run(client)
+    assert result.process is not None
+    assert result.process is first and first.cleanup == "unconfirmed"
+    assert first.stop == (STOP if source == "initial" else None)
+    assert result.observed_stop == STOP and result.cleanup == "confirmed"
+    assert result.success and result.workload_verdict == "passed"
+    assert result.evidence_complete and not result.deadline_expired
+
+
+def test_pending_stop_survives_read_failure(client: Mock) -> None:
+    """A failed confirmation does not undo a timely stop observation."""
+    pending = _finished("unconfirmed")
+    pending.stop = STOP
+    client.processes.get.side_effect = [pending, TransportError("invalid")]
+    result = _run(client)
+    assert result.observed_stop == STOP and result.cleanup == "unconfirmed"
+    assert result.evidence_complete and not result.success
+    assert client.processes.get.call_count == 2

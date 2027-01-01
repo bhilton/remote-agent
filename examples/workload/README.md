@@ -148,6 +148,7 @@ with Client(
         print("Process", process.id, process.state, process.outcome, process.exit_code)
         print("Initial cleanup", process.cleanup)
         print("Cleanup", result.cleanup)
+        print("Observed stop", result.observed_stop)
     print("Errors", result.error, result.live_error)
     print("Callbacks", result.callbacks)
     print(result.workload_verdict, result.evidence_complete, result.success)
@@ -193,10 +194,17 @@ executor's exit code is in the process snapshot.
 | Observation | Workload verdict | Evidence complete | Remote success |
 | --- | --- | --- | --- |
 | Normal zero exit with verified results and cleanup | Passed | Yes | Yes |
+| Same natural exit with a stop recorded during cleanup | Passed | Yes | Yes |
+| Stopped command that returned zero with passing evidence | Passed | Yes | No |
 | Fully reported operation timeout | Failed | Yes | No |
 | Missing terminal record without a conclusive failure | Indeterminate | No | No |
 | Callback failed despite a verified pass | Passed | Yes | No |
 | Passing workload with unconfirmed cgroup cleanup | Passed | Yes | No |
+
+Check `result.observed_stop` for a stop request even after natural exit.
+A pass evaluates completed work. A framework deciding whether to
+start another command must also consider cancellation
+([Q103](../../docs/adr/0055-workload-example.md#stops-during-cleanup-q103)).
 
 ## Troubleshoot an attempt
 

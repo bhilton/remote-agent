@@ -667,11 +667,6 @@ behind Q56 through Q69.
   Measure scan cost and write and rename notification timing on Linux
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
-- **Q103 — Stop observed during cleanup.** Should both Python examples
-  retain a matching stop separately from the first finished snapshot
-  even when cleanup remains uncertain? Should such a stop veto success
-  in the event example? See the [stop race](experiments/2027-01-stop-exit.md)
-  and the [reference admission policy](workload-reference.md).
 
 ### Measurements, prototypes and qualification
 
@@ -824,3 +819,4 @@ delivery and [OpenAPI](../api/openapi.yaml) for shipped operations.
 | **Q101.2** | In the reference example each exec owns a tool tree. The trusted SDK fails the attempt on lost supervision or uncertain drain. Run cleans up the plugin tree. | [ADR 0057](adr/0057-workload-reference.md) |
 | **Q101.3** | The framework submits each phase once. Require matching evidence, a clean outcome and verified drain before proceeding. Withdraw the assignment on unresolved submission or cleanup. | [ADR 0057](adr/0057-workload-reference.md) |
 | **Q102** | Callers coordinate conflicting state updates. The writer isolates staging and reports publication failures. | [ADR 0058](adr/0058-state-writer-coordination.md) |
+| **Q103** | Both examples retain observed stops independently of cleanup. A stop request alone does not invalidate an otherwise passing natural exit in the event example. The reference driver rejects a phase with an observed stop. | [ADR 0055](adr/0055-workload-example.md#stops-during-cleanup-q103) |

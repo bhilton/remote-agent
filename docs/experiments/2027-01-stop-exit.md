@@ -87,13 +87,17 @@ evidence. The comparison exercises two controller policies independently.
   owned that separate caller's pending request. Neither could infer it
   from the snapshots. Another GET would move this race to a later point.
 
-## Recommendation for Q103
+## Q103 follow-up
 
-Keep the first snapshot and deadline decision. Consider retaining the
-first matching stop seen on any timely cleanup read separately, even if
-cleanup remains uncertain. Keep the [reference controller's veto](../workload-reference.md).
-Decide whether to extend [ADR 0055](../adr/0055-workload-example.md)
-so the event example also rejects success on an observed stop.
+The tables above describe the original [probe] at its pinned revision.
+The [Q103 decision](../adr/0055-workload-example.md#stops-during-cleanup-q103)
+keeps the first matching stop in `observed_stop` independently of cleanup.
+The [replay] checked that field across five repeats of each ordering and
+preserved the outcomes and admission decisions above. Both examples
+reported the stop in all ten cases where the cleanup budget expired.
+Neither reported a stop published only after the final read.
+Use the replay probe with the checkout implementing Q103. Compare
+`observed_stop` with `recheck_stop` in `q103.jsonl` for the gated cases.
 
 If local cancellation must prevent a subsequent phase,
 have the framework serialize its cancellation decision with admission
@@ -125,3 +129,4 @@ do not measure production latency or Windows behavior.
 [probe]: https://github.com/bhilton/remote-agent/blob/4611e5e5f64613fce979bdc59c5a54970071081b/stop-exit/probe.py
 [overlay]: https://github.com/bhilton/remote-agent/blob/4611e5e5f64613fce979bdc59c5a54970071081b/stop-exit/overlay.py
 [fixture]: https://github.com/bhilton/remote-agent/blob/4611e5e5f64613fce979bdc59c5a54970071081b/stop-exit/prepare
+[replay]: https://github.com/bhilton/remote-agent/tree/39b3bd97462f4d23531cde71067918eb352ba89e/stop-exit

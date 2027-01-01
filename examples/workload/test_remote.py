@@ -45,6 +45,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
         outcome="exited",
         exit_code=0,
         cleanup="confirmed",
+        stop=None,
     )
     monkeypatch.setattr(
         supervision, "supervise", Mock(return_value=Observation(process, False, None))
@@ -184,7 +185,12 @@ def test_outcomes(
 ) -> None:
     """Passing events alone cannot prove the attempt succeeded."""
     process = Mock(
-        spec=Process, state="finished", outcome=outcome, exit_code=code, cleanup=cleanup
+        spec=Process,
+        state="finished",
+        outcome=outcome,
+        exit_code=code,
+        cleanup=cleanup,
+        stop=None,
     )
     assert isinstance(supervision.supervise, Mock)
     supervision.supervise.return_value = Observation(process, expired, None)
