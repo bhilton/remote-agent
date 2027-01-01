@@ -1,6 +1,6 @@
 # 0057. Supervise a prepared workload and its subprocesses
 
-- **Status:** proposed
+- **Status:** accepted for preparation (Q101.1), proposed for Q101.2 and Q101.3
 - **Date:** 2026-12-31
 
 ## Context
@@ -20,7 +20,7 @@ Concurrent tools need different evidence.
 
 ## Decision
 
-Propose a companion under `examples/workload/reference/` with a Go
+Build a companion under `examples/workload/reference/` with a Go
 `workload` command, a small Python SDK, one plugin and a framework driver.
 Keep the current example runnable unchanged. Keep workload descriptions,
 runtime installation, operation results and verdicts out of the agent

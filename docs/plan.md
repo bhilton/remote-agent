@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — Review the [workload reference design](workload-reference.md)
-for preparation from a pinned external manifest (Q101). Keep
+**Next** — Exercise concurrent tools in the [prepared workload](workload-reference.md)
+with the SDK and operation supervisors (Q101.2). Keep
 [REPO-1b](#repository-review) queued for the repository review.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
@@ -37,12 +37,12 @@ advance **Next**. Keep measurements with their [experiments](experiments/).
 
 ### Workload reference
 
-The [nested trials](experiments/2026-12-nested-timeouts.md) used synthetic
-plugins. The [design and acceptance criteria](workload-reference.md)
-are proposed. No reference commands have shipped.
+The [reference example](../examples/workload/reference/README.md) is built
+from source. Follow the [acceptance criteria](workload-reference.md)
+for the remaining steps.
 
-- [ ] **Q101.1** Review the proposed bootstrap first. Prove a fresh
-  preparation can be used offline and failed preparation blocks execution.
+- [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
+  imports and withhold readiness on failed installation or uncertain drain.
 - [ ] **Q101.2** Exercise the SDK with concurrent tools, verified cleanup
   and owner loss on Linux and Windows.
 - [ ] **Q101.3** Qualify standalone and agent-managed execution, including

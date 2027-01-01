@@ -667,13 +667,9 @@ behind Q56 through Q69.
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
 
-- **Q101 — Prepared workload reference.** How should a single deployed
-  Go executable obtain a trusted workload and runtime, then isolate
-  concurrent tools locally and through the agent? Review the
-  [proposal](adr/0057-workload-reference.md) and
-  [acceptance criteria](workload-reference.md) before implementation.
-  The proposed first slice fetches a digest-pinned manifest and runtime
-  during preparation, then runs offline.
+- **Q101 — Nested operations.** [Preparation](workload-reference.md)
+  is settled. Review tool lifetime and evidence rules before building
+  the SDK and framework paths (Q101.2 and Q101.3, [ADR 0057](adr/0057-workload-reference.md)).
 
 ### Measurements, prototypes and qualification
 
@@ -820,3 +816,4 @@ delivery and [OpenAPI](../api/openapi.yaml) for shipped operations.
 | **Q97** | Check the exact agent pin before workspace preparation. M8 must support downgrade through the same switch API and preserve identification and switching across supported versions. | [ADR 0013](adr/0013-self-update.md), [ADR 0054](adr/0054-python-client.md) |
 | **Q98** | M8 must support direct rollback to the preceding controller pin even after skipped releases. Validate both directions with the actual pair before rollout. See Q67 for state compatibility. | [ADR 0013](adr/0013-self-update.md) |
 | **Q100** | The framework parent coordinates device access. The task controller authorizes a bounded planned disconnect before it starts. Q60 remains open for the agent clock. | [ADR 0056](adr/0056-expected-disconnects.md) |
+| **Q101.1** | The [workload reference](workload-reference.md) prepares from an external manifest pinned by the framework. The executor owns installation and installer containment. | [ADR 0057](adr/0057-workload-reference.md) |

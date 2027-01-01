@@ -4,6 +4,9 @@ The Go executor writes and verifies 8 MiB of deterministic data. The
 Python framework checks its exit, [events and artifact](../../docs/workload-events.md#example-format)
 independently. Try it [locally](#run-locally) or [through an agent](#run-through-an-agent).
 
+For a Python plugin with dynamically installed dependencies, see the
+separate [workload preparation example](reference/README.md).
+
 ## Set up the controller
 
 For the remote example, start with a checkout matching the published
