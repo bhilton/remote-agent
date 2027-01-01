@@ -1,7 +1,7 @@
 # Prepare and run a reference workload
 
 This example prepares a Python plugin and runs three supervised tools
-([Q101.1 and Q101.2](../../../docs/workload-reference.md)). A runs for
+([Q101](../../../docs/workload-reference.md)). A runs for
 three seconds. Its child resists a graceful stop. B and its child must
 both answer a fresh challenge after A drains. Only then does the plugin
 start C and ask B to finish. The tools write diagnostics that resemble
@@ -184,3 +184,55 @@ drain and release. The SDK checks the entire record including duplicate
 keys, field types and matching request values. It bounds each wait by
 the operation allowance and its remaining local budget. Go enforces the
 run deadline independently, including plugin startup and stalls.
+
+## Drive one remote attempt
+
+Use Python 3.14 or later with the installed client. From
+`examples/workload/`, import [the driver](../prepared.py). Supply the
+origin, credentials, target version and boot mode from the assignment.
+Build the executable for that target. The example below assumes Linux
+ARM64 and the project published by `build_sample.py`.
+
+```python
+from pathlib import Path
+
+from prepared import run_prepared
+from remote_agent import Client
+
+with Client(origin, ca=ca, cert=cert, key=key) as client:
+    attempt = run_prepared(
+        client=client,
+        executor=Path("workload"),
+        remote_root="/var/tmp/tests",
+        target=("linux", "arm64"),
+        expected_version=version,
+        expected_boot_mode="normal",
+        manifest_url=url,
+        digest=digest,
+    )
+    for phase in (attempt.prepare, attempt.run):
+        if phase is not None:
+            print(phase.request_id, phase.process, phase.error, phase.deadline_expired)
+            print(phase.evidence.verdict, phase.evidence.complete, phase.cleanup)
+    print(attempt.success, attempt.error)
+```
+
+Use an existing writable target directory. The driver creates a unique
+subdirectory and uploads only the binary. It raises on setup failure.
+After submission, keep the returned result, including partial files in
+`phase.evidence.files`. A missing run means preparation or reinspection
+blocked it. A successful operation verdict alone cannot pass the attempt.
+
+By default allow 30 seconds each for deployment and reinspection, 90
+for prepare and 60 for run. Each outer command gets 10 additional seconds
+for startup and executor cleanup. Allow another 10 each for reconciliation
+and evidence per command. These budgets total 270 seconds. Remote timeouts still apply
+if the controller dies. Local deadlines bound observation. A blocked
+request can arrive later. Keep the origin assigned throughout, including
+while outstanding writes are possible.
+
+On lost submission replies the driver searches retained history once.
+Never start a replacement on the strength of a missing match. Withdraw
+the assignment on unknown cleanup or controller loss and let the
+scheduler decide what to do next. The driver leaves the workspace for
+diagnosis. Reclaim it only after resolving outstanding work.

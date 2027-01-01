@@ -243,3 +243,24 @@ def test_missed_reconciliation(client: Mock, monkeypatch: pytest.MonkeyPatch) ->
     assert stopped.wait(1)
     client.processes.stop.assert_called_once_with("process")
     client.processes.start.assert_called_once_with(REQUEST)
+
+
+def test_blocked_recovery(client: Mock) -> None:
+    """Keep the submission error when history lookup exhausts the budget."""
+    release = Event()
+    client.processes.start.side_effect = TransportError("start reply lost")
+
+    def blocked(*, after: str | None) -> Mock:
+        release.wait(5)
+        return Mock(processes=[], next=None)
+
+    client.processes.list.side_effect = blocked
+    try:
+        result = supervise(
+            client, REQUEST, reconciliation_seconds=0.1, recover_start=True
+        )
+        assert result.deadline_expired and result.process is None
+        assert result.error and "start reply lost" in result.error
+        client.processes.start.assert_called_once()
+    finally:
+        release.set()

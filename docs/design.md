@@ -667,11 +667,6 @@ behind Q56 through Q69.
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
 
-- **Q101 — Workload framework.** How should the framework reconcile two
-  submissions and their evidence before releasing an assignment? Review
-  the [qualification criteria](workload-reference.md) before Q101.3
-  ([ADR 0057](adr/0057-workload-reference.md)).
-
 ### Measurements, prototypes and qualification
 
 - **Q34 — Update entry path.** Prototype boot-time version selection
@@ -819,3 +814,4 @@ delivery and [OpenAPI](../api/openapi.yaml) for shipped operations.
 | **Q100** | The framework parent coordinates device access. The task controller authorizes a bounded planned disconnect before it starts. Q60 remains open for the agent clock. | [ADR 0056](adr/0056-expected-disconnects.md) |
 | **Q101.1** | The [workload reference](workload-reference.md) prepares from an external manifest pinned by the framework. The executor owns installation and installer containment. | [ADR 0057](adr/0057-workload-reference.md) |
 | **Q101.2** | In the reference example each exec owns a tool tree. The trusted SDK fails the attempt on lost supervision or uncertain drain. Run cleans up the plugin tree. | [ADR 0057](adr/0057-workload-reference.md) |
+| **Q101.3** | The framework submits each phase once. Require matching evidence, a clean outcome and verified drain before proceeding. Withdraw the assignment on unresolved submission or cleanup. | [ADR 0057](adr/0057-workload-reference.md) |

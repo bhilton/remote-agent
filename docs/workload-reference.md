@@ -1,9 +1,10 @@
 # Workload reference implementation
 
-**Q101.1 and Q101.2 are implemented.** [Prepare and run the reference workload](../examples/workload/reference/README.md)
+[Prepare and run the reference workload](../examples/workload/reference/README.md)
 from a pinned manifest. [ADR 0057](adr/0057-workload-reference.md)
-records the tradeoffs. The framework integration criteria below apply
-to Q101.3. The [artifact example](../examples/workload/README.md)
+records the tradeoffs. See the
+[framework trials](experiments/2026-12-workload-framework.md) for
+qualification results. The [artifact example](../examples/workload/README.md)
 remains independently runnable. No example is a release artifact.
 
 A reader should be able to deploy the Go binary to a fresh target,
@@ -231,3 +232,32 @@ Windows 10 qualification separately. Use macOS for portable logic and
 refusal tests. Keep fault injection outside the sample and exercise
 the real binary. The [probe results](experiments/2026-12-nested-timeouts.md)
 establish feasibility only.
+
+### Framework admission and recovery
+
+Call `prepared.run_prepared` once per assignment with a trusted binary,
+target OS and architecture, version, boot mode, manifest URL and digest.
+Use a fresh attempt directory. Bound setup, each submission and wait,
+reconciliation and evidence reads separately so their sum bounds the
+attempt. Only the calling thread can authorize the next phase. Recheck
+the inspected instance and readiness before run.
+
+On a lost reply, page through retained history for the original request
+ID and observe a unique match. Fail closed on ambiguity, absence or an
+expired budget. A late POST can still arrive. Withdraw the assignment
+if either command's cleanup is unknown. Even confirmed cleanup does
+not authorize replay. The scheduler owns any new assignment.
+
+Compare ready.json to the canonical sample record. Check the three
+operation records and the fresh challenge and replies from both members
+of B. Verify that neither recorded a stop through completion. Retain
+partial evidence on failure. An early exit of A fails the duration test
+even when C never starts and the evidence is incomplete. Windows executor success
+signifies successful drain by construction. Require matching phase
+evidence as well before reporting verified completion on Windows.
+
+For recovery, check the original request ID, argv and timeout. Preserve
+the first outcome and reject any observed stop, including one discovered
+during cleanup reconciliation. Exercise the publication boundary by
+killing a test command held open after real prepare returns. Exercise
+controller death with a remote deadline shorter than the tool duration.
