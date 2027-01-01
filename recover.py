@@ -67,7 +67,8 @@ while not pathlib.Path('release').exists():
  time.sleep(.05)
 """
     args = dict(
-        argv=[sys.executable, "-c", script],
+        # The Windows venv launcher can run the script under a second PID.
+        argv=[sys._base_executable, "-c", script],
         cwd=str(root),
         timeout_seconds=180,
         grace_seconds=1,
