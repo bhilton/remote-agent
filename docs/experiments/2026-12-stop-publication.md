@@ -101,3 +101,6 @@ checks the recorded stop time and verdict with handles on `control/stop.json`
 and `verdict.json`. [TestStopDuringRecordPublication](../../acceptance/process_publication_windows_test.go)
 holds a handle on `request.json` and checks that the HTTP stop and final
 record agree on the request time.
+
+For failures returned to the writer itself, see the
+[concurrent rename investigation](2027-01-windows-rename.md).
