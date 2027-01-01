@@ -36,7 +36,8 @@ func unpack(ctx context.Context, dir, name, entry string) error {
 	}
 	defer root.Close()
 
-	var total uint64
+	buf := make([]byte, 32<<10)
+ var total uint64
 	required := map[string]bool{"pyproject.toml": true, "uv.lock": true, entry: true}
 	hasWheel := false
 	for _, f := range source.File {
@@ -69,7 +70,7 @@ func unpack(ctx context.Context, dir, name, entry string) error {
 				return fmt.Errorf("unexpected project file %q", item)
 			}
 		}
-		if err := extractFile(ctx, root, local, f); err != nil {
+		if err := extractFile(ctx, root, local, f, buf); err != nil {
 			return fmt.Errorf("%s: %w", item, err)
 		}
 	}
@@ -79,7 +80,7 @@ func unpack(ctx context.Context, dir, name, entry string) error {
 	return nil
 }
 
-func extractFile(ctx context.Context, root *os.Root, name string, f *zip.File) error {
+func extractFile(ctx context.Context, root *os.Root, name string, f *zip.File, buf []byte) error {
 	if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func extractFile(ctx context.Context, root *os.Root, name string, f *zip.File) e
 		return err
 	}
 	// zip.File.Open enforces the declared uncompressed size and checksum.
-	_, err = io.Copy(cancelWriter{ctx, dst}, src)
+	_, err = io.CopyBuffer(cancelWriter{ctx, dst}, src, buf)
 	return errors.Join(err, dst.Close())
 }
 

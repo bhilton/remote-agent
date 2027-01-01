@@ -12,7 +12,7 @@ import (
 // uv's no-build flag still permits some first-party builds. Restrict the
 // project to a virtual root and direct local wheels before invoking uv.
 const checkProject = `
-import re, tomllib
+import re, sys, tomllib
 from pathlib import Path
 
 def require(ok):
@@ -32,6 +32,9 @@ uv = data["tool"]["uv"]
 require(uv.keys() == {"sources"})
 sources = uv["sources"]
 require(set(project["dependencies"]) == sources.keys())
+# A successful stdlib import alone cannot prove a wheel was declared.
+names = {name.lower().replace("-", "_") for name in sources}
+require(sys.argv[1] != "workload_sdk" and {"workload_sdk", sys.argv[1]} <= names)
 for source in sources.values():
     wheel(source)
 
@@ -52,8 +55,10 @@ from pathlib import Path
 base, env, dependency = sys.argv[1:]
 if not Path(sys.base_prefix).samefile(base) or not Path(sys.prefix).samefile(env):
     raise SystemExit("wrong interpreter or environment")
-import workload_sdk
-importlib.import_module(dependency)
+for name in ("workload_sdk", dependency):
+    module = importlib.import_module(name)
+    if not Path(module.__file__).resolve().is_relative_to(Path(env).resolve()):
+        raise SystemExit("import outside the prepared environment")
 `
 
 func install(ctx context.Context, dir, dependency string, run func(context.Context, *exec.Cmd) error) (string, error) {
@@ -85,7 +90,7 @@ func install(ctx context.Context, dir, dependency string, run func(context.Conte
 		return run(ctx, cmd)
 	}
 	runtimePython := filepath.Join(base, python)
-	if err := child(runtimePython, "-I", "-B", "-c", checkProject); err != nil {
+	if err := child(runtimePython, "-I", "-B", "-c", checkProject, dependency); err != nil {
 		return "", fmt.Errorf("verify wheel sources: %w", err)
 	}
 	if err := child(filepath.Join(dir, uv), "sync", "--python", runtimePython,

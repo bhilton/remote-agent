@@ -51,8 +51,9 @@ func TestProjectSourcePolicy(t *testing.T) {
 	const project = `[project]
 name="sample"
 version="1"
-dependencies=["pkg"]
+dependencies=["pkg","workload-sdk"]
 [tool.uv.sources]
+workload-sdk={path="wheels/sdk.whl"}
 pkg={path="wheels/pkg.whl"}
 `
 	const lock = `[[package]]
@@ -70,6 +71,8 @@ backend-path=["."]
 		valid               bool
 	}{
 		{"virtual", project, lock, true},
+		{"undeclared import", strings.ReplaceAll(project, "pkg", "alt"), lock, false},
+		{"missing sdk", strings.ReplaceAll(project, "workload-sdk", "other"), lock, false},
 		{"build hook", project + backend, lock, false},
 		{"editable", project, strings.Replace(lock, "virtual", "editable", 1), false},
 		{"outside wheel", strings.Replace(project, "wheels/pkg", "../pkg", 1), lock, false},
@@ -82,7 +85,7 @@ backend-path=["."]
 			if err := os.MkdirAll(filepath.Join(src, "wheels"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			for name, body := range map[string]string{"pyproject.toml": tc.project, "uv.lock": tc.lock, "wheels/pkg.whl": "", "hook.py": "open('executed', 'w').close()"} {
+			for name, body := range map[string]string{"pyproject.toml": tc.project, "uv.lock": tc.lock, "wheels/pkg.whl": "", "wheels/sdk.whl": "", "wheels/alt.whl": "", "hook.py": "open('executed', 'w').close()"} {
 				if err := os.WriteFile(filepath.Join(src, name), []byte(body), 0600); err != nil {
 					t.Fatal(err)
 				}
