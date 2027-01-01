@@ -129,35 +129,38 @@ def initial(stream, logs):
             else:
                 assert isinstance(e, LogFound) and e.offset == 0
         if data == partial:
-            return
+            return data
     raise AssertionError
 
 
-def rotation(client, logs, path, lost):
+def rotation(client, logs, path, lost, retained):
     """A resumed response can announce both identities under the original name."""
     logs.begin()
     parts = {}
     markers = []
+    starts = {}
     with client.logs.collect([str(path)], cursor=logs.cursor) as stream:
         for batch in stream:
             logs.commit(batch)
             for e in batch.events:
                 if isinstance(e, LogFound):
                     assert e.path == str(path) and e.file not in parts
-                    assert e.offset in (0, len(partial))
-                    parts[e.file] = partial if e.offset else b""
+                    assert e.offset in (0, len(retained)) and e.offset not in starts
+                    starts[e.offset] = e.file
+                    parts[e.file] = retained if e.offset else b""
                 elif isinstance(e, LogData):
                     assert e.offset == len(parts[e.file])
                     parts[e.file] += e.data
                 else:
                     markers.append(e)
     assert logs.complete == (not lost)
+    assert parts[starts[0]] == new
     if lost:
         assert markers == [LogLost(str(path), len(partial))]
-        assert list(parts.values()) == [new]
-        return partial
-    assert sorted(parts.values()) == sorted([partial + tail, new])
-    old = next(k for k, v in parts.items() if v == partial + tail)
+        assert len(parts) == 1
+        return retained
+    old = starts[len(retained)]
+    assert parts[old] == partial + tail
     assert markers == [LogRotated(old, len(partial + tail))]
     return parts[old]
 
@@ -227,58 +230,62 @@ def trial(client, info, url, index):
         for d in deliveries:
             d.offer(event)
 
-    with (
-        relay(url) as (via, cut, opened),
-        connect(via) as reader,
-        Observer(reader, work, root / "events", saved, offer=offer) as obs,
-    ):
-        deadline = monotonic() + 45
-        obs.follow(deadline)
-        take(obs, prefix, saved, deadline)
-        assert [e.sequence for e in obs.events] == [1, 2, 3, 4]
-        with reader.logs.follow([str(log)], heartbeat_seconds=1) as stream:
-            initial(stream, logs)
-            cut()
-            try:
-                for b in stream:
-                    assert not b.events
-            except TransientTransportError:
-                pass
-            else:
-                raise AssertionError("no transport failure")
-        (root / "cut").touch()
-        wait((root / "ready").exists)
-        take(obs, middle, saved, deadline)
-        assert len(opened) >= 3 and len(obs.events) == 5
-        obs.stop()
-        old = rotation(client, logs, log, lost)
-        seen, coverage = capacity(client, root, count)
-        with client.processes.follow_stdout(p.id, heartbeat_seconds=1) as stream:
-            live = b""
-            for item in stream:
-                if isinstance(item, OutputData):
-                    assert item.offset == len(live)
-                    live += item.data
-                if live == head:
-                    break
-        assert client.processes.get(p.id).state == "running"
-        (root / "finish").touch()
-        final = client.processes.wait(p.id, timeout_seconds=15)
-        if final.exit_code != 0:
-            with client.processes.stderr(p.id) as errors:
-                print(b"".join(errors)[-2000:], flush=True)
-        assert (
-            final.request_id == req.request_id
-            and final.state == "finished"
-            and final.outcome == "exited"
-            and final.exit_code == 0
-            and not final.stop
-        )
-        assert obs.drain(deadline) and obs.live_error is None
-        assert [e.sequence for e in obs.events] == list(range(1, 9))
-        assert [e.phase for e in obs.events] == ["live"] * 5 + ["final"] * 3
-        assert [e.payload for e in obs.events] == list(decode([raw], work.attempt_id))
-    results = [d.finish() for d in deliveries]
+    try:
+        with (
+            relay(url) as (via, cut, opened),
+            connect(via) as reader,
+            Observer(reader, work, root / "events", saved, offer=offer) as obs,
+        ):
+            deadline = monotonic() + 45
+            obs.follow(deadline)
+            take(obs, prefix, saved, deadline)
+            assert [e.sequence for e in obs.events] == [1, 2, 3, 4]
+            with reader.logs.follow([str(log)], heartbeat_seconds=1) as stream:
+                retained = initial(stream, logs)
+                cut()
+                try:
+                    for b in stream:
+                        assert not b.events
+                except TransientTransportError:
+                    pass
+                else:
+                    raise AssertionError("no transport failure")
+            (root / "cut").touch()
+            wait((root / "ready").exists)
+            take(obs, middle, saved, deadline)
+            assert len(opened) >= 3 and len(obs.events) == 5
+            obs.stop()
+            old = rotation(client, logs, log, lost, retained)
+            seen, coverage = capacity(client, root, count)
+            with client.processes.follow_stdout(p.id, heartbeat_seconds=1) as stream:
+                live = b""
+                for item in stream:
+                    if isinstance(item, OutputData):
+                        assert item.offset == len(live)
+                        live += item.data
+                    if live == head:
+                        break
+            assert client.processes.get(p.id).state == "running"
+            (root / "finish").touch()
+            final = client.processes.wait(p.id, timeout_seconds=15)
+            if final.exit_code != 0:
+                with client.processes.stderr(p.id) as errors:
+                    print(b"".join(errors)[-2000:], flush=True)
+            assert (
+                final.request_id == req.request_id
+                and final.state == "finished"
+                and final.outcome == "exited"
+                and final.exit_code == 0
+                and not final.stop
+            )
+            assert obs.drain(deadline) and obs.live_error is None
+            assert [e.sequence for e in obs.events] == list(range(1, 9))
+            assert [e.phase for e in obs.events] == ["live"] * 5 + ["final"] * 3
+            assert [e.payload for e in obs.events] == list(
+                decode([raw], work.attempt_id)
+            )
+    finally:
+        results = [d.finish() for d in deliveries]
     assert (
         results[0] == results[1]
         and not results[0].complete
@@ -311,10 +318,12 @@ def trial(client, info, url, index):
         index=index,
         connections=len(opened),
         events=[len(prefix), len(middle), len(raw)],
+        effects=[int((root / f"effect{i}").exists()) for i in range(2)],
         callback=results[0].last_delivered_sequence,
         attempts=calls,
         old=[len(old), len(original)],
         lost=lost,
+        missing=[Path(k).name for k in all_files.keys() - seen.keys()],
         live_files=len(seen),
         final_files=len(all_files),
         warning=not coverage.complete,
