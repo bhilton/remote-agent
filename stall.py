@@ -1,8 +1,10 @@
 """Disposable control-path probe. All file barriers are local to the test."""
 
 import json
+import os
 import subprocess
 import sys
+import sysconfig
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -71,6 +73,8 @@ def chunks(stream):
 
 def worker(root, url, mode):
     """Exercise the real callback join separately from the second iterator."""
+
+    (root / "worker.pid").write_text(str(os.getpid()))
 
     def pause(marker):
         (root / marker).touch()
@@ -147,7 +151,23 @@ def trial(url, info, mode, expires, index):
         client = stack.enter_context(connect(url))
         check = stack.enter_context(connect(url))
         pool = stack.enter_context(ThreadPoolExecutor(3))
-        child = subprocess.Popen([*command, "worker", root, url, mode])
+        # The Windows venv redirector can outlive or die separately from Python.
+        child = subprocess.Popen(
+            [
+                sys._base_executable,
+                "-I",
+                "-c",
+                "import sys,runpy; sys.path[:0]=sys.argv[1:3];"
+                "del sys.argv[:3]; runpy.run_path(sys.argv[0],run_name='__main__')",
+                str(sample.parents[1]),
+                sysconfig.get_path("purelib"),
+                command[1],
+                "worker",
+                root,
+                url,
+                mode,
+            ]
+        )
         stack.callback(terminate, child)
         futures = []
         start, stop = client.processes.start, client.processes.stop
@@ -160,6 +180,8 @@ def trial(url, info, mode, expires, index):
                     and out
                 )
             )
+            assert int((root / "worker.pid").read_text()) == child.pid
+            row["direct_worker"] = True
             row["ready"] = monotonic() - t
             before = len(log), len(out)
             row["before"] = before
@@ -289,6 +311,41 @@ def trial(url, info, mode, expires, index):
             print(json.dumps(row), file=file)
 
 
+def redirector():
+    """Pin the interpreter before killing its launcher."""
+    import _winapi
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as temp:
+        marker = Path(temp) / "ready"
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import os,sys,time,pathlib;"
+                "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));"
+                "time.sleep(30)",
+                marker,
+            ]
+        )
+        try:
+            actual = int(wait(lambda: marker.read_text() if marker.exists() else None))
+            handle = _winapi.OpenProcess(0x100001, False, actual)
+            try:
+                terminate(proc)
+                alive = _winapi.WaitForSingleObject(handle, 500) == 258
+                assert actual != proc.pid and alive
+                _winapi.TerminateProcess(handle, 1)
+                assert _winapi.WaitForSingleObject(handle, 5000) == 0
+                (bin_dir / "redirector.txt").write_text(
+                    "distinct PID, alive 500 ms after reap, killed and signaled"
+                )
+            finally:
+                _winapi.CloseHandle(handle)
+        finally:
+            terminate(proc)
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         if sys.argv[1] == "fixture":
@@ -296,6 +353,8 @@ if __name__ == "__main__":
         else:
             worker(Path(sys.argv[2]), *sys.argv[3:])
     else:
+        if sys.platform == "win32":
+            redirector()
         with ExitStack() as stack:
             info, url = launch(bin_dir, stack)
             for i, mode in enumerate(["healthy", "stall", "stall"]):
