@@ -1,0 +1,53 @@
+"""Control disposable attempts externally and check sibling isolation."""
+
+import contextlib, ctypes, functools, hashlib, http.server, io, json, os, select, signal
+import subprocess, sys, tempfile, threading, time, zipfile
+from pathlib import Path
+
+win = os.name == "nt"
+if win:
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+
+
+def wait(check, label, seconds=15):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if value := check():
+            return value
+        time.sleep(0.002)
+    raise TimeoutError(label)
+
+
+class Process:
+    def __init__(self, pid, stack):
+        self.pid = pid
+        if win:
+            self.h = ctypes.c_void_p(k.OpenProcess(0x100000 | 0x400 | 1, 0, pid))
+            assert self.h.value
+            stack.callback(k.CloseHandle, self.h)
+            inside = ctypes.c_int()
+            assert k.IsProcessInJob(self.h, None, ctypes.byref(inside)) and inside.value
+        else:
+            self.h = os.pidfd_open(pid)
+            stack.callback(os.close, self.h)
+            self.group = (
+                Path("/sys/fs/cgroup")
+                / Path(f"/proc/{pid}/cgroup").read_text().strip()[4:]
+            )
+        assert not self.gone()
+
+    def gone(self):
+        if win:
+            status = k.WaitForSingleObject(self.h, 0)
+            assert status in (0, 258)
+            return status == 0
+        return bool(select.select([self.h], [], [], 0)[0])
+
+    def kill(self):
+        if win:
+            assert k.TerminateProcess(self.h, 89)
+        else:
+            signal.pidfd_send_signal(self.h, signal.SIGKILL)
+
+

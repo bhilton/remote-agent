@@ -12,6 +12,7 @@ from remote_agent import (
     RemoteAgentError,
     StartRequest,
     TransientTransportError,
+    TransportError,
 )
 
 
@@ -25,12 +26,38 @@ class Observation:
     cleanup_until: float | None = None
 
 
+def _recover_start(client: Client, request: StartRequest, until: float) -> Process:
+    # An empty page can still have a continuation. Even a unique match on
+    # the first page is insufficient if a later page repeats the ID.
+    match = None
+    after = None
+    while monotonic() < until:
+        page = client.processes.list(after=after)
+        for process in page.processes:
+            if process.request_id != request.request_id:
+                continue
+            if (
+                match is not None
+                or process.argv != request.argv
+                or process.timeout_seconds != request.timeout_seconds
+            ):
+                raise RemoteAgentError("ambiguous submission")
+            match = process
+        after = page.next
+        if after is None:
+            if match is not None:
+                return match
+            break
+    raise RemoteAgentError("submission not confirmed")
+
+
 def supervise(
     client: Client,
     request: StartRequest,
     *,
     reconciliation_seconds: float,
     window: LiveWindow | None = None,
+    recover_start: bool = False,
 ) -> Observation:
     """Submit once and allow a fixed interval after expiry to confirm completion."""
     if request.timeout_seconds is None:
@@ -46,6 +73,15 @@ def supervise(
             return
         try:
             replies.put(client.processes.start(request))
+        except TransportError as exc:
+            if recover_start:
+                try:
+                    replies.put(_recover_start(client, request, cutoff))
+                    return
+                except RemoteAgentError as failure:
+                    replies.put(RemoteAgentError(f"{exc} ({failure})"))
+                    return
+            replies.put(exc)
         except RemoteAgentError as exc:
             replies.put(exc)
 
@@ -127,9 +163,16 @@ def reconcile_cleanup(
     client: Client, request: StartRequest, first: Process, until: float
 ) -> str | None:
     """Recheck cgroup cleanup without revising the first finished snapshot."""
+    return recheck_cleanup(client, request, first, until).cleanup
+
+
+def recheck_cleanup(
+    client: Client, request: StartRequest, first: Process, until: float
+) -> Process:
+    """Return the matching cleanup observation, including a newly recorded stop."""
     if first.request_id != request.request_id or monotonic() >= until:
-        return first.cleanup
-    reply: SimpleQueue[str | None] = SimpleQueue()
+        return first
+    reply: SimpleQueue[Process] = SimpleQueue()
     done = Event()
 
     def read() -> None:
@@ -150,19 +193,19 @@ def reconcile_cleanup(
                 ):
                     break
                 if current.cleanup in ("confirmed", "released"):
-                    reply.put(current.cleanup)
+                    reply.put(current)
                     return
                 if current.cleanup != "unconfirmed":
                     break
             done.wait(0.1)
-        reply.put(first.cleanup)
+        reply.put(first)
 
     # A blocked GET may outlive the budget. Only the caller accepts replies.
     Thread(target=read, daemon=True).start()
     try:
-        cleanup = reply.get(timeout=max(0, until - monotonic()))
-        return cleanup if monotonic() < until else first.cleanup
+        current = reply.get(timeout=max(0, until - monotonic()))
+        return current if monotonic() < until else first
     except Empty:
-        return first.cleanup
+        return first
     finally:
         done.set()
