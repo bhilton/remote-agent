@@ -4,6 +4,8 @@ import functools
 import hashlib
 import http.server
 import os
+import json
+import prepared_evidence
 import subprocess
 import sys
 import threading
@@ -124,6 +126,24 @@ def lost_replies(manifest):
             row[0] for row in posted
         ]
         print("PASS lost prepare and run replies, one command each", flush=True)
+
+        # Inject evidence faults only after observing real successful commands.
+        tree = Path(result.workspace) / "operations"
+        def collect():
+            return prepared_evidence.collect(client, result.workspace, "run", result.attempt, digest, 10)
+        marker = tree / "childB.term"
+        marker.touch()
+        late = collect()
+        assert late.complete and late.verdict == "failed", late
+        marker.unlink()
+        record = tree / "A" / "result.json"
+        report = json.loads(record.read_bytes())
+        report.update(reason="exit", forced=False, exit_code=0)
+        record.write_text(json.dumps(report), encoding="utf-8")
+        (tree / "C" / "result.json").unlink()
+        early = collect()
+        assert not early.complete and early.verdict == "failed", early
+        print("PASS marker and incomplete failure evidence", flush=True)
 
 
 def stop_both(manifest):

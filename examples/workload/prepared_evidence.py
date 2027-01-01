@@ -9,12 +9,12 @@ from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from remote_agent import Client, RemoteAgentError
+from remote_agent import AgentError, Client, RemoteAgentError
 
 # The plugin installs workload_sdk as a top-level module. Mypy checks the
 # same source under that name because reference is a script directory.
 if TYPE_CHECKING:
-    from workload_sdk import decode_result
+    from workload_sdk import Mode, decode_result
 else:
     from reference.workload_sdk import decode_result
 
@@ -42,23 +42,40 @@ def _ready(workspace: PurePath, attempt: str, digest: str) -> bytes:
     return json.dumps(record, separators=(",", ":")).encode() + b"\n"
 
 
-def _passed(files: dict[str, bytes]) -> bool:
-    a = decode_result(files["operations/A/result.json"], "A", "duration", 3000)
-    b = decode_result(files["operations/B/result.json"], "B", "timeout", 30000)
-    c = decode_result(files["operations/C/result.json"], "C", "timeout", 5000)
-    token = files["operations/challenge"]
-    # A's child deliberately resists termination. Neither sibling nor
-    # continuation should need a forced stop on ordinary exit.
-    return (
-        a.passed
-        and a.forced
-        and b.passed
-        and not b.forced
-        and c.passed
-        and not c.forced
-        and UUID(bytes=token).version == 4
-        and files["operations/toolB.reply"] == files["operations/childB.reply"] == token
-    )
+_OPERATIONS: dict[str, tuple[Mode, int]] = {
+    "A": ("duration", 3000),
+    "B": ("timeout", 30000),
+    "C": ("timeout", 5000),
+}
+_MARKERS = ("operations/toolB.term", "operations/childB.term")
+
+
+def _evaluate(files: dict[str, bytes], complete: bool) -> Evidence:
+    # Failure can itself prevent later evidence, e.g. early exit of A
+    # prevents the plugin from ever launching C.
+    failed = any(name in files for name in _MARKERS)
+    for operation, (mode, limit) in _OPERATIONS.items():
+        try:
+            result = decode_result(
+                files[f"operations/{operation}/result.json"], operation, mode, limit
+            )
+        except KeyError, ValueError, RecursionError:
+            complete = False
+        else:
+            # Only A's child deliberately resists termination.
+            if not result.passed or result.forced != (operation == "A"):
+                failed = True
+
+    token = files.get("operations/challenge")
+    if token is not None:
+        if len(token) != 16 or UUID(bytes=token).version != 4:
+            failed = True
+        for name in ("operations/toolB.reply", "operations/childB.reply"):
+            if name in files and files[name] != token:
+                failed = True
+    if failed:
+        return Evidence(complete, "failed", files)
+    return Evidence(complete, "passed" if complete else "indeterminate", files)
 
 
 def collect(
@@ -75,50 +92,60 @@ def collect(
         ("ready.json",)
         if phase == "prepare"
         else (
-            "operations/A/result.json",
-            "operations/B/result.json",
-            "operations/C/result.json",
+            *(f"operations/{op}/result.json" for op in _OPERATIONS),
+            *_MARKERS,
             "operations/challenge",
             "operations/toolB.reply",
             "operations/childB.reply",
         )
     )
-    replies: SimpleQueue[tuple[str, bytes] | None] = SimpleQueue()
+    replies: SimpleQueue[tuple[str, bytes | None] | None] = SimpleQueue()
 
     def read() -> None:
         for name in names:
             if monotonic() >= deadline:
                 break
             try:
-                with client.files.read(str(workspace / name)) as source:
+                path = str(workspace / name)
+                if name in _MARKERS:
+                    # The plugin checks before C. A later stop still matters.
+                    client.files.stat(path)
+                    replies.put((name, b""))
+                    continue
+                with client.files.read(path) as source:
                     if source.end_offset <= 4096:
                         data = b"".join(source)
                         if len(data) == source.end_offset:
                             replies.put((name, data))
+            except AgentError as exc:
+                if (
+                    name in _MARKERS
+                    and exc.status == 404
+                    and exc.code == "file_not_found"
+                ):
+                    replies.put((name, None))
             except RemoteAgentError:
                 continue
         replies.put(None)
 
     # A stalled stream can outlive the budget. Only the caller retains files.
     files: dict[str, bytes] = {}
-    unknown = Evidence(False, "indeterminate", files)
+    observed = 0
     Thread(target=read, daemon=True).start()
-    try:
-        while reply := replies.get(timeout=max(0, deadline - monotonic())):
-            if monotonic() >= deadline:
-                return unknown
-            name, data = reply
+    while monotonic() < deadline:
+        try:
+            reply = replies.get(timeout=max(0, deadline - monotonic()))
+        except Empty:
+            break
+        if reply is None or monotonic() >= deadline:
+            break
+        name, data = reply
+        observed += 1
+        if data is not None:
             files[name] = data
-    except Empty:
-        return unknown
-    if len(files) != len(names) or monotonic() >= deadline:
-        return unknown
+
     if phase == "prepare":
-        if files["ready.json"] != _ready(workspace, attempt, digest):
-            return unknown
+        if files.get("ready.json") != _ready(workspace, attempt, digest):
+            return Evidence(False, "indeterminate", files)
         return Evidence(True, "passed", files)
-    try:
-        passed = _passed(files)
-    except ValueError, RecursionError:
-        return unknown
-    return Evidence(True, "passed" if passed else "failed", files)
+    return _evaluate(files, observed == len(names))

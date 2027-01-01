@@ -69,7 +69,7 @@ def supervise(
         raise ValueError("execution timeout required")
     deadline = monotonic() + request.timeout_seconds
     cutoff = deadline + reconciliation_seconds
-    replies: Queue[Process | RemoteAgentError] = Queue()
+    replies: Queue[Process | RemoteAgentError | str] = Queue()
     done = Event()
 
     def submit() -> None:
@@ -82,6 +82,9 @@ def supervise(
             if not recover_start:
                 replies.put(exc)
                 return
+            # History lookup can stall. Keep the original diagnostic even
+            # when no final reply reaches the caller before the cutoff.
+            replies.put(str(exc))
             try:
                 replies.put(_recover_start(client, request, cutoff))
             except RemoteAgentError as failure:
@@ -139,7 +142,9 @@ def supervise(
                     reply = replies.get(timeout=remaining)
                 except Empty:
                     break
-                if isinstance(reply, RemoteAgentError):
+                if isinstance(reply, str):
+                    error = reply
+                elif isinstance(reply, RemoteAgentError):
                     error = str(reply)
                     if process is None:
                         return Observation(None, monotonic() >= deadline, error)
