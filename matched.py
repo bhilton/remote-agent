@@ -210,7 +210,7 @@ def trial(root, mode, kind, fault, stack):
         assert ack.stop and ack.stop.reason == "client"
         row["ack"] = summary(ack)
     elif fault in ("root", "runner", "blocked"):
-        pins["phase" if fault == "root" else fault].kill()
+        pins["phase" if fault == "root" else "runner"].kill()
     elif loss:
         assert owner.poll() is None
         (root / "die").touch()
