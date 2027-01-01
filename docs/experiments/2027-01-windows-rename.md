@@ -142,6 +142,9 @@ A longer retry window also delays reporting a persistent failure. Neither
 change follows from these measurements alone. Keep this follow-up
 separate from any change to concurrent upload behavior.
 
+The [matched serialization experiment](2027-01-matched-rename.md)
+compares lock scopes for atomic and durable writes under concurrent load.
+
 [parallel]: https://github.com/bhilton/remote-agent/blob/796c2580b6360634dddd73699d0ece5861f2560a/.github/workflows/rename.yml
 [loaded]: https://github.com/bhilton/remote-agent/actions/runs/53177308620
 [failure]: https://github.com/bhilton/remote-agent/actions/runs/53174918493/job/164665220971
