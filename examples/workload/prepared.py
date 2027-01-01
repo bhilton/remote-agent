@@ -11,7 +11,14 @@ from time import monotonic
 import prepared_evidence
 import supervision
 from remote import _attempt, ready_instance
-from remote_agent import Client, Process, RemoteAgentError, StartRequest, new_request_id
+from remote_agent import (
+    Client,
+    Process,
+    RemoteAgentError,
+    StartRequest,
+    Stop,
+    new_request_id,
+)
 
 # Allow five seconds for executor cleanup plus startup and reporting time
 # before the outer deadline can interrupt that cleanup.
@@ -28,6 +35,7 @@ class Phase:
     error: str | None
     evidence: prepared_evidence.Evidence
     cleanup: str | None
+    observed_stop: Stop | None
 
     @property
     def _passed(self) -> bool:
@@ -36,7 +44,7 @@ class Phase:
             and self.process.state == "finished"
             and self.process.outcome == "exited"
             and self.process.exit_code == 0
-            and self.process.stop is None
+            and self.observed_stop is None
             and self.process.leftover_children_stopped == 0
             and not self.deadline_expired
             and self.error is None
@@ -173,21 +181,21 @@ def run_prepared(
         process = observed.process
         error = observed.error
         cleanup = None
+        observed_stop = process.stop if process else None
         if process is not None:
             if not supervision.matches(request, process):
                 error = error or "command identity changed"
             elif not windows and process.state == "finished":
-                latest = process
+                cleanup = process.cleanup
                 if observed.cleanup_until is not None:
                     latest = supervision.recheck_cleanup(
                         client, request, process, observed.cleanup_until
                     )
-                    # A recycled ID cannot establish cleanup of our original tree.
-                    if not supervision.matches(request, latest):
-                        latest = process
-                    if latest.stop is not None:
+                    cleanup = latest.status
+                    observed_stop = latest.observed_stop
+                    # An initial stop vetoes admission without a new cleanup error.
+                    if process.stop is None and observed_stop is not None:
                         error = error or "stop recorded during cleanup"
-                cleanup = latest.cleanup
 
         evidence = prepared_evidence.collect(
             client, workspace, phase, attempt, digest, evidence_seconds
@@ -199,6 +207,7 @@ def run_prepared(
             error,
             evidence,
             cleanup,
+            observed_stop,
         )
         # The Windows agent omits cleanup. Only this executor's success
         # contract plus matching evidence can establish successful drain.

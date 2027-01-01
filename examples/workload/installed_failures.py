@@ -158,6 +158,7 @@ def _deadline(client: Client, root: Path, steps: list[str]) -> None:
     assert (
         result.process and result.request_id == request.request_id == running.request_id
     )
+    assert result.observed_stop == result.process.stop
     for process in (result.process, client.processes.get(running.id)):
         assert process.id == running.id and process.request_id == request.request_id
         assert process.state == "finished" and process.outcome == "stopped"

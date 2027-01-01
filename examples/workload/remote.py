@@ -15,7 +15,7 @@ import supervision
 from callbacks import CallbackResult, Delivery, LiveWindow
 from framework import Result, Workload, WorkloadEvent
 from observer import Observer
-from remote_agent import AgentInfo, Client, Process, StartRequest, new_request_id
+from remote_agent import AgentInfo, Client, Process, StartRequest, Stop, new_request_id
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class RemoteResult(Result):
     request_id: str
     process: Process | None
     cleanup: str | None
+    observed_stop: Stop | None
     deadline_expired: bool
     error: str | None
     success: bool
@@ -175,14 +176,17 @@ def _run_prepared(
                     live_error = str(observer.live_error)
             process = observed.process
             cleanup = process.cleanup if process else None
+            observed_stop = process.stop if process else None
             if process and process.state == "finished":
                 if (
                     expected_containment == "cgroup"
                     and observed.cleanup_until is not None
                 ):
-                    cleanup = supervision.reconcile_cleanup(
+                    latest = supervision.recheck_cleanup(
                         client, request, process, observed.cleanup_until
                     )
+                    cleanup = latest.status
+                    observed_stop = latest.observed_stop
                 result = evidence.collect(
                     client,
                     work,
@@ -205,7 +209,8 @@ def _run_prepared(
     finally:
         callbacks = delivery.finish() if delivery is not None else None
 
-    # A stop can still produce zero and even a complete set of passing events.
+    # A stopped command can return zero. A request alone can also arrive
+    # after a natural exit, when it no longer affects the completed work.
     success = (
         process is not None
         and process.state == "finished"
@@ -227,6 +232,7 @@ def _run_prepared(
         request.request_id,
         process,
         cleanup,
+        observed_stop,
         observed.deadline_expired,
         observed.error,
         success,

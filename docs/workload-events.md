@@ -105,11 +105,13 @@ understands the events, decides when to stop work and evaluates the result.
    unconfirmed cleanup, read the process by ID for up to
    `reconciliation_seconds`. Start that budget when the framework first
    observes completion or reaches the execution deadline, whichever comes
-   first. Retry only unconfirmed cleanup and
-   transient transport failures. Accept a terminal cleanup status only
-   for the same request, process, finished outcome and exit code. Ignore
-   late replies. Keep the first snapshot in `result.process` and report
-   the effective status in `result.cleanup`.
+   first. Retry only unconfirmed cleanup and transient transport failures.
+   Check the process ID, request ID, arguments, timeout, finished outcome
+   and exit code before accepting a reply. Ignore replies at or after the
+   cutoff. Keep the first snapshot in `result.process` and report the
+   effective status in `result.cleanup`. Keep the first stop seen on that
+   snapshot or a timely matching read in `result.observed_stop`, even if
+   cleanup remains unconfirmed.
 6. **Collect and evaluate.** After confirmed completion, allow a separate
    `evidence_seconds` budget for events and the fixed artifact. Read from
    the beginning or drain from the live observer's last saved cursor.
@@ -123,6 +125,14 @@ or controller expiry, a passing workload verdict and complete evidence.
 Unconfirmed cleanup prevents success. For cgroup containment the example
 requires `result.cleanup == "confirmed"`. A live observation
 error or incomplete callback delivery also prevents success.
+
+A recorded stop request can arrive after natural exit. The event example
+evaluates completed work, so that request alone does not invalidate a
+pass. A `stopped` outcome still fails even with exit zero. Check
+`result.observed_stop` separately when deciding whether to continue.
+The [reference controller](workload-reference.md) rejects a phase with
+an observed stop. Neither policy rules out a request still in flight at
+the last read. See [Q103](adr/0055-workload-example.md#stops-during-cleanup-q103).
 
 **Unknown submission.** A blocked start can still reach the agent after
 both controller budgets expire. The agent's execution timeout applies

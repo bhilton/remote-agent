@@ -33,8 +33,9 @@ locally and through the agent.
   to the source. Adding a workload needs no Go rebuild.
 - The framework owns an exclusive attempt directory and a finite budget.
   Submit prepare and run as separate commands. Require evidence of
-  successful preparation and cleanup before run. Only files cross the
-  handoff.
+  successful preparation and cleanup before run. Reject either phase
+  on any [observed stop](0055-workload-example.md#stops-during-cleanup-q103),
+  even if the command exited zero. Only files cross the handoff.
 - Bind both commands to one inspected instance. Reconcile an ambiguous
   start by request ID without replay. If the original submission is
   unresolved, withdraw the assignment. On Linux require confirmed

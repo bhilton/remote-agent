@@ -214,6 +214,7 @@ with Client(origin, ca=ca, cert=cert, key=key) as client:
         if phase is not None:
             print(phase.request_id, phase.process, phase.error, phase.deadline_expired)
             print(phase.evidence.verdict, phase.evidence.complete, phase.cleanup)
+            print("Observed stop", phase.observed_stop)
     print(attempt.success, attempt.error)
 ```
 
@@ -222,6 +223,8 @@ subdirectory and uploads only the binary. It raises on setup failure.
 After submission, keep the returned result, including partial files in
 `phase.evidence.files`. A missing run means preparation or reinspection
 blocked it. A successful operation verdict alone cannot pass the attempt.
+A stop recorded in `phase.observed_stop` prevents a phase from passing
+even when it first appeared on a cleanup read after a zero exit.
 
 By default allow 30 seconds each for deployment and reinspection, 90
 for prepare and 60 for run. Each outer command gets 10 additional seconds

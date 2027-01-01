@@ -43,10 +43,28 @@ Use the [remote workflow](../workload-events.md#remote-execution) for
 readiness, submission and bounded evidence collection. Reuse final
 collection for both modes.
 
-Cgroup release can follow command completion (PROC-2, PROC-6, PROC-11,
-QA-1, ADR 0052). Preserve the first finished snapshot and reconcile only
-cleanup by reading the same process. Bound these reads independently of
-evidence collection so a stalled agent cannot consume the evidence budget.
+### Stops during cleanup (Q103)
+
+Cgroup release can follow command completion (PROC-2, PROC-5, PROC-6,
+PROC-11, QA-1, ADR 0052). Keep the first finished snapshot and the controller's
+deadline decision. Reconcile cleanup within its existing budget,
+independent of evidence collection. Expose `observed_stop` separately
+on both remote results and reference phases. Keep the stop on the
+original snapshot or the first one seen on a matching, timely cleanup
+read. A pending read can be the only one to reveal it. A later failure,
+timeout or stop-free reply cannot erase it.
+
+The [stop race](../experiments/2027-01-stop-exit.md) shows why one
+success rule cannot serve both purposes. The event example evaluates
+completed work. A recorded request can have no effect on a natural exit
+(ADR 0031). An otherwise passing ordinary exit remains successful. A
+stopped outcome or expired controller deadline still prevents success.
+The [reference driver](0057-workload-reference.md) rejects an observed
+stop because a successful preparation authorizes a new command.
+
+An additional GET cannot exclude a stop still in flight. A framework
+that must prevent a subsequent phase on local cancellation has to
+coordinate that decision with admission before issuing the stop.
 
 ### Live evidence (Q87.5a.2b.1)
 
