@@ -1,6 +1,6 @@
 # 0057. Supervise a prepared workload and its subprocesses
 
-- **Status:** accepted for preparation (Q101.1), proposed for Q101.2 and Q101.3
+- **Status:** accepted for preparation and operations (Q101.1 and Q101.2), proposed for Q101.3
 - **Date:** 2026-12-31
 
 ## Context

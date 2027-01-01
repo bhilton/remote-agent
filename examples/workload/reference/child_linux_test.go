@@ -42,3 +42,33 @@ func watchInstaller(t *testing.T, pid int) func() bool {
 		return n == 1 && fds[0].Revents&unix.POLLIN != 0
 	}
 }
+
+func invalidTree(t *testing.T) childTree {
+	dir, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dir.Close() })
+	return childTree{group: dir, pidfd: -1}
+}
+
+func TestRemoveLostOperation(t *testing.T) {
+	if !canContainInstaller(t) {
+		t.Skip("requires cgroup delegation")
+	}
+	tree, err := newChildTree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := tree.group.Name()
+	if _, err := os.MkdirTemp(path, "orphan-"); err != nil {
+		tree.close()
+		t.Fatal(err)
+	}
+	if err := tree.close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("nested group not released: %v", err)
+	}
+}

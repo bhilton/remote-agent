@@ -4,8 +4,8 @@
 target binaries and one wheel. The [release pipeline](#release-qualification)
 qualifies and publishes them from the same revision.
 
-**Next** — Exercise concurrent tools in the [prepared workload](workload-reference.md)
-with the SDK and operation supervisors (Q101.2). Keep
+**Next** — Qualify the [prepared workload](workload-reference.md) locally and
+through the installed client against a real agent (Q101.3). Keep
 [REPO-1b](#repository-review) queued for the repository review.
 
 **On hold** — M7.20 and the [in-place variant of M7.25](#verify-the-combined-workflow)
@@ -43,7 +43,7 @@ for the remaining steps.
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.
-- [ ] **Q101.2** Exercise the SDK with concurrent tools, verified cleanup
+- [x] **Q101.2** Exercise the SDK with concurrent tools, verified cleanup
   and owner loss on Linux and Windows.
 - [ ] **Q101.3** Qualify standalone and agent-managed execution, including
   ambiguous submissions and outer cleanup (PROC-2, PROC-5, PROC-6,
