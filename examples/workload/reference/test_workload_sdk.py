@@ -145,3 +145,12 @@ def test_policy() -> None:
     assert not Result("duration", "uncertain", 0, False).passed
     assert not Result("timeout", "exit", 1, False).passed
     assert Result("timeout", "exit", 0, False).passed
+
+
+def test_command_string(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A string is a sequence but must never be split into argv characters."""
+    start = _supervisor(monkeypatch)
+    sdk = Operations(Path(sys.executable), tmp_path, 5000)
+    with pytest.raises(ValueError, match="invalid"):
+        asyncio.run(sdk.execute("A", sys.executable, mode="timeout", limit_ms=10))
+    start.assert_not_awaited()

@@ -16,29 +16,29 @@ import (
 	"time"
 )
 
-func TestRunRequiresReadiness(t *testing.T) {
+func TestWorkloadAdmission(t *testing.T) {
 	bin := build(t)
-	root := t.TempDir()
-	digest := fmt.Sprintf("%x", sha256.Sum256(nil))
-	cmd := exec.Command(bin, "run", "--workspace", root, "--attempt", "trial", "--sha256", digest, "--timeout", "30s")
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "ready.json") {
-		t.Fatalf("expected readiness failure: %v %s", err, out)
-	}
-	if _, err := os.Stat(filepath.Join(root, "operations")); !os.IsNotExist(err) {
-		t.Fatal("premature run", err)
-	}
-}
-
-func TestExecReservesOperation(t *testing.T) {
-	bin := build(t)
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "A"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "exec", "--results", root, "--id", "A", "--mode", "duration", "--limit-ms", "500", "--", bin, "--help")
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), filepath.Join(root, "A")) {
-		t.Fatalf("expected exclusive creation failure: %v %s", err, out)
-	}
+	t.Run("requires readiness", func(t *testing.T) {
+		root := t.TempDir()
+		digest := fmt.Sprintf("%x", sha256.Sum256(nil))
+		cmd := exec.Command(bin, "run", "--workspace", root, "--attempt", "trial", "--sha256", digest, "--timeout", "30s")
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "ready.json") {
+			t.Fatalf("expected readiness failure: %v %s", err, out)
+		}
+		if _, err := os.Stat(filepath.Join(root, "operations")); !os.IsNotExist(err) {
+			t.Fatal("premature run", err)
+		}
+	})
+	t.Run("reserves operation", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "A"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "exec", "--results", root, "--id", "A", "--mode", "duration", "--limit-ms", "500", "--", bin, "--help")
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), filepath.Join(root, "A")) {
+			t.Fatalf("expected exclusive creation failure: %v %s", err, out)
+		}
+	})
 }
 
 // TestPreparedOperations exercises the real publisher output on a disposable target.
@@ -52,7 +52,8 @@ func TestPreparedOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pins := []string{"--workspace", filepath.Join(t.TempDir(), "sample work"), "--attempt", "sample", "--sha256", fmt.Sprintf("%x", sha256.Sum256(manifest)), "--timeout", "60s"}
+	workspace := filepath.Join(t.TempDir(), "sample work")
+	pins := []string{"--workspace", workspace, "--attempt", "sample", "--sha256", fmt.Sprintf("%x", sha256.Sum256(manifest)), "--timeout", "60s"}
 	server := httptest.NewServer(http.FileServer(http.Dir(source)))
 	defer server.Close()
 	invoke := func(phase string, args ...string) {
@@ -69,7 +70,7 @@ func TestPreparedOperations(t *testing.T) {
 	invoke("prepare", "--manifest", server.URL+"/workload.yaml")
 	server.Close()
 	invoke("run")
-	root := filepath.Join(pins[1], "operations")
+	root := filepath.Join(workspace, "operations")
 	for id, reason := range map[string]string{"A": "duration", "B": "exit", "C": "exit"} {
 		b, err := os.ReadFile(filepath.Join(root, id, "result.json"))
 		var record struct {

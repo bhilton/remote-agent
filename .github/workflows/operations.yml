@@ -46,5 +46,5 @@ jobs:
             sudo systemd-run --quiet --pipe --wait --collect -p Delegate=yes -p "User=$env:USER" -p PrivateNetwork=yes -p RuntimeMaxSec=300 $python "$PWD/observe.py" $env:WORKLOAD_BINARY $env:WORKLOAD_SAMPLE
           } else {
             & $test '-test.v'
-          }
             & $python observe.py $env:WORKLOAD_BINARY $env:WORKLOAD_SAMPLE
+          }

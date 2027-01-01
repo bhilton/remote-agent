@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+
 	"strconv"
 	"strings"
 	"time"
@@ -44,12 +44,8 @@ func (r runOptions) readReady() (ready, error) {
 	if err != nil || !bytes.Equal(data, append(canonical, '\n')) || record.Version != 1 || record.Attempt != r.Attempt || record.Digest != r.Digest {
 		return ready{}, errors.New("inconsistent ready.json")
 	}
-	interpreter := "project/.venv/bin/python"
-	if runtime.GOOS == "windows" {
-		interpreter = "project/.venv/Scripts/python.exe"
-	}
 	script, ok := strings.CutPrefix(record.Entry, "project/")
-	if !ok || !entryName.MatchString(script) || record.Interpreter != interpreter {
+	if !ok || !entryName.MatchString(script) || record.Interpreter != preparedInterpreter() {
 		return ready{}, errors.New("invalid prepared paths")
 	}
 	for _, rel := range []string{record.Interpreter, record.Entry, "project/.venv/pyvenv.cfg"} {
@@ -94,10 +90,6 @@ func (r runOptions) run(parent context.Context, launch func(context.Context, *ex
 	cmd := exec.Command(filepath.Join(r.Workspace, record.Interpreter), append(args, r.Args...)...)
 	cmd.Dir = filepath.Join(r.Workspace, "project")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	home := filepath.Join(r.Workspace, "home")
-	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home}
-	if runtime.GOOS == "windows" {
-		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"), "USERPROFILE="+home, "APPDATA="+home, "LOCALAPPDATA="+home, "TEMP="+home, "TMP="+home)
-	}
+	cmd.Env = privateEnv(filepath.Join(r.Workspace, "home"))
 	return launch(ctx, cmd)
 }

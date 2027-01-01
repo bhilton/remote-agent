@@ -92,6 +92,7 @@ class Operations:
             if (
                 not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", operation)
                 or operation in self._used
+                or isinstance(argv, str)
                 or not argv
                 or not Path(argv[0]).is_absolute()
                 or mode not in ("duration", "timeout")
