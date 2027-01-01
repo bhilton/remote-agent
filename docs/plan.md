@@ -54,6 +54,9 @@ The [stop race](experiments/2027-01-stop-exit.md) compares zero exit,
 deadline expiry and late stop observations. Both Python examples report
 [observed stops](adr/0055-workload-example.md#stops-during-cleanup-q103)
 separately from cleanup (Q103).
+The [quiet command trial](experiments/2027-01-quiet-clock.md) separates
+tool and runner timeouts from wait expiry and transport inactivity.
+Retries preserved the original controller deadline across target timer rates.
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.
