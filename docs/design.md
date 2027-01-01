@@ -71,8 +71,9 @@ files, and it keeps useful evidence when the SUT hangs, crashes or reboots.
   default. Children outside a tracked process group escape cleanup and
   counting. The client may ask per process to keep leftovers on normal exit
   ([ADR 0018](adr/0018-leftover-child-processes.md)). On Windows with
-  the default `stop` policy, losing the runner must trigger termination
-  of processes already assigned to its job ([ADR 0014](adr/0014-stopping-a-process.md)).
+  the default `stop` policy, the command must belong to its job from
+  creation. Losing the runner must trigger termination of job members
+  ([ADR 0014](adr/0014-stopping-a-process.md)).
 - **PROC-12** A client must be able to run a short command and get its
   outcome and its captured output in one request. The command is tracked
   like every other (PROC-2). Start and lookup share the response options in

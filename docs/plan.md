@@ -253,8 +253,9 @@ Until it exists a controller learns of a restart by asking the agent.
   runners, tracking and captured output.
 - **M2** covers tree stops, deadlines and leftover children (ADR 0014,
   PROC-11), [boot identity](adr/0023-boot-identity-and-boot-mode.md) (Q45),
-  restart recovery and retention. Windows uses
-  [conditional job termination](adr/0014-stopping-a-process.md) on runner
+  restart recovery and retention. Windows assigns the job
+  [at creation](experiments/2027-01-atomic-windows-job.md#runner-verification)
+  and uses [conditional job termination](adr/0014-stopping-a-process.md) on runner
   loss. A [failed job accounting query](experiments/2026-12-workload-supervision.md#denied-job-accounting)
   keeps stop and timeout escalation active (PROC-5, PROC-6).
   Windows 10 qualification remains open under Q52.

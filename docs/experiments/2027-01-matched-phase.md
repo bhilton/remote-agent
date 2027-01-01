@@ -89,7 +89,7 @@ job handle. Each Windows image ran both forms through both paths.
 The first read still said `accepted` in all eight cases. Neither path
 published a PID or start time or ran the tool. Cleanup readiness was true
 even with the suspended child present. This reproduces
-the [known gap](../adr/0014-stopping-a-process.md) under injection. It
+the [assignment gap](2027-01-atomic-windows-job.md#runner-verification) under injection. It
 does not measure how often a crash lands in that window.
 
 ## Framework guidance

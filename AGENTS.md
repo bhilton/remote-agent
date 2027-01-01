@@ -112,6 +112,8 @@ supervision and recovery.
 - Recheck outstanding Linux work at admission under `Tracker.mu` then
   `cgroupMu`. Exclude agent-held runner locks from liveness checks and
   never infer readiness from a previous response (ADR 0052).
+- Resolve the Windows application separately from `argv[0]` because
+  [relative names can select the runner’s copy](docs/experiments/2027-01-atomic-windows-job.md#executable-lookup-regression-coverage).
 - On Windows, job counts and member lists can include exited processes
   even after wait returns. In `tree.count` check each listed member for
   exit before counting leftovers.

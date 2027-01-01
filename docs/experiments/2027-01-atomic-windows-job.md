@@ -4,16 +4,16 @@
 
 **Creation-time assignment closed the observed gap for default
 `stop` commands.** In each run all four suspended children exited on runner loss.
-With `keep`, all four survived. A direct substitution for Go's launcher
-also ran the wrong executable in a relative-path test. Keep the shipped
-launcher until a replacement can preserve executable selection.
+With `keep`, all four survived. The prototypes exposed executable lookup
+hazards. The [runner checks](#runner-verification) exercise containment
+and executable identity together.
 
 ## What changed in the probe
 
 The [matched trial](2027-01-matched-phase.md#windows-before-job-assignment)
 interrupted the runner between suspended creation and assignment. Four
-suspended roots survived. PROC-11 covers processes already assigned to
-the job. [ADR 0014](../adr/0014-stopping-a-process.md) records the gap.
+suspended roots survived. [ADR 0014](../adr/0014-stopping-a-process.md) explains
+why PROC-11 requires membership from creation.
 
 The [scratch launcher][launcher] built the job first and passed
 `PROC_THREAD_ATTRIBUTE_JOB_LIST` to `CreateProcess` alongside an explicit
@@ -112,32 +112,49 @@ The [second control](https://github.com/bhilton/remote-agent/actions/runs/531023
 repeated the comparison with the revised prototype. It passed seven
 cases on each image. A same-drive relative name such as `C:probe.exe`
 still ran the runner's copy even though the child reported the requested
-working directory. The shipped launcher again passed every case. Preserve
-drive-relative lookup before adopting a creation-time launcher.
+working directory. The shipped launcher again passed every case. The drive-relative
+case distinguishes the revised prototype from the runner implementation.
 
-## Scope and recommendation
+## Runner verification
+
+The existing runner-loss case waited for a running child. It could not
+see a stranded process before resume. In the [baseline run](https://github.com/bhilton/remote-agent/actions/runs/53104371662)
+a test adapter exposed the suspended process immediately after
+`Cmd.Start` and before assignment. It was outside the intended
+job on both images. Closing the job left the default-policy child alive
+through a ten-second wait. The test terminated it before returning.
+
+The [runner test](../../internal/runner/assignment_windows_test.go)
+checks the specific job immediately after creation, then closes its last
+handle. An invalid job must fail creation. A separate
+[resume failure test](../../internal/runner/launch_windows_test.go)
+denies permission to resume the thread under `keep`. The runner must
+terminate the child without running it. A pinned handle verifies exit.
+
+The [implementation run](https://github.com/bhilton/remote-agent/actions/runs/53104714633)
+repeated all 32 phase trials on the two hosted images. A separate test
+build paused immediately after successful creation for eight runner kills.
+In each launch form the suspended child exited under `stop` and survived
+under `keep`. All sibling controls passed. The executable lookup suite
+also checked a dotted base name and rejection of an implicit program
+from the current directory. All ten lookup cases passed on both images.
+
+## Limits
 
 The phase and gated trials used an installed v0.1.61 Python wheel and
 loopback mutual TLS. The acceptance controls used the Go client in
 developer mode with temporary directories on drive letters. These hosted
 trials do not measure crash frequency, interrupt the kernel during creation,
-establish Windows 10 behavior or prove the absence of unobserved processes. Failure after
-creation but before resume with a live runner remains untested.
+establish Windows 10 behavior or prove the absence of unobserved processes.
 
-If the default guarantee is extended to creation, keep that work inside
-the runner. Use an explicit handle list, fail a rejected assignment
-without retry and retain the returned process handle for wait and exit
-status. The scratch bridge sets `cmd.Process` via `os.FindProcess` and
-calls `Cmd.Wait` without `Cmd.Start`. Avoid relying on those implementation
-details in a shipped launcher. Preserve script command lines, capture,
-console behavior, environment and executable selection with paired tests.
+Executable identity checks assume stable files during launch. The
+native launcher repeats extension lookup for absolute paths when Go's
+cached selection is private. A caller needing a particular executable
+should supply its full path including the extension.
 
-Treat `keep` separately. Enabling kill-on-close unconditionally would
-break [intentional retention](../adr/0018-leftover-child-processes.md).
 A framework requiring automatic reclamation should use the default and
 check independent evidence before reuse after an interrupted Windows
-start. No change to the API, requirements or accepted policy follows
-from these trials.
+start. With `keep`, runner loss can leave even a suspended child alive.
 
 [api]: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute
 [launcher]: https://github.com/bhilton/remote-agent/blob/836286757681349b767762b0b31db3235ed3107a/internal/runner/atomic_windows.go
