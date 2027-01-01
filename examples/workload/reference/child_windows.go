@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -18,7 +19,9 @@ var (
 	queryJob = kernel32.NewProc("QueryInformationJobObject")
 )
 
-type childTree struct{ job windows.Handle }
+const forceCode = 1
+
+type childTree struct{ job, process windows.Handle }
 
 func newChildTree() (childTree, error) {
 	job, err := windows.CreateJobObject(nil, nil)
@@ -31,12 +34,12 @@ func newChildTree() (childTree, error) {
 		windows.CloseHandle(job)
 		return childTree{}, err
 	}
-	return childTree{job}, nil
+	return childTree{job: job}, nil
 }
 
 // exec.Cmd.Start cannot set PROC_THREAD_ATTRIBUTE_JOB_LIST. Assigning
-// afterwards would let an installer launch an uncontained child.
-func (tree childTree) start(cmd *exec.Cmd) (func() error, error) {
+// afterwards would let a child launch an uncontained child.
+func (tree *childTree) start(cmd *exec.Cmd) (func() (int, error), error) {
 	app, err := windows.UTF16PtrFromString(cmd.Path)
 	if err != nil {
 		return nil, err
@@ -76,7 +79,7 @@ func (tree childTree) start(cmd *exec.Cmd) (func() error, error) {
 		if stream == nil {
 			f = null
 		} else if !ok {
-			return nil, fmt.Errorf("installer stream %d must be a file", i)
+			return nil, fmt.Errorf("child stream %d must be a file", i)
 		}
 		self := windows.CurrentProcess()
 		if err := windows.DuplicateHandle(self, windows.Handle(f.Fd()), self, &handles[i], 0, true, windows.DUPLICATE_SAME_ACCESS); err != nil {
@@ -98,20 +101,31 @@ func (tree childTree) start(cmd *exec.Cmd) (func() error, error) {
 		return nil, err
 	}
 	windows.CloseHandle(proc.Thread)
-	return func() error {
-		defer windows.CloseHandle(proc.Process)
+	tree.process = proc.Process
+	return func() (int, error) {
 		if _, err := windows.WaitForSingleObject(proc.Process, windows.INFINITE); err != nil {
-			return err
+			return -1, err
 		}
 		var code uint32
 		if err := windows.GetExitCodeProcess(proc.Process, &code); err != nil {
-			return err
+			return -1, err
 		}
-		if code != 0 {
-			return fmt.Errorf("installer exited with code %d", code)
-		}
-		return nil
+		return int(code), nil
 	}, nil
+}
+
+func (tree childTree) release() error { return windows.CloseHandle(tree.process) }
+func (tree childTree) live() (bool, error) {
+	state, err := windows.WaitForSingleObject(tree.process, 0)
+	return state == uint32(windows.WAIT_TIMEOUT), err
+}
+
+func (tree childTree) stop(live bool) (bool, error) {
+	// A console broadcast can reach sibling tools. Force only this job.
+	if live {
+		return false, nil
+	}
+	return tree.drained(time.Now().Add(100 * time.Millisecond))
 }
 
 func (tree childTree) active() (bool, error) {
@@ -126,5 +140,5 @@ func (tree childTree) active() (bool, error) {
 	return info.Active != 0, nil
 }
 
-func (tree childTree) kill() error  { return windows.TerminateJobObject(tree.job, 1) }
+func (tree childTree) kill() error  { return windows.TerminateJobObject(tree.job, forceCode) }
 func (tree childTree) close() error { return windows.CloseHandle(tree.job) }
