@@ -28,9 +28,24 @@ func prepareTree(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Setpgid = true
 }
 
-// newTree returns the tree of a command that was started after prepareTree.
-func newTree(cmd *exec.Cmd, _ bool) (*tree, error) {
-	return &tree{group: cmd.Process.Pid}, nil
+func launchDefault(cmd *exec.Cmd, r *run) (*started, error) {
+	return startTree(cmd, r.request.KeepsLeftovers())
+}
+
+func startTree(cmd *exec.Cmd, _ bool) (*started, error) {
+	prepareTree(cmd)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return startedCommand(cmd, &tree{group: cmd.Process.Pid}), nil
+}
+
+func startedCommand(cmd *exec.Cmd, tree processTree) *started {
+	return &started{
+		pid:  cmd.Process.Pid,
+		tree: tree,
+		wait: func() exit { return commandExit(cmd, cmd.Wait()) },
+	}
 }
 
 // requestStop asks every process of the tree to end.

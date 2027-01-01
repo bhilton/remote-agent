@@ -78,16 +78,13 @@ func countAfterExit(scratch string, leaves int) (counted int, err error) {
 	// Without the setting, a binary built with the race detector sleeps for
 	// a second before it exits.
 	cmd.Env = append(os.Environ(), commandVar+"="+steps+"exit:0", "GORACE=atexit_sleep_ms=0")
-	prepareTree(cmd)
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
-	tree, err := newTree(cmd, false)
+	childCmd, err := startTree(cmd, false)
 	if err != nil {
 		return 0, err
 	}
+	tree := childCmd.tree
 	defer tree.close()
-	waited := cmd.Wait()
+	waited := childCmd.wait()
 	counted = tree.count()
 
 	// On Windows a process that is left running keeps the test binary and
@@ -98,8 +95,11 @@ func countAfterExit(scratch string, leaves int) (counted int, err error) {
 	if !waitGone(tree, killWait) {
 		return counted, fmt.Errorf("what the command left behind was still there %s after it was killed", killWait)
 	}
-	if waited != nil {
-		return counted, fmt.Errorf("the command did not run as told: %w", waited)
+	if waited.err != nil {
+		return counted, fmt.Errorf("the command did not run as told: %w", waited.err)
+	}
+	if waited.code != 0 {
+		return counted, fmt.Errorf("command exited with %d, want zero", waited.code)
 	}
 	return counted, nil
 }

@@ -41,7 +41,7 @@ type cgroup struct {
 	reported bool
 }
 
-func launchInCgroup(cmd *exec.Cmd, r *run) (processTree, error) {
+func launchInCgroup(cmd *exec.Cmd, r *run) (*started, error) {
 	dir, log := r.dir, r.log
 	id := filepath.Base(string(dir))
 	if !process.ValidID(id) {
@@ -60,7 +60,7 @@ func launchInCgroup(cmd *exec.Cmd, r *run) (processTree, error) {
 		group.close()
 		return nil, err
 	}
-	return group, nil
+	return startedCommand(cmd, group), nil
 }
 
 func (g *cgroup) start(cmd *exec.Cmd, tracked *run) error {

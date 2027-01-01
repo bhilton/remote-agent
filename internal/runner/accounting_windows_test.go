@@ -43,14 +43,11 @@ func TestStopWithDeniedJobAccounting(t *testing.T) {
 			request.LeftoverChildren = process.LeftoverKeep
 			r := stopRun(t, request)
 			cmd := standInCommand(steps)
-			prepareTree(cmd)
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			job, err := newTree(cmd, r.request.KeepsLeftovers())
+			childCmd, err := startTree(cmd, r.request.KeepsLeftovers())
 			if err != nil {
 				t.Fatal(err)
 			}
+			job := childCmd.tree.(*tree)
 			defer job.close()
 			defer func() {
 				_ = job.kill()
@@ -58,10 +55,11 @@ func TestStopWithDeniedJobAccounting(t *testing.T) {
 					t.Error("test job failed to drain")
 				}
 			}()
-			r.record(process.Started(now(), cmd.Process.Pid, os.Getpid()))
+			r.record(process.Started(now(), childCmd.pid, os.Getpid()))
 			exited := make(chan exit, 1)
-			exited <- exit{err: cmd.Wait()}
-			if cmd.ProcessState.ExitCode() != 21 || job.count() != 1 {
+			waited := childCmd.wait()
+			exited <- waited
+			if waited.err != nil || waited.code != 21 || job.count() != 1 {
 				t.Fatal("expected command exit 21 with one live child")
 			}
 
@@ -84,7 +82,7 @@ func TestStopWithDeniedJobAccounting(t *testing.T) {
 				t.Fatalf("expected denied accounting, got %v", err)
 			}
 
-			r.record(r.stop(reason, now(), cmd, exited, restricted))
+			r.record(r.stop(reason, now(), exited, restricted))
 			if job.alive() {
 				t.Error("child survived stop")
 			}

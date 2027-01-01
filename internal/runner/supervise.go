@@ -2,7 +2,6 @@ package runner
 
 import (
 	"fmt"
-	"os/exec"
 	"time"
 
 	"github.com/bhilton/remote-agent/internal/process"
@@ -24,7 +23,9 @@ const (
 
 // exit is how the command itself ended.
 type exit struct {
-	// err is what waiting for the command returned.
+	code         int64
+	matchesForce bool
+	// Only a failure to obtain a status sets err.
 	err error
 }
 
@@ -37,9 +38,10 @@ type processTree interface {
 }
 
 // supervise stays with a started command until it is over.
-func (r *run) supervise(cmd *exec.Cmd, tree processTree) process.Event {
+func (r *run) supervise(cmd *started) process.Event {
+	tree := cmd.tree
 	exited := make(chan exit, 1)
-	go func() { exited <- exit{err: cmd.Wait()} }()
+	go func() { exited <- cmd.wait() }()
 
 	// A nil channel never fires, which is what a process without a deadline
 	// needs. The deadline is measured by the runner's own clock from the
@@ -55,12 +57,12 @@ func (r *run) supervise(cmd *exec.Cmd, tree processTree) process.Event {
 	for {
 		select {
 		case ended := <-exited:
-			return r.afterExit(cmd, ended, tree)
+			return r.afterExit(ended, tree)
 		case <-deadline:
-			return r.stop(process.StopTimeout, now(), cmd, exited, tree)
+			return r.stop(process.StopTimeout, now(), exited, tree)
 		case <-control.C:
 			if r.dir.StopRequested() {
-				return r.stop(process.StopClient, r.stopRequestedAt(), cmd, exited, tree)
+				return r.stop(process.StopClient, r.stopRequestedAt(), exited, tree)
 			}
 		}
 	}
@@ -70,17 +72,15 @@ func (r *run) supervise(cmd *exec.Cmd, tree processTree) process.Event {
 // The command has ended, so neither its deadline nor a late stop changes
 // the grace period that begins at exit. Readers still report a late stop
 // from the request itself (ADR 0031).
-func (r *run) afterExit(cmd *exec.Cmd, ended exit, tree processTree) process.Event {
+func (r *run) afterExit(ended exit, tree processTree) process.Event {
 	leftover := 0
 	if !r.request.KeepsLeftovers() {
 		leftover = r.stopLeftovers(tree)
 	}
-	// Wait reports an exit code other than zero as an error. That is an
-	// outcome here, not a failure, and the process state holds it.
-	if cmd.ProcessState == nil {
+	if ended.err != nil {
 		return process.Lost(now(), "waiting for the command failed: "+ended.err.Error())
 	}
-	event := process.Exited(now(), exitCode(cmd.ProcessState))
+	event := process.Exited(now(), ended.code)
 	event.LeftoverStopped = leftover
 	return event
 }
@@ -105,22 +105,23 @@ func (r *run) stopLeftovers(tree processTree) int {
 
 // stop requests a graceful end of the tree and escalates at grace expiry
 // (ADR 0014). A grace period of zero skips the graceful request.
-func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <-chan exit, tree processTree) process.Event {
+func (r *run) stop(reason string, requestedAt time.Time, exited <-chan exit, tree processTree) process.Event {
 	r.record(process.Stopping(requestedAt, reason))
-	waitReceived, gone := false, false
+	var ended *exit
+	gone := false
 	if grace := r.request.Grace(); grace > 0 {
 		r.requestStop(tree)
-		waitReceived, gone = waitEnded(exited, tree, grace)
+		ended, gone = waitEnded(exited, tree, grace)
 	}
-	beforeForce := waitReceived
+	beforeForce := ended != nil
 	if !gone {
 		r.record(process.Killed(now()))
 		// The command can exit during the journal write. Check again
 		// immediately before force, even when grace was zero (ADR 0014).
-		if !waitReceived {
+		if ended == nil {
 			select {
-			case <-exited:
-				waitReceived, beforeForce = true, true
+			case result := <-exited:
+				ended, beforeForce = &result, true
 			default:
 				if observer, ok := tree.(interface{ commandExited() bool }); ok {
 					beforeForce = observer.commandExited()
@@ -129,30 +130,28 @@ func (r *run) stop(reason string, requestedAt time.Time, cmd *exec.Cmd, exited <
 		}
 		r.kill(tree)
 	}
-	// Only delivery from Wait makes ProcessState safe to read. A
-	// signalled Windows handle proves exit but does not synchronize Wait.
-	if !waitReceived {
-		waitReceived = r.collect(exited)
+	// A signalled Windows handle proves exit but only the waiter supplies the status.
+	if ended == nil {
+		ended = r.collect(exited)
 	}
 	var code *int64
-	if waitReceived && cmd.ProcessState != nil && (beforeForce || !matchesForce(cmd.ProcessState)) {
-		ownCode := exitCode(cmd.ProcessState)
-		code = &ownCode
+	if ended != nil && ended.err == nil && (beforeForce || !ended.matchesForce) {
+		code = &ended.code
 	}
 	return process.Stopped(now(), reason, code)
 }
 
 // collect waits for the command's status after requesting force.
 // Waiting also reaps the command on Unix.
-func (r *run) collect(exited <-chan exit) bool {
+func (r *run) collect(exited <-chan exit) *exit {
 	timeout := time.NewTimer(killWait)
 	defer timeout.Stop()
 	select {
-	case <-exited:
-		return true
+	case result := <-exited:
+		return &result
 	case <-timeout.C:
 		fmt.Fprintf(r.log, "runner: the command was still there %s after it was killed\n", killWait)
-		return false
+		return nil
 	}
 }
 
@@ -183,22 +182,16 @@ func (r *run) kill(tree processTree) {
 	}
 }
 
-// waitEnded waits, for at most the given time, until the command has ended
-// and nothing is left of the tree. It reports whether the command ended, and
-// whether the whole tree is gone.
-//
-// The command counts as ended only once its exit was received here. Its
-// process state is written by the goroutine that waits for it and must not
-// be read before that.
-func waitEnded(exited <-chan exit, tree processTree, limit time.Duration) (ended, gone bool) {
+// waitEnded preserves the status even if the tree outlasts grace.
+func waitEnded(exited <-chan exit, tree processTree, limit time.Duration) (*exit, bool) {
 	timeout := time.NewTimer(limit)
 	defer timeout.Stop()
 	select {
-	case <-exited:
+	case result := <-exited:
+		return &result, waitGoneUntil(tree, timeout.C)
 	case <-timeout.C:
-		return false, false
+		return nil, false
 	}
-	return true, waitGoneUntil(tree, timeout.C)
 }
 
 // waitGone waits until nothing is left of the tree, for at most the given
