@@ -667,6 +667,11 @@ behind Q56 through Q69.
   Measure scan cost and write and rename notification timing on Linux
   and Windows, including writes while a file remains open. The Windows
   notification delay was inferred from documentation.
+- **Q103 — Stop observed during cleanup.** Should both Python examples
+  retain a matching stop separately from the first finished snapshot
+  even when cleanup remains uncertain? Should such a stop veto success
+  in the event example? See the [stop race](experiments/2027-01-stop-exit.md)
+  and the [reference admission policy](workload-reference.md).
 
 ### Measurements, prototypes and qualification
 
