@@ -42,7 +42,7 @@ func (r *run) start(launch launcher) (*exec.Cmd, processTree, error) {
 	return cmd, tree, err
 }
 
-func launchDefault(cmd *exec.Cmd, r *run) (processTree, error) {
+func launchLegacy(cmd *exec.Cmd, r *run) (processTree, error) {
 	prepareTree(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
