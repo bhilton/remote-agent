@@ -42,6 +42,8 @@ from source. See the [acceptance criteria](workload-reference.md)
 and [framework trials](experiments/2026-12-workload-framework.md).
 The [matched cleanup experiment](experiments/2027-01-matched-phase.md)
 compares phase-scoped helpers under a script and a standalone executor.
+The [Windows follow-up](experiments/2027-01-atomic-windows-job.md) tests
+job assignment at creation and command lookup compatibility.
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.
