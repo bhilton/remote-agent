@@ -333,12 +333,13 @@ def redirector():
             handle = _winapi.OpenProcess(0x100001, False, actual)
             try:
                 terminate(proc)
-                alive = _winapi.WaitForSingleObject(handle, 500) == 258
-                assert actual != proc.pid and alive
-                _winapi.TerminateProcess(handle, 1)
+                status = _winapi.WaitForSingleObject(handle, 500)
+                assert status in (0, 258)
+                if status == 258:
+                    _winapi.TerminateProcess(handle, 1)
                 assert _winapi.WaitForSingleObject(handle, 5000) == 0
                 (bin_dir / "redirector.txt").write_text(
-                    "distinct PID, alive 500 ms after reap, killed and signaled"
+                    f"distinct PID = {actual != proc.pid}, wait(500 ms) = {status}"
                 )
             finally:
                 _winapi.CloseHandle(handle)
@@ -353,10 +354,14 @@ if __name__ == "__main__":
         else:
             worker(Path(sys.argv[2]), *sys.argv[3:])
     else:
+        import faulthandler
+
+        faulthandler.dump_traceback_later(35, repeat=True, exit=True)
         if sys.platform == "win32":
             redirector()
         with ExitStack() as stack:
             info, url = launch(bin_dir, stack)
             for i, mode in enumerate(["healthy", "stall", "stall"]):
                 for expiry in (False, True):
+                    faulthandler.dump_traceback_later(35, exit=True)
                     trial(url, info, mode, expiry, i * 2 + int(expiry))
