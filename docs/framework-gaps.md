@@ -20,36 +20,19 @@ disruptive trials separate from ordinary tests.
 
 ## One controller for two programs
 
-The four integration questions have experimental answers. One part
-of the third question still needs a combined demonstration. The
-[stalled evidence probe](experiments/2027-01-stalled-evidence.md#what-had-to-overlap)
-used fixture events and the reference plugin. It held the command open
-after the tools finished. The [timeout probe](experiments/2027-01-recoverable-timeout.md#what-changed-between-cases)
-changed the collector's expected mode for A. Neither shows a program
-swap with the same live event and verdict handling.
+The [combined trial](experiments/2027-01-two-workloads.md) used one
+experiment controller for two manifests. The plugin decided whether
+A's limit was a success or a failure and when C was safe. The framework
+saw live progress, retained failure through a successful diagnostic
+and enforced its own deadline with a blocked callback. Missing proof
+of cleanup prevented continuation.
 
-Run a normal duration case and the diagnostic timeout case through the
-same installed-client controller over mutual TLS. Change the input
-workload only. Keep operation-specific checks in the workload fixture.
-Give both fixtures one experiment-specific event format. The
-[write and verify example](workload-events.md#example-format) requires
-a terminal event immediately after failure, so it cannot describe a
-subsequent diagnostic as another operation. Leave that contract intact.
-
-- Receive ordered progress while the tools are active. A blocked optional
-  callback must not hold up launches, completion or deadline enforcement.
-- After verified drain and fresh replies from B and its child, run C
-  once. The normal program passes. The diagnostic program reports A's
-  failure even when C succeeds. Missing cleanup proof must prevent C.
-- Compare final events and command status with independent observations
-  of the tools. Bound the evidence worker's shutdown in the parent.
-  Preserve any uncertainty about delivery separately from test success.
-
-Keep this in an experiment. Identify the exact missing observation
-before proposing a client or agent change. The [stop race](experiments/2027-01-stop-exit.md),
-[quiet deadlines](experiments/2027-01-quiet-clock.md) and [two simulated
-outages](experiments/2027-01-repeated-disconnect.md) have independent
-controls and need no repetition for this comparison.
+Keep delivery status separate from the workload verdict. The trial
+bounded the entire event stream. For larger streams, qualify the
+[stalled reader](experiments/2027-01-stalled-evidence.md#what-had-to-overlap)
+and storage policy independently. The [write and verify example](workload-events.md#example-format)
+has its own event rules. A workload that continues after failure needs
+a format that can express that sequence.
 
 ## Resolved for the sample tools
 
