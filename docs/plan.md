@@ -390,6 +390,9 @@ wheel for the consumer and [example controller](../examples/controller/README.md
   Q87.4d [verified uploads](experiments/2026-12-python-file-writes.md),
   Q87.4e [archives](experiments/2026-12-python-archives.md) and
   Q87.4f [combined workflows](experiments/2026-12-python-file-workflow.md).
+  The [artifact collection trial](experiments/2027-01-artifact-collection.md)
+  compares selected archives with individual reads and checks retries
+  after a denied read, downloader loss and same-size file replacement.
 - Q87.5.1 follows [captured output](experiments/2026-12-python-live-output.md) (LOG-3).
   Q87.5.2.1 collects [log batches](experiments/2026-12-python-log-collection.md)
   and Q87.5.2.2 [follows continuously](experiments/2026-12-python-live-logs.md).
