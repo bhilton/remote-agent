@@ -54,6 +54,13 @@ The reference executor requires every individual operation to drain.
    The examples can generate IDs internally and may never return them
    after worker loss.
 
+Use [bounded completion waits](experiments/2027-01-controller-waits.md)
+for quiet commands. For short commands with small output, request
+`include_output=True` with a short submission wait if the ID can wait,
+or use it on the waiting GET after handing off the ID. If unfinished,
+keep waiting on that ID within the original budget. Follow stdout when
+early output is useful.
+
 Keep large diagnostics on separate storage. Use `discard` for streams
 you do not need. [Full state storage](experiments/2026-12-workload-supervision.md#full-state-during-a-client-stop)
 blocked a client stop even though the runner enforced its timeout.
@@ -96,7 +103,7 @@ launching tools. See [ADR 0057](adr/0057-workload-reference.md).
 
 | Observation | Parent action |
 | --- | --- |
-| Worker died or start reply was lost | Recheck assignment and environment. With a process ID, read it and check the saved request ID. Otherwise scan **all** unfiltered pages, including empty pages with continuations. Require a unique match and check visible command fields. |
+| Worker died or start reply was lost | Recheck assignment and environment. With a process ID, read it and check the saved request ID. Otherwise scan **all** unfiltered pages (try `limit=1000` for large histories), including empty pages with continuations. Require a unique match and check visible command fields. |
 | No reliable match, incomplete index or recovery cutoff reached | Keep execution unresolved. A pending POST can still arrive. Withhold conflicting work and withdraw the assignment if unresolved. |
 | Agent replaced on the same boot | The runner may still be active. Reconcile the original process. Preserve the original request binding. The prepared driver withholds a new phase after an instance change. |
 | Controller deadline expires | Preserve expiry. Request stop for an identified command, including one recovered during reconciliation. Wait for the terminal record within budget. An acknowledgment can still say `running`. |
