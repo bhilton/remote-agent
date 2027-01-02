@@ -26,7 +26,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:WORKLOAD_FIXTURES = Join-Path $env:RUNNER_TEMP 'fixtures'
+          $env:WORKLOAD_SAMPLE = Join-Path $env:RUNNER_TEMP 'fixtures'
           $env:WORKLOAD_BINARY = Join-Path $env:RUNNER_TEMP 'workload.exe'
           $env:CGO_ENABLED = '0'
           go build -o $env:WORKLOAD_BINARY ./examples/workload/reference
@@ -34,9 +34,8 @@ jobs:
           $python = uv python find --managed-python 3.14.10
           $root = Split-Path $python
           if ($IsLinux) { $root = Split-Path $root }
-          & $python build_fixtures.py $env:WORKLOAD_FIXTURES $root
-          Copy-Item (Get-Command uv).Source (Join-Path $env:WORKLOAD_FIXTURES 'uv')
-          $env:WORKLOAD_SAMPLE = $env:WORKLOAD_FIXTURES
+          & $python build_fixtures.py $env:WORKLOAD_SAMPLE $root
+          Copy-Item (Get-Command uv).Source (Join-Path $env:WORKLOAD_SAMPLE 'uv')
           $target = "$(go env GOOS)/$(go env GOARCH)"
           & $python examples/workload/reference/build_sample.py $env:WORKLOAD_SAMPLE $target
           if ($IsLinux) {

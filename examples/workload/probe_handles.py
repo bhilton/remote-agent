@@ -34,10 +34,7 @@ class Process:
         else:
             self.h = os.pidfd_open(pid)
             stack.callback(os.close, self.h)
-            self.group = (
-                Path("/sys/fs/cgroup")
-                / Path(f"/proc/{pid}/cgroup").read_text().strip()[4:]
-            )
+            self.group = Path(f"/proc/{pid}/cgroup").read_bytes()
         assert not self.gone()
 
     def gone(self):

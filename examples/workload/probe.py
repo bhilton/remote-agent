@@ -16,6 +16,7 @@ import prepared
 import prepared_evidence
 from installed import installed_client
 from probe_handles import Process, parents, wait, win
+from reference.sample_dependency import read_marker
 from reference.workload_sdk import decode_result
 
 url, credentials, binary, scratch, fixtures = sys.argv[1:6]
@@ -47,10 +48,8 @@ def attempt(client, manifest, digest):
 
 
 def marker(path):
-    try:
-        return int(path.read_bytes())
-    except PermissionError, FileNotFoundError:
-        return None
+    data = read_marker(path)
+    return int(data) if data is not None else None
 
 
 def plugin(text, mode):
@@ -151,6 +150,8 @@ def observe(mode, process_id, path, stack):
             child = pins[ids["child" + op]]
             assert child.group == pins[ids["tool" + op]].group
             assert os.getsid(child.pid) == child.pid
+    if not win:
+        assert pins[ids["toolA"]].group != pins[ids["toolB"]].group
     assert all(not p.gone() for p in pins.values())
     if mode == "kill":
         trees["A"][-1].kill()
@@ -214,7 +215,9 @@ def trial(mode, url):
             assert phase.evidence.verdict == "failed"
         if mode in ("missing", "corrupt"):
             assert (path / "injected").exists()
-        if mode == "kill":
+        if mode == "corrupt":
+            assert files["operations/A/result.json"] == b"bad"
+        if mode in ("missing", "kill"):
             assert not (path / "A/result.json").exists()
         entries = list(path.glob("*.entry"))
         assert len(entries) == int(mode == "recover")
