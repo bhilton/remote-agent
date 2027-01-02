@@ -25,7 +25,7 @@ across releases.
 | [M7](#m7-real-machines-and-the-launcher) | Portable tests, Linux service, [Python wheel](#supported-python-client) and recovery checks | Target validation, cleanup, launchers and deployment checks |
 | [M8](#m8-self-update) | Handover experiments | Self-update and rollback |
 | [M9](#m9-startup-notification) | Controllers query the agent after restart | Startup command and notification |
-| [M10](#m10-release-readiness) | Packaging, publication, installation checks and [developer commands](#developer-commands) | Documentation, OpenAPI publication, CLI and license |
+| [M10](#m10-release-readiness) | Packaging, publication, installation checks and [developer commands](#developer-commands) | OpenAPI publication, CLI, macOS limitations and license |
 
 Use [requirements](design.md) and accepted decisions for scope. Record
 API gaps as open questions before building on them. Update OpenAPI alongside
@@ -34,6 +34,50 @@ on Linux and Windows. Update the relevant milestone when work lands and
 advance **Next**. Keep measurements with their [experiments](experiments/).
 
 ## Remaining work
+
+### Qualification priorities
+
+**Assessment after #257.** These are recommendations for selecting
+work alongside PROC-4. Keep the existing holds and deployment gates.
+
+1. **Run two programs through one event controller** (PROC-3, PROC-5,
+   PROC-6, LOG-2). The [remaining integration check](framework-gaps.md#one-controller-for-two-programs)
+   tests whether a new workload can preserve a failure and publish useful
+   progress without adding controller logic. It needs no special hardware.
+2. **Test container delegation on a disposable Linux host** (Q51,
+   PROC-5, PROC-6, PROC-11). The [ordinary pods](experiments/2026-12-workload-supervision.md#container-admission)
+   could not start with cgroups. The [real executor](experiments/2027-01-recoverable-timeout.md)
+   drained timed-out tools under systemd delegation. The missing evidence
+   is whether a container runtime can provide that boundary privately.
+   Start with the [two-container trial](framework-gaps.md#qualify-deployment-boundaries).
+   Stop if it requires unrestricted access to the host hierarchy.
+   Record any configuration that cannot support nested cleanup.
+3. **Prioritize Windows 10 x86-64 when a target is available** (Q47,
+   Q52, Q54, Q68, Q90). One provisioned machine can cover the ordinary
+   [portable suite](../acceptance/bundle/README.md), open-handle rotation
+   and [junction identification](experiments/2026-12-directory-traversal.md#windows-10-checks).
+   Run non-destructive identification before considering in-place cleanup.
+   Schedule logoff, power transitions and GUI stops separately. Use a
+   representative machine with normal scanning for [M4](#m4-performance).
+4. **Before shared use, exercise assignment end to end** (Q79, SEC-5).
+   The [transition matrix](experiments/2026-12-command-transition-ci.md)
+   already covers command replay and live renewal. With the deployment's
+   actual routing or credential policy, lose a reply and change the target
+   behind the address. Require no work or upload on the replacement and
+   no mixing of resumed bytes. Check authorized renewal as a positive
+   control. [Serving identity alone](adr/0008-mutual-tls.md#keeping-the-same-target-across-requests-q79)
+   cannot protect file operations or the initial inspection.
+
+For recovery deployments, first prove that rescue can modify the
+[actual next boot disk](experiments/2026-12-recovery-roots.md#recommendation-and-limits) on a
+separate disposable fixture (Q99.4b.3). A copy that never boots cannot
+qualify reimaging. Leave physical fallback to Q99.4b.4.
+
+Avoid another generic latency or timeout comparison without a new
+failure or representative workload. The [controller measurements](experiments/2027-01-controller-waits.md)
+support the current API. Keep M8 behind launcher qualification and
+start the [retained-state checklist](state-compatibility.md) when the
+first deployment pin is selected.
 
 ### Workload reference
 
@@ -269,7 +313,7 @@ Until it exists a controller learns of a restart by asking the agent.
 - Provide a command-line client.
 - Document macOS limitations (PLAT-2).
 - Settle the license (Q20).
-- Finish the [documentation review](#documentation-review).
+- [x] Complete the [documentation review](#documentation-review).
 
 ## Completed work and evidence
 
