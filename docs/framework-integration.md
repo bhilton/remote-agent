@@ -87,8 +87,10 @@ For example, the [sample plugin](../examples/workload/reference/plugin.py)
 runs A for a requested duration while B serves requests. It starts C
 only after A's successful duration result and fresh replies from B and
 its child without stop markers. In timeout mode the same check rejects a timed-out A.
-A different workload can define a recoverable result only with verified
-cleanup. A lost supervisor is never that result. See [ADR 0057](adr/0057-workload-reference.md).
+A [diagnostic variant](experiments/2027-01-recoverable-timeout.md)
+ran C after a validated timeout with confirmed cleanup and still failed
+the attempt. Treat loss of the supervisor or result as a reason to stop
+launching tools. See [ADR 0057](adr/0057-workload-reference.md).
 
 ## Recover control
 

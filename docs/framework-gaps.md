@@ -18,34 +18,16 @@ disruptive trials separate from ordinary tests.
 | Supervise tools and evidence independently | [Stalled readers](experiments/2027-01-stalled-evidence.md) and [rotation](experiments/2027-01-evidence-recovery.md) support separate control and evidence workers. Timely control cannot restore missing bytes or resolve an ambiguous callback effect. |
 | Operate background services and collect results | The [monitor](experiments/2027-01-background-monitor.md), [server](experiments/2027-01-background-server.md) and [artifact](experiments/2027-01-artifact-collection.md) trials used producer-specific checks. Each integration still needs its own readiness signal, final inventory and rules for partial evidence. |
 
-## 1. Continue after one tool times out
+## Resolved for the sample tools
 
-The [nested trial](experiments/2026-12-nested-timeouts.md) used synthetic
-supervisors. The [reference plugin](../examples/workload/reference/plugin.py)
-continues after a successful duration limit. In the [instrumented
-trial](workload-reference.md#operation-results) an unexpected timeout
-prevented C. Can a plugin
-retain A's failure and safely collect a diagnostic with C while B runs?
+The [diagnostic trial](experiments/2027-01-recoverable-timeout.md)
+used the real SDK and executor. A plugin could retain A's timeout as
+a failure, verify B and its child still responded and run C once.
+Losing the supervisor or the result prevented continuation. Each
+workload owner still needs to decide whether a given diagnostic is
+safe after that failure. The reference plugin skips C on failure.
 
-Run a separate plugin with the real SDK and Go executor through the
-installed client over mutual TLS on delegated Linux and Windows.
-Keep the unchanged plugin as the successful duration baseline. For the
-negative control, switch A to timeout mode and retain the plugin's
-`if not a.passed` rejection. Require no C. Change only that policy for
-the recovery case. Have an independent observer identify A's
-resistant descendant and B's child before the fault.
-
-- Require a validated timeout result with failed tool verdict and
-  verified drain. Observe A's tree gone before C starts. Challenge B and
-  its child again, check for unintended stops and require C exactly once.
-  Preserve A's failure in the final report and verify outer cleanup.
-- Lose the supervisor or remove or corrupt the result. Require no C,
-  failure of the attempt and reconciliation of all remaining processes.
-
-If this works, document the policy in the workload layer. Identify any
-missing proof at its owning boundary before proposing an agent change.
-
-## 2. Measure the cost of control and recovery
+## 1. Measure the cost of control and recovery
 
 For PERF-1, PROC-9 and PROC-12, compare the same work with and without
 added network latency. The [hosted measurements](experiments/2027-01-m4-hosted.md) and
@@ -70,7 +52,7 @@ including inspection on loopback. Consider indexed lookup only if scans
 consume the recovery budget. A faster miss still cannot fence late work.
 Reserve performance targets for [representative M4 runs](plan.md#m4-performance).
 
-## 3. Qualify deployment boundaries
+## 2. Qualify deployment boundaries
 
 Before shared-node use, have the cluster operator provision two disposable
 pods on one node with separate GPUs and private workspaces. [Ordinary
