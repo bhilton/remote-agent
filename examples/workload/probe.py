@@ -7,6 +7,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from dataclasses import fields
 from pathlib import Path
 from time import monotonic
 from unittest.mock import patch
@@ -167,7 +168,14 @@ def trial(mode, url, digest, fault):
         pins = jobs[0].result()
         wait(lambda: all(pin.gone() for pin in pins.values()), "survivors")
         p = phase.process
-        assert p and p.state == "finished" and client.processes.get(p.id) == p, phase
+        assert p and p.state == "finished", phase
+        latest = client.processes.get(p.id)
+        # A finished Linux command may still be awaiting cgroup verification.
+        changed = {
+            f.name for f in fields(p) if getattr(p, f.name) != getattr(latest, f.name)
+        }
+        assert changed <= {"cleanup"}, changed
+        assert latest.cleanup == (None if win else phase.cleanup)
         assert not phase.deadline_expired and not phase.error, phase
         assert p.cleanup is None if win else phase.cleanup == "confirmed"
         assert ctrl.observed - ctrl.started < 30 and ctrl.worker.poll() is not None
@@ -228,6 +236,8 @@ def trial(mode, url, digest, fault):
             verdict,
             ctrl.delivery,
             len(pins),
+            p.cleanup,
+            latest.cleanup,
             round(ctrl.observed - ctrl.started, 3),
             flush=True,
         )
