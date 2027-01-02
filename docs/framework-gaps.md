@@ -27,32 +27,15 @@ Losing the supervisor or the result prevented continuation. Each
 workload owner still needs to decide whether a given diagnostic is
 safe after that failure. The reference plugin skips C on failure.
 
-## 1. Measure the cost of control and recovery
+## Control and recovery costs
 
-For PERF-1, PROC-9 and PROC-12, compare the same work with and without
-added network latency. The [hosted measurements](experiments/2027-01-m4-hosted.md) and
-[storage pressure runs](experiments/2027-01-storage-latency.md) do not
-select a waiting strategy for the installed Python client over a network.
-Compare polling, bounded waits, waits with live follow and a short
-submission wait with inline captured output for short commands.
-Alternate order within short bursts, long quiet commands and concurrent
-noisy tools. Report cold and warm connections separately.
-Hold output, containment and completion checks constant. Record whether the agent
-launched the command or adopted it after restart.
+The [controller comparison](experiments/2027-01-controller-waits.md)
+supports bounded waits and larger pages for exhaustive scans. Hosted
+measurements leave representative M4 systems, production histories
+and actual network conditions open. Revisit indexed lookup only if
+scanning with larger pages consumes the available recovery budget.
 
-Measure first useful output, observed completion and final verified bytes
-on one monotonic controller clock. PROC-9 measures from `finished_at` to
-receipt. Keep process exit separate and report cross-machine intervals
-only with a common clock or bounded timing uncertainty. Record requests,
-reconnects, transferred bytes, connection reuse and target CPU, memory
-and disk activity where available. Report lost output and missed
-deadlines as failures. Repeat the [history scan](experiments/2027-01-read-only-recovery.md#search-cost)
-at realistic retention and latency. Searching 5,002 records took 52 GETs
-including inspection on loopback. Consider indexed lookup only if scans
-consume the recovery budget. A faster miss still cannot fence late work.
-Reserve performance targets for [representative M4 runs](plan.md#m4-performance).
-
-## 2. Qualify deployment boundaries
+## Qualify deployment boundaries
 
 Before shared-node use, have the cluster operator provision two disposable
 pods on one node with separate GPUs and private workspaces. [Ordinary

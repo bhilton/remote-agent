@@ -40,8 +40,10 @@ advance **Next**. Keep measurements with their [experiments](experiments/).
 The [integration guide](framework-integration.md) connects the framework
 trials to the shipped client. The [diagnostic trial](experiments/2027-01-recoverable-timeout.md)
 shows how a plugin can continue after verified cleanup and retain a tool
-timeout as a failure. The [gap analysis](framework-gaps.md) proposes
-comparing controller waiting strategies under added network latency.
+timeout as a failure. The [controller comparison](experiments/2027-01-controller-waits.md)
+measures waits, live follow, inline output and recovery scans under added
+latency. The [gap analysis](framework-gaps.md) covers remaining hardware
+and deployment checks.
 
 The [reference example](../examples/workload/reference/README.md) is built
 from source. See the [acceptance criteria](workload-reference.md)
