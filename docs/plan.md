@@ -397,6 +397,9 @@ wheel for the consumer and [example controller](../examples/controller/README.md
   investigate operation cleanup and sibling isolation (PROC-5, PROC-6, PROC-11).
   Q87.5a.2c simulates [planned disconnects](workload-events.md#planned-disconnects)
   with real acknowledgment writes (Q100, ADR 0056).
+  A [separate framework trial](experiments/2027-01-repeated-disconnect.md)
+  verifies two grants in one invocation, including replay, expiry during
+  a delayed inspection and an unrelated outage after verified recovery.
 - Q87.6a verifies operation coverage, concurrency and worker isolation.
   Q87.6b and Q87.6c exercise [recovery and failure reporting](workload-events.md#qualification-against-a-real-agent)
   against real agents (QA-1). The installed workload example also exercises
