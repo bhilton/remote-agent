@@ -1,0 +1,48 @@
+name: Recoverable tool timeout
+on:
+  push:
+    branches: [experiment/recoverable-timeout]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.14.0"
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:WORKLOAD_FIXTURES = Join-Path $env:RUNNER_TEMP 'fixtures'
+          $env:WORKLOAD_BINARY = Join-Path $env:RUNNER_TEMP 'workload.exe'
+          $env:CGO_ENABLED = '0'
+          go build -o $env:WORKLOAD_BINARY ./examples/workload/reference
+          uv python install 3.14.10
+          $python = uv python find --managed-python 3.14.10
+          $root = Split-Path $python
+          if ($IsLinux) { $root = Split-Path $root }
+          & $python build_fixtures.py $env:WORKLOAD_FIXTURES $root
+          Copy-Item (Get-Command uv).Source (Join-Path $env:WORKLOAD_FIXTURES 'uv')
+          $env:WORKLOAD_SAMPLE = $env:WORKLOAD_FIXTURES
+          $target = "$(go env GOOS)/$(go env GOARCH)"
+          & $python examples/workload/reference/build_sample.py $env:WORKLOAD_SAMPLE $target
+          if ($IsLinux) {
+            $props = @('--quiet', '--pipe', '--wait', '--collect', '-p', 'Delegate=yes', '-p', "User=$env:USER", '-p', 'RuntimeMaxSec=480', "--setenv=WORKLOAD_BINARY=$env:WORKLOAD_BINARY", "--setenv=WORKLOAD_SAMPLE=$env:WORKLOAD_SAMPLE")
+            sudo systemd-run @props "--working-directory=$PWD" "--setenv=PATH=$env:PATH" "--setenv=HOME=$env:HOME" "--setenv=UV_PYTHON=$python" go test -v -count=1 -run '^TestFrameworkProbe$' ./acceptance
+          } else {
+            $env:UV_PYTHON = $python
+            go test -v -count=1 -run '^TestFrameworkProbe$' ./acceptance
+          }
