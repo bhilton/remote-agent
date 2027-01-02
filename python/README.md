@@ -176,6 +176,9 @@ available. The client makes no extra requests to recover it.
 
 ## Integrate with a test framework
 
+Use the [framework integration guide](../docs/framework-integration.md)
+to choose command boundaries and plan for worker loss and cleanup.
+
 ### Share a client within a worker
 
 Create a synchronous `Client` inside each worker process. Never pass a

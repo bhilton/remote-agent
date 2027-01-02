@@ -37,6 +37,10 @@ advance **Next**. Keep measurements with their [experiments](experiments/).
 
 ### Workload reference
 
+The [integration guide](framework-integration.md) connects the framework
+trials to the shipped client. The [gap analysis](framework-gaps.md)
+proposes testing diagnostic work after a tool timeout with the real SDK.
+
 The [reference example](../examples/workload/reference/README.md) is built
 from source. See the [acceptance criteria](workload-reference.md)
 and [framework trials](experiments/2026-12-workload-framework.md).

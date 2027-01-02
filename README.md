@@ -15,7 +15,7 @@ check command output and recover a lost reply. Look for
 | Task | Start here |
 | --- | --- |
 | Deploy an agent | [Deployment guide](docs/operations.md) and [configuration reference](docs/configuration.md) |
-| Integrate a test framework | [Install the Python client](python/README.md#install) and [inspect the target](python/README.md#inspect-a-target) |
+| Integrate a test framework | [Framework integration guide](docs/framework-integration.md) · [Install the Python client](python/README.md#install) and [inspect the target](python/README.md#inspect-a-target) |
 | Maintain a deployed agent | [Rotate credentials and manage storage](docs/operations.md#maintain-the-agent) or [troubleshoot a failure](docs/operations.md#troubleshoot-the-agent) |
 | Recover after a failure | [Lost command reply](python/README.md#recover-a-lost-response) or [rescue boot with separate state](docs/recovery.md) |
 | Build or change the software | [Development](#development) |
