@@ -57,6 +57,9 @@ separately from cleanup (Q103).
 The [quiet command trial](experiments/2027-01-quiet-clock.md) separates
 tool and runner timeouts from wait expiry and transport inactivity.
 Retries preserved the original controller deadline across target timer rates.
+The [background monitor trial](experiments/2027-01-background-monitor.md)
+checks final CSV rows after a foreground script fails and the controller
+stops only the monitor on Linux and Windows.
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.
