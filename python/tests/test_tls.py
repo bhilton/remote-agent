@@ -28,16 +28,19 @@ from remote_agent import (
 from remote_agent._tls import tls_context
 
 
-def _certificate(key: ed25519.Ed25519PrivateKey, *, ca: bool) -> bytes:
+def _certificate(
+    key: ed25519.Ed25519PrivateKey, *, ca: bool, issued_at: dt.datetime | None = None
+) -> bytes:
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "test")])
-    now = dt.datetime.now(dt.UTC)
+    now = issued_at or dt.datetime.now(dt.UTC)
     return (
         x509.CertificateBuilder()
         .issuer_name(name)
         .subject_name(name)
         .public_key(key.public_key())
         .serial_number(1)
-        .not_valid_before(now)
+        # On Windows the TLS verifier can see an earlier time than the issuer.
+        .not_valid_before(now - dt.timedelta(hours=1))
         .not_valid_after(now + dt.timedelta(days=1))
         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
         .sign(key, None)
@@ -110,7 +113,9 @@ def live_sockets(
     """Exercise the Windows read path through real TLS and buffered HTTP on every OS."""
     key = ed25519.Ed25519PrivateKey.generate()
     cert = tmp_path / "cert.pem"
-    cert.write_bytes(_certificate(key, ca=True))
+    # Exercise verification with the fixture issuer ahead of the TLS clock.
+    issued_at = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=30)
+    cert.write_bytes(_certificate(key, ca=True, issued_at=issued_at))
     private = tmp_path / "key.pem"
     private.write_bytes(
         key.private_bytes(
