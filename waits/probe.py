@@ -17,7 +17,6 @@ from producer import blocks
 from urllib3 import HTTPSConnectionPool
 
 from remote_agent import (
-    AgentError,
     Client,
     OutputData,
     StartRequest,
@@ -29,12 +28,8 @@ def wait(fn):
     """Bound readiness and cleanup polls."""
     end = monotonic() + 80
     while monotonic() < end:
-        try:
-            if value := fn():
-                return value
-        except AgentError as e:
-            if e.code != "file_not_found":
-                raise
+        if value := fn():
+            return value
         sleep(0.03)
     raise TimeoutError(fn)
 
@@ -261,6 +256,34 @@ def matrix():
             print(delay, kind, "passed")
 
 
+def bursts():
+    """Reuse one client across five successive commands, starting cold."""
+    methods = ["poll", "wait", "follow", "getinline", "inline"]
+    with ThreadPoolExecutor(1) as readers:
+        for rep in range(4):
+            for method in methods[:: 1 if rep % 2 == 0 else -1]:
+                with Client(**options) as c:
+                    before = snapshot()
+                    rows = []
+                    start = monotonic()
+                    for i in range(5):
+                        previous = totals.copy()
+                        row = run(c, "short", str(i), method, Barrier(1), readers)
+                        row.update({k: v - previous[k] for k, v in totals.items()})
+                        if method == "inline":
+                            assert row["terminal"] and row["calls"] == 1
+                        rows.append(row)
+                    elapsed = monotonic() - start
+                    emit(
+                        before,
+                        kind="burst",
+                        method=method,
+                        rep=rep,
+                        rows=rows,
+                        seconds=elapsed,
+                    )
+
+
 def scans():
     for rep in range(4):
         for limit in [100, 1000] if rep % 2 == 0 else [1000, 100]:
@@ -321,7 +344,9 @@ ssl.SSLSocket.send, ssl.SSLSocket.recv_into, HTTPSConnectionPool.urlopen = (
 )
 d = Path(sys.argv[1]).resolve()
 assert Path(sys.prefix) == d / "env"
-subprocess.run([d / "seed.exe", d / "state/processes"], check=True)
+burst = "--burst" in sys.argv
+if not burst:
+    subprocess.run([d / "seed.exe", d / "state/processes"], check=True)
 with ExitStack() as stack, (d / "rows.jsonl").open("x") as out:
     addr, keys, pid = local(stack, d)
     options = dict(
@@ -342,16 +367,18 @@ with ExitStack() as stack, (d / "rows.jsonl").open("x") as out:
                 sys.platform
             ]
         )
-        for _ in range(2):
-            target = setup.processes.start(command("short", "0"), wait_seconds=5)
-            assert target.exit_code == 0
-    delay = 0
-    scans()
-    if sys.platform == "linux":
-        shape("add")
-        delay = 10
+        if not burst:
+            for _ in range(2):
+                target = setup.processes.start(command("short", "0"), wait_seconds=5)
+                assert target.exit_code == 0
+    if not burst:
+        delay = 0
         scans()
-        shape("del")
+        if sys.platform == "linux":
+            shape("add")
+            delay = 10
+            scans()
+            shape("del")
     for delay in [0, 10] if sys.platform == "linux" else [0]:
         if delay:
             shape("add")
@@ -365,4 +392,7 @@ with ExitStack() as stack, (d / "rows.jsonl").open("x") as out:
             out.write(
                 json.dumps(dict(kind="calibration", delay=delay, seconds=avg)) + "\n"
             )
-        matrix()
+        if burst:
+            bursts()
+        else:
+            matrix()

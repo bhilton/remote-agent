@@ -1,4 +1,4 @@
-name: Controller wait comparison
+name: Short command bursts
 on:
   push:
     branches: [experiment/controller-waits]
@@ -32,7 +32,6 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           mkdir trial
           go build -o trial/agent.exe ./cmd/remote-agent
-          go build -o trial/seed.exe ./seed
           uv build --wheel python -o trial
           uv venv --python 3.14 trial/env
           $python = if ($IsLinux) { "trial/env/bin/python" } else { "trial/env/Scripts/python.exe" }
@@ -42,10 +41,10 @@ jobs:
       - name: Run with cgroup delegation
         if: runner.os == 'Linux'
         run: |
-          sudo systemd-run --pipe --quiet --wait --collect -p Delegate=yes -p PrivateNetwork=yes -p RuntimeMaxSec=660 -p "User=$(id -un)" --working-directory="$PWD" bash waits/network.sh "$(readlink /proc/self/ns/net)"
+          sudo systemd-run --pipe --quiet --wait --collect -p Delegate=yes -p PrivateNetwork=yes -p RuntimeMaxSec=660 -p "User=$(id -un)" --working-directory="$PWD" bash waits/network.sh "$(readlink /proc/self/ns/net)" --burst
       - name: Run with Windows jobs
         if: runner.os == 'Windows'
-        run: .\trial\env\Scripts\python.exe waits/probe.py trial
+        run: .\trial\env\Scripts\python.exe waits/probe.py trial --burst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
