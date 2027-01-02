@@ -37,14 +37,10 @@ advance **Next**. Keep measurements with their [experiments](experiments/).
 
 ### Qualification priorities
 
-**Assessment after #257.** These are recommendations for selecting
+These are recommendations for selecting
 work alongside PROC-4. Keep the existing holds and deployment gates.
 
-1. **Run two programs through one event controller** (PROC-3, PROC-5,
-   PROC-6, LOG-2). The [remaining integration check](framework-gaps.md#one-controller-for-two-programs)
-   tests whether a new workload can preserve a failure and publish useful
-   progress without adding controller logic. It needs no special hardware.
-2. **Test container delegation on a disposable Linux host** (Q51,
+1. **Test container delegation on a disposable Linux host** (Q51,
    PROC-5, PROC-6, PROC-11). The [ordinary pods](experiments/2026-12-workload-supervision.md#container-admission)
    could not start with cgroups. The [real executor](experiments/2027-01-recoverable-timeout.md)
    drained timed-out tools under systemd delegation. The missing evidence
@@ -52,14 +48,14 @@ work alongside PROC-4. Keep the existing holds and deployment gates.
    Start with the [two-container trial](framework-gaps.md#qualify-deployment-boundaries).
    Stop if it requires unrestricted access to the host hierarchy.
    Record any configuration that cannot support nested cleanup.
-3. **Prioritize Windows 10 x86-64 when a target is available** (Q47,
+2. **Prioritize Windows 10 x86-64 when a target is available** (Q47,
    Q52, Q54, Q68, Q90). One provisioned machine can cover the ordinary
    [portable suite](../acceptance/bundle/README.md), open-handle rotation
    and [junction identification](experiments/2026-12-directory-traversal.md#windows-10-checks).
    Run non-destructive identification before considering in-place cleanup.
    Schedule logoff, power transitions and GUI stops separately. Use a
    representative machine with normal scanning for [M4](#m4-performance).
-4. **Before shared use, exercise assignment end to end** (Q79, SEC-5).
+3. **Before shared use, exercise assignment end to end** (Q79, SEC-5).
    The [transition matrix](experiments/2026-12-command-transition-ci.md)
    already covers command replay and live renewal. With the deployment's
    actual routing or credential policy, lose a reply and change the target
@@ -84,7 +80,9 @@ first deployment pin is selected.
 The [integration guide](framework-integration.md) connects the framework
 trials to the shipped client. The [diagnostic trial](experiments/2027-01-recoverable-timeout.md)
 shows how a plugin can continue after verified cleanup and retain a tool
-timeout as a failure. The [controller comparison](experiments/2027-01-controller-waits.md)
+timeout as a failure. The [two-program trial](experiments/2027-01-two-workloads.md)
+kept one controller for both policies and tested blocked callbacks,
+supervisor loss and controller deadlines. The [controller comparison](experiments/2027-01-controller-waits.md)
 measures waits, live follow, inline output and recovery scans under added
 latency. The [gap analysis](framework-gaps.md) covers remaining hardware
 and deployment checks.
