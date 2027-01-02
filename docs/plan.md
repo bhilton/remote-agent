@@ -60,6 +60,9 @@ Retries preserved the original controller deadline across target timer rates.
 The [background monitor trial](experiments/2027-01-background-monitor.md)
 checks final CSV rows after a foreground script fails and the controller
 stops only the monitor on Linux and Windows.
+The [background server trial](experiments/2027-01-background-server.md)
+checks application readiness and shows how the parent locates and stops
+a server after losing its client worker.
 
 - [x] **Q101.1** Prepare from a pinned external manifest. Verify offline
   imports and withhold readiness on failed installation or uncertain drain.
