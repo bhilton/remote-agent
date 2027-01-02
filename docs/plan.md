@@ -38,8 +38,10 @@ advance **Next**. Keep measurements with their [experiments](experiments/).
 ### Workload reference
 
 The [integration guide](framework-integration.md) connects the framework
-trials to the shipped client. The [gap analysis](framework-gaps.md)
-proposes testing diagnostic work after a tool timeout with the real SDK.
+trials to the shipped client. The [diagnostic trial](experiments/2027-01-recoverable-timeout.md)
+shows how a plugin can continue after verified cleanup and retain a tool
+timeout as a failure. The [gap analysis](framework-gaps.md) proposes
+comparing controller waiting strategies under added network latency.
 
 The [reference example](../examples/workload/reference/README.md) is built
 from source. See the [acceptance criteria](workload-reference.md)
