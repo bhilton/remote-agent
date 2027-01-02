@@ -1,0 +1,17 @@
+{"os": "linux", "arch": "arm64", "case": "inventory", "files": 305, "complete": true}
+{"os": "linux", "arch": "arm64", "case": "combined", "error": "AgentConnectionError", "discarded": 458752}
+{"os": "linux", "arch": "arm64", "case": "individual", "required": [403, "permission_denied"], "optional": [404, "file_not_found"]}
+{"os": "linux", "arch": "arm64", "case": "empty", "bytes": 1024, "missing": ["optional.txt"]}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 125.639, "connections": 0, "round": 0}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 7.397, "connections": 0, "round": 0}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 8.98, "connections": 0, "round": 1}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 120.364, "connections": 0, "round": 1}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 111.471, "connections": 0, "round": 2}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 7.175, "connections": 0, "round": 2}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 7.925, "connections": 0, "round": 3}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 114.652, "connections": 0, "round": 3}
+{"os": "linux", "arch": "arm64", "case": "repair", "bytes": 7}
+{"os": "linux", "arch": "arm64", "case": "control", "count": 301, "bytes": 462848}
+{"os": "linux", "arch": "arm64", "case": "stable", "offset": 8388625, "received": 25165807, "sha256": "20f364a23762cb1a2e4f14f7036e9718ed806447caad2881a27fc4af14050415", "valid": true}
+{"os": "linux", "arch": "arm64", "case": "changed", "offset": 8388625, "received": 25165807, "sha256": "676282790fbd97f544287fe8a4cfff094372e77621e9712a06e677352038365e", "valid": false}
+{"os": "linux", "arch": "arm64", "case": "restart", "offset": 0, "received": 33554432, "sha256": "e43b5a04ffeda208998180887510ba7bf75135a1e31d29b86f16f65e731dbc7b", "valid": true}

@@ -1,0 +1,17 @@
+{"os": "windows", "arch": "amd64", "case": "inventory", "files": 305, "complete": true}
+{"os": "windows", "arch": "amd64", "case": "combined", "error": "AgentConnectionError", "discarded": 458752}
+{"os": "windows", "arch": "amd64", "case": "individual", "required": [409, "file_in_use"], "optional": [404, "file_not_found"]}
+{"os": "windows", "arch": "amd64", "case": "empty", "bytes": 1024, "missing": ["optional.txt"]}
+{"os": "windows", "arch": "amd64", "case": "files", "count": 300, "bytes": 307200, "ms": 164.723, "connections": 0, "round": 0}
+{"os": "windows", "arch": "amd64", "case": "tar", "count": 300, "bytes": 461824, "ms": 17.543, "connections": 0, "round": 0}
+{"os": "windows", "arch": "amd64", "case": "tar", "count": 300, "bytes": 461824, "ms": 17.431, "connections": 0, "round": 1}
+{"os": "windows", "arch": "amd64", "case": "files", "count": 300, "bytes": 307200, "ms": 171.422, "connections": 0, "round": 1}
+{"os": "windows", "arch": "amd64", "case": "files", "count": 300, "bytes": 307200, "ms": 163.574, "connections": 0, "round": 2}
+{"os": "windows", "arch": "amd64", "case": "tar", "count": 300, "bytes": 461824, "ms": 20.23, "connections": 0, "round": 2}
+{"os": "windows", "arch": "amd64", "case": "tar", "count": 300, "bytes": 461824, "ms": 16.763, "connections": 0, "round": 3}
+{"os": "windows", "arch": "amd64", "case": "files", "count": 300, "bytes": 307200, "ms": 168.624, "connections": 0, "round": 3}
+{"os": "windows", "arch": "amd64", "case": "repair", "bytes": 7}
+{"os": "windows", "arch": "amd64", "case": "control", "count": 301, "bytes": 462848}
+{"os": "windows", "arch": "amd64", "case": "stable", "offset": 8388625, "received": 25165807, "sha256": "20f364a23762cb1a2e4f14f7036e9718ed806447caad2881a27fc4af14050415", "valid": true}
+{"os": "windows", "arch": "amd64", "case": "changed", "offset": 8388625, "received": 25165807, "sha256": "676282790fbd97f544287fe8a4cfff094372e77621e9712a06e677352038365e", "valid": false}
+{"os": "windows", "arch": "amd64", "case": "restart", "offset": 0, "received": 33554432, "sha256": "e43b5a04ffeda208998180887510ba7bf75135a1e31d29b86f16f65e731dbc7b", "valid": true}

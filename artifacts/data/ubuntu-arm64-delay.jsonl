@@ -1,0 +1,8 @@
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 2289.723, "connections": 0, "round": 0}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 36.517, "connections": 0, "round": 0}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 18.197, "connections": 0, "round": 1}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 2314.19, "connections": 0, "round": 1}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 2313.682, "connections": 0, "round": 2}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 16.612, "connections": 0, "round": 2}
+{"os": "linux", "arch": "arm64", "case": "tar", "count": 300, "bytes": 461824, "ms": 15.576, "connections": 0, "round": 3}
+{"os": "linux", "arch": "arm64", "case": "files", "count": 300, "bytes": 307200, "ms": 2194.928, "connections": 0, "round": 3}
